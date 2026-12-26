@@ -128,6 +128,7 @@ pub async fn run_mailbox_reload(state: &crate::state::AppState) {
         return;
     };
 
+    release_unjudged_mail(state, persist).await;
     release_abandoned_mail_claims(persist).await;
     reload_once_claims_are_old(state, claims_in_flight(persist).await, CLAIMS_ARE_OLD_AFTER);
     let mut rows = fetch_all_unclaimed_mailbox_rows(persist, None).await;
@@ -140,6 +141,52 @@ pub async fn run_mailbox_reload(state: &crate::state::AppState) {
     let enqueued = rows.len();
     enqueue_reminders_for_reloaded_rows(state, &rows).await;
     log_mailbox_reload_enqueued(enqueued);
+}
+
+const FIRST_RELEASE_RETRY: std::time::Duration = std::time::Duration::from_secs(1);
+const LONGEST_RELEASE_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+async fn release_unjudged_mail(state: &crate::state::AppState, persist: &PersistHandle) {
+    match persist.launch().release_unjudged_holds(None).await {
+        Ok(released) => log_holds_released(released),
+        Err(error) => {
+            log_holds_not_released(&error);
+            retry_release_of_unjudged_mail(state, persist.clone());
+        }
+    }
+}
+
+fn retry_release_of_unjudged_mail(state: &crate::state::AppState, persist: PersistHandle) {
+    let boot = chrono::Utc::now();
+    let shutdown = state.shutdown();
+    crate::observability::spans::spawn_tracked(&state.tracker, async move {
+        let mut wait = FIRST_RELEASE_RETRY;
+        loop {
+            tokio::select! {
+                biased;
+                () = shutdown.cancelled() => return,
+                () = tokio::time::sleep(wait) => {}
+            }
+            match persist.launch().release_unjudged_holds(Some(boot)).await {
+                Ok(released) => return log_holds_released(released),
+                Err(error) => log_holds_not_released(&error),
+            }
+            wait = (wait * 2).min(LONGEST_RELEASE_WAIT);
+        }
+    });
+}
+
+fn log_holds_released(released: u64) {
+    if released > 0 {
+        tracing::warn!(
+            released,
+            "startup mailbox reload: released mail whose wake check never ended"
+        );
+    }
+}
+
+fn log_holds_not_released(error: &PersistError) {
+    tracing::warn!(%error, "startup mailbox reload: could not release mail whose wake check never ended — trying again");
 }
 
 async fn claims_in_flight(persist: &PersistHandle) -> Vec<uuid::Uuid> {

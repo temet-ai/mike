@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::config::{Mode, Point};
-use super::stop_commands::{BackgroundCommand, awaited};
+use super::stop_commands::{BackgroundCommand, awaited, captured_commands};
 use super::stop_facts::StopFacts;
 use super::{FleetDecisions, text};
 use crate::llm::decisions::Question;
@@ -24,7 +24,7 @@ pub const WAITING_ABOVE: f64 = 0.6;
 pub const UNANSWERED_ABOVE: f64 = 0.6;
 const MESSAGE_HEAD_BYTES: usize = 600;
 const MESSAGE_TAIL_BYTES: usize = 900;
-const COMMAND_HEAD_BYTES: usize = 200;
+pub const COMMAND_HEAD_BYTES: usize = 200;
 
 const UNANSWERED_ONCE: &str = "the stop check got no answer, so this stop is sent back once. If work is left, go on with it. If the task is done, or you wait for something or are blocked, say which and stop again";
 const UNANSWERED_AGAIN: &str =
@@ -244,6 +244,29 @@ pub fn pushback_label(facts: &StopFacts, pushed_at: DateTime<Utc>) -> &'static s
     }
 }
 
+pub fn still_open(facts: &StopFacts, since: DateTime<Utc>) -> Option<String> {
+    match code_step(facts, &StopRequest::default()) {
+        Step::Settled(Decision::PushBack, reason) => Some(reason),
+        Step::Ask if facts.last_report_at.is_none_or(|at| at < since) => {
+            Some(format!("task {} has no report yet", facts.task))
+        }
+        _ => None,
+    }
+}
+
+async fn own_command_running(
+    decider: &Decider,
+    session: Uuid,
+    running: &[BackgroundCommand],
+) -> Option<String> {
+    if running.is_empty() {
+        return None;
+    }
+    let known = captured_commands(decider.persist(), session).await;
+    awaited(running, &known, Utc::now())
+        .map(|command| text::head(&command.command, COMMAND_HEAD_BYTES).to_owned())
+}
+
 async fn label_earlier_pushback(decider: &Decider, session: Uuid, facts: &StopFacts) {
     let Some((_, (record, pushed_at))) = PUSHED.remove(&session) else {
         return;
@@ -334,12 +357,12 @@ pub async fn answer(
     (mut facts, request): (StopFacts, StopRequest),
     (session, fleet_id): (Uuid, i64),
 ) -> StopAnswer {
-    facts.own_command_running = awaited(session, &request.background_commands, Utc::now())
-        .map(|running| text::head(&running.command, COMMAND_HEAD_BYTES).to_owned());
     let Some(decider) = decisions.and_then(|d| d.decider(Point::StopCheck, mode)) else {
         PUSHED.remove(&session);
         return StopAnswer::off("the stop check is off for this seat");
     };
+    facts.own_command_running =
+        own_command_running(&decider, session, &request.background_commands).await;
     label_earlier_pushback(&decider, session, &facts).await;
     let (decision, reason) = match code_step(&facts, &request) {
         Step::Settled(decision, reason) if decider.applies() => (decision, reason),
@@ -367,7 +390,7 @@ mod tests;
 
 #[cfg(test)]
 #[path = "stop_db_tests.rs"]
-mod db_tests;
+pub mod db_tests;
 
 #[cfg(test)]
 #[path = "stop_command_db_tests.rs"]

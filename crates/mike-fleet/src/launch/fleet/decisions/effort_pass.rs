@@ -10,12 +10,20 @@ use crate::base_state::BaseState;
 use crate::launch::fleet::definition::FleetDefinition;
 use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionSubject;
+use crate::observability::spans::spawn_detached;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::fleet::FleetRow;
 use crate::store::persistence::fleet::effort::{Labelled, Unlabelled};
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 
 const LAST_PASS: Duration = Duration::from_secs(10);
+const OUT_OF_TIME: &str = "the last pass over the effort labels ran out of time";
+
+#[derive(Clone, Copy)]
+struct Limits {
+    max_tries: u32,
+    until: Option<Instant>,
+}
 
 struct Round {
     labelled: usize,
@@ -36,20 +44,39 @@ fn was_sent(asked: &Asked) -> bool {
     asked.error.is_none() || asked.record_id.is_some()
 }
 
-async fn ask(decider: &Decider, steps: &[Unlabelled], fleet_id: i64) -> Asked {
+async fn answer_until(
+    decider: &Decider,
+    steps: &[Unlabelled],
+    fleet_id: i64,
+    until: Option<Instant>,
+) -> Asked {
     let subject = DecisionSubject {
         fleet_run_id: Some(fleet_id),
         ..DecisionSubject::default()
     };
-    let asked = decider
-        .ask(
-            super::QUESTION_SET,
-            state(steps),
-            questions(steps),
-            subject,
-            json!({}),
-        )
-        .await;
+    let (caller, state, questions) = (decider.clone(), state(steps), questions(steps));
+    let call = async move {
+        caller
+            .ask(super::QUESTION_SET, state, questions, subject, json!({}))
+            .await
+    };
+    let Some(until) = until else {
+        return call.await;
+    };
+    match tokio::time::timeout_at(until, spawn_detached(call)).await {
+        Ok(Ok(asked)) => asked,
+        Ok(Err(error)) => Asked::failed_with(&error.to_string()),
+        Err(_) => Asked::failed_with(OUT_OF_TIME),
+    }
+}
+
+async fn ask(
+    decider: &Decider,
+    steps: &[Unlabelled],
+    fleet_id: i64,
+    until: Option<Instant>,
+) -> Asked {
+    let asked = answer_until(decider, steps, fleet_id, until).await;
     let chosen = compose(&asked, steps);
     let (score, applied) = if chosen.is_empty() {
         (1.0, "none")
@@ -84,7 +111,7 @@ async fn ask_next(
     decider: &Decider,
     persist: &PersistHandle,
     (run, fleet_id): (&str, i64),
-    max_tries: u32,
+    limits: Limits,
 ) -> Round {
     let rows = effort_queue::with(run, |queue| queue.rows_to_read());
     let steps = persist
@@ -93,14 +120,14 @@ async fn ask_next(
         .await
         .unwrap_or_default();
     let (settled, steps) = settle_by_tools(persist, steps).await;
-    let steps = effort_queue::with(run, |queue| queue.pick(steps, max_tries));
+    let steps = effort_queue::with(run, |queue| queue.pick(steps, limits.max_tries));
     if steps.is_empty() {
         return Round {
             labelled: settled,
             reply: None,
         };
     }
-    let asked = ask(decider, &steps, fleet_id).await;
+    let asked = ask(decider, &steps, fleet_id, limits.until).await;
     let found = answered(&asked, &steps);
     let done: Vec<i64> = found.iter().map(|(id, _, _)| *id).collect();
     let left: Vec<i64> = steps
@@ -136,7 +163,11 @@ pub async fn label_pass(
     if !effort_queue::with(fleet.0, |queue| queue.due(Instant::now())) {
         return 0;
     }
-    ask_next(&decider, persist, fleet, MAX_TRIES).await.labelled
+    let limits = Limits {
+        max_tries: MAX_TRIES,
+        until: None,
+    };
+    ask_next(&decider, persist, fleet, limits).await.labelled
 }
 
 pub async fn label_rest(
@@ -145,13 +176,26 @@ pub async fn label_rest(
     persist: &PersistHandle,
     fleet: (&str, i64),
 ) -> usize {
+    label_rest_within(LAST_PASS, decisions, (mode, persist), fleet).await
+}
+
+pub(super) async fn label_rest_within(
+    time: Duration,
+    decisions: Option<&FleetDecisions>,
+    (mode, persist): (Mode, &PersistHandle),
+    fleet: (&str, i64),
+) -> usize {
     let Some(decider) = applying(decisions, mode) else {
         return 0;
     };
-    let until = Instant::now() + LAST_PASS;
+    let until = Instant::now() + time;
+    let limits = Limits {
+        max_tries: MAX_TRIES + 1,
+        until: Some(until),
+    };
     let mut labelled = 0;
     while Instant::now() < until {
-        let round = ask_next(&decider, persist, fleet, MAX_TRIES + 1).await;
+        let round = ask_next(&decider, persist, fleet, limits).await;
         labelled += round.labelled;
         match round.reply {
             Some(Reply::Outage) => break,

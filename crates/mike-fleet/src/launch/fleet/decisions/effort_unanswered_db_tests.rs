@@ -205,3 +205,26 @@ async fn label_rest_stops_at_the_first_call_nobody_answers() -> anyhow::Result<(
     assert_eq!(steps.calls_with_the_oldest().await, 1);
     steps.fx.finish().await
 }
+
+#[tokio::test]
+async fn label_rest_ends_on_time_though_a_call_is_not_answered() -> anyhow::Result<()> {
+    use std::time::Duration;
+    let slow = ResponseTemplate::new(500).set_delay(Duration::from_secs(60));
+    let Some(steps) = Steps::seeded(Fails::Every, slow).await? else {
+        return Ok(());
+    };
+    let layer = decisions(&steps.jev, &steps.fx)?;
+    layer
+        .in_force
+        .update_settings(|settings| settings.decisions_timeout_ms = 30_000);
+    let time = Duration::from_secs(1);
+    let run = (steps.fx.run.as_str(), steps.fx.fleet_id);
+    let pass = label_rest_within(time, Some(&layer), (Mode::On, &steps.fx.handle), run);
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(10), pass).await?,
+        0
+    );
+    assert_eq!(steps.calls_with_the_oldest().await, 1);
+    assert_eq!(steps.unlabelled().await?.len(), STEPS);
+    steps.fx.finish().await
+}

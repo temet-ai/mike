@@ -224,3 +224,46 @@ async fn reload_of_claims_too_young_at_boot_queues_what_was_never_delivered_and_
     db.cleanup().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn mail_whose_wake_check_was_cut_short_is_released_at_boot_and_judged_mail_stays_held()
+-> anyhow::Result<()> {
+    let Some((db, handle, pool, state, _project, _session, session_uuid, _trigger)) =
+        drain_fixture().await?
+    else {
+        return Ok(());
+    };
+    let recipient = session_uuid.parse()?;
+    let (cut_short, judged) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+    for message in [cut_short, judged] {
+        handle
+            .launch()
+            .insert_message(message, recipient, None, MAIL)
+            .await?;
+    }
+    sqlx::query("UPDATE mailbox.messages SET held_until_turn = true")
+        .execute(handle.pool())
+        .await?;
+    sqlx::query(
+        "INSERT INTO decisions.records
+             (point, mode, question_set, question_set_hash, model_requested, state, questions,
+              request_body, outcome, applied, message_uuid)
+         VALUES ('fleet_wake_check', 'on', 'fleet_wake_check_v1', 'hash', 'jev', '{}', '{}',
+                 '{}', 'ok', 'held', $1)",
+    )
+    .bind(judged)
+    .execute(handle.pool())
+    .await?;
+
+    run_mailbox_reload(&state).await;
+
+    let held: Vec<uuid::Uuid> =
+        sqlx::query_scalar("SELECT message_uuid FROM mailbox.messages WHERE held_until_turn")
+            .fetch_all(handle.pool())
+            .await?;
+    assert_eq!(held, [judged]);
+
+    pool.close().await;
+    db.cleanup().await?;
+    Ok(())
+}

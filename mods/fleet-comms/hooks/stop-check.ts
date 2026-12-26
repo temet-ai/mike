@@ -2,6 +2,7 @@ import type { EngineInterface } from "claude-code";
 
 export type StopVerdict = { decision: "let_through" | "push_back"; reason: string };
 export type StopAnswer = StopVerdict | "off" | "unreachable";
+export type StopProbe = "active" | "off" | "unreachable";
 
 export type BackgroundCommand = { id: string; command: string };
 
@@ -47,8 +48,9 @@ export async function probeStopCheck(
   inspect: string,
   fleet: string,
   session: string,
-): Promise<boolean> {
-  return typeof (await post($, stopFactsUrl(inspect, fleet, session), { probe: true })) !== "string";
+): Promise<StopProbe> {
+  const answer = await post($, stopFactsUrl(inspect, fleet, session), { probe: true });
+  return typeof answer === "string" ? answer : "active";
 }
 
 export async function askStopCheck(

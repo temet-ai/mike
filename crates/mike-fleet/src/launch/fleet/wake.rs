@@ -3,6 +3,8 @@ use crate::store::persistence::launch_repo::LaunchPersist as _;
 use chrono::{DateTime, Duration, Utc};
 use uuid::Uuid;
 
+mod commands;
+
 use super::definition::FleetDefinition;
 use super::told;
 use crate::base_state::BaseState;
@@ -15,6 +17,7 @@ pub const SEAT_WOKEN: &str = "seat_woken";
 
 pub async fn pass(state: &BaseState, persist: &PersistHandle, def: &FleetDefinition, run: &str) {
     let now = Utc::now();
+    commands::pass(state, persist, def, run, now).await;
     for (task, session) in seats(def) {
         let Ok(Some(db_id)) = persist.resolve_session_db_id(&session.to_string()).await else {
             continue;
@@ -40,7 +43,8 @@ pub async fn pass(state: &BaseState, persist: &PersistHandle, def: &FleetDefinit
             .await
         {
             told::mark(persist, run, &[key]).await;
-            record(persist, def, run, &task, session, counts.unconsumed).await;
+            let detail = serde_json::json!({ "unread": counts.unconsumed });
+            record(persist, def, run, (&task, session), detail).await;
         }
     }
 }
@@ -84,10 +88,10 @@ async fn record(
     persist: &PersistHandle,
     def: &FleetDefinition,
     run: &str,
-    task: &str,
-    session: Uuid,
-    unread: i64,
+    (task, session): (&str, Uuid),
+    mut detail: serde_json::Value,
 ) {
+    detail["session"] = session.to_string().into();
     let Ok(Some(project_id)) = persist
         .fleet()
         .find_fleet_by_run(run)
@@ -111,7 +115,7 @@ async fn record(
         task: Some(task.to_string()),
         paths: Vec::new(),
         subject: SEAT_WOKEN.to_string(),
-        detail: serde_json::json!({ "session": session.to_string(), "unread": unread }),
+        detail,
         before_sha: None,
         after_sha: None,
     };

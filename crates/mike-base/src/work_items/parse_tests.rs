@@ -1,5 +1,7 @@
 use serde_json::json;
 
+use crate::store::persistence::work_items::is_work_item_result;
+
 use super::parse::{
     WorkKind, notifications_in_request_body, parse_launch, parse_notifications, parse_resume,
     parse_stop, result_text,
@@ -35,6 +37,29 @@ fn bash_background_launch_yields_task_id_and_output_path() -> anyhow::Result<()>
         )
     );
     Ok(())
+}
+
+#[test]
+fn a_command_moved_to_the_background_later_is_a_launch_too() {
+    for opening in [
+        "Command was moved to the background (ID: b0t2hmkly) so that a message that arrived while it was running can reach you; it was not interrupted.",
+        "Command did not complete within its 178s timeout and was moved to the background (ID: b0t2hmkly).",
+        "Command was manually backgrounded by user with ID: b0t2hmkly.",
+    ] {
+        let text = format!(
+            "{opening} Output is being written to: /tmp/x/tasks/b0t2hmkly.output. You will be notified when it completes."
+        );
+        let launch = parse_launch("Bash", &text);
+        assert!(is_work_item_result(&text), "{opening}");
+        assert_eq!(
+            launch.map(|l| (l.task_id, l.output_path)),
+            Some((
+                "b0t2hmkly".to_owned(),
+                Some("/tmp/x/tasks/b0t2hmkly.output".to_owned())
+            )),
+            "{opening}"
+        );
+    }
 }
 
 #[test]

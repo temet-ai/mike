@@ -40,4 +40,20 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         })
         .await
     }
+
+    pub async fn release_unjudged_holds(
+        self,
+        written_before: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> Result<u64, PersistError> {
+        crate::metrics::time_db("mailbox_release_unjudged_holds", async move {
+            let done = sqlx::query_file!(
+                "src/store/persistence/mailbox/release_unjudged_holds.sql",
+                written_before,
+            )
+            .execute(self.background_pool())
+            .await?;
+            Ok(done.rows_affected())
+        })
+        .await
+    }
 }

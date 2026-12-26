@@ -14,6 +14,8 @@ use crate::store::persistence::fleet_repo::FleetPersist as _;
 
 #[path = "effort_pass.rs"]
 mod pass;
+#[cfg(test)]
+use pass::label_rest_within;
 pub use pass::{finish, label_pass, label_rest};
 
 pub const QUESTION_SET: &str = "fleet_effort_v3";

@@ -203,3 +203,55 @@ async fn mail_to_the_whole_fleet_answers_before_a_slow_wake_check_and_keeps_its_
     assert_eq!(claimable(&f, &f.t2).await?, [SLOW, "after the broadcast"]);
     f.env.cleanup().await
 }
+
+async fn first_two_releases_fail(f: &Fleet) -> anyhow::Result<()> {
+    for statement in [
+        "CREATE SEQUENCE mailbox.test_releases",
+        "CREATE FUNCTION mailbox.test_fail_release() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+             IF nextval('mailbox.test_releases') <= 2 THEN
+                 RAISE EXCEPTION 'the database refuses the release';
+             END IF;
+             RETURN NEW;
+         END $$",
+        "CREATE TRIGGER test_fail_release BEFORE UPDATE ON mailbox.messages FOR EACH ROW
+         WHEN (OLD.held_until_turn AND NOT NEW.held_until_turn)
+         EXECUTE FUNCTION mailbox.test_fail_release()",
+    ] {
+        sqlx::query(statement).execute(f.env.persist.pool()).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn mail_whose_release_fails_is_released_later_once_and_in_its_place() -> anyhow::Result<()> {
+    let Some((f, jev)) = slow_fleet().await? else {
+        return Ok(());
+    };
+    first_two_releases_fail(&f).await?;
+    let t2 = f.t2.session.to_string();
+    let first = tokio::spawn(mail(&f, (&f.t1, &t2), SLOW));
+    jev.asked(1).await?;
+    let second = tokio::spawn(mail(&f, (&f.lead, &t2), "never checked"));
+    stored(&f, "never checked").await?;
+    let third = tokio::spawn(mail(&f, (&f.lead, &t2), "behind it"));
+    stored(&f, "behind it").await?;
+
+    jev.answers();
+    for sent in [first, second, third] {
+        let (status, body) = within(sent).await??;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let mut arrived = Vec::new();
+    within(async {
+        while arrived.len() < 3 {
+            arrived.extend(claimable(&f, &f.t2).await?);
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        anyhow::Ok(())
+    })
+    .await??;
+    assert_eq!(arrived, [SLOW, "never checked", "behind it"]);
+    assert!(claimable(&f, &f.t2).await?.is_empty());
+    f.env.cleanup().await
+}

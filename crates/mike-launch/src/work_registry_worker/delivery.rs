@@ -167,7 +167,7 @@ pub async fn close_abandoned(
     Ok(())
 }
 
-async fn close_jobs_from_output(
+pub async fn close_jobs_from_output(
     persist: &PersistHandle,
     session_db_id: i64,
 ) -> Result<(), PersistError> {

@@ -69,7 +69,7 @@ test("the own seat's goal is read by session, within the limit, from the own fle
   expect(ownGoal(panel([seat("acceptance-aaaa1111", OWN, "x".repeat(GOAL_MAX_CHARS + 1))]), OWN)).toBe(null);
 });
 
-type World = { goal: string | null; ran: string[]; role?: string; seatName?: string; saved?: Record<string, unknown>; failStore?: boolean; dropPrompt?: boolean; notes?: string[]; failNotes?: boolean; stopCheck?: (asked: Record<string, unknown>) => { status: number; body: unknown } };
+type World = { isDown?: boolean; goal: string | null; ran: string[]; role?: string; seatName?: string; saved?: Record<string, unknown>; failStore?: boolean; dropPrompt?: boolean; notes?: string[]; failNotes?: boolean; stopCheck?: (asked: Record<string, unknown>) => { status: number; body: unknown } };
 
 function status(w: World) {
   return {
@@ -117,6 +117,7 @@ function boot($: Engine, on: On, w: World) {
     return { text: `Goal set: ${e.args}` };
   });
   on("http.fetch", (_, e) => {
+    if (w.isDown) throw new Error("connection refused");
     const ok = (body: unknown) => ({
       value: { status: 200, ok: true, headers: {}, text: JSON.stringify(body) },
     });
@@ -375,4 +376,43 @@ test("while mike cannot be reached, a seat whose own command still runs is not s
   w.stopCheck = () => ({ status: 503, body: {} });
   const waiting = await $.classic.Stop({ ...STOP, stop_hook_active: false, background_tasks: [RUNNING_TEST] });
   expect(waiting.block).toBeUndefined();
+});
+
+for (const [who, background_tasks] of [["", []], [" that waits for its own command", [RUNNING_TEST]]] as const) {
+  test(`with mike down, a seat${who} that was let through is not started again, and its goal is armed once mike answers`, async ($, on) => {
+    const w: World = { goal: "Finish T2", ran: [], stopCheck: DECIDING };
+    const clock = boot($, on, w);
+    await start($, clock);
+    await $.turn.complete(TURN_DONE);
+    w.isDown = true;
+    const tasks = background_tasks.map((task) => ({ ...task }));
+    const first = await $.classic.Stop({ ...STOP, stop_hook_active: false, background_tasks: tasks });
+    expect(first.block !== undefined).toBe(tasks.length === 0);
+    await $.turn.complete(TURN_DONE);
+    expect((await $.classic.Stop({ ...STOP, background_tasks: tasks })).block).toBeUndefined();
+    await $.turn.complete(TURN_DONE);
+    await clock.advance(30_000);
+    await clock.settle();
+    expect(w.ran).toEqual([]);
+    w.stopCheck = () => ({ status: 200, body: { decision: "off", reason: "off" } });
+    w.isDown = false;
+    await clock.advance(30_000);
+    await clock.settle();
+    expect(w.ran).toEqual(["Finish T2"]);
+  });
+}
+
+test("once mike answers and still checks the stops, no goal is armed", async ($, on) => {
+  const w: World = { goal: "Finish T2", ran: [], stopCheck: DECIDING };
+  const clock = boot($, on, w);
+  await start($, clock);
+  await $.turn.complete(TURN_DONE);
+  w.isDown = true;
+  await $.classic.Stop(STOP);
+  await $.turn.complete(TURN_DONE);
+  w.isDown = false;
+  await clock.advance(30_000);
+  await clock.settle();
+  await $.turn.complete(TURN_DONE);
+  expect(w.ran).toEqual([]);
 });

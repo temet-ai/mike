@@ -1,3 +1,6 @@
+use std::time::Duration;
+
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::lanes::Turn;
@@ -8,6 +11,9 @@ use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 
 use super::SendContext;
+
+const FIRST_RETRY: Duration = Duration::from_millis(500);
+const LONGEST_WAIT: Duration = Duration::from_secs(60);
 
 pub(crate) struct Letter {
     pub(crate) message_uuid: Uuid,
@@ -54,6 +60,7 @@ pub(crate) struct Hold {
     letter: Letter,
     check: Option<HoldCandidate>,
     is_behind: bool,
+    shutdown: CancellationToken,
 }
 
 impl Hold {
@@ -63,6 +70,7 @@ impl Hold {
             letter,
             check,
             is_behind: turn.is_behind(),
+            shutdown: state.shutdown(),
         }
     }
 
@@ -83,13 +91,21 @@ impl Hold {
         if held || !self.inserts_held() {
             return held;
         }
+        !self.release(handle).await
+    }
+
+    async fn release(&self, handle: &PersistHandle) -> bool {
         let message_uuid = self.letter.message_uuid;
-        match handle.launch().release_held_message(message_uuid).await {
-            Ok(_) => false,
-            Err(e) => {
-                tracing::warn!(error = %e, %message_uuid, "post_session_message: releasing a provisionally held message failed");
-                true
+        let mut wait = FIRST_RETRY;
+        while let Err(e) = handle.launch().release_held_message(message_uuid).await {
+            tracing::warn!(error = %e, %message_uuid, retry_in = ?wait, "post_session_message: releasing a provisionally held message failed");
+            tokio::select! {
+                biased;
+                () = self.shutdown.cancelled() => return false,
+                () = tokio::time::sleep(wait) => {}
             }
+            wait = (wait * 2).min(LONGEST_WAIT);
         }
+        true
     }
 }

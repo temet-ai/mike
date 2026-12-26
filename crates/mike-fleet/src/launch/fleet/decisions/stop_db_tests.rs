@@ -16,7 +16,9 @@ use crate::llm::OpenRouterClient;
 use crate::mike_state::InForce;
 use crate::settings::SettingsOverlay;
 use crate::store::persistence::fleet::NewTreeChange;
+use crate::store::persistence::fleet::tests::seed::seed_request;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
+use crate::store::persistence::launch_repo::LaunchPersist as _;
 
 fn answers(claims: f64, waiting: f64, unanswered: f64) -> Value {
     let noul = |value: f64| json!({"type": "noul", "noul": value});
@@ -222,16 +224,16 @@ async fn fleet_stop_check_skips_ended_seat() -> anyhow::Result<()> {
 const OWN_COMMAND: &str = "scripts/cx nextest run -p parser";
 const PEER_COMMAND: &str = "scripts/sb-test docs";
 
-pub(super) struct WaitingSeat {
-    fx: DecisionsFixture,
+pub struct WaitingSeat {
+    pub fx: DecisionsFixture,
     checkout: tempfile::TempDir,
-    def: FleetDefinition,
+    pub def: FleetDefinition,
     decisions: FleetDecisions,
     jev: MockServer,
 }
 
 impl WaitingSeat {
-    pub(super) async fn boot() -> anyhow::Result<Option<Self>> {
+    pub async fn boot() -> anyhow::Result<Option<Self>> {
         let checkout = tempfile::tempdir()?;
         let repo = checkout.path().to_string_lossy().into_owned();
         std::fs::create_dir_all(checkout.path().join("src/parser"))?;
@@ -269,7 +271,7 @@ impl WaitingSeat {
         }))
     }
 
-    pub(super) async fn edit(&self) -> anyhow::Result<()> {
+    pub async fn edit(&self) -> anyhow::Result<()> {
         std::fs::write(
             self.checkout.path().join("src/parser/a.rs"),
             Uuid::new_v4().to_string(),
@@ -286,6 +288,49 @@ impl WaitingSeat {
                 }],
             )
             .await?;
+        Ok(())
+    }
+
+    pub async fn launches(
+        &self,
+        id: &str,
+        command: &str,
+        (at, output): (DateTime<Utc>, Option<&str>),
+    ) -> anyhow::Result<()> {
+        let (session, project) = self
+            .fx
+            .handle
+            .launch()
+            .resolve_session_core(self.fx.worker)
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("the worker session was not seeded"))?;
+        let pool = self.fx.handle.pool();
+        let request = seed_request(pool, session, project, None, at).await?;
+        let wire = format!("toolu_{}", Uuid::new_v4());
+        sqlx::query(
+            "INSERT INTO tools.uses (wire_tool_use_id, request_id, session_id, ord, tool_name, input, created_at)
+             VALUES ($1, $2, $3, 0, 'Bash', jsonb_build_object('command', $4::text), $5)",
+        )
+        .bind(&wire)
+        .bind(request)
+        .bind(session)
+        .bind(command)
+        .bind(at)
+        .execute(pool)
+        .await?;
+        sqlx::query(
+            "INSERT INTO agents.work_items
+                 (session_id, wire_tool_use_id, kind, task_id, launched_request_id, launched_at, output_path)
+             VALUES ($1, $2, 'bash', $3, $4, $5, $6)",
+        )
+        .bind(session)
+        .bind(&wire)
+        .bind(id)
+        .bind(request)
+        .bind(at)
+        .bind(output)
+        .execute(pool)
+        .await?;
         Ok(())
     }
 
@@ -335,7 +380,7 @@ impl WaitingSeat {
         self.stops_with(StopRequest::default()).await
     }
 
-    pub(super) async fn finish(self) -> anyhow::Result<()> {
+    pub async fn finish(self) -> anyhow::Result<()> {
         self.fx.finish().await
     }
 

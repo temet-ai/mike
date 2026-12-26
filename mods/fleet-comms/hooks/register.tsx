@@ -608,6 +608,9 @@ let session = "";
 // a seat, never becomes one, and gets no timer, request or UI.
 let seatRun: string | null = null;
 let isStopChecked = false;
+// A turn ended while mike did not answer, so whether the goal must be armed is
+// not known yet. The status poll asks again until mike answers.
+let isGoalUndecided = false;
 const goalNames = new Map<string, string>();
 let inFlight: Promise<void> | null = null;
 
@@ -1269,6 +1272,24 @@ function drawMessage(tags: Tags, who: Who, m: FleetMessage, now: number) {
   );
 }
 
+async function armGoalLogged($: EngineInterface): Promise<void> {
+  isGoalUndecided = false;
+  try {
+    await armGoal($);
+  } catch (err) {
+    try {
+      $.ui.log(`fleet-comms: the goal was not armed: ${String(err)}`);
+    } catch {
+      return;
+    }
+  }
+}
+
+async function pollStatus($: EngineInterface): Promise<void> {
+  await refreshStatus($);
+  if (isGoalUndecided && (await read($, fleetStatus)).failedAt === null) await armGoalLogged($);
+}
+
 async function armGoal($: EngineInterface): Promise<void> {
   if (!(await read($, fleetStatus)).isLoaded) await refreshStatus($);
   const panel = (await read($, fleetStatus)).panel;
@@ -1280,7 +1301,12 @@ async function armGoal($: EngineInterface): Promise<void> {
   }
   const goal = ownGoal(panel, session);
   if (goal === null) return;
-  isStopChecked = panel !== null && (await probeStopCheck($, INSPECT, panel.fleet, session));
+  const probe = panel === null ? "off" : await probeStopCheck($, INSPECT, panel.fleet, session);
+  if (probe === "unreachable" && isStopChecked) {
+    isGoalUndecided = true;
+    return;
+  }
+  isStopChecked = probe === "active";
   if (isStopChecked) {
     if ((await read($, goalArmed)) !== null && !(await read($, goalCleared))) {
       await $.command.run({ command: "goal", args: "clear" });
@@ -1338,6 +1364,7 @@ export const register: Register = (on) => {
 
   on("prompt.submit", async ($, e, next) => {
     const result = await next(e);
+    if (!("drop" in result)) isGoalUndecided = false;
     if (seatRun === null || "drop" in result || !renewsGoalBudget(e)) return result;
     if (!(await read($, fleetStatus)).isLoaded) await refreshStatus($);
     const panel = (await read($, fleetStatus)).panel;
@@ -1351,15 +1378,7 @@ export const register: Register = (on) => {
 
   on("turn.complete", async ($, e, next) => {
     if (seatRun === null || e.agentId) return next(e);
-    try {
-      await armGoal($);
-    } catch (err) {
-      try {
-        $.ui.log(`fleet-comms: the goal was not armed: ${String(err)}`);
-      } catch {
-        return next(e);
-      }
-    }
+    await armGoalLogged($);
     return next(e);
   });
 
@@ -1376,7 +1395,7 @@ export const register: Register = (on) => {
     void refresh($);
     void refreshStatus($);
     $.clock.every(POLL_MS, () => refresh($));
-    $.clock.every(STATUS_MS, () => refreshStatus($));
+    $.clock.every(STATUS_MS, () => pollStatus($));
     return next(e);
   });
 
