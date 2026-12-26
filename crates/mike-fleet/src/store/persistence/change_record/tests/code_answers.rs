@@ -7,6 +7,9 @@ use super::fixture;
 use super::seed::{CHECKOUT, event, project, session};
 use crate::change_record::ChangeKind;
 use crate::change_record::code_scan::answer::{Claim, answer};
+use crate::change_record::code_scan::judge;
+use crate::launch::fleet::decisions::test_support::{jev_decider, noul_body, stub_jev};
+use crate::llm::decisions::record::DecisionMode;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use mike_base::code_notes::Delivered;
@@ -142,5 +145,78 @@ async fn a_committed_unanswered_finding_is_reminded_once() -> anyhow::Result<()>
     );
     let again = f.handle.fleet().code_findings_to_remind(&roots).await?;
     assert!(again.is_empty());
+    Ok(())
+}
+
+async fn stored_answers(handle: &PersistHandle) -> anyhow::Result<Vec<Option<String>>> {
+    Ok(
+        sqlx::query_scalar("SELECT answer FROM workspace.code_findings ORDER BY id")
+            .fetch_all(handle.pool())
+            .await?,
+    )
+}
+
+const FACT: &str = "The value is a constant in this file.";
+
+#[tokio::test]
+async fn a_keep_the_model_had_no_answer_for_is_not_stored_and_is_judged_when_given_again()
+-> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let detail = json!({"author": "tool_call"});
+    let (uuid, ids, _) = found(&f.handle, detail, "warning").await?;
+    let silent = stub_jev(500, json!({})).await;
+    let decider = jev_decider(&silent, &f.handle, judge::POINT, DecisionMode::On)?;
+    let ruling = answer(&f.handle, Some(&decider), ids[0], uuid, Claim::Keep, FACT).await?;
+    assert_eq!(ruling.answer, "unanswered");
+    assert!(ruling.message.contains("again"), "{}", ruling.message);
+    assert!(ruling.ids.is_empty(), "the note to the session stays");
+    assert_eq!(stored_answers(&f.handle).await?, [None, None]);
+    assert_eq!(outcomes(&f.handle).await?, ["open", "open"]);
+    let for_operator = f.handle.fleet().code_findings_for_operator().await?;
+    assert!(for_operator.is_empty());
+
+    let answers = noul_body(&[("specific", 0.9), ("defers", 0.1)]);
+    let answering = stub_jev(200, answers).await;
+    let decider = jev_decider(&answering, &f.handle, judge::POINT, DecisionMode::On)?;
+    let ruling = answer(&f.handle, Some(&decider), ids[0], uuid, Claim::Keep, FACT).await?;
+    assert_eq!(ruling.answer, "kept");
+    assert_eq!(outcomes(&f.handle).await?, ["kept", "kept"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_keep_waits_for_the_operator_while_the_point_is_off() -> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let detail = json!({"author": "tool_call"});
+    let (uuid, ids, _) = found(&f.handle, detail, "warning").await?;
+    let ruling = answer(&f.handle, None, ids[0], uuid, Claim::Keep, FACT).await?;
+    assert_eq!(ruling.answer, "waiting");
+    let waiting = Some("waiting".to_owned());
+    assert_eq!(stored_answers(&f.handle).await?, [waiting.clone(), waiting]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_keep_the_model_gives_no_usable_answer_to_goes_to_the_operator_at_the_third_try()
+-> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let detail = json!({"author": "tool_call"});
+    let (uuid, ids, _) = found(&f.handle, detail, "warning").await?;
+    let mut declined = noul_body(&[("defers", 0.1)]);
+    declined["answers"]["specific"] = json!({"type": "refusal"});
+    let server = stub_jev(200, declined).await;
+    let decider = jev_decider(&server, &f.handle, judge::POINT, DecisionMode::On)?;
+    let mut given = Vec::new();
+    for _ in 0..3 {
+        let ruling = answer(&f.handle, Some(&decider), ids[0], uuid, Claim::Keep, FACT).await?;
+        given.push(ruling.answer);
+    }
+    assert_eq!(given, ["refused", "refused", "waiting"]);
     Ok(())
 }

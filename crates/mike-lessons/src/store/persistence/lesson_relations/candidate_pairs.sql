@@ -17,4 +17,8 @@ SELECT a.id AS "lesson_a_id!", a.text AS "lesson_a_text!", a.created_at AS "less
         WHERE (r.from_lesson_id = a.id AND r.to_lesson_id = b.id)
            OR (r.from_lesson_id = b.id AND r.to_lesson_id = a.id)
    )
+   AND NOT EXISTS (
+       SELECT 1 FROM memory.lesson_pair_candidates p
+        WHERE p.lesson_a_id = a.id AND p.lesson_b_id = b.id AND p.judged_at IS NOT NULL
+   )
  ORDER BY (a.embedding <=> b.embedding)

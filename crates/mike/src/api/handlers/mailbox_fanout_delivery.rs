@@ -41,20 +41,23 @@ async fn deliver_one_fanout_recipient(
 ) -> Result<ThreadDeliveryDto, FailedDeliveryDto> {
     let to_session_id = resolve_fanout_recipient_id(handle, to_uuid).await?;
     let message_uuid = uuid::Uuid::new_v4();
-    let held = crate::launch::fleet::decisions::wake::hold(
-        &state.base,
-        &crate::launch::fleet::decisions::wake::Mail {
-            to: to_uuid,
-            from: Some(args.from_session_uuid),
-            in_reply_to_id: None,
-            body: &args.body.message,
-            sender_label: args.sender_label,
-            message_uuid: Some(message_uuid),
-        },
+    let turn = enter_lane(handle, to_uuid);
+    let letter = Letter {
+        message_uuid,
+        to: to_uuid,
+        from: Some(args.from_session_uuid),
+        in_reply_to_id: None,
+        body: args.body.message.clone(),
+        sender_label: args.sender_label.map(str::to_owned),
+    };
+    let hold = Hold::of(&state.base, letter, &turn).await;
+    let queued_at = insert_fanout_message(
+        handle,
+        args,
+        (to_session_id, to_uuid, message_uuid),
+        hold.inserts_held(),
     )
-    .await;
-    let queued_at =
-        insert_fanout_message(handle, args, (to_session_id, to_uuid, message_uuid), held).await?;
+    .await?;
     let reminder = crate::store::models::SystemReminder {
         payload: crate::store::persistence::mailbox::MailboxEnvelope {
             from_session_uuid: Some(&args.from_session_uuid.to_string()),
@@ -70,7 +73,31 @@ async fn deliver_one_fanout_recipient(
             from_session_uuid: Some(args.from_session_uuid.to_string()),
         },
     };
-    if !held {
+    let waits = hold.waits();
+    let delivery = settle_and_push(
+        state.clone(),
+        handle.clone(),
+        (hold, turn),
+        (to_uuid, reminder),
+    );
+    if waits {
+        state.tracker().spawn(delivery);
+    } else {
+        delivery.await;
+    }
+    Ok(ThreadDeliveryDto {
+        message_uuid,
+        to_session_uuid: to_uuid,
+    })
+}
+
+async fn settle_and_push(
+    state: AppState,
+    handle: crate::store::persistence::PersistHandle,
+    (hold, turn): (Hold, Turn),
+    (to_uuid, reminder): (uuid::Uuid, crate::store::models::SystemReminder),
+) {
+    if !hold.settle(&handle, &turn).await {
         crate::proxy::remote_control::inject::deliver_or_enqueue(
             &state.push_deps(),
             to_uuid,
@@ -78,10 +105,6 @@ async fn deliver_one_fanout_recipient(
         )
         .await;
     }
-    Ok(ThreadDeliveryDto {
-        message_uuid,
-        to_session_uuid: to_uuid,
-    })
 }
 
 async fn resolve_fanout_recipient_id(

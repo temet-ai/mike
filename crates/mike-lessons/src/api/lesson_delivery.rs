@@ -8,6 +8,7 @@ use crate::decision_labels::LabelSettings;
 use crate::lesson_cache::SessionAudience;
 use crate::lesson_cache::supply_hold::{self, AskedBy, LessonNews};
 use crate::lesson_delivery::audience;
+use crate::lesson_delivery::copied_history;
 use crate::lesson_delivery::holdings::{spawn_record_call, spawn_record_holdings};
 use crate::lesson_delivery::prompt_context::PromptContext;
 use crate::lesson_delivery::supply_tally::{Outcome, SupplyReason, spawn_record_supply};
@@ -75,12 +76,16 @@ pub async fn post_for_prompt(
         return Err(StatusCode::BAD_REQUEST);
     };
     let cwd = request.cwd.as_deref().unwrap_or(&request.project);
-    let (context, earlier, (primed, place), (), audience) = tokio::join!(
+    let lookup = delivers(&state)
+        .then(|| copied_history::look_up(&state, session))
+        .flatten();
+    let (context, earlier, (primed, place), (), audience, ()) = tokio::join!(
         PromptContext::load(state.persist(), session),
         earlier_turns(state.persist(), &state.embedding_service, session),
         crate::extract::signals::prime_request(&state, &request.session),
         refresh_current_context(&state, session),
         audience::of_session(state.persist(), &request.session, Some(cwd)),
+        copied_history::wait_for(lookup),
     );
     request.project_id = place.map(|place| place.project_id);
     supply_hold::asked(&request.session, AskedBy::ForPrompt, &request.prompt);
@@ -125,6 +130,14 @@ pub async fn post_for_prompt(
     }))
 }
 
+fn delivers(state: &AppState) -> bool {
+    let settings = state.in_force.settings();
+    let reminders = settings
+        .features
+        .get::<crate::features_settings::RemindersOverlay>();
+    state.in_force.toggles().mod_lesson_delivery && reminders.inject_lessons
+}
+
 async fn chosen(
     state: &AppState,
     request: &ForPromptRequest,
@@ -139,6 +152,8 @@ async fn chosen(
     let kept = above_floor(state, request, context, lessons.lessons).await;
     lessons.outcome.tally.jev_kept(asked, &kept);
     lessons.lessons = kept.rows;
+    let held = copied_history::leave_out_held(&request.session, &mut lessons.lessons);
+    lessons.outcome.tally.held_since(held);
     lessons
 }
 
@@ -235,7 +250,7 @@ fn lessons(
         .settings()
         .features
         .get::<crate::features_settings::RemindersOverlay>();
-    if !toggles.mod_lesson_delivery || !settings.inject_lessons {
+    if !delivers(state) {
         return Lessons {
             arm: "off",
             lessons: Vec::new(),
@@ -368,3 +383,7 @@ mod situation_tests;
 #[cfg(test)]
 #[path = "lesson_delivery_opening_tests.rs"]
 mod opening_tests;
+
+#[cfg(test)]
+#[path = "../lesson_delivery/copied_history_tests.rs"]
+mod copied_history_tests;

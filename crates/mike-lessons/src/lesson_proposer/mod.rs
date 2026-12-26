@@ -5,6 +5,7 @@ pub mod file_guidance;
 pub mod finish_checks;
 pub mod full_pass;
 pub mod guidance;
+mod heard;
 pub mod maintenance;
 pub mod placement;
 pub mod placement_pass;
@@ -27,10 +28,19 @@ pub mod skill_eval;
 pub mod skill_findings;
 pub mod topic_pick;
 pub mod topics;
+mod worker_lock;
 pub mod write;
 
 #[cfg(test)]
+pub mod decider_stub;
+#[cfg(test)]
 pub mod maintenance_tests;
+#[cfg(test)]
+mod no_answer_tests;
+#[cfg(test)]
+mod own_failure_tests;
+#[cfg(test)]
+mod people_tests;
 #[cfg(test)]
 mod tests;
 
@@ -162,6 +172,7 @@ pub struct ProposerReport {
     pub awaiting_embedding: u64,
     pub awaiting_project: u64,
     pub awaiting_repeat: u64,
+    pub awaiting_answer: u64,
     pub budget_exhausted: bool,
     pub promoted: u64,
     pub errors: u64,
@@ -178,6 +189,7 @@ impl ProposerReport {
             WriteOutcome::AwaitingEmbedding => self.awaiting_embedding += 1,
             WriteOutcome::SessionHasNoProject => self.awaiting_project += 1,
             WriteOutcome::AwaitingRepeat => self.awaiting_repeat += 1,
+            WriteOutcome::AwaitingAnswer => self.awaiting_answer += 1,
             WriteOutcome::Created { promoted, .. } => {
                 self.created += 1;
                 self.promoted += u64::from(promoted);
@@ -254,11 +266,10 @@ pub async fn run_tick(deps: &ProposerDeps<'_>) -> ProposerReport {
 
 async fn run_aggregate(deps: &ProposerDeps<'_>, test_candidates: bool) -> ProposerReport {
     let mut report = ProposerReport::default();
-    let _guard = match deps.persist.lessons().lock_lesson_proposer().await {
-        Ok(Some(guard)) => guard,
+    let lock = match worker_lock::take(deps.persist).await {
+        Ok(Some(lock)) => lock,
         Ok(None) => return report,
-        Err(error) => {
-            tracing::warn!(%error, "lesson_proposer: failed to lock worker");
+        Err(_) => {
             report.errors += 1;
             return report;
         }
@@ -270,6 +281,8 @@ async fn run_aggregate(deps: &ProposerDeps<'_>, test_candidates: bool) -> Propos
     examine_other_sources(deps, &mut report).await;
     run_maintenance(deps, &mut report).await;
     promote_waiting(deps, &mut report).await;
+    worker_lock::give_up(lock).await;
+    report.purpose = purpose::run_pass(deps).await;
     report
 }
 
@@ -277,7 +290,6 @@ async fn run_maintenance(deps: &ProposerDeps<'_>, report: &mut ProposerReport) {
     report.shape = shape_pass::run_pass(deps).await;
     report.placement = placement_pass::run_pass(deps).await;
     report.audience = audience_pass::run_pass(deps).await;
-    report.purpose = purpose::run_pass(deps).await;
 }
 
 async fn promote_waiting(deps: &ProposerDeps<'_>, report: &mut ProposerReport) {

@@ -31,6 +31,7 @@ const NO_RULE_FOR_LONG_TEXT: &str = "the model returned no rule for an over-leng
 #[derive(Debug, Default, Clone, PartialEq, Serialize)]
 pub struct ShapeReport {
     pub checked: u64,
+    pub unanswered: u64,
     pub flagged: u64,
     pub rewritten: u64,
     pub replacements: u64,
@@ -64,6 +65,7 @@ fn log_handover_failed(lesson_id: i64, error: &PersistError) {
 pub async fn run_pass(deps: &ProposerDeps<'_>) -> ShapeReport {
     let mut report = ShapeReport::default();
     scan(deps, &mut report).await;
+    keep_lessons_of_people(deps, &mut report).await;
     let work = claim(deps).await;
     if work.is_empty() {
         return report;
@@ -87,7 +89,7 @@ async fn claim(deps: &ProposerDeps<'_>) -> Vec<ShapeWork> {
         })
 }
 
-async fn unchecked(deps: &ProposerDeps<'_>) -> Vec<(i64, Assessment)> {
+async fn unchecked(deps: &ProposerDeps<'_>, report: &mut ShapeReport) -> Vec<(i64, Assessment)> {
     let rows = deps
         .persist
         .lessons()
@@ -109,11 +111,12 @@ async fn unchecked(deps: &ProposerDeps<'_>) -> Vec<(i64, Assessment)> {
         })
         .collect();
     super::shape_gate::clear_false_status(deps, &rows, &mut findings).await;
+    report.unanswered += (rows.len() - findings.len()) as u64;
     findings
 }
 
 async fn scan(deps: &ProposerDeps<'_>, report: &mut ShapeReport) {
-    let findings = unchecked(deps).await;
+    let findings = unchecked(deps, report).await;
     match deps
         .persist
         .lessons()
@@ -125,6 +128,18 @@ async fn scan(deps: &ProposerDeps<'_>, report: &mut ShapeReport) {
             report.flagged += findings.iter().filter(|(_, a)| !a.is_rule()).count() as u64;
         }
         Err(error) => log_persist_failed("record_shape_findings", &error),
+    }
+}
+
+async fn keep_lessons_of_people(deps: &ProposerDeps<'_>, report: &mut ShapeReport) {
+    match deps
+        .persist
+        .lessons()
+        .keep_status_worded_lessons_of_people()
+        .await
+    {
+        Ok(kept) => report.kept += kept,
+        Err(error) => log_persist_failed("keep_status_worded_lessons_of_people", &error),
     }
 }
 
@@ -202,10 +217,29 @@ async fn no_rule(
     work: &ShapeWork,
     reason: &str,
 ) {
-    if work.shape == STATUS_SHAPE {
+    if work.by_person {
+        keep_as_written(deps, report, work, NO_RULE_FOR_LONG_TEXT).await;
+    } else if work.shape == STATUS_SHAPE {
         retire(deps, report, work, reason).await;
     } else {
         fail(deps, report, work, NO_RULE_FOR_LONG_TEXT).await;
+    }
+}
+
+async fn keep_as_written(
+    deps: &ProposerDeps<'_>,
+    report: &mut ShapeReport,
+    work: &ShapeWork,
+    why: &str,
+) {
+    match deps
+        .persist
+        .lessons()
+        .keep_lesson_as_written(work.lesson_id, why)
+        .await
+    {
+        Ok(()) => report.kept += 1,
+        Err(error) => log_persist_failed("keep_lesson_as_written", &error),
     }
 }
 
@@ -360,6 +394,10 @@ async fn rewrite(
     reason: &str,
 ) {
     let (embedded, notes) = compared(deps, work, embed_rules(deps, work, rules).await).await;
+    if embedded.is_empty() && work.by_person {
+        keep_as_written(deps, report, work, &notes.join(" ")).await;
+        return;
+    }
     let rationale = if notes.is_empty() {
         reason.to_string()
     } else {

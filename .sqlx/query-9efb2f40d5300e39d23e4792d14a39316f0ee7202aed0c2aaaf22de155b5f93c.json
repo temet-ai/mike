@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE memory.dossier_entries d\n    SET status = CASE WHEN n.source_ref IS NULL THEN 'open' ELSE 'superseded' END,\n        closed_at = n.effective_at,\n        close_recorded_at = CASE WHEN n.source_ref IS NULL THEN NULL ELSE now() END,\n        closed_by = n.source_ref\n   FROM (\n        SELECT DISTINCT ON (d.id) d.id, n.effective_at, n.source_ref\n          FROM memory.dossier_entries d\n          LEFT JOIN memory.dossier_entries n\n            ON n.session_id = d.session_id\n           AND n.kind = 'directive'\n           AND n.status <> 'withdrawn'\n           AND n.data->>'class' = d.data->>'class'\n           AND n.data->>'polarity' <> d.data->>'polarity'\n           AND n.effective_at > d.effective_at\n         WHERE d.kind = 'directive'\n           AND d.status IN ('open', 'superseded')\n           AND d.session_id = ANY($1)\n         ORDER BY d.id, n.effective_at, n.id\n   ) n\n  WHERE d.id = n.id\n    AND d.status IN ('open', 'superseded')\n    AND d.closed_by IS DISTINCT FROM n.source_ref\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9efb2f40d5300e39d23e4792d14a39316f0ee7202aed0c2aaaf22de155b5f93c"
+}

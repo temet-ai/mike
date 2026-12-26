@@ -14,6 +14,7 @@ pub mod read;
 pub mod retrospective;
 pub mod run_record;
 pub mod scope;
+pub mod seat_commands;
 pub mod seat_prompts;
 pub mod seats;
 pub mod session_lookup;
@@ -37,6 +38,7 @@ pub use run_record::{
     RunMeasures, RunPatterns, SeatMeasure, TimingMeasure, TokenMeasure,
 };
 pub use scope::FleetScope;
+pub use seat_commands::{LastStep, SeatCommand};
 pub use tree::{BackgroundEnd, ChangedPathRow, NewTreeChange, TreeChangeRow, TreeResultRow};
 pub use tripwires::ClosedMailAttempt;
 pub use types::{FleetHeaderRow, FleetNoteRow, FleetRow, FleetSeatRow, NewFleet};

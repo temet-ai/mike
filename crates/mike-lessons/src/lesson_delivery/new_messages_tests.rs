@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use super::new_messages;
+use super::{earlier_messages, new_messages};
 use crate::lesson_delivery::origin::{TETHER_LESSON_PREFIX, tether_line_ids};
 
 fn line(lesson: i64) -> Value {
@@ -39,4 +39,20 @@ fn new_messages_of_a_continued_thread_are_all_of_them() {
 fn new_messages_of_a_body_that_does_not_read_are_the_body() {
     let broken = format!("{{\"messages\": \"{TETHER_LESSON_PREFIX}");
     assert_eq!(&*new_messages(broken.as_bytes()), broken.as_bytes());
+}
+
+#[test]
+fn earlier_messages_are_those_before_the_last_answer() {
+    let answer = json!({"role": "assistant", "content": "done"});
+    let earlier = |body: Value| {
+        earlier_messages(body.to_string().as_bytes()).map(|body| tether_line_ids(&body))
+    };
+    let whole = json!({"messages": [line(1), answer, line(2), answer, line(3)]});
+    assert_eq!(earlier(whole), Some(vec![1, 2]));
+    assert_eq!(earlier(json!({"messages": [line(1), line(2)]})), None);
+    let continued = json!({
+        "thread": {"type": "continue", "previous_message_id": "msg_1"},
+        "messages": [line(1), answer, line(2)]
+    });
+    assert_eq!(earlier(continued), None);
 }

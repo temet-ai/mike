@@ -64,6 +64,17 @@ fn mail<'a>(fx: &DecisionsFixture, from: Option<Uuid>, body: &'a str) -> Mail<'a
     }
 }
 
+async fn hold_with(
+    persist: &PersistHandle,
+    decisions: Option<&FleetDecisions>,
+    mail: &Mail<'_>,
+) -> bool {
+    match hold_candidate_with(persist, decisions, mail).await {
+        Some(candidate) => candidate.decide(persist, mail).await,
+        None => false,
+    }
+}
+
 async fn queue(fx: &DecisionsFixture, from: Uuid, held: bool) -> anyhow::Result<Uuid> {
     let to = fx.handle.launch().resolve_session_core(fx.worker).await?;
     let from_id = fx.handle.launch().resolve_session_core(from).await?;

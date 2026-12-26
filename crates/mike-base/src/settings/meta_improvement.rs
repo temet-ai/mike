@@ -80,10 +80,9 @@ pub fn entries() -> Vec<SettingMeta> {
             applies: SettingApplies::NextCycle,
             default: serde_json::Value::Number(serde_json::Number::from(500u64)),
             label: "Longest lesson kept as written",
-            description: "A lesson longer than this many characters, or one that opens with a \
-                status word or names a session uuid or commit sha as its subject, is accepted \
-                but held at the raw stage and not injected until the proposer rewrites it as \
-                one durable rule. The same limit applies to the rewrites.",
+            description: "A lesson longer than this many characters is accepted but held at the \
+                raw stage and not injected until the proposer rewrites it as one durable rule. \
+                The same limit applies to the rewrites.",
             min_i64: Some(100),
             max_i64: Some(5000),
             min_f64: None,

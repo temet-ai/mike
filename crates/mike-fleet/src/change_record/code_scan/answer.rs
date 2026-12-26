@@ -10,6 +10,7 @@ use crate::store::persistence::fleet_repo::FleetPersist as _;
 
 pub const KEEPS_PER_RULE: i64 = 3;
 pub const REFUSALS: i32 = 2;
+pub const UNANSWERED: &str = "unanswered";
 const REASON_MIN: usize = 15;
 
 const GONE: &str = "No open finding of yours has this number. It may be fixed already.";
@@ -18,6 +19,8 @@ const TO_OPERATOR_KEEPS: &str = "This session has kept findings of this rule thr
 const TO_OPERATOR_REFUSED: &str = "Two answers were refused, so this one is with the operator. The finding stays open; fix it if you can.";
 const TO_OPERATOR_UNJUDGED: &str =
     "The reason could not be judged now, so it is with the operator. The finding stays open.";
+const ASK_AGAIN: &str = "mike could not judge the reason now, so nothing is stored and the finding stays open. Give the same answer again in about ten minutes.";
+const NO_VERDICT: &str = "mike's judge gave no usable answer to this reason, so it does not count. Put it in other words and answer again; after two such answers the finding goes to the operator.";
 const ACCEPTED: &str = "Accepted and closed.";
 const NOT_MINE: &str = "Recorded as not yours and closed. Leave the file alone.";
 const TOO_SHORT: &str = "Give the reason: what about this code makes the rule wrong here.";
@@ -98,7 +101,9 @@ pub fn from_judge(judged: &Judged, findings: usize) -> Ruling {
     match judged {
         Judged::Accepted => Ruling::new("kept", ACCEPTED, findings),
         Judged::Refused(why) => Ruling::new("refused", &format!("Refused. {why}"), findings),
-        Judged::Unanswered => Ruling::new("waiting", TO_OPERATOR_UNJUDGED, findings),
+        Judged::Unanswered => Ruling::new(UNANSWERED, ASK_AGAIN, findings),
+        Judged::Unusable => Ruling::new("refused", NO_VERDICT, findings),
+        Judged::NotAsked => Ruling::new("waiting", TO_OPERATOR_UNJUDGED, findings),
     }
 }
 
@@ -130,10 +135,13 @@ pub async fn answer(
                 (None, Some(decider)) => {
                     from_judge(&judge::judge(decider, &group, reason).await, group.len())
                 }
-                (None, None) => from_judge(&Judged::Unanswered, group.len()),
+                (None, None) => from_judge(&Judged::NotAsked, group.len()),
             }
         }
     };
+    if ruling.answer == UNANSWERED {
+        return Ok(ruling);
+    }
     let ids: Vec<i64> = group.iter().map(|f| f.id).collect();
     persist
         .fleet()
@@ -196,6 +204,9 @@ mod tests {
 
     #[test]
     fn no_judge_never_means_accepted() {
-        assert_eq!(from_judge(&Judged::Unanswered, 1).answer, "waiting");
+        assert_eq!(from_judge(&Judged::NotAsked, 1).answer, "waiting");
+        let unanswered = from_judge(&Judged::Unanswered, 1);
+        assert_eq!(unanswered.answer, UNANSWERED);
+        assert!(unanswered.message.contains("again"));
     }
 }

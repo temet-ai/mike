@@ -168,9 +168,9 @@ fn record_lesson_tool() -> Tool {
                                     status word such as \"Satisfied\" or \"Left unmet\", naming a \
                                     session uuid or commit sha as its subject, or carrying a \
                                     calendar date is accepted and reported \
-                                    in the result's `shape` field. While the lesson proposer is on it \
-                                    is also held at the raw stage and not injected until it is \
-                                    rewritten as a rule."
+                                    in the result's `shape` field. While the lesson proposer is on, a text \
+                                    over the limit is also held at the raw stage and not injected until \
+                                    it is rewritten as a rule."
                 }),
             ),
             (

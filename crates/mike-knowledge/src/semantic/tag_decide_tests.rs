@@ -74,6 +74,42 @@ fn compose_known_pattern_is_tagged_and_none_or_unknown_is_not() {
 }
 
 #[test]
+fn compose_one_refused_question_keeps_the_answers_of_the_others() {
+    let corrections = [correction(1), correction(2)];
+    let units: Vec<Unit<'_>> = corrections
+        .iter()
+        .map(|c| Unit {
+            correction: c,
+            text: String::new(),
+            anchors: vec![(anchor(10, "wrong-file"), String::new())],
+        })
+        .collect();
+    let asked = Asked::answered(BTreeMap::from([
+        (question_key(1), Answer::Refusal),
+        (question_key(2), pick("wrong-file", 0.9)),
+    ]));
+    let decided = compose(&asked, &units);
+    assert_eq!(decided, vec![(2, Some("wrong-file".to_owned()), 0.9)]);
+    assert_eq!(unanswered_in(&units, &decided), vec![1]);
+}
+
+#[test]
+fn calls_ask_a_correction_alone_after_three_calls_without_an_answer() {
+    let corrections: Vec<CorrectionForTagging> = (1..=9).map(correction).collect();
+    let tops = vec![vec![anchor(10, "wrong-file")]; 9];
+    let earlier = Unanswered::after(&[(7, 2), (8, 3), (9, 5)]);
+    let candidates = candidates(&corrections, &tops, &earlier);
+    let asked: Vec<Vec<i64>> = calls(&candidates)
+        .iter()
+        .map(|call| call.iter().map(|c| c.correction.item_id).collect())
+        .collect();
+    assert_eq!(
+        asked,
+        vec![vec![1, 2, 3, 4, 5, 6], vec![7], vec![8], vec![9]]
+    );
+}
+
+#[test]
 fn compose_failed_answer_leaves_the_anchor_rows_alone() {
     let c = correction(1);
     let units = vec![Unit {

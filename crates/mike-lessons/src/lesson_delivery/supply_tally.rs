@@ -92,6 +92,11 @@ impl SupplyTally {
         self.supplied = count(kept.rows.len());
     }
 
+    pub fn held_since(&mut self, lessons: usize) {
+        self.held = self.held.saturating_add(count(lessons));
+        self.supplied = self.supplied.saturating_sub(count(lessons));
+    }
+
     pub fn reason(&self) -> SupplyReason {
         if self.supplied > 0 {
             return SupplyReason::Supplied;

@@ -34,6 +34,7 @@ pub struct SupplyCapture<'a> {
     pub proxy_topics: &'a [String],
     pub proxy_cards: &'a [String],
     pub project_id: Option<i64>,
+    pub own_lane: bool,
     pub starts_context: bool,
     pub continues: bool,
 }

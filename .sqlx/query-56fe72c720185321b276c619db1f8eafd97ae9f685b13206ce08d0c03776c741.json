@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE memory.lesson_shape_findings\n                    SET resolution = 'kept', resolved_at = now(), last_error = $2\n                  WHERE lesson_id = $1 AND resolution IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "56fe72c720185321b276c619db1f8eafd97ae9f685b13206ce08d0c03776c741"
+}

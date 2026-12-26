@@ -1,10 +1,11 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde_json::{Value, json};
 
 use super::tagger::AnchorHit;
-use crate::llm::decisions::env::{DecisionEnv, Pace, head_chars, tail_chars};
-use crate::llm::decisions::point::{Asked, choice};
+use super::unanswered::Unanswered;
+use crate::llm::decisions::env::{head_chars, tail_chars};
+use crate::llm::decisions::point::{Asked, Decider, choice};
 use crate::llm::decisions::{Question, record::DecisionSubject};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
@@ -16,9 +17,12 @@ pub const NONE_KEY: &str = "none";
 pub const MIN_PATTERN: f64 = 0.5;
 const GROUP: usize = 6;
 const MAX_CALLS: usize = 8;
+const ALONE_AFTER: i64 = 3;
 const TEXT_CHARS: usize = 500;
 const DEFINITION_EXAMPLES: usize = 2;
 const DEFINITION_CHARS: usize = 200;
+
+type Decided = (i64, Option<String>, f64);
 
 pub struct Unit<'a> {
     pub correction: &'a CorrectionForTagging,
@@ -107,10 +111,7 @@ pub fn state(group: &[Unit<'_>]) -> Value {
     })
 }
 
-pub fn compose(asked: &Asked, group: &[Unit<'_>]) -> Vec<(i64, Option<String>, f64)> {
-    if asked.failed() {
-        return Vec::new();
-    }
+pub fn compose(asked: &Asked, group: &[Unit<'_>]) -> Vec<Decided> {
     group
         .iter()
         .filter_map(|unit| {
@@ -127,7 +128,7 @@ pub fn compose(asked: &Asked, group: &[Unit<'_>]) -> Vec<(i64, Option<String>, f
         .collect()
 }
 
-fn apply(rows: &mut [NewAssignment], group: &[Unit<'_>], decided: &[(i64, Option<String>, f64)]) {
+fn apply(rows: &mut [NewAssignment], group: &[Unit<'_>], decided: &[Decided]) {
     for (id, pattern, _) in decided {
         let Some(row) = rows.iter_mut().find(|r| r.correction_item_id == *id) else {
             continue;
@@ -148,99 +149,149 @@ fn apply(rows: &mut [NewAssignment], group: &[Unit<'_>], decided: &[(i64, Option
     }
 }
 
-fn mean(decided: &[(i64, Option<String>, f64)]) -> f64 {
+fn mean(decided: &[Decided]) -> f64 {
     if decided.is_empty() {
         return 0.0;
     }
     decided.iter().map(|(_, _, p)| p).sum::<f64>() / decided.len() as f64
 }
 
-async fn texts(
-    persist: &PersistHandle,
-    corrections: &[&CorrectionForTagging],
-    tops: &[&Vec<AnchorHit>],
-) -> HashMap<i64, String> {
-    let mut ids: Vec<i64> = corrections.iter().map(|c| c.item_id).collect();
-    ids.extend(tops.iter().flat_map(|t| t.iter().map(|a| a.item_id)));
+async fn texts(persist: &PersistHandle, asked: &[&Candidate<'_>]) -> Option<HashMap<i64, String>> {
+    let mut ids: Vec<i64> = asked
+        .iter()
+        .flat_map(|c| {
+            std::iter::once(c.correction.item_id).chain(c.anchors.iter().map(|a| a.item_id))
+        })
+        .collect();
     ids.sort_unstable();
     ids.dedup();
-    persist
-        .knowledge()
-        .semantic_item_texts(&ids)
-        .await
-        .map(|rows| rows.into_iter().collect())
-        .unwrap_or_default()
+    match persist.knowledge().semantic_item_texts(&ids).await {
+        Ok(rows) => Some(rows.into_iter().collect()),
+        Err(error) => {
+            tracing::warn!(%error, "semantic: the texts of the corrections were not read");
+            None
+        }
+    }
+}
+
+struct Candidate<'a> {
+    correction: &'a CorrectionForTagging,
+    anchors: &'a [AnchorHit],
+    tries: i64,
+}
+
+fn candidates<'a>(
+    corrections: &'a [CorrectionForTagging],
+    tops: &'a [Vec<AnchorHit>],
+    earlier: &Unanswered,
+) -> Vec<Candidate<'a>> {
+    corrections
+        .iter()
+        .zip(tops)
+        .filter(|(_, anchors)| anchors.iter().any(|a| !a.pattern.is_empty()))
+        .map(|(correction, anchors)| Candidate {
+            correction,
+            anchors,
+            tries: earlier.tries(correction.item_id),
+        })
+        .collect()
+}
+
+fn calls<'a, 'c>(candidates: &'a [Candidate<'c>]) -> Vec<Vec<&'a Candidate<'c>>> {
+    let (alone, together): (Vec<_>, Vec<_>) =
+        candidates.iter().partition(|c| c.tries >= ALONE_AFTER);
+    together
+        .chunks(GROUP)
+        .map(<[_]>::to_vec)
+        .chain(alone.into_iter().map(|c| vec![c]))
+        .collect()
+}
+
+fn units<'a>(call: &[&Candidate<'a>], texts: &HashMap<i64, String>) -> Vec<Unit<'a>> {
+    let text = |id: i64| texts.get(&id).cloned().unwrap_or_default();
+    call.iter()
+        .map(|c| Unit {
+            correction: c.correction,
+            text: text(c.correction.item_id),
+            anchors: c
+                .anchors
+                .iter()
+                .map(|a| (a.clone(), text(a.item_id)))
+                .collect(),
+        })
+        .collect()
+}
+
+fn unanswered_in(group: &[Unit<'_>], decided: &[Decided]) -> Vec<i64> {
+    group
+        .iter()
+        .map(|unit| unit.correction.item_id)
+        .filter(|id| !decided.iter().any(|(settled, _, _)| settled == id))
+        .collect()
+}
+
+async fn ask(decider: &Decider, group: &[Unit<'_>]) -> (Asked, Vec<Decided>) {
+    let asked = decider
+        .ask(
+            QUESTION_SET,
+            state(group),
+            questions(group),
+            DecisionSubject::default(),
+            json!({ "min_pattern": MIN_PATTERN }),
+        )
+        .await;
+    let decided = compose(&asked, group);
+    let applied = if decided.iter().any(|(_, p, _)| p.is_some()) {
+        "chosen"
+    } else {
+        "none"
+    };
+    let verdict = json!({
+        "score": mean(&decided),
+        "unanswered": unanswered_in(group, &decided),
+    });
+    decider.mark(&asked, asked.composed(verdict), applied).await;
+    (asked, decided)
 }
 
 pub async fn refine(
-    env: Option<&DecisionEnv>,
-    persist: &PersistHandle,
+    decider: &Decider,
+    earlier: &Unanswered,
     corrections: &[CorrectionForTagging],
     rows: &mut [NewAssignment],
     tops: &[Vec<AnchorHit>],
-) {
-    let Some(decider) = env.and_then(|e| e.decider(POINT)) else {
-        return;
-    };
-    let wanted: Vec<usize> = (0..corrections.len())
-        .filter(|&i| {
-            tops.get(i)
-                .is_some_and(|t| t.iter().any(|a| !a.pattern.is_empty()))
-        })
-        .take(GROUP * MAX_CALLS)
-        .collect();
-    let picked_c: Vec<&CorrectionForTagging> = wanted.iter().map(|&i| &corrections[i]).collect();
-    let picked_t: Vec<&Vec<AnchorHit>> = wanted.iter().map(|&i| &tops[i]).collect();
-    let by_id = texts(persist, &picked_c, &picked_t).await;
-    let units: Vec<Unit<'_>> = picked_c
-        .iter()
-        .zip(&picked_t)
-        .map(|(c, t)| Unit {
-            correction: c,
-            text: by_id.get(&c.item_id).cloned().unwrap_or_default(),
-            anchors: t
-                .iter()
-                .map(|a| {
-                    (
-                        a.clone(),
-                        by_id.get(&a.item_id).cloned().unwrap_or_default(),
-                    )
-                })
-                .collect(),
-        })
-        .collect();
-    let mut pace = Pace::new(MAX_CALLS);
-    for group in units.chunks(GROUP) {
-        if !pace.may_ask() {
-            break;
-        }
-        let asked = decider
-            .ask(
-                QUESTION_SET,
-                state(group),
-                questions(group),
-                DecisionSubject::default(),
-                json!({ "min_pattern": MIN_PATTERN }),
-            )
-            .await;
-        pace.spent(&asked);
-        let decided = compose(&asked, group);
-        let applied = if decided.iter().any(|(_, p, _)| p.is_some()) {
-            "chosen"
-        } else {
-            "none"
-        };
-        decider
-            .mark(
-                &asked,
-                asked.composed(json!({ "score": mean(&decided) })),
-                applied,
-            )
-            .await;
-        if decider.applies() {
-            apply(rows, group, &decided);
+) -> HashSet<i64> {
+    let candidates = candidates(corrections, tops, earlier);
+    let calls = calls(&candidates);
+    let (within, past_budget) = calls.split_at(calls.len().min(MAX_CALLS));
+    let mut open: HashSet<i64> = candidates.iter().map(|c| c.correction.item_id).collect();
+    let mut cut_short = true;
+    if let Some(texts) = texts(decider.persist(), &within.concat()).await {
+        cut_short = false;
+        for call in within {
+            let group = units(call, &texts);
+            let (asked, decided) = ask(decider, &group).await;
+            if decider.applies() {
+                apply(rows, &group, &decided);
+            }
+            for (id, _, _) in &decided {
+                open.remove(id);
+            }
+            if asked.next_would_fail() {
+                cut_short = true;
+                break;
+            }
         }
     }
+    if !decider.applies() {
+        return HashSet::new();
+    }
+    if !cut_short {
+        for never_asked in past_budget.iter().flatten().filter(|c| c.tries == 0) {
+            open.remove(&never_asked.correction.item_id);
+        }
+    }
+    open
 }
 
 #[cfg(test)]

@@ -39,14 +39,12 @@ async fn launch(
     Ok(handle.launch().insert_launch(&new).await?)
 }
 
-fn definition(extra: &Value, (coordinator, worker, peer): (Uuid, Uuid, Uuid)) -> Value {
+fn definition(extra: &Value, coordinator: Uuid) -> Value {
     let mut base = json!({
         "coordinator": {"session": coordinator.to_string()},
         "tasks": {
-            "T1": {"name": "Parser", "discipline": "backend", "files": ["src/parser/"],
-                   "seat": "worker-T1", "session": worker.to_string()},
-            "T2": {"name": "Docs", "discipline": "docs", "files": ["docs/"],
-                   "seat": "worker-T2", "session": peer.to_string()}
+            "T1": {"name": "Parser", "discipline": "backend", "files": ["src/parser/"]},
+            "T2": {"name": "Docs", "discipline": "docs", "files": ["docs/"]}
         }
     });
     merge(&mut base, extra);
@@ -89,7 +87,7 @@ impl DecisionsFixture {
             .insert_fleet(&NewFleet {
                 slug: run.clone(),
                 project_path: "/tmp/decisions-test".into(),
-                definition: definition(&extra, (coordinator, worker, peer)),
+                definition: definition(&extra, coordinator),
                 missing: json!([]),
                 created_by: None,
             })

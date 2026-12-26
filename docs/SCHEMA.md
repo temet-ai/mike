@@ -806,7 +806,7 @@ sessions and rows expired more than an hour ago).
 | Column | Type | Purpose |
 |---|---|---|
 | `session_uuid` | `UUID NOT NULL` | |
-| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's), `lesson_decided`, `side_call_backoff` (#634, `20261216063404`), `lesson_choice` (#705, `20261231212403`: the rule that chose a lesson and its situation score, and since #736 its probability of use, fan and calibration), `supply_hold` (#737, `20261231227000`: the session's prompt count, and the prompt at which each lesson and thread card was last supplied) |
+| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's), `lesson_decided`, `side_call_backoff` (#634, `20261216063404`), `lesson_choice` (#705, `20261231212403`: the rule that chose a lesson and its situation score, and since #736 its probability of use, fan and calibration), `supply_hold` (#737, `20261231227000`: the session's prompt count, the prompt at which each lesson and thread card was last supplied, and since #1053 whether a lesson's line was copied from the session this one was forked from or added by the proxy, and whether that history was read) |
 | `subkey` | `TEXT NOT NULL` | Per kind: lesson id, `<steerer_id>:<topic>`, item id, agent type, source kind, take id, `<context_id>:<lesson_id>` (`lesson_decided`), `roster` (`side_call_backoff`), `last_asked` (`notices_seen`: what had been seen before the last continuation that held a notice), or `''` (`supply_hold` among others) |
 | `value` | `JSONB NOT NULL` | |
 | `expires_at` | `TIMESTAMPTZ` | `wake` 5 min after the wake, `filter_replay` 1 h after last use, `verdict_deferred` the live item's lookback end (historical progress has no timer expiry) |
@@ -2945,7 +2945,8 @@ Migration `20260925000300_turn_outcome_projection.sql` adds the projection colum
 
 Added in `20261231212500_interjections.sql` (#697). One row per prompt a person typed into a session a program
 started, other than the session's first; the rule is `session_state::interjection` in `mike-base`. Written by
-the steering intake step and by `mike interjections-backfill`, read by `/api/interjections`,
+the steering intake step and by `mike interjections-backfill`; the dossier builder's worker fills a missing kind
+once an hour for the last three days (#1050). The rows are read by `/api/interjections`,
 `/api/interjections/weekly` and the lesson proposer. The launcher and what the session was for are read from
 `sessions.sessions`, and the turn from `memory.operator_turns.start_request_id`.
 
@@ -4296,7 +4297,9 @@ Added in `20261109190001_lesson_pair_candidates.sql`. A queue of lesson pairs th
 near-duplicates, written by the `rerank_nightly` worker (`rerank_nightly/lesson_pairs.rs`,
 `store/persistence/lesson_pair_candidates.rs`) among pairs within the relation detector's distance threshold
 plus 0.10 (at most 0.6), 300 per project. `mike detect-lesson-relations` judges the unjudged pairs first
-(`lesson_relations/reranked.rs`, highest score first, at most 100) and sets `judged_at`. Nothing in this
+(`lesson_relations/reranked.rs`, highest score first, until 100 are answered or 100 are not) and sets
+`judged_at` on the pairs a model answered about; the others are read again by the next run. Its distance pass
+adds a pair a model found unrelated with `score` 0 and `judged_at` set, and leaves judged pairs out. Nothing in this
 table is a relation, and the worker never writes `memory.lesson_relations`.
 
 | Column | Type | Purpose |
@@ -4757,6 +4760,15 @@ and promises (`kind = 'promise'`: `data.span`, `data.backing`, `data.registry_co
 `data.session_class`) opened for turns whose `turn_facts.ended_on = 'promise_or_wait'`. Promises are
 phrase-selected and are not a complete record of waits.
 
+`data.decided_by` on a directive says who settled it: `jev` (the decision model) or `word_rule` (the model
+answered under its threshold, so the word rule stands). A directive without it was written by the word rule
+and no answer has come yet; the dossier builder asks again. An answer that contradicts such a row gives it
+status `withdrawn`, with `closed_at` at its own `effective_at` and `closed_by` at its own `source_ref`, so it
+was never in force, and moves its `polarity` to `read_as`. A reading the model rejects before any row exists is
+stored the same way. A directive that a withdrawn row had superseded becomes `open` again, and so does a
+withdrawn prohibition when a later answer says the operator forbids it. `data.span` moves to the sentence that
+gave the directive when its prompt is settled (#1050).
+
 `trg_dossier_directives_row_changed` (`20261120167200_dossier_directives_row_changed.sql`) publishes `{table: "dossier_directives", id, session_id, op}` on `proxy.row_changed` for each inserted row with `kind = 'directive'`. The semantic worker waits for it before it asks again for directives without a semantic item; directives are written a few times a day, so the commit-time NOTIFY lock is negligible.
 
 | Column | Type | Purpose |
@@ -4766,7 +4778,7 @@ phrase-selected and are not a complete record of waits.
 | `operator_turn_id` | `BIGINT NULL` | FK → `memory.operator_turns(id)` ON DELETE SET NULL |
 | `kind` | `TEXT NOT NULL` | `directive` or `promise` |
 | `data` | `JSONB NOT NULL` | per kind, above |
-| `status` | `TEXT NOT NULL DEFAULT 'open'` | `open`, `kept`, `broken`, `withdrawn`, `superseded`; changes at most once |
+| `status` | `TEXT NOT NULL DEFAULT 'open'` | `open`, `kept`, `broken`, `withdrawn`, `superseded`. A promise changes at most once; a directive moves between `open`, `superseded` and `withdrawn`, as above |
 | `source` | `TEXT NOT NULL` | `capture`, `judge` or `operator` |
 | `source_ref` | `TEXT NOT NULL` | provenance as `<schema.table>:<id>` |
 | `dedup_key` | `TEXT NOT NULL` | `request:<id>:<class>:<polarity>` or `turn:<id>`; unique with `kind` |
@@ -5143,7 +5155,9 @@ Added in `20261005000000_learning_proposal_queue.sql`. One durable replay job pe
 `store/persistence/lessons/proposals/queue.rs`): when a proposal has been produced but cannot be written
 because embedding is unavailable, the immutable proposer inputs and the wire response are saved here as
 `awaiting_embedding` and replayed once `next_attempt_at` is due (back-off `15 * 2^n` s capped at 1 h,
-`retry_count` capped at 16), ending `applied`; a job whose verdict is no longer in
+`retry_count` capped at 16), ending `applied`; a job whose nudge question (`prod_detect`) got no answer keeps
+that status without a back-off and only moves behind the others through `updated_at` (#1050), also while
+the question waits after a refused or unreadable answer; three days of those end the asking; a job whose verdict is no longer in
 `memory.lesson_eligible_corrections_v` becomes `rejected`; a job from an interjection or a find has no such check. A find that is not
 about the same kind of step as a lesson or another session's find waits as `awaiting_repeat` with its rule's
 embedding, and becomes `applied` when a later find of another session, in any project, makes a lesson of both.
@@ -5316,7 +5330,8 @@ proposal into a rule or agent file; the page shows the file and the text to add.
 `maintenance_consumed BIGINT NOT NULL DEFAULT 0` was added in migration
 `20261014230000_lesson_maintenance_budget.sql`. It counts the model calls the shape rewrite pass and
 the placement pass reserved on the UTC day in `day`, apart from `consumed`, which counts the
-correction proposer's calls. The ceiling for `maintenance_consumed` is the setting
+correction proposer's calls. The audience pass reserves one per call too, and takes it off the count again when the
+call got no answer at all (#1050). The ceiling for `maintenance_consumed` is the setting
 `judge_lessons.maintenance_max_per_day`.
 
 `finds_consumed BIGINT NOT NULL DEFAULT 0` was added in `20261231213008_lesson_proposer_finds_consumed.sql`.
@@ -6984,7 +6999,7 @@ unaffected. `kind` has a CHECK on the ten values below.
 | `task` | `TEXT NULL` | The fleet task, for a seat of a fleet |
 | `paths` | `TEXT[] NOT NULL` | The files the event concerns, relative to the checkout |
 | `subject` | `TEXT NOT NULL` | One line: a commit subject, a note title, the first line of a mail |
-| `detail` | `JSONB NOT NULL` | Per-kind payload: the tool_use id of an edit, the candidates when no author could be named, a note's or message's id |
+| `detail` | `JSONB NOT NULL` | Per-kind payload: the tool_use id of an edit, the candidates when no author could be named, a note's or message's id. `author` is `pending` until the first look, and `unanswered` while a row of `change_author_questions` is open. `naming` is there until the looks by code are done, with how far back they look |
 | `before_sha` / `after_sha` | `TEXT NULL` | Git blob ids of a file's content before and after a change; the content itself is in the repository's object store |
 
 **Indexes:**
@@ -6994,6 +7009,28 @@ unaffected. `kind` has a CHECK on the ten values below.
 - `idx_change_events_commit_session_at` `(session_id, at)` where `kind = 'commit'`: a session's commits, for the change_author outcome labeller
 
 There is deliberately no index on a sha column.
+
+### `workspace.change_author_questions`
+
+One row per change event whose author code could not prove and the `change_author` decision point is
+asked about. The row is written in the statement that sets the event's `detail.author` to `unanswered`,
+so the question outlives an outage of the model and a restart of mike. Added in migration
+`20261231230800_change_author_unanswered.sql`. The machine that recorded the change asks, because it has the
+checkout, and deletes its rows three days after the change (`change_record/watch/asker.rs`).
+
+| Column | Type | Purpose |
+|---|---|---|
+| `change_event_id` | `BIGINT PRIMARY KEY` | FK → `workspace.change_events(id)` ON DELETE CASCADE |
+| `machine_uuid` | `UUID NOT NULL` | FK → `projects.machines(machine_uuid)` ON DELETE CASCADE; the machine that asks |
+| `edits_from` / `shells_from` | `TIMESTAMPTZ NOT NULL` | Where the windows for edit calls and for shell commands start |
+| `changed_at` | `TIMESTAMPTZ NOT NULL` | When the change was seen; both windows end here |
+| `ref_home` | `TEXT NULL` | For a commit or push, the worktree that held the ref when the change was marked; its shell commands count too |
+| `tries` | `INTEGER NOT NULL` | How often the model gave this change no usable answer or was too slow; a model that cannot be reached does not count |
+| `ask_after` | `TIMESTAMPTZ NOT NULL` | Not asked about before this time |
+| `settled_at` | `TIMESTAMPTZ NULL` | When the author was stored, a session or nobody; NULL while the question is open |
+
+**Indexes:** `idx_change_author_questions_machine_ask_after` `(machine_uuid, ask_after)`: the machine's due
+questions, and the foreign key's own lookups.
 
 ### `workspace.change_places`
 

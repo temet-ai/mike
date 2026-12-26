@@ -14,8 +14,11 @@ use super::SemanticError;
 use super::cluster::{CLUSTER_VERSION, GroupRules, Member, mutual_groups};
 use super::config::SemanticConfig;
 use super::floors_job::floor_set;
+use super::tag_decide;
 use super::tagger::{AnchorHit, CorrectionRef, TAGGER_VERSION, assign};
+use super::unanswered::Unanswered;
 use crate::llm::decisions::env::DecisionEnv;
+use crate::llm::decisions::point::Decider;
 
 const BATCH: i64 = 64;
 
@@ -24,6 +27,7 @@ pub struct TagReport {
     pub corrections: usize,
     pub assigned: usize,
     pub written: u64,
+    pub unanswered: usize,
     pub no_floor: bool,
 }
 
@@ -100,6 +104,24 @@ fn row_from(
     }
 }
 
+async fn settle(
+    decider: &Decider,
+    earlier: &Unanswered,
+    corrections: &[CorrectionForTagging],
+    rows: &mut Vec<NewAssignment>,
+    tops: &[Vec<AnchorHit>],
+) -> usize {
+    let open = tag_decide::refine(decider, earlier, corrections, rows, tops).await;
+    rows.retain(|row| !open.contains(&row.correction_item_id));
+    if !open.is_empty() {
+        tracing::info!(
+            unanswered = open.len(),
+            "semantic: corrections stay untagged until the decider answers"
+        );
+    }
+    open.len()
+}
+
 pub async fn tag_tick(
     persist: &PersistHandle,
     config: &SemanticConfig,
@@ -113,10 +135,17 @@ pub async fn tag_tick(
             ..TagReport::default()
         });
     };
-    let corrections = persist
+    let decider = decisions.and_then(|env| env.decider(tag_decide::POINT));
+    let earlier = Unanswered::read(decider.as_ref()).await;
+    let waiting = persist
         .knowledge()
-        .corrections_needing_tagging(&embedder.embedder_key, TAGGER_VERSION, BATCH)
+        .corrections_needing_tagging(
+            &embedder.embedder_key,
+            TAGGER_VERSION,
+            earlier.room_for(BATCH),
+        )
         .await?;
+    let corrections = earlier.asked_last(waiting, |c| c.item_id, BATCH);
     let anchors = persist
         .knowledge()
         .nearest_anchors(&corrections, &embedder.embedder_key)
@@ -135,7 +164,10 @@ pub async fn tag_tick(
             )
         })
         .unzip();
-    super::tag_decide::refine(decisions, persist, &corrections, &mut rows, &tops).await;
+    let unanswered = match &decider {
+        Some(decider) => settle(decider, &earlier, &corrections, &mut rows, &tops).await,
+        None => 0,
+    };
     let assigned = rows.iter().filter(|r| r.pattern.is_some()).count();
     let written = persist
         .knowledge()
@@ -145,6 +177,7 @@ pub async fn tag_tick(
         corrections: corrections.len(),
         assigned,
         written,
+        unanswered,
         no_floor: false,
     })
 }

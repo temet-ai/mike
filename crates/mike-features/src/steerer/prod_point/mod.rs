@@ -1,5 +1,6 @@
 pub mod cache;
 pub mod compose;
+mod own_failure;
 pub mod questions;
 
 #[cfg(test)]
@@ -12,6 +13,7 @@ use regex::Regex;
 use serde_json::{Value, json};
 
 pub use compose::{PROD_AT, Verdict, compose};
+pub use own_failure::about_this_call_only;
 pub use questions::{POINT, QUESTION_SET};
 
 use crate::llm::decisions::point::Decider;
@@ -45,6 +47,13 @@ pub fn state(message: &str, previous_reply: Option<&str>) -> Value {
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Nudge {
+    Decided(bool),
+    UnusableAnswer,
+    NoAnswer,
+}
+
 async fn recorded_answer(
     decider: &Decider,
     message: &str,
@@ -68,21 +77,21 @@ pub async fn detect(
     message: &str,
     previous_reply: Option<&str>,
     subject: DecisionSubject,
-) -> bool {
+) -> Nudge {
     let regex_answer = is_prod(message);
     let Some(decider) = decider else {
-        return regex_answer;
+        return Nudge::Decided(regex_answer);
     };
     if message.trim().is_empty() {
-        return regex_answer;
+        return Nudge::Decided(regex_answer);
     }
     let key = cache::NudgeCache::key(message, reply_tail(previous_reply));
     if let Some(is_prod) = cache::SHARED.get(key, Instant::now()) {
-        return is_prod;
+        return Nudge::Decided(is_prod);
     }
     if let Some(is_prod) = recorded_answer(decider, message, previous_reply).await {
         cache::SHARED.put(key, is_prod, Instant::now());
-        return is_prod;
+        return Nudge::Decided(is_prod);
     }
     let asked = decider
         .ask(
@@ -103,8 +112,15 @@ pub async fn detect(
     decider
         .mark(&asked, asked.composed(composed), applied)
         .await;
-    if let Some(v) = used {
-        cache::SHARED.put(key, v.is_prod, Instant::now());
+    if !decider.applies() {
+        return Nudge::Decided(regex_answer);
     }
-    used.map_or(regex_answer, |v| v.is_prod)
+    match used {
+        Some(verdict) => {
+            cache::SHARED.put(key, verdict.is_prod, Instant::now());
+            Nudge::Decided(verdict.is_prod)
+        }
+        None if asked.error.is_none() || about_this_call_only(&asked) => Nudge::UnusableAnswer,
+        None => Nudge::NoAnswer,
+    }
 }

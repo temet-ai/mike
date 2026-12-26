@@ -25,6 +25,7 @@ const PATIENT_MS: u64 = 60_000;
 
 mod closed_delivery;
 mod wake_hold;
+mod wake_lane;
 
 struct Env {
     db: TestDbHandle,

@@ -3,7 +3,9 @@ use std::time::Duration;
 use super::support::{drain_fixture, user_turn_body};
 use crate::extract::request::TurnOrigin;
 use crate::reminders::inject::InjectBookkeeping;
-use crate::startup::{CLAIMS_ARE_OLD_AFTER, reload_once_claims_are_old, run_mailbox_reload};
+use crate::startup::{
+    CLAIMS_ARE_OLD_AFTER, release_unjudged_mail, reload_once_claims_are_old, run_mailbox_reload,
+};
 use crate::state::AppState;
 use crate::steerer::stage::drain;
 use crate::store::models::{ReminderSource, RequestId, SystemReminder};
@@ -219,6 +221,69 @@ async fn reload_of_claims_too_young_at_boot_queues_what_was_never_delivered_and_
         queued[0].payload, "Mail from mike",
         "a copy that is queued already keeps its sender"
     );
+
+    pool.close().await;
+    db.cleanup().await?;
+    Ok(())
+}
+
+async fn held_messages(handle: &PersistHandle) -> anyhow::Result<Vec<uuid::Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT message_uuid FROM mailbox.messages WHERE held_until_turn ORDER BY id",
+    )
+    .fetch_all(handle.pool())
+    .await?)
+}
+
+#[tokio::test]
+async fn mail_whose_wake_check_was_cut_short_is_released_at_boot_and_judged_mail_stays_held()
+-> anyhow::Result<()> {
+    let Some((db, handle, pool, state, _project, _session, session_uuid, _trigger)) =
+        drain_fixture().await?
+    else {
+        return Ok(());
+    };
+    let recipient = session_uuid.parse()?;
+    let [cut_short, judged, young] = [(); 3].map(|()| uuid::Uuid::new_v4());
+    for message in [cut_short, judged, young] {
+        handle
+            .launch()
+            .insert_message(message, recipient, None, MAIL)
+            .await?;
+    }
+    sqlx::query("UPDATE mailbox.messages SET held_until_turn = true")
+        .execute(handle.pool())
+        .await?;
+    sqlx::query(
+        "INSERT INTO decisions.records
+             (point, mode, question_set, question_set_hash, model_requested, state, questions,
+              request_body, outcome, applied, message_uuid)
+         VALUES ('fleet_wake_check', 'on', 'fleet_wake_check_v1', 'hash', 'jev', '{}', '{}',
+                 '{}', 'ok', 'held', $1)",
+    )
+    .bind(judged)
+    .execute(handle.pool())
+    .await?;
+
+    for message in [cut_short, judged] {
+        six_minutes_pass(&handle, message).await?;
+    }
+
+    release_unjudged_mail(&state, &handle, Duration::from_secs(2)).await;
+    assert_eq!(
+        held_messages(&handle).await?,
+        [judged, young],
+        "another machine can be checking mail that is seconds old"
+    );
+
+    six_minutes_pass(&handle, young).await?;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while held_messages(&handle).await? != [judged] {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        anyhow::Ok(())
+    })
+    .await??;
 
     pool.close().await;
     db.cleanup().await?;

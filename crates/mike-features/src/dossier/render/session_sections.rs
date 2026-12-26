@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use super::cut::cut;
 use super::session_turn::collapse;
+use crate::dossier::entries::directives::polarity_of;
 use crate::store::persistence::dossier_entries::DossierEntryRow;
 use crate::store::persistence::dossier_view::{RecapRow, SuppliedLessonRow};
 
@@ -105,7 +106,7 @@ pub fn directive_lines(entries: &[DossierEntryRow]) -> Vec<String> {
             format!(
                 "- {} {} ({})",
                 field(e, "class"),
-                field(e, "polarity"),
+                polarity_of(&e.data).unwrap_or("?"),
                 e.source_ref
             )
         })

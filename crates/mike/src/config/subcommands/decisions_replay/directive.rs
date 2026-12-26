@@ -6,10 +6,10 @@ use super::labelled::{self, Labelled};
 use super::point::{Judged, Prepared, ReplayPoint};
 use crate::dossier::directive_point::compose::{DECIDE_AT, compose};
 use crate::dossier::directive_point::questions::{POINT, QUESTION_SET, key, questions};
-use crate::dossier::directive_point::state::{Unit, sentence_around, state};
-use crate::dossier::entries::directives::extract;
+use crate::dossier::directive_point::state::{Unit, state, units};
 use crate::llm::decisions::point::Asked;
 use crate::store::persistence::PersistHandle;
+use crate::store::persistence::dossier_entries::DirectiveSourceRow;
 
 pub(super) struct Ready {
     pub record: Labelled,
@@ -20,17 +20,22 @@ pub(super) struct Ready {
 pub(super) struct Directive;
 
 fn rebuilt(stored: &Value) -> Option<Unit> {
-    let turn = stored.get("turn")?.as_str()?;
-    let class = stored.get("action_class")?.as_str()?;
-    let found = extract(turn).into_iter().find(|f| f.class == class)?;
-    Some(Unit {
+    let source = DirectiveSourceRow {
         turn_id: 0,
         session_id: 0,
-        request_id: 0,
-        class: found.class,
-        sentence: sentence_around(turn, found.span),
-        turn_text: turn.to_owned(),
-    })
+        start_request_id: 0,
+        user_prompt: stored.get("turn")?.as_str()?.to_owned(),
+        created_at: Utc::now(),
+    };
+    let class = stored.get("action_class")?.as_str()?;
+    let mut of_class = units(std::slice::from_ref(&source));
+    of_class.retain(|unit| unit.class == class);
+    let quoted = stored.get("sentence").and_then(Value::as_str);
+    let at = of_class
+        .iter()
+        .position(|unit| Some(unit.sentence.as_str()) == quoted)
+        .unwrap_or(0);
+    (at < of_class.len()).then(|| of_class.swap_remove(at))
 }
 
 fn ready(record: Labelled) -> Option<Ready> {

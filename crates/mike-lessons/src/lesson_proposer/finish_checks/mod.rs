@@ -11,9 +11,8 @@ use self::compare::{Comparison, Decision, Near, NewFind};
 use self::reach::Reach;
 use super::dedupe::{self, Embedded};
 use super::select::{self, CANDIDATE_LOOKBACK_DAYS};
-use super::write;
+use super::write::{self, shape_at_write};
 use super::{ProposerDeps, ProposerReport, WriteOutcome};
-use crate::lesson_shape::assess;
 use crate::store::persistence::lessons::proposals::finish_checks::{FindSearch, FromFinds};
 use crate::store::persistence::lessons::proposals::queue::SavedProposal;
 use crate::store::persistence::lessons::proposals::{EvidenceWrite, NewCandidateLesson};
@@ -204,7 +203,7 @@ async fn new_lesson(
     let embedded = dedupe::embed_rule(deps.embedding, rule)
         .await
         .map_err(|e| e.to_string())?;
-    let assessment = assess(rule, None, deps.settings.max_chars);
+    let shape = shape_at_write(deps.decisions, rule, deps.settings.max_chars);
     let created = deps
         .persist
         .lessons()
@@ -217,7 +216,7 @@ async fn new_lesson(
                 request_id: None,
                 embedding: &embedded.vector,
                 embedding_model: &embedded.model,
-                shape: Some(&assessment),
+                shape: shape.as_ref(),
                 relations: &[],
                 placement: None,
                 from_finds: Some(FromFinds {

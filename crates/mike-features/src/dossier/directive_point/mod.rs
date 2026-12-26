@@ -5,24 +5,27 @@ pub mod state;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::sync::LazyLock;
 use std::time::Duration;
 
 use serde_json::json;
 
-pub use compose::{DECIDE_AT, Decided, Decision, compose, rewrite};
+pub use compose::{Answer, DECIDE_AT, Decided, Decision, compose};
 pub use questions::{POINT, QUESTION_SET};
 
 pub const POLICY: Policy = Policy::new(POINT, PEOPLE_AND_SEATS).within(DAY);
 pub use state::Unit;
 
-use crate::llm::decisions::env::{DecisionEnv, Pace};
+use super::asking::{Asking, Questions, ask_open};
+use crate::llm::decisions::env::DecisionEnv;
 use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::decisions::reuse::recent_answers;
 use crate::session_state::actors::{self, DAY, Inputs, PEOPLE_AND_SEATS, Policy};
-use crate::store::persistence::dossier_entries::{DirectiveSourceRow, NewDossierEntry};
+use crate::store::persistence::dossier_entries::{
+    DirectiveSourceRow, DirectiveUnit, NewDossierEntry,
+};
 
 const GROUP: usize = 6;
 const MAX_CALLS: usize = 4;
@@ -30,58 +33,88 @@ const MAX_REMEMBERED: usize = 50_000;
 const MAX_LOOKUPS: usize = 4;
 const REUSE_FOR: Duration = Duration::from_secs(7 * 24 * 3600);
 
-static MEMO: LazyLock<crate::bounded_map::BoundedMap<(i64, &'static str), Option<Decision>>> =
+type Place = (i64, &'static str, usize);
+
+static MEMO: LazyLock<crate::bounded_map::BoundedMap<Place, Option<Decision>>> =
     LazyLock::new(|| crate::bounded_map::BoundedMap::new(MAX_REMEMBERED));
 
-fn remember(unit: &Unit, decided: Option<Decision>) {
-    MEMO.insert((unit.request_id, unit.class), decided);
+fn remember(group: &[&Unit], decided: &[Decided]) {
+    for found in decided {
+        MEMO.insert(group[found.index].place(), found.decision);
+    }
+}
+
+fn answer(unit: &Unit) -> Answer {
+    match MEMO.get(&unit.place()) {
+        None => Answer::Open,
+        Some(None) => Answer::Unsure,
+        Some(Some(decision)) => Answer::Decided(decision),
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn forget_answers_for_test() {
+    MEMO.forget_all();
 }
 
 fn pending(units: &[Unit]) -> Vec<&Unit> {
     units
         .iter()
-        .filter(|u| !MEMO.contains(&(u.request_id, u.class)))
+        .filter(|unit| !MEMO.contains(&unit.place()))
         .take(GROUP * MAX_CALLS * MAX_LOOKUPS)
         .collect()
 }
 
-async fn reuse_group(decider: &Decider, group: &[&Unit]) -> bool {
-    let Some((_, asked)) = recent_answers(
-        decider.persist(),
-        POINT,
-        QUESTION_SET,
-        &state::state(group),
-        REUSE_FOR,
-    )
-    .await
-    else {
-        return false;
-    };
-    for d in compose(&asked, group) {
-        remember(group[d.index], d.decision);
+struct AskedOf<'a>(&'a Decider);
+
+impl Questions for AskedOf<'_> {
+    type Item = Unit;
+
+    const GROUP: usize = GROUP;
+    const MAX_CALLS: usize = MAX_CALLS;
+
+    async fn stored(&self, group: &[&Unit]) -> Vec<usize> {
+        let Some((_, asked)) = recent_answers(
+            self.0.persist(),
+            POINT,
+            QUESTION_SET,
+            &state::state(group),
+            REUSE_FOR,
+        )
+        .await
+        else {
+            return Vec::new();
+        };
+        let found = compose(&asked, group);
+        remember(group, &found);
+        found.iter().map(|decided| decided.index).collect()
     }
-    true
+
+    async fn ask(&self, group: &[&Unit]) -> Asked {
+        let sessions: Vec<i64> = group.iter().map(|unit| unit.source.session_id).collect();
+        actors::views_for(self.0.persist(), &sessions).await;
+        ask_group(self.0, group).await
+    }
 }
 
 async fn ask_group(decider: &Decider, group: &[&Unit]) -> Asked {
+    let first = group.first().map(|unit| &unit.source);
     let asked = decider
         .ask(
             QUESTION_SET,
             state::state(group),
             questions::questions(group),
             DecisionSubject {
-                session_id: group.first().map(|u| u.session_id),
-                operator_turn_id: group.first().map(|u| u.turn_id),
-                request_id: group.first().map(|u| u.request_id),
+                session_id: first.map(|source| source.session_id),
+                operator_turn_id: first.map(|source| source.turn_id),
+                request_id: first.map(|source| source.start_request_id),
                 ..DecisionSubject::default()
             },
             json!({ "decide_at": DECIDE_AT }),
         )
         .await;
     let found = compose(&asked, group);
-    for d in &found {
-        remember(group[d.index], d.decision);
-    }
+    remember(group, &found);
     let decided = found.iter().filter(|d| d.decision.is_some()).count();
     let score = if found.is_empty() {
         0.0
@@ -99,27 +132,12 @@ async fn ask_group(decider: &Decider, group: &[&Unit]) -> Asked {
     asked
 }
 
-async fn ask_pending(decider: &Decider, units: &[Unit]) {
-    let wanted = eligible_pending(decider, units).await;
-    let mut pace = Pace::new(MAX_CALLS);
-    for group in wanted.chunks(GROUP) {
-        if reuse_group(decider, group).await {
-            continue;
-        }
-        if !pace.may_ask() {
-            break;
-        }
-        let asked = ask_group(decider, group).await;
-        pace.spent(&asked);
-    }
-}
-
 async fn eligible_pending<'a>(decider: &Decider, units: &'a [Unit]) -> Vec<&'a Unit> {
     let wanted = pending(units);
     if wanted.is_empty() {
         return wanted;
     }
-    let mut ids: Vec<_> = wanted.iter().map(|unit| unit.session_id).collect();
+    let mut ids: Vec<_> = wanted.iter().map(|unit| unit.source.session_id).collect();
     ids.sort_unstable();
     ids.dedup();
     let views = match decider.persist().actor_views(&ids).await {
@@ -137,33 +155,40 @@ async fn eligible_pending<'a>(decider: &Decider, units: &'a [Unit]) -> Vec<&'a U
     actors::calls::remember(views);
     wanted
         .into_iter()
-        .filter(|unit| screen.acts(unit.session_id))
+        .filter(|unit| screen.acts(unit.source.session_id))
         .collect()
 }
 
-fn decided_map(units: &[Unit]) -> HashMap<(i64, String), (i64, Decision)> {
-    units
-        .iter()
-        .filter_map(|u| {
-            let decision = MEMO.get(&(u.request_id, u.class)).flatten()?;
-            Some(((u.turn_id, u.class.to_owned()), (u.request_id, decision)))
-        })
-        .collect()
+#[derive(Debug, Default)]
+pub struct Refined {
+    pub entries: Vec<NewDossierEntry>,
+    pub asking: Asking,
+}
+
+pub fn entries_for(sources: &[DirectiveSourceRow]) -> Vec<NewDossierEntry> {
+    compose::entries(&state::units(sources), |_| Answer::Open)
 }
 
 pub async fn refine(
     env: Option<&DecisionEnv>,
     sources: &[DirectiveSourceRow],
-    entries: Vec<NewDossierEntry>,
-) -> Vec<NewDossierEntry> {
+    settled: &HashSet<DirectiveUnit>,
+) -> Refined {
+    let mut units = state::units(sources);
+    units.retain(|unit| !settled.contains(&unit.stored()));
     let Some(decider) = env.and_then(|e| e.decider(POINT)) else {
-        return entries;
+        return Refined {
+            entries: compose::entries(&units, |_| Answer::Open),
+            asking: Asking::Unheard,
+        };
     };
     let decider = decider.with_policy(&POLICY);
-    let units = state::units(sources);
-    ask_pending(&decider, &units).await;
-    if !decider.applies() {
-        return entries;
-    }
-    rewrite(entries, &decided_map(&units))
+    let wanted = eligible_pending(&decider, &units).await;
+    let asking = ask_open(&AskedOf(&decider), &wanted).await;
+    let entries = if decider.applies() {
+        compose::entries(&units, answer)
+    } else {
+        compose::entries(&units, |_| Answer::Open)
+    };
+    Refined { entries, asking }
 }

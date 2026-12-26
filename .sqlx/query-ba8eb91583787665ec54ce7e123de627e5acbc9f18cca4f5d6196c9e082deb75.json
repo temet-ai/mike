@@ -1,0 +1,146 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH newest AS (\n    SELECT e.id, e.checkout, e.kind, e.paths, e.before_sha, e.after_sha, e.detail, e.at,\n           coalesce((e.detail->'naming'->>'looked_back_ms')::bigint, 2300) * interval '1 millisecond' AS looked_back\n      FROM workspace.change_events e\n     WHERE e.checkout = $1\n     ORDER BY e.id DESC\n     LIMIT 2000\n)\nSELECT n.id AS \"change_event_id!\",\n       n.checkout AS \"checkout!\",\n       n.kind AS \"kind!\",\n       n.paths[1] AS path,\n       n.before_sha,\n       n.after_sha,\n       n.detail->>'branch' AS branch,\n       n.detail->>'new' AS pushed,\n       (n.detail->'naming'->>'seat')::uuid AS seat,\n       NULL::jsonb AS candidates,\n       NULL::text AS ref_home,\n       n.at - n.looked_back\n         - CASE WHEN n.kind IN ('edit', 'shell_change')\n                THEN $2::bigint * interval '1 millisecond'\n                ELSE interval '0' END AS \"edits_from!\",\n       n.at - n.looked_back AS \"shells_from!\",\n       n.at AS \"changed_at!\"\n  FROM newest n\n WHERE n.at > $3::timestamptz - interval '1 day'\n   AND n.kind IN ('edit', 'shell_change', 'commit', 'push')\n   AND (n.detail ? 'naming' OR n.detail->>'author' = 'pending')\n ORDER BY n.id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "change_event_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "workspace.change_events",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "checkout!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workspace.change_events",
+            "name": "checkout"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workspace.change_events",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "path",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "before_sha",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workspace.change_events",
+            "name": "before_sha"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "after_sha",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workspace.change_events",
+            "name": "after_sha"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "branch",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "pushed",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "seat",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "candidates",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "ref_home",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "edits_from!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "shells_from!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "changed_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "workspace.change_events",
+            "name": "at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      true,
+      true,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      false
+    ]
+  },
+  "hash": "ba8eb91583787665ec54ce7e123de627e5acbc9f18cca4f5d6196c9e082deb75"
+}

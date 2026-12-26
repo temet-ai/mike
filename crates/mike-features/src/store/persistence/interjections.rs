@@ -89,7 +89,8 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
             sqlx::query!(
                 "UPDATE memory.interjections
                     SET kind = $2, probability = $3, classified_at = now()
-                  WHERE request_id = $1",
+                  WHERE request_id = $1
+                    AND kind IS NULL",
                 request_id,
                 kind,
                 probability as f32,
@@ -111,6 +112,60 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
                 turn_id,
             )
             .fetch_one(&self.pool)
+            .await?)
+        })
+        .await
+    }
+
+    pub async fn turn_before(
+        self,
+        session_id: i64,
+        request_id: i64,
+    ) -> Result<Option<i64>, PersistError> {
+        crate::metrics::time_db("turn_before", async move {
+            Ok(sqlx::query_scalar!(
+                "SELECT t.id
+                   FROM memory.operator_turns t
+                  WHERE t.session_id = $1
+                    AND t.start_request_id < $2
+                  ORDER BY t.start_request_id DESC
+                  LIMIT 1",
+                session_id,
+                request_id,
+            )
+            .fetch_optional(&self.pool)
+            .await?)
+        })
+        .await
+    }
+
+    pub async fn interjections_without_a_kind(
+        self,
+        since: DateTime<Utc>,
+        limit: i64,
+    ) -> Result<Vec<PastInterjection>, PersistError> {
+        crate::metrics::time_db("interjections_without_a_kind", async move {
+            Ok(sqlx::query_as!(
+                PastInterjection,
+                "WITH asked AS (
+                     SELECT r.request_id, max(r.created_at) AS last_at
+                       FROM decisions.records r
+                      WHERE r.point = $3
+                        AND r.created_at >= $1
+                      GROUP BY r.request_id)
+                 SELECT i.request_id, i.session_id, i.text AS prompt, s.launcher, s.launched_for
+                   FROM memory.interjections i
+                   JOIN sessions.sessions s ON s.id = i.session_id
+                   LEFT JOIN asked a ON a.request_id = i.request_id
+                  WHERE i.created_at >= $1
+                    AND i.kind IS NULL
+                  ORDER BY a.last_at NULLS FIRST, i.request_id
+                  LIMIT $2",
+                since,
+                limit,
+                crate::steerer::correction_classifier::POINT,
+            )
+            .fetch_all(&self.pool)
             .await?)
         })
         .await

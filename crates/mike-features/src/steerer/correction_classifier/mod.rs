@@ -19,7 +19,6 @@ use crate::llm::decisions::record::DecisionSubject;
 use crate::session_state::actors::{self, DAY, PEOPLE_AND_SEATS, Policy};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::dossier_repo::DossierPersist as _;
-use crate::store::persistence::operator_turns::ListTurnsFilter;
 pub use compose::{
     CLARIFICATION_AT, CORRECTION_AT, Classified, InterjectionKind, Reading, compose,
 };
@@ -67,11 +66,15 @@ impl Asking {
     }
 }
 
-pub async fn classify(decider: &Decider, message: &Message<'_>) -> Reading {
-    if injected::is_injected(message.operator_text) {
-        return Reading::default();
+pub fn typed(text: &str) -> Option<String> {
+    if injected::is_injected(text) {
+        return None;
     }
-    let Some(typed) = typed_by_operator(message.operator_text) else {
+    typed_by_operator(text)
+}
+
+pub async fn classify(decider: &Decider, message: &Message<'_>) -> Reading {
+    let Some(typed) = typed(message.operator_text) else {
         return Reading::default();
     };
     let asking = Asking::of(message, &typed);
@@ -108,20 +111,12 @@ pub async fn prior_turn_end(
     session_db_id: i64,
     before_request_id: i64,
 ) -> Option<String> {
-    let filter = ListTurnsFilter {
-        session_db_id: Some(session_db_id),
-        limit: 3,
-        ..ListTurnsFilter::default()
-    };
-    let turns = persist.list_turns(&filter).await.ok()?;
-    let turn = turns
-        .into_iter()
-        .find(|t| t.start_request_id < before_request_id)?;
-    let answer = persist
-        .turn_answers(&[turn.turn_id])
+    let turn = persist
+        .dossier()
+        .turn_before(session_db_id, before_request_id)
         .await
-        .ok()?
-        .remove(&turn.turn_id);
+        .ok()??;
+    let answer = persist.turn_answers(&[turn]).await.ok()?.remove(&turn);
     Some(answer.unwrap_or_default())
 }
 

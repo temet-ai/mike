@@ -88,6 +88,7 @@ pub fn open_entry(
         dedup_key: format!("turn:{}", source.turn_id),
         extractor_version: PROMISES_VERSION,
         effective_at,
+        withdrawn: false,
     }
 }
 

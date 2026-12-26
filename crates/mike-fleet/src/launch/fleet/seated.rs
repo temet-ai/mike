@@ -31,6 +31,12 @@ impl Seated {
         self.seat(session)?.task.as_deref()
     }
 
+    pub fn workers(&self) -> impl Iterator<Item = (&str, Uuid)> {
+        self.live
+            .iter()
+            .filter_map(|(session, seat)| Some((seat.task.as_deref()?, *session)))
+    }
+
     pub fn holds(&self, session: Uuid, task: &str) -> bool {
         self.task_of(session) == Some(task)
     }

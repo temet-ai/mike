@@ -6,7 +6,7 @@ use sqlx::PgConnection;
 use super::PersistError;
 use crate::store::models::InterceptedRequest;
 use crate::work_items::parse::{
-    self, AGENT_LAUNCH_PREFIX, BASH_LAUNCH_PREFIX, Launch, Notification, RESUME_MARK, STOP_MARK,
+    self, AGENT_LAUNCH_PREFIX, Launch, Notification, RESUME_MARK, STOP_MARK,
 };
 
 #[derive(Debug, Default, Clone, Copy, Serialize)]
@@ -35,7 +35,7 @@ pub struct FinishContext<'a> {
 
 pub fn is_work_item_result(text: &str) -> bool {
     let trimmed = text.trim_start();
-    trimmed.starts_with(BASH_LAUNCH_PREFIX)
+    parse::after_bash_launch(trimmed).is_some()
         || trimmed.starts_with(AGENT_LAUNCH_PREFIX)
         || text.contains(RESUME_MARK)
         || text.contains(STOP_MARK)

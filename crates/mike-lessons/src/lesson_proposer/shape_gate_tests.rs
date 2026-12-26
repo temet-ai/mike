@@ -28,15 +28,20 @@ fn answered(id: i64, p: f64) -> Asked {
 }
 
 #[test]
-fn candidates_keep_only_status_openers_outside_verifier_topics() {
+fn candidates_are_the_lessons_worded_like_a_status_outside_verifier_topics() {
     let rows = vec![
         row(1, "Done means the tests pass.", None),
         row(2, "Done with the migration.", Some("verifier:x")),
-        row(3, "Always run the check.", None),
+        row(3, "Since 2026-12-01 deploy with scripts/ship.", None),
+        row(4, "Always run the check.", None),
     ];
-    let findings = vec![(1, status(26)), (2, status(24)), (3, status(21))];
+    let rule = Assessment {
+        shape: Shape::Rule,
+        ..status(21)
+    };
+    let findings = vec![(1, status(26)), (2, status(24)), (3, status(42)), (4, rule)];
     let found = candidates(&rows, &findings);
-    assert_eq!(found.iter().map(|r| r.id).collect::<Vec<_>>(), vec![1]);
+    assert_eq!(found.iter().map(|r| r.id).collect::<Vec<_>>(), vec![1, 3]);
 }
 
 #[test]
@@ -67,5 +72,6 @@ fn state_and_questions_cover_every_lesson_in_the_group() {
     let rows = [row(7, "Done means x.", Some("t"))];
     let group: Vec<&UncheckedLesson> = rows.iter().collect();
     assert_eq!(state(&group)["lessons"][0]["id"], 7);
+    assert_eq!(state(&group)["lessons"][0]["opens_with_status_word"], true);
     assert!(questions(&group).contains_key("lesson_7"));
 }

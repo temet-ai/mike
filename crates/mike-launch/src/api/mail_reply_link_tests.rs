@@ -132,17 +132,24 @@ fn state_lists_the_messages_oldest_first_with_the_reply_tail() {
 }
 
 #[test]
-fn answer_of_an_unanswered_or_inactive_decision_tells_the_mod_to_use_its_own_rule() {
-    assert_eq!(answer_of(&Linked::Unanswered, true).decided_by, "off");
+fn answer_of_an_inactive_decision_tells_the_mod_to_use_its_own_rule() {
     let linked = Linked::Message {
         id: Uuid::from_u128(1),
         probability: 0.9,
     };
     assert_eq!(answer_of(&linked, false).decided_by, "off");
+    assert_eq!(answer_of(&Linked::Unanswered, false).decided_by, "off");
     assert_eq!(
         answer_of(&linked, true).in_reply_to,
         Some(Uuid::from_u128(1))
     );
+}
+
+#[test]
+fn answer_of_an_active_decision_without_an_answer_names_no_message_and_is_not_off() {
+    let answer = answer_of(&Linked::Unanswered, true);
+    assert_eq!(answer.decided_by, "unanswered");
+    assert_eq!(answer.in_reply_to, None);
 }
 
 #[test]

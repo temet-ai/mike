@@ -141,3 +141,57 @@ async fn create_lesson_without_a_project_writes_nothing_on_the_sentinel() -> any
     assert_eq!(projects, vec![project]);
     db.cleanup().await
 }
+
+async fn record(state: &AppState, text: &str) -> anyhow::Result<(i64, bool, String)> {
+    let body = serde_json::from_value(json!({
+        "project_path": "create-lesson-shape",
+        "kind": "convention",
+        "text": text,
+    }))?;
+    let created = create_lesson(State(state.clone()), Json(body)).await;
+    let Ok((_, Json(created))) = created else {
+        anyhow::bail!("the lesson was not stored");
+    };
+    let Some(shape) = created.shape else {
+        anyhow::bail!("the answer names no shape");
+    };
+    Ok((created.lesson.id, shape.held, shape.message))
+}
+
+#[tokio::test]
+async fn create_lesson_worded_like_a_status_is_injected_as_the_person_wrote_it()
+-> anyhow::Result<()> {
+    let Some(db) = test_support::acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = db.persist().await?;
+    test_support::seed_project(handle.pool(), "create-lesson-shape").await?;
+    let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
+    state.persist = Some(handle.clone());
+    let mut toggles = (*state.in_force.toggles()).clone();
+    toggles.judge_lessons = true;
+    state.in_force.set_toggles(toggles);
+
+    let mut recorded = Vec::new();
+    for text in [
+        "Committed migrations are never edited.",
+        "Since 2026-12-01 deploy with scripts/ship, never by hand.",
+        "Build from d723bc97ab or later, older ones lose mail.",
+    ] {
+        let (id, held, message) = record(&state, text).await?;
+        assert!(!held, "{text}");
+        assert!(message.contains("injected as written"), "{message}");
+        let finding = handle.lessons().shape_finding(id).await?;
+        assert_eq!(finding.and_then(|f| f.resolution).as_deref(), Some("kept"));
+        recorded.push(id);
+    }
+    let too_long = "Verify every claim against the running system. ".repeat(20);
+    let (_, held, _) = record(&state, &too_long).await?;
+    assert!(held);
+
+    let injected = handle.lessons().list_project_injectable_lessons().await?;
+    let mut ids: Vec<i64> = injected.iter().map(|lesson| lesson.id).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, recorded);
+    db.cleanup().await
+}

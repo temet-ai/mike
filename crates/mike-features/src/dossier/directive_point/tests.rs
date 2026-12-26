@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use chrono::Utc;
@@ -6,11 +6,10 @@ use serde_json::json;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::compose::{Decision, compose, rewrite};
+use super::compose::{Answer as Said, Decision, compose, entries};
 use super::questions::{key, questions};
 use super::state::{Unit, sentence_around, state, units};
-use super::{MEMO, POINT, QUESTION_SET, refine};
-use crate::dossier::entries::directives::entries_for;
+use super::{MEMO, POINT, QUESTION_SET, entries_for, refine};
 use crate::llm::OpenRouterClient;
 use crate::llm::decisions::Answer;
 use crate::llm::decisions::env::DecisionEnv;
@@ -99,40 +98,149 @@ fn compose_failed_call_decides_nothing() {
 }
 
 #[test]
-fn rewrite_drops_the_regex_entry_when_jev_says_neither() {
-    let row = source("Please push the button on the form.");
-    let regex_entries = entries_for(std::slice::from_ref(&row));
-    assert!(regex_entries.iter().any(|e| e.data["class"] == "push"));
-    let decided = HashMap::from([(
-        (row.turn_id, "push".to_owned()),
-        (row.start_request_id, Decision::Neither),
-    )]);
-    let kept = rewrite(regex_entries, &decided);
-    assert!(kept.iter().all(|e| e.data["class"] != "push"));
+fn compose_one_missing_answer_leaves_only_that_unit_undecided() {
+    let found = unit_for("Please push the button. Don't commit yet.");
+    let refs: Vec<&Unit> = found.iter().collect();
+    let mut asked = Asked::answered(BTreeMap::from([answer(1, "forbids", 0.9)]));
+    asked.expected = 2;
+    assert!(asked.failed());
+    let decided = compose(&asked, &refs);
+    assert_eq!(decided.len(), 1);
+    assert_eq!(
+        (decided[0].index, decided[0].decision),
+        (1, Some(Decision::Forbids))
+    );
+}
+
+type Row = (String, String, Option<String>, bool);
+
+fn rows(text: &str, said: impl Fn(&str) -> Said) -> Vec<Row> {
+    let field = |data: &serde_json::Value, key: &str| data[key].as_str().map(str::to_owned);
+    entries(&unit_for(text), |unit| said(&unit.sentence))
+        .into_iter()
+        .map(|entry| {
+            (
+                entry.dedup_key,
+                field(&entry.data, "polarity").unwrap_or_default(),
+                field(&entry.data, "decided_by"),
+                entry.withdrawn,
+            )
+        })
+        .collect()
+}
+
+fn in_force(key: &str, polarity: &str, decided_by: Option<&str>) -> Row {
+    let decided_by = decided_by.map(str::to_owned);
+    (key.to_owned(), polarity.to_owned(), decided_by, false)
+}
+
+fn rejected(key: &str) -> Row {
+    (key.to_owned(), String::new(), Some("jev".to_owned()), true)
+}
+
+const ALLOW: &str = "request:500:push:allow";
+const FORBID: &str = "request:500:push:forbid";
+
+#[test]
+fn entries_withdraw_only_the_reading_the_answer_contradicts() {
+    let text = "Please push the button on the form.";
+    let of = |said| rows(text, move |_| said);
+    assert_eq!(of(Said::Open), vec![in_force(ALLOW, "allow", None)]);
+    assert_eq!(
+        of(Said::Unsure),
+        vec![in_force(ALLOW, "allow", Some("word_rule"))]
+    );
+    assert_eq!(
+        of(Said::Decided(Decision::Authorises)),
+        vec![in_force(ALLOW, "allow", Some("jev"))]
+    );
+    assert_eq!(of(Said::Decided(Decision::Neither)), vec![rejected(ALLOW)]);
+    assert_eq!(
+        of(Said::Decided(Decision::Forbids)),
+        vec![rejected(ALLOW), in_force(FORBID, "forbid", Some("jev"))]
+    );
 }
 
 #[test]
-fn rewrite_replaces_the_polarity_and_marks_the_entry_as_decided_by_jev() {
-    let row = source("Please push the button on the form.");
-    let regex_entries = entries_for(std::slice::from_ref(&row));
-    let decided = HashMap::from([(
-        (row.turn_id, "push".to_owned()),
-        (row.start_request_id, Decision::Forbids),
-    )]);
-    let kept = rewrite(regex_entries, &decided);
-    let push: Vec<_> = kept.iter().filter(|e| e.data["class"] == "push").collect();
-    assert_eq!(push.len(), 1);
-    assert_eq!(push[0].data["polarity"], "forbid");
-    assert_eq!(push[0].data["decided_by"], "jev");
-    assert_eq!(push[0].dedup_key, "request:500:push:forbid");
+fn an_answer_settles_only_the_directive_of_its_own_sentence() {
+    let text = "Don't push yet. When the tests pass, go ahead and push.";
+    let forbids_first = |sentence: &str| match sentence {
+        "Don't push yet." => Said::Decided(Decision::Forbids),
+        _ => Said::Open,
+    };
+    assert_eq!(
+        rows(text, forbids_first),
+        vec![
+            in_force(ALLOW, "allow", None),
+            in_force(FORBID, "forbid", None),
+        ]
+    );
+    let rejects_the_second = |sentence: &str| match sentence {
+        "Don't push yet." => Said::Decided(Decision::Forbids),
+        _ => Said::Decided(Decision::Neither),
+    };
+    assert_eq!(
+        rows(text, rejects_the_second),
+        vec![rejected(ALLOW), in_force(FORBID, "forbid", Some("jev"))]
+    );
 }
 
 #[test]
-fn rewrite_without_a_decision_returns_the_regex_entries_unchanged() {
+fn a_second_sentence_keeps_the_directive_the_first_one_did_not_give() {
+    let text = "Please push back where it is wrong. Then push when green.";
+    let answers = |sentence: &str| {
+        Said::Decided(if sentence.contains("back") {
+            Decision::Neither
+        } else {
+            Decision::Authorises
+        })
+    };
+    assert_eq!(
+        rows(text, answers),
+        vec![in_force(ALLOW, "allow", Some("jev"))]
+    );
+}
+
+#[test]
+fn a_prohibition_the_model_finds_is_stored_while_another_sentence_is_open() {
+    let text = "I was going to say then push. Push when green, maybe.";
+    let forbids_first = |sentence: &str| match sentence {
+        "I was going to say then push." => Said::Decided(Decision::Forbids),
+        _ => Said::Open,
+    };
+    assert_eq!(
+        rows(text, forbids_first),
+        vec![
+            in_force(ALLOW, "allow", None),
+            in_force(FORBID, "forbid", Some("jev")),
+        ]
+    );
+}
+
+#[test]
+fn a_sentence_that_forbids_and_allows_keeps_its_prohibition() {
+    let text = "Don't push yet, but when the tests pass go ahead and push.";
+    let of = |decision| rows(text, move |_| Said::Decided(decision));
+    let kept = in_force(FORBID, "forbid", Some("word_rule"));
+    assert_eq!(
+        of(Decision::Authorises),
+        vec![in_force(ALLOW, "allow", Some("jev")), kept.clone()]
+    );
+    assert_eq!(of(Decision::Neither), vec![rejected(ALLOW), kept]);
+    assert_eq!(
+        of(Decision::Forbids),
+        vec![rejected(ALLOW), in_force(FORBID, "forbid", Some("jev"))]
+    );
+}
+
+#[test]
+fn entries_for_holds_what_the_word_rule_read() {
     let row = source("Don't commit yet. Then push when green.");
-    let regex_entries = entries_for(std::slice::from_ref(&row));
-    let kept = rewrite(regex_entries.clone(), &HashMap::new());
-    assert_eq!(kept, regex_entries);
+    let keys: Vec<String> = entries_for(std::slice::from_ref(&row))
+        .into_iter()
+        .map(|entry| entry.dedup_key)
+        .collect();
+    assert_eq!(keys, vec!["request:500:commit:forbid", ALLOW]);
 }
 
 #[test]
@@ -193,9 +301,9 @@ async fn refine_asks_once_and_reuses_the_stored_answers_in_a_fresh_process() -> 
     assert!(crate::session_state::actors::calls::cached(row.session_id).is_none());
     for _ in 0..2 {
         MEMO.forget_all();
-        let entries = entries_for(std::slice::from_ref(&row));
-        let kept = refine(Some(&env), std::slice::from_ref(&row), entries).await;
-        let commit: Vec<_> = kept
+        let refined = refine(Some(&env), std::slice::from_ref(&row), &HashSet::new()).await;
+        let commit: Vec<_> = refined
+            .entries
             .iter()
             .filter(|e| e.data["class"] == "commit")
             .collect();

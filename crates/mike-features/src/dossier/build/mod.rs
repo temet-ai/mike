@@ -21,6 +21,7 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Duration, Utc};
 
+use crate::dossier::asking::Asking;
 use crate::session_state::kind::{KindRule, SessionKind};
 use crate::store::persistence::turn_facts::{OpenedByRow, TurnFactsRow};
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -49,6 +50,7 @@ pub struct BuildReport {
     pub entries: crate::dossier::entries::EntriesReport,
     pub steering_facts: u64,
     pub finish_checks: u64,
+    pub asking: Asking,
 }
 
 impl BuildReport {
@@ -67,6 +69,7 @@ impl BuildReport {
         self.entries.absorb(&other.entries);
         self.steering_facts += other.steering_facts;
         self.finish_checks += other.finish_checks;
+        self.asking = self.asking.max(other.asking);
     }
 }
 
@@ -79,6 +82,7 @@ pub struct BuildPlan {
     pub would_update: u64,
     pub skipped_stale: u64,
     pub kinds: Vec<(i64, SessionKind, KindRule)>,
+    pub asking: Asking,
 }
 
 pub async fn plan_sessions(
@@ -93,7 +97,7 @@ pub async fn plan_sessions(
     }
     let mut loaded = load_step::load_batch(persist, session_ids, now).await?;
     if let Some(env) = &cfg.decisions {
-        crate::dossier::probe_point::fill(
+        plan.asking = crate::dossier::probe_point::fill(
             env,
             session_step::probe_candidates(&loaded, session_ids, now),
         )
@@ -215,6 +219,7 @@ pub async fn build_sessions(
         cfg.decisions.as_ref(),
     )
     .await?;
+    report.asking = plan.asking.max(report.entries.asking);
     report.steering_facts = crate::dossier::steering_facts::for_closed_turns(persist, session_ids)
         .await?
         .written;

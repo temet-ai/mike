@@ -1,21 +1,31 @@
+use std::time::Duration;
+
 use chrono::{DateTime, Utc};
 
 use super::interjection::{self, Interjection};
 use super::triggers::user_prompt_trigger::typed_by_a_person;
 use crate::llm::decisions::point::Decider;
+use crate::session_state::actors::{self, Inputs, Policy};
 use crate::session_state::{LaunchedFor, Launcher};
+use crate::steerer::correction_classifier as classifier;
 use crate::steerer::gate::strip_harness_scaffold;
 use crate::store::persistence::dossier_repo::DossierPersist as _;
 use crate::store::persistence::interjections::PastInterjection;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const BATCH: i64 = 200;
+const READ: i64 = 1000;
+const PER_PASS: usize = 50;
+const LOOKS_BACK: Duration = Duration::from_secs(3 * 24 * 3600);
+
+pub const POLICY: Policy = classifier::POLICY.within(LOOKS_BACK);
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Tally {
     pub found: u64,
     pub recorded: u64,
     pub classified: u64,
+    pub nobody_answers: bool,
 }
 
 pub async fn run(
@@ -44,6 +54,41 @@ pub async fn run(
             tally.classified += u64::from(reading.interjection.is_some());
         }
     }
+}
+
+pub async fn fill_missing_kinds(
+    decider: Decider,
+    now: DateTime<Utc>,
+) -> Result<Tally, PersistError> {
+    let decider = decider.with_policy(&POLICY);
+    let persist = decider.persist();
+    let waiting = persist
+        .dossier()
+        .interjections_without_a_kind(now - LOOKS_BACK, READ)
+        .await?;
+    let mut tally = Tally::default();
+    for past in askable(persist, &waiting).await.iter().take(PER_PASS) {
+        actors::views_for(persist, &[past.session_db_id]).await;
+        let reading = interjection::record(persist, past, Some(&decider)).await?;
+        tally.found += 1;
+        tally.classified += u64::from(reading.interjection.is_some());
+        tally.nobody_answers = reading.nobody_answers;
+        if tally.nobody_answers {
+            break;
+        }
+    }
+    Ok(tally)
+}
+
+async fn askable(persist: &PersistHandle, waiting: &[PastInterjection]) -> Vec<Interjection> {
+    let sessions: Vec<i64> = waiting.iter().map(|past| past.session_id).collect();
+    let screen = actors::screen(persist, &POLICY, Inputs::with_cap(actors::cap()), &sessions).await;
+    waiting
+        .iter()
+        .filter(|past| screen.acts(past.session_id))
+        .filter_map(typed)
+        .filter(|past| classifier::typed(&past.text).is_some())
+        .collect()
 }
 
 fn typed(past: &PastInterjection) -> Option<Interjection> {

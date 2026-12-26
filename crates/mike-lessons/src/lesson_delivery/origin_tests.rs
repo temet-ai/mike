@@ -1,6 +1,6 @@
 use super::origin::{
     MOD_LESSONS_REASON, MOD_LESSONS_STAGE, TETHER_LESSON_PREFIX, heading_block_ids,
-    label_mod_lessons, mod_lesson_ids, tether_line_ids,
+    label_mod_lessons, lesson_lines, mod_lesson_ids, tether_line_ids,
 };
 use super::*;
 use crate::wire::manifest::{ManifestBuilder, StageOutcome};
@@ -216,4 +216,29 @@ fn labelling_without_ids_leaves_the_manifest_alone() {
     let mut manifest = ManifestBuilder::new("a".repeat(64));
     assert!(label_mod_lessons(b"{}", &mut manifest).is_empty());
     assert!(manifest.finish("a".repeat(64)).stages.is_empty());
+}
+
+#[test]
+fn line_holds_a_lesson_at_its_revision_or_else_with_its_text() {
+    let snapshot = crate::lesson_cache::LessonSnapshot::from_pairs([(
+        1,
+        vec![("correction".to_owned(), "run make  fmt\nfirst".to_owned())],
+    )]);
+    let lesson = &snapshot.for_project(Some(1))[0];
+    let holds = |text: String| {
+        let body = body_of(serde_json::json!([{"role": "system", "content": text}]));
+        let lines = lesson_lines(&body);
+        assert_eq!(lines.len(), 1, "{text}");
+        lines[0].holds(lesson)
+    };
+    let by_mod = |tag: &str| format!("{LESSONS_HEADING}\n[{tag}] [correction] another text");
+    assert!(holds(by_mod("lesson:1 rev:1")));
+    assert!(!holds(by_mod("lesson:1 rev:2")));
+    assert!(!holds(by_mod("lesson:2 rev:1")));
+    assert!(!holds(by_mod("lesson:1")));
+    let by_tether = |text: &str| format!("{TETHER_LESSON_PREFIX}[lesson:1] [correction]: {text}");
+    assert!(holds(by_tether("run make fmt first")));
+    assert!(holds(by_tether("run make fmt first</system-reminder>")));
+    assert!(!holds(by_tether("run make fmt first, always")));
+    assert!(!holds(by_tether("run make fmt")));
 }

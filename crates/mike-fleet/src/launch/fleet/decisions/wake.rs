@@ -137,24 +137,6 @@ async fn answers_own_message(persist: &PersistHandle, mail: &Mail<'_>) -> bool {
         .unwrap_or(true)
 }
 
-pub async fn hold(state: &BaseState, mail: &Mail<'_>) -> bool {
-    let Some(persist) = state.persist() else {
-        return false;
-    };
-    hold_with(persist, FleetDecisions::from_state(state).as_ref(), mail).await
-}
-
-pub async fn hold_with(
-    persist: &PersistHandle,
-    decisions: Option<&FleetDecisions>,
-    mail: &Mail<'_>,
-) -> bool {
-    match hold_candidate_with(persist, decisions, mail).await {
-        Some(candidate) => candidate.decide(persist, mail).await,
-        None => false,
-    }
-}
-
 pub struct HoldCandidate {
     decider: Decider,
     seat: SeatContext,

@@ -167,7 +167,7 @@ pub fn answer_of(linked: &Linked, applies: bool) -> LinkAnswer {
         },
         _ => LinkAnswer {
             in_reply_to: None,
-            decided_by: "off",
+            decided_by: if applies { "unanswered" } else { "off" },
             probability: None,
         },
     }
@@ -222,7 +222,7 @@ pub async fn post_reply_link(
     };
     let candidates = candidates_of(&state, id, &request).await?;
     if candidates.is_empty() {
-        return Ok(Json(answer_of(&Linked::Unanswered, false)));
+        return Ok(Json(answer_of(&Linked::Unanswered, decider.applies())));
     }
     let linked = link(&decider, &request.reply, &candidates).await;
     Ok(Json(answer_of(&linked, decider.applies())))
@@ -234,7 +234,7 @@ pub async fn reply_target_on_send(
     recipient: Uuid,
     reply: &str,
 ) -> Option<Uuid> {
-    let decider = state.decision_env()?.decider(POINT)?.inline();
+    let decider = state.decision_env()?.decider(POINT)?;
     let candidates = inbox_from(state, replier, recipient, None).await.ok()?;
     if candidates.is_empty() {
         return None;

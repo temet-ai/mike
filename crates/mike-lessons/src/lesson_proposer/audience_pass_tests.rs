@@ -9,6 +9,7 @@ use crate::store::persistence::test_support;
 struct Stub {
     asked: Mutex<Vec<i64>>,
     answer: fn(i64) -> Option<&'static str>,
+    refused_a_call: bool,
 }
 
 impl Stub {
@@ -16,19 +17,31 @@ impl Stub {
         Self {
             asked: Mutex::new(Vec::new()),
             answer,
+            refused_a_call: false,
         }
     }
 
     fn asked(&self) -> Vec<i64> {
-        self.asked
+        let mut asked = self
+            .asked
             .lock()
             .map(|asked| asked.clone())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        asked.sort_unstable();
+        asked
     }
 }
 
 #[async_trait::async_trait]
 impl Asker for Stub {
+    async fn reserve(&self) -> Reservation {
+        if self.refused_a_call {
+            Reservation::Refused
+        } else {
+            Reservation::Reserved
+        }
+    }
+
     async fn ask(&self, lessons: &[LessonForAudience]) -> Asked {
         if let Ok(mut asked) = self.asked.lock() {
             asked.extend(lessons.iter().map(|lesson| lesson.id));
@@ -45,6 +58,31 @@ impl Asker for Stub {
                         confidence: Some(0.9),
                     },
                 ))
+            })
+            .collect();
+        Asked {
+            answers,
+            expected: lessons.len(),
+            ..Asked::default()
+        }
+    }
+}
+
+struct AnswersOneTopic;
+
+#[async_trait::async_trait]
+impl Asker for AnswersOneTopic {
+    async fn ask(&self, lessons: &[LessonForAudience]) -> Asked {
+        let answers = lessons
+            .iter()
+            .filter(|lesson| lesson.topic.as_deref() == Some("answered"))
+            .map(|lesson| {
+                let answer = Answer::Choice {
+                    choice: "any".to_owned(),
+                    probabilities: BTreeMap::new(),
+                    confidence: None,
+                };
+                (key(lesson.id), answer)
             })
             .collect();
         Asked {
@@ -131,7 +169,7 @@ async fn audience_pass_stub_decider_fills_only_null_rows_and_bumps_generation() 
     let before = fx.generation().await?;
 
     let stub = Stub::new(operator_when_odd);
-    let report = decide_batch(&fx.handle, &stub, || async { Reservation::Reserved }).await;
+    let report = decide_batch(&fx.handle, &stub).await;
 
     assert_eq!(stub.asked(), vec![first, second]);
     assert_eq!(report.decided, 2);
@@ -141,7 +179,7 @@ async fn audience_pass_stub_decider_fills_only_null_rows_and_bumps_generation() 
         assert_eq!(fx.audience(id).await?.as_deref(), expected, "{id}");
     }
     assert!(fx.generation().await? > before);
-    let again = decide_batch(&fx.handle, &stub, || async { Reservation::Reserved }).await;
+    let again = decide_batch(&fx.handle, &stub).await;
     assert_eq!(again, AudienceReport::default());
     fx.db.cleanup().await
 }
@@ -152,8 +190,11 @@ async fn audience_pass_budget_refusal_stops_before_asking() -> anyhow::Result<()
         return Ok(());
     };
     let lesson = fx.lesson("Run the tests once.").await?;
-    let stub = Stub::new(operator_when_odd);
-    let report = decide_batch(&fx.handle, &stub, || async { Reservation::Refused }).await;
+    let stub = Stub {
+        refused_a_call: true,
+        ..Stub::new(operator_when_odd)
+    };
+    let report = decide_batch(&fx.handle, &stub).await;
     assert!(report.budget_exhausted);
     assert!(stub.asked().is_empty());
     assert_eq!(fx.audience(lesson).await?, None);
@@ -161,15 +202,46 @@ async fn audience_pass_budget_refusal_stops_before_asking() -> anyhow::Result<()
 }
 
 #[tokio::test]
-async fn audience_pass_lesson_the_answer_leaves_out_is_set_to_operator() -> anyhow::Result<()> {
+async fn audience_pass_lesson_the_answer_leaves_out_stays_open() -> anyhow::Result<()> {
     let Some(fx) = Fixture::new().await? else {
         return Ok(());
     };
     let lesson = fx.lesson("Keep the brief short.").await?;
     let stub = Stub::new(|_| None);
-    let report = decide_batch(&fx.handle, &stub, || async { Reservation::Reserved }).await;
-    assert_eq!(report.defaulted, 1);
-    assert_eq!(fx.audience(lesson).await?.as_deref(), Some("operator"));
+    let report = decide_batch(&fx.handle, &stub).await;
+    assert_eq!((report.decided, report.unanswered), (0, 1));
+    assert_eq!(fx.audience(lesson).await?, None);
+    fx.db.cleanup().await
+}
+
+#[tokio::test]
+async fn audience_pass_lessons_never_answered_do_not_keep_the_others_waiting() -> anyhow::Result<()>
+{
+    let Some(fx) = Fixture::new().await? else {
+        return Ok(());
+    };
+    let batch = usize::try_from(AUDIENCES_PER_TICK)?;
+    for n in 0..batch {
+        fx.lesson(&format!("Never answered {n}.")).await?;
+    }
+    let behind = fx.lesson("Run the tests once.").await?;
+    sqlx::query("UPDATE memory.lessons SET topic = 'answered' WHERE id = $1")
+        .bind(behind)
+        .execute(fx.handle.pool())
+        .await?;
+    let stub = AnswersOneTopic;
+    let mut passes = 0;
+    while fx.audience(behind).await?.is_none() {
+        assert!(passes < 100, "the lesson behind a full batch had no turn");
+        decide_batch(&fx.handle, &stub).await;
+        passes += 1;
+    }
+    let open = fx
+        .handle
+        .lessons()
+        .lessons_without_audience(100, &[])
+        .await?;
+    assert_eq!(open.len(), batch);
     fx.db.cleanup().await
 }
 

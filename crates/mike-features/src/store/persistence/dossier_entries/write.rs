@@ -56,6 +56,26 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
         .await
     }
 
+    pub async fn settle_directives(
+        self,
+        directives: &[NewDossierEntry],
+    ) -> Result<u64, PersistError> {
+        if directives.is_empty() {
+            return Ok(0);
+        }
+        let payload = serde_json::to_value(directives)?;
+        crate::metrics::time_db("settle_directives", async move {
+            let done = sqlx::query_file!(
+                "src/store/persistence/dossier_entries/settle_directives.sql",
+                payload,
+            )
+            .execute(&self.pool)
+            .await?;
+            Ok(done.rows_affected())
+        })
+        .await
+    }
+
     pub async fn supersede_directives(self, session_ids: &[i64]) -> Result<u64, PersistError> {
         if session_ids.is_empty() {
             return Ok(0);

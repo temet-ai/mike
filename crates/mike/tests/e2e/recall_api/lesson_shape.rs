@@ -49,7 +49,7 @@ async fn proxy_with_proposer(
 }
 
 #[tokio::test]
-async fn record_lesson_holds_a_lesson_that_is_not_a_rule_while_the_proposer_is_on()
+async fn record_lesson_holds_a_long_lesson_and_not_a_status_while_the_proposer_is_on()
 -> anyhow::Result<()> {
     let Some((inspect_url, test_db, _mock)) = proxy_with_proposer(true).await? else {
         return Ok(());
@@ -79,7 +79,7 @@ async fn record_lesson_holds_a_lesson_that_is_not_a_rule_while_the_proposer_is_o
     )
     .await?;
     assert_eq!(status["shape"]["finding"], "status", "{status}");
-    assert_eq!(status["shape"]["held"], true);
+    assert_eq!(status["shape"]["held"], false);
     let detail = status["shape"]["detail"].as_str().unwrap_or_default();
     assert!(detail.contains("\"Satisfied\""), "{detail}");
 
@@ -92,6 +92,7 @@ async fn record_lesson_holds_a_lesson_that_is_not_a_rule_while_the_proposer_is_o
     )
     .await?;
     assert_eq!(long["shape"]["finding"], "over_length", "{long}");
+    assert_eq!(long["shape"]["held"], true);
     assert_eq!(long["shape"]["max_chars"], 500);
     assert_eq!(long["shape"]["chars"], 800);
     assert!(
@@ -116,6 +117,7 @@ async fn record_lesson_holds_a_lesson_that_is_not_a_rule_while_the_proposer_is_o
     )
     .await?;
     assert_eq!(verifier["shape"]["finding"], "status", "{verifier}");
+    assert_eq!(verifier["shape"]["held"], true);
 
     let listed: Vec<Value> = client
         .get(format!("{inspect_url}/api/lessons?project={project}"))

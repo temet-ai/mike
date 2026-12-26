@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.task_id,\n       COALESCE(u.input ->> 'command', '') AS \"command!\",\n       w.launched_at,\n       w.finished_at\n  FROM agents.work_items w\n  LEFT JOIN tools.uses u ON u.wire_tool_use_id = w.wire_tool_use_id\n WHERE w.session_id = $1\n   AND w.kind = 'bash'\n ORDER BY w.launched_at DESC\n LIMIT 200\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "task_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "agents.work_items",
+            "name": "task_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "command!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "launched_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "agents.work_items",
+            "name": "launched_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "finished_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "agents.work_items",
+            "name": "finished_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      true
+    ]
+  },
+  "hash": "77fd0dadc4f6f014dedc889616afc035fc9a5e5d8f714175e7095b98b7d58d3c"
+}

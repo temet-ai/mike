@@ -1,4 +1,5 @@
 use super::*;
+use crate::lesson_proposer::shape_gate;
 use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
 use crate::store::persistence::lessons::NewLessonWrite;
 use crate::store::persistence::lessons::write_time::NeighbourSearch;
@@ -34,8 +35,14 @@ pub async fn create_lesson(
         resolve_lesson_provenance(handle, body.source_turn_id, body.session_id.as_deref()).await?;
 
     let max_chars = lesson_shape_limit(handle).await;
-    let hold = state.in_force.toggles().judge_lessons;
     let assessment = crate::lesson_shape::assess(&body.text, body.topic.as_deref(), max_chars);
+    let worded_like_a_status =
+        shape_gate::is_worded_like_a_status(body.topic.as_deref(), assessment.shape);
+    let next = match state.in_force.toggles().judge_lessons {
+        false => ShapeNext::ProposerOff,
+        true if worded_like_a_status => ShapeNext::LeftAsRecorded,
+        true => ShapeNext::Held,
+    };
     let row = handle
         .lessons()
         .create_lesson_with_shape(
@@ -50,7 +57,7 @@ pub async fn create_lesson(
                 request_id: None,
             },
             &assessment,
-            hold,
+            next == ShapeNext::Held,
         )
         .await
         .map_err(|e| {
@@ -74,7 +81,7 @@ pub async fn create_lesson(
     Ok((
         StatusCode::CREATED,
         Json(CreateLessonResponse {
-            shape: LessonShapeDto::from_assessment(&assessment, max_chars, hold),
+            shape: LessonShapeDto::from_assessment(&assessment, max_chars, next),
             repo_file,
             repo_warning,
             lesson: LessonDto {

@@ -52,7 +52,10 @@ pub async fn run(args: FindingsArgs, overrides: CliOverrides) -> anyhow::Result<
         .await?;
     let text = |key: &str| ruling.get(key).and_then(Value::as_str).unwrap_or_default();
     println!("{}", text("message"));
-    Ok(i32::from(matches!(text("answer"), "refused" | "gone")))
+    Ok(i32::from(matches!(
+        text("answer"),
+        "refused" | "gone" | "unanswered"
+    )))
 }
 
 async fn list(client: &reqwest::Client, base: &str, session: &str) -> anyhow::Result<i32> {

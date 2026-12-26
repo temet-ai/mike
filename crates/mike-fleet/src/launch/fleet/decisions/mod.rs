@@ -1,8 +1,10 @@
 pub mod commit_message;
 pub mod config;
 pub mod effort;
+pub mod effort_queue;
 pub mod seat_records;
 pub mod stop;
+pub mod stop_commands;
 pub mod stop_facts;
 #[cfg(test)]
 pub mod test_support;

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 use super::first_ten::{Scored, first_ten_references, grade_first_ten, turn_query_with};
-use super::search_decide::SearchJev;
+use super::search_decide::{NoAnswer, SearchJev};
 use crate::api::project_knowledge::rerank_page::{QueryVector, documents_for};
 use crate::api::project_knowledge::retrieval::query_vector;
 use crate::api::rerank_search::score;
@@ -23,6 +23,7 @@ const CHUNK_DOCUMENTS: usize = 25;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Graded {
     Recorded,
+    LeftOpen(NoAnswer),
     RerankerFailed,
 }
 
@@ -67,7 +68,7 @@ pub async fn grade_event(
         vector.as_ref(),
     )
     .await;
-    let first = grade_first_ten(
+    let graded = grade_first_ten(
         state,
         &references,
         turn.as_deref(),
@@ -82,6 +83,10 @@ pub async fn grade_event(
         },
     )
     .await;
+    let first = match graded {
+        Ok(first) => first,
+        Err(no_answer) => return Ok(Graded::LeftOpen(no_answer)),
+    };
     let first_ten = serde_json::to_value(&first.results).unwrap_or(Value::Array(Vec::new()));
     persist
         .knowledge()

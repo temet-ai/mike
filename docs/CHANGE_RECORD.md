@@ -2,7 +2,7 @@
 title: The change record
 status: active
 created: 2026-10-05
-updated: 2026-12-23
+updated: 2026-12-26
 summary: One record of what happened in a checkout, with who made each change and the content before it, the five answers a session reads from it, the lines added to answers it already gets and to the start of a turn, the two toggles that switch it on, and what it does not see.
 ---
 
@@ -83,7 +83,27 @@ a change feed it asks every 30 seconds.
   named: the session whose Edit, Write or MultiEdit call named that path in the half minute
   before, but only when no other session had an edit call or a shell command running then;
   failing that the one session that had a shell command running; failing that nobody, with the
-  candidates listed in the event's detail.
+  candidates listed in the event's detail. Naming runs in a task of its own (`watch/naming.rs`),
+  so the watcher goes on recording while it works.
+- **When code cannot tell.** With the `change_author` decision point on, a change that two or more
+  sessions could have made is stored with the author `unanswered` and a row in
+  `workspace.change_author_questions`, which holds the change's own time window. One task for each
+  mike (`watch/asker.rs`) looks at these rows every 15 seconds, from 30 seconds after the change:
+  it tries by code once more, then asks the decision model. Files of one burst with the same
+  candidates go in one call, four files at most, because a call has three seconds; when such a
+  call gets no answer, its files are asked about one at a time. Only a session with an edit or a
+  command that overlaps the change is a candidate, and nothing is asked when none of those calls
+  names the file or the checkout. An answer settles the change for good, also when it is "none of
+  them". Without an answer the row stays, over a restart too, and is asked about again with the
+  same time window: five minutes later when the model could not be reached, and after one, two,
+  four minutes and so on up to an hour when the answer for this one file was refused, missing or
+  too slow. A later look by code uses only what cannot have changed since: the calls in the time
+  window, not who owns the file now or where the worktrees stand. After three days, or as soon as
+  the point is switched off, the author is stored as unknown.
+- **After a restart or a failed query.** Until its looks by code are done, an event carries
+  `naming` in its detail, with how far back to look. A watcher that starts takes up the events of
+  the last day in its checkout that still carry it, and a look that failed is tried again five
+  times.
 - **Commits and pushes.** The watcher also watches the branch refs. A new commit is one event
   with the commit's paths, and a moved remote ref is one `push` event. Linked worktrees share
   their refs with the main checkout, so every watched checkout of the repository records the
@@ -96,9 +116,9 @@ a change feed it asks every 30 seconds.
   is the pushed commit, comes first. A command that said it ran git in another worktree, or
   outside the repository, is not counted. The event's detail names the tool call
   (`named_by_tool_use_id`). When several sessions ran such a git command from equally likely
-  places, the decision model is asked as for files. When no command ran one (a script that
-  commits), the older rule applies: the one session with a shell running, or the one whose
-  command names the checkout.
+  places, the decision model is asked as for files, and the event waits for its answer in the
+  same way. When no command ran one (a script that commits), the older rule applies: the one
+  session with a shell running, or the one whose command names the checkout.
 - **The backstop.** Notifications can be missed. Every 30 seconds the watcher compares one
   `git status --porcelain=v2 -z` with what it knows and records the difference. When
   notifications cannot start at all, it makes the same comparison every 2 seconds.
@@ -232,7 +252,13 @@ and the checkout's own rules. A built-in rule holds in any repository; one proje
   tool loops included: its open warnings and errors from the last hour, grouped by file and rule
   (eight groups, then a count). It waits until nothing was added for 20 s, and a session gets at
   most one note in five minutes. Nothing is pushed and no session is woken. Hints are recorded
-  and never delivered.
+  and never delivered. A finding on a change that waited for its author is added within a day of
+  the author being stored, however long ago the change was, while the checkout is watched and the
+  session has not ended.
+- `mike findings keep` stores nothing when the reason could not be judged because the decision
+  model gave no answer: the finding stays open, the command exits 1 and tells the session to give the same
+  answer again later. An answer the model declines to judge counts as refused, so the third one goes
+  to the operator. With the `code_finding_keep` point off the finding waits for the operator.
 - **Code git brought in.** A finding already present in a version of the file that was committed
   outside this worktree (a merge, rebase, pull or checkout) is not the session's and is not
   recorded. Commits made here are told apart by the worktree's `HEAD` reflog.

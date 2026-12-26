@@ -60,7 +60,7 @@ mod workspace;
 mod wright;
 
 const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
-const INSPECT_TIMEOUT: Duration = Duration::from_secs(30);
+pub(super) const INSPECT_TIMEOUT: Duration = Duration::from_secs(30);
 const WAITED_TIMEOUT: Duration = Duration::from_secs(7300);
 
 pub use crate::web_base::route_manifest::{Coverage, RouteEntry};

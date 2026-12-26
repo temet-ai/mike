@@ -8,7 +8,6 @@ use uuid::Uuid;
 
 use super::*;
 use crate::llm::decisions::Question;
-use crate::llm::decisions::env::Pace;
 use crate::llm::decisions::point::{Asked, Decider, noul};
 use crate::llm::decisions::record::DecisionSubject;
 use crate::store::persistence::project_merge_candidates::MergeCandidate;
@@ -21,6 +20,7 @@ const SUGGEST_AT: f64 = 0.7;
 const CANDIDATE_PROJECTS: i64 = 200;
 const MAX_PAIRS: usize = 40;
 const MAX_ASKS_PER_READ: usize = 12;
+const ASK_FOR: Duration = Duration::from_secs(10);
 const REMEMBER_FOR: Duration = Duration::from_secs(3600);
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -37,6 +37,7 @@ pub(crate) struct Suggestions {
     pub(crate) suggestions: Vec<Suggestion>,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct Pair<'a> {
     pub(crate) source: &'a MergeCandidate,
     pub(crate) target: &'a MergeCandidate,
@@ -135,33 +136,40 @@ async fn recorded_probability(decider: &Decider, pair: &Pair<'_>) -> Option<f64>
     compose(&asked)
 }
 
-async fn probability_of(decider: &Decider, pair: &Pair<'_>, pace: &mut Pace) -> Option<f64> {
+async fn known(decider: &Decider, pair: &Pair<'_>) -> Option<Option<f64>> {
     let pair_key = (pair.source.project_uuid, pair.target.project_uuid);
     if let Some(known) = remembered().get(&pair_key)
         && known.0.elapsed() < REMEMBER_FOR
     {
-        return known.1;
+        return Some(known.1);
     }
-    if let Some(recorded) = recorded_probability(decider, pair).await {
-        remembered().insert(pair_key, (Instant::now(), Some(recorded)));
-        return Some(recorded);
-    }
-    if !pace.may_ask() {
-        return None;
-    }
+    let recorded = recorded_probability(decider, pair).await?;
+    remembered().insert(pair_key, (Instant::now(), Some(recorded)));
+    Some(Some(recorded))
+}
+
+pub(crate) struct Reply {
+    pub(crate) probability: Option<f64>,
+    pub(crate) next_would_fail: bool,
+}
+
+async fn ask(decider: Decider, source: MergeCandidate, target: MergeCandidate) -> Reply {
+    let pair = Pair {
+        source: &source,
+        target: &target,
+    };
     let asked = decider
         .ask(
             QUESTION_SET,
-            state(pair),
+            state(&pair),
             questions(),
             DecisionSubject {
-                project_id: Some(pair.target.id),
+                project_id: Some(target.id),
                 ..DecisionSubject::default()
             },
             json!({"suggest_at": SUGGEST_AT}),
         )
         .await;
-    pace.spent(&asked);
     let probability = compose(&asked);
     let suggested = probability.is_some_and(|p| p >= SUGGEST_AT);
     let applied = if suggested && decider.applies() {
@@ -174,34 +182,78 @@ async fn probability_of(decider: &Decider, pair: &Pair<'_>, pace: &mut Pace) -> 
             &asked,
             asked.composed(json!({
                 "score": probability.unwrap_or(1.0),
-                "source_project_id": pair.source.id,
-                "target_project_id": pair.target.id,
+                "source_project_id": source.id,
+                "target_project_id": target.id,
             })),
             applied,
         )
         .await;
     if !asked.failed() {
-        remembered().insert(pair_key, (Instant::now(), probability));
+        remembered().insert(
+            (source.project_uuid, target.project_uuid),
+            (Instant::now(), probability),
+        );
     }
-    probability
+    Reply {
+        probability,
+        next_would_fail: asked.next_would_fail(),
+    }
+}
+
+pub(crate) async fn replies_until<T, F>(
+    until: tokio::time::Instant,
+    waiting: Vec<T>,
+    ask: impl Fn(&T) -> F,
+) -> Vec<(T, f64)>
+where
+    F: Future<Output = Reply> + Send + 'static,
+{
+    let mut replies = Vec::new();
+    for item in waiting.into_iter().take(MAX_ASKS_PER_READ) {
+        if tokio::time::Instant::now() >= until {
+            break;
+        }
+        let asking = tokio::spawn(ask(&item));
+        let Ok(Ok(reply)) = tokio::time::timeout_at(until, asking).await else {
+            break;
+        };
+        if let Some(probability) = reply.probability {
+            replies.push((item, probability));
+        }
+        if reply.next_would_fail {
+            break;
+        }
+    }
+    replies
+}
+
+fn suggestion(pair: &Pair<'_>, probability: f64) -> Option<Suggestion> {
+    (probability >= SUGGEST_AT).then(|| Suggestion {
+        source_path: pair.source.project_path.clone(),
+        target_uuid: pair.target.project_uuid,
+        target_path: pair.target.project_path.clone(),
+        probability,
+    })
 }
 
 pub(crate) async fn suggest(decider: &Decider, candidates: &[MergeCandidate]) -> Vec<Suggestion> {
-    let mut pace = Pace::new(MAX_ASKS_PER_READ);
-    let mut found = Vec::new();
+    let until = tokio::time::Instant::now() + ASK_FOR;
+    let mut answered = Vec::new();
+    let mut waiting = Vec::new();
     for pair in pairs(candidates) {
-        let Some(probability) = probability_of(decider, &pair, &mut pace).await else {
-            continue;
-        };
-        if probability >= SUGGEST_AT {
-            found.push(Suggestion {
-                source_path: pair.source.project_path.clone(),
-                target_uuid: pair.target.project_uuid,
-                target_path: pair.target.project_path.clone(),
-                probability,
-            });
+        match known(decider, &pair).await {
+            Some(probability) => answered.extend(probability.map(|p| (pair, p))),
+            None => waiting.push(pair),
         }
     }
+    let replies = replies_until(until, waiting, |pair| {
+        ask(decider.clone(), pair.source.clone(), pair.target.clone())
+    });
+    answered.extend(replies.await);
+    let mut found: Vec<Suggestion> = answered
+        .iter()
+        .filter_map(|(pair, probability)| suggestion(pair, *probability))
+        .collect();
     found.sort_by(|a, b| b.probability.total_cmp(&a.probability));
     found
 }

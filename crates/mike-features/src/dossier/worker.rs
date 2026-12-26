@@ -8,6 +8,8 @@ use tokio::sync::broadcast;
 use tokio::time::{Instant, sleep_until};
 use tokio_util::sync::CancellationToken;
 
+use super::ask_again::{self, Hourly};
+use super::asking::Asking;
 use super::build::{BUILDER_VERSION, BuildConfig, BuildReport, build_sessions};
 use super::settle_check::SettleCheck;
 use crate::circuit_breaker::CircuitBreaker;
@@ -17,8 +19,10 @@ use crate::features_settings::meta_dossier::{
     DEFAULT_FLUSH_INTERVAL_MS, DEFAULT_SESSION_SETTLE_MINUTES, FLUSH_INTERVAL_MS_KEY,
     MAX_BACKSTOP_INTERVAL_SECS, SESSION_SETTLE_MINUTES_KEY,
 };
+use crate::llm::decisions::env::DecisionEnv;
 use crate::mike_state::InForce;
 use crate::state::AppState;
+use crate::steerer::fleet::interjection_backfill::Tally;
 use crate::store::models::ProxyEvent;
 use crate::store::persistence::turn_facts::CandidateWindow;
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -70,6 +74,8 @@ struct BuilderLoop {
     flush_at: Option<Instant>,
     backstop_at: Instant,
     settle_check: SettleCheck,
+    asking_again: Hourly,
+    asking_record: WorkerRecord,
     record: WorkerRecord,
 }
 
@@ -78,6 +84,8 @@ impl BuilderLoop {
         let runtime = DossierRuntime::read(&deps.persist, DossierRuntime::default()).await;
         let backstop_at = Instant::now() + runtime.backstop_interval;
         let record = crate::worker_state::record(Some(&deps.persist), WORKER).await;
+        let asking_record =
+            crate::worker_state::record(Some(&deps.persist), ask_again::WORKER).await;
         Self {
             deps,
             runtime,
@@ -90,6 +98,8 @@ impl BuilderLoop {
             flush_at: None,
             backstop_at,
             settle_check: SettleCheck::default(),
+            asking_again: Hourly::first_at(backstop_at),
+            asking_record,
             record,
         }
     }
@@ -110,7 +120,7 @@ impl BuilderLoop {
         [self.flush_at, self.settle_check.due()]
             .into_iter()
             .flatten()
-            .fold(self.backstop_at, Instant::min)
+            .fold(self.backstop_at.min(self.asking_again.due()), Instant::min)
     }
 
     fn settle(&self) -> Duration {
@@ -128,6 +138,69 @@ impl BuilderLoop {
             self.backstop().await;
             self.backstop_at = Instant::now() + self.runtime.backstop_interval;
         }
+        if self.asking_again.take_due(now) {
+            self.ask_again().await;
+        }
+    }
+
+    fn decisions(&self) -> Option<DecisionEnv> {
+        self.deps.base.as_ref()?.decision_env()
+    }
+
+    async fn ask_again(&mut self) {
+        let Some(env) = self.decisions() else {
+            let on = self.deps.toggles.toggles().decisions;
+            let why = if on { Skip::NoClient } else { Skip::ToggleOff };
+            self.asking_record.skipped(why);
+            return;
+        };
+        let admitted = self
+            .deps
+            .persist
+            .worker_role_admission(&ask_again::ROLE, ask_again::EVERY)
+            .await;
+        if let Err(refusal) = admitted {
+            self.asking_record.refused(refusal);
+            return;
+        }
+        self.asking_record.started();
+        let done = self.ask_for_what_is_open(&env).await;
+        let ran = |empty| Ran::scheduled(empty, DueReason::Scheduled);
+        match done {
+            Ok(useful) => self.asking_record.ran(ran(!useful)).await,
+            Err(e) => {
+                tracing::warn!(error = %e, "dossier builder: asking again failed");
+                self.asking_record.failed(&e.to_string(), ran(false)).await;
+            }
+        }
+    }
+
+    async fn ask_for_what_is_open(&mut self, env: &DecisionEnv) -> Result<bool, PersistError> {
+        let now = Utc::now();
+        let kinds = ask_again::interjection_kinds(env, now).await?;
+        log_kinds(kinds);
+        if kinds.nobody_answers || !self.enabled() {
+            return Ok(kinds.classified > 0);
+        }
+        let sessions = ask_again::undecided_sessions(env, self.runtime.lookback, now).await?;
+        let answered = self.build_while_somebody_answers(&sessions).await;
+        Ok(answered || kinds.classified > 0)
+    }
+
+    async fn build_while_somebody_answers(&mut self, sessions: &[i64]) -> bool {
+        let mut answered = false;
+        let mut rest = sessions;
+        while !rest.is_empty() {
+            let size = if answered { self.batch_size() } else { 1 };
+            let (now, later) = rest.split_at(size.min(rest.len()));
+            match self.build(now).await {
+                Asking::Nobody => break,
+                Asking::Answered => answered = true,
+                Asking::Unheard => {}
+            }
+            rest = later;
+        }
+        answered
     }
 
     async fn flush(&mut self) {
@@ -200,32 +273,42 @@ impl BuilderLoop {
     }
 
     async fn build_in_batches(&mut self, sessions: &[i64]) {
-        let size = usize::try_from(self.runtime.batch_sessions.max(1)).unwrap_or(1);
-        for chunk in sessions.chunks(size) {
+        for chunk in sessions.chunks(self.batch_size()) {
             self.build(chunk).await;
         }
     }
 
-    async fn build(&mut self, sessions: &[i64]) {
+    fn batch_size(&self) -> usize {
+        usize::try_from(self.runtime.batch_sessions.max(1)).unwrap_or(1)
+    }
+
+    async fn build(&mut self, sessions: &[i64]) -> Asking {
         if self.breaker.should_skip(Instant::now().into_std()) {
             self.record.skipped(Skip::BreakerOpen);
             tracing::debug!("dossier builder: circuit open, leaving sessions to the backstop");
-            return;
+            return Asking::Nobody;
         }
         let now = Utc::now();
         let cfg = BuildConfig {
             finish_checks_since: crate::finish_checks::closed_lately(now),
             settle: self.runtime.settle,
-            decisions: self
-                .deps
-                .base
-                .as_ref()
-                .and_then(crate::base_state::BaseState::decision_env),
+            decisions: self.decisions(),
         };
         let outcome = build_sessions(&self.deps.persist, sessions, now, &cfg).await;
         self.breaker
             .record(outcome.is_ok(), Instant::now().into_std());
         log_outcome(sessions.len(), &outcome);
+        outcome.map_or(Asking::Unheard, |report| report.asking)
+    }
+}
+
+fn log_kinds(tally: Tally) {
+    if tally.found > 0 {
+        tracing::info!(
+            asked = tally.found,
+            filled = tally.classified,
+            "dossier builder: asked again for the kind of interjections"
+        );
     }
 }
 
@@ -408,3 +491,7 @@ impl DossierRuntime {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "worker_tests.rs"]
+mod tests;

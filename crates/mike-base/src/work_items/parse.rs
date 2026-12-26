@@ -1,6 +1,12 @@
 use serde_json::Value;
 
-pub const BASH_LAUNCH_PREFIX: &str = "Command running in background with ID: ";
+const BASH_LAUNCH_PREFIXES: [&str; 3] = [
+    "Command running in background with ID: ",
+    "Command was manually backgrounded by user with ID: ",
+    "Command was moved to the background (ID: ",
+];
+const BASH_TIMEOUT_PREFIX: &str = "Command did not complete within its ";
+const BASH_TIMEOUT_MARK: &str = "s timeout and was moved to the background (ID: ";
 pub const AGENT_LAUNCH_PREFIX: &str = "Async agent launched successfully.";
 pub const NOTIFICATION_OPEN: &str = "<task-notification>";
 const NOTIFICATION_CLOSE: &str = "</task-notification>";
@@ -75,8 +81,19 @@ pub fn parse_launch(tool_name: &str, text: &str) -> Option<Launch> {
     }
 }
 
+pub fn after_bash_launch(text: &str) -> Option<&str> {
+    BASH_LAUNCH_PREFIXES
+        .iter()
+        .find_map(|prefix| text.strip_prefix(prefix))
+        .or_else(|| {
+            text.strip_prefix(BASH_TIMEOUT_PREFIX)?
+                .trim_start_matches(|c: char| c.is_ascii_digit() || c == '.')
+                .strip_prefix(BASH_TIMEOUT_MARK)
+        })
+}
+
 fn parse_bash_launch(text: &str) -> Option<Launch> {
-    let rest = text.strip_prefix(BASH_LAUNCH_PREFIX)?;
+    let rest = after_bash_launch(text)?;
     Some(Launch {
         kind: WorkKind::Bash,
         task_id: take_token(rest)?,

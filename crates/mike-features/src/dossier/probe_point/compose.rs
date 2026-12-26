@@ -22,7 +22,7 @@ impl Verdict {
 }
 
 pub fn compose(asked: &Asked, group: &[&Candidate]) -> Vec<Verdict> {
-    if asked.failed() {
+    if asked.error.is_some() {
         return Vec::new();
     }
     group

@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use super::super::config::Mode;
 use super::super::test_support::DecisionsFixture;
 use super::*;
 use crate::feature_toggles::FeatureToggles;
@@ -76,7 +77,10 @@ async fn stub(status: u16, body: Value) -> MockServer {
     server
 }
 
-fn decisions(server: &MockServer, fx: &DecisionsFixture) -> anyhow::Result<FleetDecisions> {
+pub(super) fn decisions(
+    server: &MockServer,
+    fx: &DecisionsFixture,
+) -> anyhow::Result<FleetDecisions> {
     let client = OpenRouterClient::new(
         "sk-test".to_owned(),
         "typesafe/jev-1.14".to_owned(),

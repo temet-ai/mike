@@ -188,9 +188,12 @@ fn reading_of_a_v1_answer_applies_and_records_what_it_did_before() {
 }
 
 #[test]
-fn reading_of_a_failed_ask_is_empty() {
+fn reading_of_a_failed_ask_is_empty_and_says_that_nobody_answers() {
     assert_eq!(
         Reading::of(&Asked::failed_with("timeout")),
-        Reading::default()
+        Reading {
+            nobody_answers: true,
+            ..Reading::default()
+        }
     );
 }

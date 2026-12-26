@@ -12,6 +12,8 @@ pub mod schema;
 #[cfg(test)]
 pub mod detection_tests;
 #[cfg(test)]
+mod no_answer_tests;
+#[cfg(test)]
 pub mod reranked_tests;
 
 pub use reranked::run_detection_on_reranked;
@@ -38,6 +40,8 @@ pub const METHOD_ADJUDICATED: &str = "adjudicated";
 pub const STATUS_CONFIRMED: &str = "confirmed";
 pub const STATUS_PROPOSED: &str = "proposed";
 pub const STATUS_CONTESTED: &str = "contested";
+
+const PAIRS_PER_MARK: usize = 20;
 
 #[derive(Debug, thiserror::Error)]
 pub enum LessonRelationsError {
@@ -128,6 +132,16 @@ pub struct DetectedRelation {
     pub status: &'static str,
 }
 
+#[derive(Debug, Clone)]
+pub enum PairOutcome {
+    Related(DetectedRelation),
+    NoRelation,
+    Unanswered,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoAnswer;
+
 #[derive(Debug, Clone, Default)]
 pub struct DetectionReport {
     pub candidate_pairs_considered: usize,
@@ -185,12 +199,23 @@ pub async fn run_detection_on_model(
             .collect();
         report.candidate_pairs_considered += pairs.len();
 
-        for pair in &pairs {
-            if let Some(detected) =
-                detection::detect_one_pair(persist, judge, pair, dry_run).await?
-            {
-                debug_assert_relation_invariants(&detected);
-                report.relations.push(detected);
+        for group in pairs.chunks(PAIRS_PER_MARK) {
+            let mut unrelated = Vec::new();
+            for pair in group {
+                match detection::detect_one_pair(persist, judge, pair, dry_run).await? {
+                    PairOutcome::Related(detected) => {
+                        debug_assert_relation_invariants(&detected);
+                        report.relations.push(detected);
+                    }
+                    PairOutcome::NoRelation => unrelated.push(pair),
+                    PairOutcome::Unanswered => {}
+                }
+            }
+            if !dry_run {
+                persist
+                    .lessons()
+                    .record_unrelated_lesson_pairs(&unrelated)
+                    .await?;
             }
         }
     }

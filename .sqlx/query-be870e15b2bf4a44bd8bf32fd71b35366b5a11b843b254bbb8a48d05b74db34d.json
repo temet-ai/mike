@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO memory.dossier_entries\n        (session_id, operator_turn_id, kind, data, source, source_ref, dedup_key,\n         extractor_version, effective_at, status, closed_at, close_recorded_at, closed_by)\n SELECT x.session_id, x.operator_turn_id, x.kind, x.data, 'capture', x.source_ref, x.dedup_key,\n        x.extractor_version, x.effective_at,\n        CASE WHEN x.withdrawn THEN 'withdrawn' ELSE 'open' END,\n        CASE WHEN x.withdrawn THEN x.effective_at END,\n        CASE WHEN x.withdrawn THEN now() END,\n        CASE WHEN x.withdrawn THEN x.source_ref END\n   FROM jsonb_to_recordset($1::jsonb) AS x(\n        session_id bigint, operator_turn_id bigint, kind text, data jsonb,\n        source_ref text, dedup_key text, extractor_version text, effective_at timestamptz,\n        withdrawn boolean)\n ON CONFLICT (kind, dedup_key) DO NOTHING\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "be870e15b2bf4a44bd8bf32fd71b35366b5a11b843b254bbb8a48d05b74db34d"
+}

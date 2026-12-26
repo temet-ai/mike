@@ -4,6 +4,7 @@ use std::sync::{PoisonError, RwLock};
 use chrono::{DateTime, Utc};
 
 use crate::held_blocks::BlockKey;
+use crate::session_state::contexts::ContextCause;
 use crate::session_state::current;
 
 #[cfg(test)]
@@ -56,7 +57,8 @@ pub struct RestoredHoldings {
 }
 
 pub fn in_current_context(session: &str, held_at: DateTime<Utc>) -> bool {
-    current::current(session).is_none_or(|context| context.began_at <= held_at)
+    current::current(session)
+        .is_none_or(|context| context.cause == ContextCause::First || context.began_at <= held_at)
 }
 
 impl SessionHoldings {

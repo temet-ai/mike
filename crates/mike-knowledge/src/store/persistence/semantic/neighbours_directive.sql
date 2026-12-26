@@ -13,6 +13,10 @@ pool AS (
        AND i.operator_turn_id IS DISTINCT FROM $6
        AND ($7 = 'operator' OR ($7 = 'project' AND i.project_id IS NOT DISTINCT FROM $8)
             OR ($7 = 'session' AND i.session_id = $9))
+       AND NOT EXISTS (
+           SELECT 1 FROM memory.dossier_entries e
+            WHERE e.id = split_part(i.source_ref, ':', 2)::bigint
+              AND e.status = 'withdrawn')
 )
 SELECT p.id AS "item_id!", p.item_facet AS "item_facet!", p.text AS "text!",
        p.source_ref AS "source_ref!", p.operator_turn_id, p.session_id, p.project_id,

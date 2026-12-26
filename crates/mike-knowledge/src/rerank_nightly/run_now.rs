@@ -54,6 +54,7 @@ async fn passes(state: &KnowledgeState, persist: &PersistHandle) -> Pass {
     for _ in 0..MAX_PASSES {
         let pass = night_pass(state, persist, &budget, Utc::now(), &OperatorAsked).await;
         total.graded += pass.graded;
+        total.unanswered = pass.unanswered;
         total.thread_candidates += pass.thread_candidates;
         total.lesson_pairs += pass.lesson_pairs;
         total.tuned = pass.tuned.or(total.tuned);

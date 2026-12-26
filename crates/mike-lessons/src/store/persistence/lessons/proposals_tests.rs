@@ -9,6 +9,8 @@ mod cases;
 mod finish_checks;
 #[path = "proposals_interjection_tests.rs"]
 mod interjection;
+#[path = "proposals_no_answer_tests.rs"]
+mod no_answer;
 #[path = "proposals_placement_tests.rs"]
 mod placement;
 #[path = "proposals_queue_tests.rs"]

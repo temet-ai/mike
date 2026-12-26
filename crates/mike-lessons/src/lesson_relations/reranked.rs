@@ -1,11 +1,14 @@
 use super::detection::detect_one_pair;
 use super::{
-    DetectionReport, LessonRelationsError, RelationJudge, debug_assert_relation_invariants,
+    DetectionReport, LessonRelationsError, PAIRS_PER_MARK, PairOutcome, RelationJudge,
+    debug_assert_relation_invariants,
 };
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 
-pub const RERANKED_PAIR_LIMIT: i64 = 100;
+pub const RERANKED_PAIR_LIMIT: usize = 100;
+const UNANSWERED_PAIR_LIMIT: usize = 100;
+const PAIRS_READ: i64 = (RERANKED_PAIR_LIMIT + UNANSWERED_PAIR_LIMIT) as i64;
 
 #[derive(Debug, Clone, Default)]
 pub struct RerankedDetectionReport {
@@ -22,21 +25,44 @@ pub async fn run_detection_on_reranked(
     let mut report = RerankedDetectionReport::default();
     let pairs = persist
         .lessons()
-        .unjudged_lesson_pairs(project_ids, RERANKED_PAIR_LIMIT)
+        .unjudged_lesson_pairs(project_ids, PAIRS_READ)
         .await?;
-    report.detection.candidate_pairs_considered = pairs.len();
+    let mut answered = 0;
+    let mut unmarked = Vec::new();
     for pair in &pairs {
-        if let Some(detected) = detect_one_pair(persist, judge, pair, dry_run).await? {
-            debug_assert_relation_invariants(&detected);
-            report.detection.relations.push(detected);
+        let unanswered = report.handled.len() - answered;
+        if answered >= RERANKED_PAIR_LIMIT || unanswered >= UNANSWERED_PAIR_LIMIT {
+            break;
         }
-        report.handled.push((pair.lesson_a_id, pair.lesson_b_id));
+        let ids = (pair.lesson_a_id, pair.lesson_b_id);
+        report.handled.push(ids);
+        match detect_one_pair(persist, judge, pair, dry_run).await? {
+            PairOutcome::Unanswered => continue,
+            PairOutcome::NoRelation => {}
+            PairOutcome::Related(detected) => {
+                debug_assert_relation_invariants(&detected);
+                report.detection.relations.push(detected);
+            }
+        }
+        answered += 1;
+        unmarked.push(ids);
+        if unmarked.len() >= PAIRS_PER_MARK {
+            mark(persist, &mut unmarked, dry_run).await?;
+        }
     }
-    if !dry_run {
-        persist
-            .lessons()
-            .mark_lesson_pairs_judged(&report.handled)
-            .await?;
-    }
+    mark(persist, &mut unmarked, dry_run).await?;
+    report.detection.candidate_pairs_considered = report.handled.len();
     Ok(report)
+}
+
+async fn mark(
+    persist: &PersistHandle,
+    answered: &mut Vec<(i64, i64)>,
+    dry_run: bool,
+) -> Result<(), LessonRelationsError> {
+    if !dry_run {
+        persist.lessons().mark_lesson_pairs_judged(answered).await?;
+    }
+    answered.clear();
+    Ok(())
 }

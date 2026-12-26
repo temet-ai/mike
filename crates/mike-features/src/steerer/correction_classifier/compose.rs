@@ -1,6 +1,7 @@
 use serde_json::{Value, json};
 
 use super::questions::{CORRECTS, KIND, KINDS};
+use crate::dossier::asking::Asking;
 use crate::llm::decisions::point::Asked;
 
 pub const CORRECTION_AT: f64 = 0.7;
@@ -54,6 +55,7 @@ pub struct InterjectionKind {
 pub struct Reading {
     pub ask: Option<Classified>,
     pub interjection: Option<InterjectionKind>,
+    pub nobody_answers: bool,
 }
 
 impl Reading {
@@ -61,6 +63,7 @@ impl Reading {
         Self {
             ask: compose(asked),
             interjection: compose_kind(asked),
+            nobody_answers: Asking::of(asked) == Asking::Nobody,
         }
     }
 
@@ -86,7 +89,7 @@ impl Reading {
 }
 
 pub fn compose_kind(asked: &Asked) -> Option<InterjectionKind> {
-    if asked.failed() {
+    if asked.error.is_some() {
         return None;
     }
     let (chosen, probability) = asked.choice(KIND)?;

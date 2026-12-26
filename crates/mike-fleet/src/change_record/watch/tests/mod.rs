@@ -3,14 +3,18 @@ pub mod authors;
 pub mod drill;
 pub mod feed;
 pub mod idle;
+mod left_open;
+mod model;
 pub mod proof;
 pub mod pure;
 pub mod pushes;
 pub mod ref_authors;
 pub mod refs_moves;
+mod scene;
 pub mod scope;
 pub mod shell;
 mod supervision;
+mod unanswered;
 pub mod wakes;
 
 use std::sync::atomic::Ordering;

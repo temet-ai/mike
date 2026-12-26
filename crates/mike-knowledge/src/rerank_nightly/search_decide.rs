@@ -7,6 +7,7 @@ use super::first_ten::{ResultGrade, Scored};
 use crate::llm::decisions::env::{DecisionEnv, head_chars};
 use crate::llm::decisions::point::{Asked, Decider, noul};
 use crate::llm::decisions::{Question, record::DecisionSubject};
+use crate::semantic::unanswered::Unanswered;
 
 pub const POINT: &str = "search_grade";
 pub const QUESTION_SET: &str = "search_grade_v1";
@@ -14,19 +15,44 @@ pub const MIN_RELEVANT: f64 = 0.5;
 const TEXT_CHARS: usize = 500;
 const QUERY_CHARS: usize = 400;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoAnswer {
+    ThisSearch,
+    AnySearch,
+}
+
 pub struct SearchJev {
     decider: Decider,
+    pub(super) unanswered: Unanswered,
     left: AtomicUsize,
     tripped: AtomicBool,
 }
 
 impl SearchJev {
-    pub fn new(env: Option<&DecisionEnv>, max_calls: usize) -> Option<Self> {
+    pub async fn open(env: Option<&DecisionEnv>, max_calls: usize) -> Option<Self> {
+        let decider = env?.decider(POINT)?;
         Some(Self {
-            decider: env?.decider(POINT)?,
+            unanswered: Unanswered::read(Some(&decider)).await,
+            decider,
             left: AtomicUsize::new(max_calls),
             tripped: AtomicBool::new(false),
         })
+    }
+
+    fn not_asked(&self, event_id: i64) -> Result<(), NoAnswer> {
+        if self.unanswered.tries(event_id) > 0 {
+            Err(NoAnswer::ThisSearch)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn no_answer(&self, asked: &Asked) -> Result<(), NoAnswer> {
+        match (self.decider.applies(), asked.next_would_fail()) {
+            (false, _) => Ok(()),
+            (true, false) => Err(NoAnswer::ThisSearch),
+            (true, true) => Err(NoAnswer::AnySearch),
+        }
     }
 
     fn take(&self) -> bool {
@@ -109,17 +135,8 @@ fn mean_applied(answers: &[(usize, f64)]) -> f64 {
         / answers.len() as f64
 }
 
-pub async fn grade(
-    jev: &SearchJev,
-    scored: &Scored<'_>,
-    results: &mut [ResultGrade],
-    texts: &[Option<&str>],
-) {
-    let (query, turn_prompt, used) = (scored.query, scored.turn_prompt, scored.used);
-    if !jev.take() {
-        return;
-    }
-    let shown: Vec<Shown<'_>> = results
+fn shown_results<'a>(results: &'a [ResultGrade], texts: &[Option<&'a str>]) -> Vec<Shown<'a>> {
+    results
         .iter()
         .zip(texts)
         .filter_map(|(r, text)| {
@@ -131,55 +148,83 @@ pub async fn grade(
                 turn_score: r.turn_score,
             })
         })
-        .collect();
+        .collect()
+}
+
+pub async fn grade(
+    jev: &SearchJev,
+    scored: &Scored<'_>,
+    results: &mut [ResultGrade],
+    texts: &[Option<&str>],
+) -> Result<(), NoAnswer> {
+    let shown = shown_results(results, texts);
     if shown.is_empty() {
-        return;
+        return Ok(());
+    }
+    if !jev.take() {
+        return jev.not_asked(scored.event_id);
     }
     let asked = jev
         .decider
         .ask(
             QUESTION_SET,
-            state(query, turn_prompt, &shown),
-            questions(&shown, turn_prompt.is_some()),
+            state(scored.query, scored.turn_prompt, &shown),
+            questions(&shown, scored.turn_prompt.is_some()),
             DecisionSubject::default(),
             json!({ "min_relevant": MIN_RELEVANT }),
         )
         .await;
-    if asked.failed() {
+    if asked.next_would_fail() {
         jev.tripped.store(true, Ordering::Relaxed);
     }
     let answers = compose(&asked, &shown);
-    let score = answers.as_deref().map_or(0.0, mean_applied);
+    mark(jev, &asked, scored.event_id, answers.as_deref()).await;
+    let Some(answers) = answers else {
+        return jev.no_answer(&asked);
+    };
+    if !jev.decider.applies() {
+        return Ok(());
+    }
+    label_used(jev, &asked, &answers, &used_positions(&shown, scored.used)).await;
+    for (position, p) in &answers {
+        if let Some(result) = results.iter_mut().find(|r| r.position == *position) {
+            result.relevant = Some(*p >= MIN_RELEVANT);
+        }
+    }
+    Ok(())
+}
+
+async fn mark(jev: &SearchJev, asked: &Asked, event_id: i64, answers: Option<&[(usize, f64)]>) {
+    let unanswered: Vec<i64> = answers.is_none().then_some(event_id).into_iter().collect();
+    let verdict = json!({
+        "score": answers.map_or(0.0, mean_applied),
+        "search_event_id": event_id,
+        "unanswered": unanswered,
+    });
     let applied = if answers.is_some() {
         "labelled"
     } else {
         "none"
     };
     jev.decider
-        .mark(
-            &asked,
-            asked.composed(json!({ "score": score, "search_event_id": scored.event_id })),
-            applied,
-        )
+        .mark(asked, asked.composed(verdict), applied)
         .await;
-    let Some(answers) = answers.filter(|_| jev.decider.applies()) else {
-        return;
-    };
-    let used_positions: Vec<(usize, f64)> = shown
+}
+
+fn used_positions(shown: &[Shown<'_>], used: &[String]) -> Vec<usize> {
+    shown
         .iter()
         .filter(|s| used.iter().any(|u| u == s.reference))
-        .filter_map(|s| answers.iter().find(|(p, _)| *p == s.position).copied())
-        .collect();
-    for (position, p) in &answers {
-        if let Some(result) = results.iter_mut().find(|r| r.position == *position) {
-            result.relevant = Some(*p >= MIN_RELEVANT);
-        }
-    }
-    for (position, p) in used_positions {
-        let label = if p >= MIN_RELEVANT { "right" } else { "wrong" };
+        .map(|s| s.position)
+        .collect()
+}
+
+async fn label_used(jev: &SearchJev, asked: &Asked, answers: &[(usize, f64)], used: &[usize]) {
+    for (position, p) in answers.iter().filter(|(at, _)| used.contains(at)) {
+        let label = if *p >= MIN_RELEVANT { "right" } else { "wrong" };
         jev.decider
             .outcome(
-                &asked,
+                asked,
                 label,
                 "search_used_reference",
                 json!({ "position": position, "probability": p }),

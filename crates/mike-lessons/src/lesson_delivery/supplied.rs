@@ -4,12 +4,13 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
+use super::copied_history;
 use super::held::find;
 use super::new_messages::new_messages;
-use super::origin::{heading_block_ids, tether_line_ids};
+use super::origin::{heading_block_ids, mod_lesson_ids, tether_line_ids};
 use super::standing_file::standing_file_ids;
 use crate::lesson_cache::Choice;
-use crate::lesson_cache::supply_hold::supplies;
+use crate::lesson_cache::supply_hold::{self, Supplies, supplies};
 use crate::memory_keeper::block::KEEPER_MARKER_OPEN;
 use crate::recall_injector::client_topics::{SINGULAR_LINE, topics_of};
 use crate::recall_injector::topic_line::topic_of;
@@ -141,6 +142,10 @@ pub fn spawn_supply_records(state: &AppState, capture: SupplyCapture<'_>) {
         return;
     };
     let snapshot = state.lesson_cache.load();
+    if capture.own_lane {
+        keep_lines_of_a_new_context(capture.session_id, capture.original);
+        copied_history::note_first_request(state, &snapshot, capture.session_id, capture.original);
+    }
     let known = super::select::known_topics(&snapshot, capture.project_id);
     let mut evidence = read_evidence(
         capture.session_id,
@@ -156,10 +161,10 @@ pub fn spawn_supply_records(state: &AppState, capture: SupplyCapture<'_>) {
         .into_iter()
         .map(|topic| topic.topic)
         .collect();
-    snapshot
-        .relevance
-        .holdings()
-        .hold_topics(capture.session_id, &in_the_body);
+    if capture.own_lane {
+        let holdings = snapshot.relevance.holdings();
+        holdings.hold_topics(capture.session_id, &in_the_body);
+    }
     spawn_standing_seen(
         state,
         persist,
@@ -190,6 +195,12 @@ pub fn spawn_supply_records(state: &AppState, capture: SupplyCapture<'_>) {
             )
             .await;
     });
+}
+
+fn keep_lines_of_a_new_context(session: &str, original: &[u8]) {
+    if supply_hold::has_forgotten_lessons(session) {
+        supply_hold::keep_lessons(session, &mod_lesson_ids(original));
+    }
 }
 
 fn spawn_standing_seen(
@@ -247,9 +258,15 @@ async fn scored_after_prime(session: &str, mut evidence: SupplyEvidence) -> Supp
                 .supplies
                 .or_else(|| known.lesson_supplies(lesson.lesson_id));
         }
-        evidence.lessons.retain(was_chosen_for_the_session);
+        evidence.lessons.retain(|lesson| {
+            was_chosen_for_the_session(lesson) && !is_a_copied_line(&known, lesson)
+        });
     }
     evidence
+}
+
+fn is_a_copied_line(known: &Supplies<'_>, lesson: &SuppliedLesson) -> bool {
+    lesson.route != "proxy" && known.only_copied(lesson.lesson_id)
 }
 
 fn was_chosen_for_the_session(lesson: &SuppliedLesson) -> bool {

@@ -4,12 +4,13 @@ use chrono::Utc;
 use serde_json::json;
 
 use super::*;
-use crate::launch::fleet::decisions::test_support::{
-    DecisionsFixture, choice_body, jev_decider, stub_jev,
-};
+use crate::change_record::ShellRun;
+use crate::launch::fleet::decisions::test_support::{choice_body, jev_decider, stub_jev};
 use crate::llm::decisions::Answer;
 use crate::llm::decisions::record::DecisionMode;
 
+#[path = "author_jev_facts_tests.rs"]
+mod facts;
 #[path = "author_jev_reuse_tests.rs"]
 mod reuse;
 
@@ -75,34 +76,68 @@ fn body(writes: f64) -> serde_json::Value {
     value
 }
 
+fn named(session: i64, probability: f64) -> Verdict {
+    Verdict::Named {
+        session,
+        probability,
+    }
+}
+
 #[test]
 fn compose_a_candidate_key_gives_that_session() {
-    assert_eq!(compose(&picked("s7", 0.9), &[3, 7]), Some((7, 0.9)));
+    assert_eq!(compose(&picked("s7", 0.9), 0, &[3, 7]), named(7, 0.9));
 }
 
 #[test]
-fn compose_unknown_gives_no_author() {
-    assert_eq!(compose(&picked("unknown", 0.9), &[3, 7]), None);
-}
-
-#[test]
-fn compose_a_pick_below_the_floor_gives_no_author() {
-    assert_eq!(compose(&picked("s7", 0.59), &[3, 7]), None);
-    assert_eq!(compose(&picked("s7", 0.6), &[3, 7]), Some((7, 0.6)));
-}
-
-#[test]
-fn compose_without_a_writing_call_gives_no_author() {
-    assert_eq!(compose(&picked_with("s7", 0.95, 0.69), &[3, 7]), None);
+fn compose_unknown_is_an_answer_that_names_nobody() {
     assert_eq!(
-        compose(&picked_with("s7", 0.95, 0.7), &[3, 7]),
-        Some((7, 0.95))
+        compose(&picked("unknown", 0.9), 0, &[3, 7]),
+        Verdict::Nobody
     );
 }
 
 #[test]
+fn compose_a_pick_below_the_floor_names_nobody() {
+    assert_eq!(compose(&picked("s7", 0.59), 0, &[3, 7]), Verdict::Nobody);
+    assert_eq!(compose(&picked("s7", 0.6), 0, &[3, 7]), named(7, 0.6));
+}
+
+#[test]
+fn compose_without_a_writing_call_names_nobody() {
+    let weak = picked_with("s7", 0.95, 0.69);
+    assert_eq!(compose(&weak, 0, &[3, 7]), Verdict::Nobody);
+    let sure = picked_with("s7", 0.95, 0.7);
+    assert_eq!(compose(&sure, 0, &[3, 7]), named(7, 0.95));
+}
+
+#[test]
+fn compose_a_key_that_was_never_offered_is_no_answer() {
+    assert_eq!(
+        compose(&picked("s99", 0.9), 0, &[3, 7]),
+        Verdict::Unanswered
+    );
+}
+
+#[test]
+fn compose_one_refused_file_of_a_joined_call_leaves_the_others_answered() {
+    let mut asked = picked("s7", 0.9);
+    asked.expected = 4;
+    asked.answers.insert("who_2".to_owned(), Answer::Refusal);
+    asked.answers.insert(
+        "writes_2".to_owned(),
+        Answer::Noul {
+            noul: 0.9,
+            confidence: None,
+        },
+    );
+    assert!(asked.failed());
+    assert_eq!(compose(&asked, 0, &[3, 7]), named(7, 0.9));
+    assert_eq!(compose(&asked, 1, &[3, 7]), Verdict::Unanswered);
+}
+
+#[test]
 fn questions_ask_the_choice_and_the_presence_noul_in_one_request() {
-    let asked = questions(&[3, 7]);
+    let asked = questions(&[3, 7], &["src/a.rs"]);
     assert_eq!(asked.len(), 2);
     let Some(Question::Choice { criteria, .. }) = asked.get(WHO) else {
         panic!("who is not a choice");
@@ -124,264 +159,81 @@ fn questions_ask_the_choice_and_the_presence_noul_in_one_request() {
 }
 
 #[test]
-fn compose_a_failed_call_gives_no_author() {
-    assert_eq!(compose(&Asked::failed_with("timeout"), &[3, 7]), None);
-}
-
-#[test]
-fn state_reports_each_candidates_edits_and_whether_the_text_is_in_the_file() {
-    let calls = vec![edit(3, "alpha"), edit(7, "beta")];
-    let runs = vec![run(7)];
-    let facts = Facts {
-        path: "src/a.rs",
-        calls: &calls,
-        runs: &runs,
-        after: Some("alpha only"),
-        changed: now_window(),
-    };
-    let state = state(&[3, 7], &facts);
-    let first = &state["candidate_sessions"][0];
-    let second = &state["candidate_sessions"][1];
-    assert_eq!(first["id"], "s3");
-    assert_eq!(
-        first["edit_tool_calls_naming_the_file"][0]["its_text_is_in_the_final_file"],
-        true
-    );
-    assert_eq!(
-        second["edit_tool_calls_naming_the_file"][0]["its_text_is_in_the_final_file"],
-        false
-    );
-    assert_eq!(
-        second["shell_commands_running_in_the_checkout"]
-            .as_array()
-            .map(Vec::len),
-        Some(1)
-    );
-}
-
-#[test]
-fn state_with_shell_runs_shows_each_command_and_the_change_window() {
-    let runs = vec![ShellRun {
-        command: Some("git worktree remove .claude/worktrees/x".to_owned()),
-        ..run(7)
-    }];
-    let facts = Facts {
-        path: "/work/alpha",
-        calls: &[],
-        runs: &runs,
-        after: None,
-        changed: now_window(),
-    };
-    let state = state(&[3, 7], &facts);
-    assert_eq!(
-        state["candidate_sessions"][1]["shell_commands_running_in_the_checkout"][0]["command"],
-        "git worktree remove .claude/worktrees/x"
-    );
-    assert!(state.get("changed_between").is_none());
-}
-
-#[tokio::test]
-async fn resolve_on_an_answered_choice_names_the_session() -> anyhow::Result<()> {
-    let Some(fx) = DecisionsFixture::boot(json!({})).await? else {
-        return Ok(());
-    };
-    let server = stub_jev(200, body(0.9)).await;
-    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On)?;
-    let facts = Facts {
-        path: "a.rs",
-        calls: &[],
-        runs: &[],
-        after: None,
-        changed: now_window(),
-    };
-    let who = resolve(&decider, &[3, 7], &facts).await;
-    assert_eq!(
-        who,
-        Some(Authorship::Judged {
-            session: 7,
-            percent: 80
-        })
-    );
-    fx.finish().await
-}
-
-#[tokio::test]
-async fn resolve_when_no_overlapping_call_writes_the_file_leaves_the_author_unknown()
--> anyhow::Result<()> {
-    let Some(fx) = DecisionsFixture::boot(json!({})).await? else {
-        return Ok(());
-    };
-    let server = stub_jev(200, body(0.2)).await;
-    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On)?;
-    let facts = Facts {
-        path: "a.rs",
-        calls: &[],
-        runs: &[],
-        after: None,
-        changed: now_window(),
-    };
-    assert_eq!(resolve(&decider, &[3, 7], &facts).await, None);
-    fx.finish().await
-}
-
-#[tokio::test]
-async fn resolve_with_a_failing_client_leaves_the_author_unknown() -> anyhow::Result<()> {
-    let Some(fx) = DecisionsFixture::boot(json!({})).await? else {
-        return Ok(());
-    };
-    let server = stub_jev(500, json!({})).await;
-    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On)?;
-    let facts = Facts {
-        path: "a.rs",
-        calls: &[],
-        runs: &[],
-        after: None,
-        changed: now_window(),
-    };
-    assert_eq!(resolve(&decider, &[3, 7], &facts).await, None);
-    fx.finish().await
-}
-
-#[test]
-fn state_computes_the_time_order_in_code_and_sends_no_raw_timestamps() {
-    let now = Utc::now();
-    let changed = Window {
-        from: now - chrono::Duration::seconds(10),
-        to: now,
-    };
-    let inside = EditCall {
-        ran_from: now - chrono::Duration::seconds(5),
-        ran_to: Some(now - chrono::Duration::seconds(3)),
-        ..edit(3, "alpha")
-    };
-    let before = EditCall {
-        ran_from: now - chrono::Duration::seconds(60),
-        ran_to: Some(now - chrono::Duration::seconds(40)),
-        ..edit(3, "beta")
-    };
-    let runs = vec![ShellRun {
-        started: now - chrono::Duration::seconds(2),
-        finished: Some(now + chrono::Duration::seconds(8)),
-        ..run(7)
-    }];
-    let calls = vec![inside, before];
-    let facts = Facts {
-        path: "src/a.rs",
-        calls: &calls,
-        runs: &runs,
-        after: None,
-        changed,
-    };
-    let state = state(&[3, 7], &facts);
-    let edits = &state["candidate_sessions"][0]["edit_tool_calls_naming_the_file"];
-    assert_eq!(edits[0]["overlaps_change_window"], "yes");
-    assert_eq!(edits[0]["ended_seconds_after_change"], -3);
-    assert_eq!(edits[1]["overlaps_change_window"], "no");
-    assert_eq!(edits[1]["ended_seconds_after_change"], -40);
-    let shell = &state["candidate_sessions"][1]["shell_commands_running_in_the_checkout"][0];
-    assert_eq!(shell["overlaps_change_window"], "yes");
-    assert_eq!(shell["ended_seconds_after_change"], 8);
-    for raw in ["at", "ran_from", "ran_to"] {
-        assert!(edits[0].get(raw).is_none());
-    }
-    for raw in ["started", "finished"] {
-        assert!(shell.get(raw).is_none());
-    }
-}
-
-#[test]
-fn trim_command_keeps_a_short_command_whole() {
-    assert_eq!(
-        trim_command("git add src/a.rs", "src/a.rs"),
-        "git add src/a.rs"
-    );
-}
-
-#[test]
-fn trim_command_long_command_keeps_the_lines_naming_the_path() {
-    let noise = "echo unrelated\n".repeat(60);
-    let command = format!("{noise}sed -i s/a/b/ src/a.rs\n{noise}");
-    let trimmed = trim_command(&command, "src/a.rs");
-    assert_eq!(trimmed, "sed -i s/a/b/ src/a.rs");
-}
-
-#[test]
-fn trim_command_long_line_is_cut_to_300_chars_around_the_path() {
-    let command = format!("{}src/a.rs{}", "x ".repeat(400), " y".repeat(400));
-    let trimmed = trim_command(&command, "src/a.rs");
-    assert_eq!(trimmed.chars().count(), 300);
-    assert!(trimmed.contains("src/a.rs"));
-}
-
-#[test]
-fn trim_command_long_command_without_the_path_keeps_its_head() {
-    let command = "echo unrelated ".repeat(60);
-    let trimmed = trim_command(&command, "src/a.rs");
-    assert_eq!(trimmed.chars().count(), 300);
-    assert!(command.starts_with(&trimmed));
-}
-
-#[test]
-fn span_covers_an_edit_window_that_starts_before_the_shell_window() {
-    let now = Utc::now();
-    let edit = Window {
-        from: now - chrono::Duration::seconds(29),
-        to: now,
-    };
-    let shell = Window {
-        from: now - chrono::Duration::seconds(2),
-        to: now + chrono::Duration::seconds(5),
-    };
-    let both = edit.span(shell);
-    assert_eq!(both.from, edit.from);
-    assert_eq!(both.to, shell.to);
-}
-
-#[test]
-fn has_evidence_without_an_edit_or_a_command_naming_the_change_is_false() {
-    let runs = vec![run(3), run(7)];
-    let facts = Facts {
-        path: "src/a.rs",
-        calls: &[],
-        runs: &runs,
-        after: None,
-        changed: now_window(),
-    };
-    assert!(!has_evidence(&[3, 7], &facts));
-}
-
-#[test]
-fn has_evidence_an_edit_by_a_candidate_is_true_and_by_a_stranger_is_false() {
-    let calls = vec![edit(3, "alpha")];
-    let facts = Facts {
-        path: "src/a.rs",
-        calls: &calls,
-        runs: &[],
-        after: None,
-        changed: now_window(),
-    };
-    assert!(has_evidence(&[3, 7], &facts));
-    assert!(!has_evidence(&[7, 9], &facts));
-}
-
-#[test]
-fn has_evidence_a_command_naming_the_checkout_or_the_path_is_true() {
-    let checkout = vec![ShellRun {
-        names_checkout: true,
-        ..run(7)
-    }];
-    let path = vec![ShellRun {
-        command: Some("sed -i s/a/b/ src/a.rs".to_owned()),
-        ..run(7)
-    }];
-    for runs in [&checkout, &path] {
-        let facts = Facts {
-            path: "src/a.rs",
-            calls: &[],
-            runs,
-            after: None,
-            changed: now_window(),
+fn questions_about_several_files_ask_the_same_two_of_each_file_by_its_path() {
+    let asked = questions(&[3, 7], &["src/a.rs", "src/b.rs"]);
+    let keys: Vec<&str> = asked.keys().map(String::as_str).collect();
+    assert_eq!(keys, ["who", "who_2", "writes", "writes_2"]);
+    for (question, path) in [("writes", "`src/a.rs`"), ("writes_2", "`src/b.rs`")] {
+        let Some(Question::Noul { instructions, .. }) = asked.get(question) else {
+            panic!("{question} is not a noul");
         };
-        assert!(has_evidence(&[3, 7], &facts));
+        assert!(instructions.contains(path), "{instructions}");
     }
+}
+
+#[test]
+fn compose_a_failed_call_is_no_answer() {
+    assert_eq!(
+        compose(&Asked::failed_with("timeout"), 0, &[3, 7]),
+        Verdict::Unanswered
+    );
+}
+
+#[test]
+fn a_call_that_ran_out_of_time_or_was_rejected_says_nothing_about_the_model() {
+    let failed = |error: LlmError| about_this_call_only(&Asked::failed_with(&error.to_string()));
+    assert!(failed(LlmError::Timeout));
+    assert!(failed(LlmError::Http { status: 413 }));
+    assert!(!failed(LlmError::Http { status: 502 }));
+    assert!(!failed(LlmError::Transport("refused".to_owned())));
+    assert!(!failed(LlmError::RateLimited { limit: 120 }));
+}
+
+async fn asked_with(status: u16, body: serde_json::Value) -> anyhow::Result<Option<Answered>> {
+    let Some(db) = crate::store::persistence::test_support::acquire_ephemeral_db().await? else {
+        return Ok(None);
+    };
+    let persist = db.persist().await?;
+    let server = stub_jev(status, body).await;
+    let decider = jev_decider(&server, &persist, POINT, DecisionMode::On)?;
+    let facts = Facts {
+        path: "a.rs",
+        calls: &[],
+        runs: &[],
+        after: None,
+        changed: now_window(),
+    };
+    let answered = ask(&decider, &[3, 7], &[facts]).await;
+    persist.pool().close().await;
+    db.cleanup().await?;
+    Ok(Some(answered))
+}
+
+#[tokio::test]
+async fn ask_with_an_answered_choice_names_the_session() -> anyhow::Result<()> {
+    let Some(answered) = asked_with(200, body(0.9)).await? else {
+        return Ok(());
+    };
+    assert_eq!(answered.verdicts, [named(7, 0.8)]);
+    assert!(!answered.stopped);
+    Ok(())
+}
+
+#[tokio::test]
+async fn ask_with_no_overlapping_call_that_writes_the_file_names_nobody() -> anyhow::Result<()> {
+    let Some(answered) = asked_with(200, body(0.2)).await? else {
+        return Ok(());
+    };
+    assert_eq!(answered.verdicts, [Verdict::Nobody]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn ask_with_a_failing_client_is_unanswered_and_stops() -> anyhow::Result<()> {
+    let Some(answered) = asked_with(500, json!({})).await? else {
+        return Ok(());
+    };
+    assert_eq!(answered.verdicts, [Verdict::Unanswered]);
+    assert!(answered.stopped);
+    Ok(())
 }

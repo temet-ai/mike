@@ -1257,16 +1257,22 @@ kind = "local"
 reason = "compiled regex constant"
 
 [[store]]
-file = "crates/mike-fleet/src/launch/fleet/decisions/effort.rs"
-name = "LAST_LABELLED"
+file = "crates/mike-fleet/src/launch/fleet/decisions/effort_queue.rs"
+name = "QUEUES"
 kind = "local"
-reason = "fleet registry: last effort label per seat"
+reason = "effort labels per run: when the next call is due and how often each step went unanswered; after a restart a step is tried again"
 
 [[store]]
 file = "crates/mike-fleet/src/launch/fleet/decisions/stop.rs"
 name = "PUSHED"
 kind = "local"
 reason = "fleet stop: last push seen per session"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/decisions/stop_commands.rs"
+name = "UNCAPTURED"
+kind = "local"
+reason = "fleet stop: when a background command whose launch is not captured yet was first seen; a restart gives it another minute"
 
 [[store]]
 file = "crates/mike-fleet/src/launch/fleet/decisions/stop_facts.rs"
@@ -1405,6 +1411,12 @@ file = "crates/mike-fleet/src/launch/fleet/watch.rs"
 name = "WATCHERS"
 kind = "local"
 reason = "fleet registry: watchers to cancel"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/wake/commands.rs"
+name = "PAUSED_UNTIL"
+kind = "local"
+reason = "fleet wake: until when a silent seat with an ended or overdue background command is not looked at again; after a restart it is looked at once more"
 
 [[store]]
 file = "crates/mike-fleet/src/store/persistence/change_record/newest_memo.rs"

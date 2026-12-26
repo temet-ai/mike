@@ -16,7 +16,9 @@ use crate::llm::OpenRouterClient;
 use crate::mike_state::InForce;
 use crate::settings::SettingsOverlay;
 use crate::store::persistence::fleet::NewTreeChange;
+use crate::store::persistence::fleet::tests::seed::{seed_request, seed_response, usage};
 use crate::store::persistence::fleet_repo::FleetPersist as _;
+use crate::store::persistence::launch_repo::LaunchPersist as _;
 
 fn answers(claims: f64, waiting: f64, unanswered: f64) -> Value {
     let noul = |value: f64| json!({"type": "noul", "noul": value});
@@ -31,7 +33,7 @@ fn answers(claims: f64, waiting: f64, unanswered: f64) -> Value {
     })
 }
 
-async fn stub(status: u16, body: Value) -> MockServer {
+pub(super) async fn stub(status: u16, body: Value) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/alpha/decisions"))
@@ -41,7 +43,7 @@ async fn stub(status: u16, body: Value) -> MockServer {
     server
 }
 
-fn layer(
+pub(super) fn layer(
     server: &MockServer,
     fx: &DecisionsFixture,
     on: bool,
@@ -63,7 +65,7 @@ fn layer(
     Ok((decisions, toggles))
 }
 
-fn facts(uncommitted: usize) -> StopFacts {
+pub(super) fn facts(uncommitted: usize) -> StopFacts {
     StopFacts {
         seat: "worker-T1".into(),
         task: "T1".into(),
@@ -74,6 +76,7 @@ fn facts(uncommitted: usize) -> StopFacts {
         open_asks: Vec::new(),
         check_running: false,
         own_check_running: false,
+        own_command_running: None,
         done_when: None,
         last_commit_sha: None,
         last_commit_at: None,
@@ -83,15 +86,14 @@ fn facts(uncommitted: usize) -> StopFacts {
     }
 }
 
-fn said_done() -> StopRequest {
+pub(super) fn said_done() -> StopRequest {
     StopRequest {
         final_message: Some("T1 is finished and reported.".into()),
-        stop_hook_active: false,
-        probe: false,
+        ..StopRequest::default()
     }
 }
 
-async fn decide(
+pub(super) async fn decide(
     decisions: &FleetDecisions,
     mode: Mode,
     (facts, request): (StopFacts, StopRequest),
@@ -147,22 +149,6 @@ async fn answer_flipping_the_toggle_changes_the_next_stop_with_no_restart() -> a
         decide(&decisions, Mode::On, (facts(0), said_done()), &fx).await,
         Decision::PushBack
     );
-    fx.finish().await
-}
-
-#[tokio::test]
-async fn answer_a_failing_client_is_the_off_path_and_never_a_let_through() -> anyhow::Result<()> {
-    let Some(fx) = DecisionsFixture::boot(json!({})).await? else {
-        return Ok(());
-    };
-    for server in [
-        stub(500, json!({})).await,
-        stub(200, json!({"answers": 3})).await,
-    ] {
-        let (decisions, _) = layer(&server, &fx, true)?;
-        let got = decide(&decisions, Mode::On, (facts(0), said_done()), &fx).await;
-        assert_eq!(got, Decision::Off);
-    }
     fx.finish().await
 }
 
@@ -238,16 +224,16 @@ async fn fleet_stop_check_skips_ended_seat() -> anyhow::Result<()> {
 const OWN_COMMAND: &str = "scripts/cx nextest run -p parser";
 const PEER_COMMAND: &str = "scripts/sb-test docs";
 
-struct WaitingSeat {
-    fx: DecisionsFixture,
+pub struct WaitingSeat {
+    pub fx: DecisionsFixture,
     checkout: tempfile::TempDir,
-    def: FleetDefinition,
+    pub def: FleetDefinition,
     decisions: FleetDecisions,
     jev: MockServer,
 }
 
 impl WaitingSeat {
-    async fn boot() -> anyhow::Result<Option<Self>> {
+    pub async fn boot() -> anyhow::Result<Option<Self>> {
         let checkout = tempfile::tempdir()?;
         let repo = checkout.path().to_string_lossy().into_owned();
         std::fs::create_dir_all(checkout.path().join("src/parser"))?;
@@ -285,7 +271,7 @@ impl WaitingSeat {
         }))
     }
 
-    async fn edit(&self) -> anyhow::Result<()> {
+    pub async fn edit(&self) -> anyhow::Result<()> {
         std::fs::write(
             self.checkout.path().join("src/parser/a.rs"),
             Uuid::new_v4().to_string(),
@@ -305,7 +291,51 @@ impl WaitingSeat {
         Ok(())
     }
 
-    async fn asks(&self, session: Uuid, command: &str) -> anyhow::Result<i64> {
+    pub async fn launches(
+        &self,
+        id: &str,
+        command: &str,
+        (at, output): (DateTime<Utc>, Option<&str>),
+    ) -> anyhow::Result<()> {
+        let (session, project) = self
+            .fx
+            .handle
+            .launch()
+            .resolve_session_core(self.fx.worker)
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("the worker session was not seeded"))?;
+        let pool = self.fx.handle.pool();
+        let request = seed_request(pool, session, project, None, at).await?;
+        seed_response(pool, request, &usage(1, 0, 0)).await?;
+        let wire = format!("toolu_{}", Uuid::new_v4());
+        sqlx::query(
+            "INSERT INTO tools.uses (wire_tool_use_id, request_id, session_id, ord, tool_name, input, created_at)
+             VALUES ($1, $2, $3, 0, 'Bash', jsonb_build_object('command', $4::text), $5)",
+        )
+        .bind(&wire)
+        .bind(request)
+        .bind(session)
+        .bind(command)
+        .bind(at)
+        .execute(pool)
+        .await?;
+        sqlx::query(
+            "INSERT INTO agents.work_items
+                 (session_id, wire_tool_use_id, kind, task_id, launched_request_id, launched_at, output_path)
+             VALUES ($1, $2, 'bash', $3, $4, $5, $6)",
+        )
+        .bind(session)
+        .bind(&wire)
+        .bind(id)
+        .bind(request)
+        .bind(at)
+        .bind(output)
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn asks(&self, session: Uuid, command: &str) -> anyhow::Result<i64> {
         let request = CheckRequest {
             session,
             wait_seconds: None,
@@ -337,7 +367,7 @@ impl WaitingSeat {
             .await?)
     }
 
-    async fn ends(&self, receipt: i64, exit: i32) -> anyhow::Result<()> {
+    pub async fn ends(&self, receipt: i64, exit: i32) -> anyhow::Result<()> {
         flight_tests::land(receipt);
         self.fx
             .handle
@@ -348,6 +378,14 @@ impl WaitingSeat {
     }
 
     async fn stops(&self) -> anyhow::Result<StopAnswer> {
+        self.stops_with(StopRequest::default()).await
+    }
+
+    pub async fn finish(self) -> anyhow::Result<()> {
+        self.fx.finish().await
+    }
+
+    pub(super) async fn stops_with(&self, request: StopRequest) -> anyhow::Result<StopAnswer> {
         let seated = Seated::of_run(&self.fx.handle, &self.fx.run, &self.def).await;
         let facts = gather(
             &self.fx.handle,
@@ -360,13 +398,13 @@ impl WaitingSeat {
         Ok(answer(
             Some(&self.decisions),
             Mode::On,
-            (facts, StopRequest::default()),
+            (facts, request),
             (self.fx.worker, self.fx.fleet_id),
         )
         .await)
     }
 
-    async fn jev_was_asked(&self) -> bool {
+    pub(super) async fn jev_was_asked(&self) -> bool {
         !self
             .jev
             .received_requests()

@@ -1,3 +1,4 @@
+pub mod asker;
 pub mod author;
 pub mod author_jev;
 pub mod author_named;
@@ -5,6 +6,7 @@ pub mod author_ref;
 pub mod checkout;
 pub mod git;
 pub mod git_calls;
+pub mod naming;
 pub mod notifications;
 pub mod record;
 pub mod refs;
@@ -12,6 +14,7 @@ pub mod shell_folders;
 pub mod skip;
 pub mod supervisor;
 pub mod tree;
+pub mod waiting;
 mod working;
 
 #[cfg(test)]
@@ -22,7 +25,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use dashmap::DashMap;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, mpsc};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
@@ -31,7 +34,14 @@ pub use record::Checkout;
 pub use supervisor::spawn_change_record_watcher;
 pub use tree::{DeltaKind, FileDelta};
 
+use crate::llm::decisions::point::Decider;
 use crate::store::persistence::PersistHandle;
+
+pub type Decide = Arc<dyn Fn() -> Option<Decider> + Send + Sync>;
+
+pub fn ambient() -> Decide {
+    Arc::new(|| crate::llm::decisions::ambient::decider(author_jev::POINT))
+}
 
 const FEED_CAPACITY: usize = 256;
 
@@ -118,6 +128,16 @@ pub fn start(
     config: WatchConfig,
     token: CancellationToken,
 ) -> Running {
+    start_with(persist, checkout, config, ambient(), token)
+}
+
+pub fn start_with(
+    persist: PersistHandle,
+    checkout: Checkout,
+    config: WatchConfig,
+    decide: Decide,
+    token: CancellationToken,
+) -> Running {
     let stats = Arc::new(WatchStats::default());
     stats
         .retries_held
@@ -132,15 +152,37 @@ pub fn start(
             generation,
         },
     );
-    let task_stats = stats.clone();
+    let (names, bursts) = mpsc::unbounded_channel();
+    let mut namer = naming::Namer::new(
+        persist.clone(),
+        &root,
+        decide,
+        stats.clone(),
+        config.author_delay,
+        bursts,
+    );
+    let out = checkout::Outputs {
+        stats: stats.clone(),
+        feed: deltas,
+        names,
+    };
     let task_token = token.clone();
     let checkout = Checkout {
         root: root.clone(),
         ..checkout
     };
     let handle = tokio::spawn(async move {
-        match checkout::Watch::open(persist, checkout, config, task_stats, deltas).await {
-            Ok(watch) => watch.run(task_token).await,
+        match checkout::Watch::open(persist, checkout, config, out).await {
+            Ok(watch) => {
+                namer.take_up_unfinished(config.edit_window).await;
+                let stopped = task_token.child_token();
+                let naming = tokio::spawn(namer.run(stopped.clone()));
+                watch.run(task_token).await;
+                stopped.cancel();
+                if let Err(err) = naming.await {
+                    tracing::warn!(%root, error = %err, "change record: the naming task ended badly");
+                }
+            }
             Err(err) => {
                 tracing::warn!(%root, error = %err, "change record: the checkout could not be read, so it is not watched");
             }

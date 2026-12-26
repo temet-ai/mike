@@ -3,91 +3,128 @@ use crate::store::persistence::launch_repo::LaunchPersist as _;
 use chrono::{DateTime, Duration, Utc};
 use uuid::Uuid;
 
+mod commands;
+
 use super::definition::FleetDefinition;
+use super::seated::Seated;
 use super::told;
-use crate::base_state::BaseState;
+use crate::base_state::{BaseState, MailPush};
 use crate::change_record::types::{ChangeKind, NewChangeEvent};
-use crate::store::models::{ReminderSource, SystemReminder};
-use crate::store::persistence::PersistHandle;
+use crate::launch::brief_delivery::brief_reminder;
+use crate::store::persistence::workspace::QueuedLaunchBrief;
+use crate::store::persistence::{PersistError, PersistHandle};
 
 const SILENT_SECONDS: i64 = 300;
 pub const SEAT_WOKEN: &str = "seat_woken";
 
+const WAKE_OPENING: &str = "You have been silent for five minutes with";
+
+struct Run<'a> {
+    push: &'a dyn MailPush,
+    persist: &'a PersistHandle,
+    def: &'a FleetDefinition,
+    seated: &'a Seated,
+    id: &'a str,
+}
+
 pub async fn pass(state: &BaseState, persist: &PersistHandle, def: &FleetDefinition, run: &str) {
     let now = Utc::now();
-    for (task, session) in seats(def) {
-        let Ok(Some(db_id)) = persist.resolve_session_db_id(&session.to_string()).await else {
-            continue;
-        };
-        let Ok(counts) = persist.launch().fetch_inbox_counts(db_id).await else {
-            continue;
-        };
-        if counts.unconsumed == 0 {
-            continue;
-        }
-        let last = persist.session_last_request_at(db_id).await.ok().flatten();
-        if !silent(last, now) {
-            continue;
-        }
-        let key = wake_key(session, last);
-        if told::already(persist, run, &key).await {
-            continue;
-        }
-        let reminder = wake_reminder(counts.unconsumed);
-        if state
-            .mail_push()
-            .push_via_remote_control(session, &reminder)
-            .await
-        {
-            told::mark(persist, run, &[key]).await;
-            record(persist, def, run, &task, session, counts.unconsumed).await;
+    let seated = Seated::of_run(persist, run, def).await;
+    let run = Run {
+        push: state.mail_push(),
+        persist,
+        def,
+        seated: &seated,
+        id: run,
+    };
+    if state.in_force.toggles().decisions {
+        commands::wake_late_seats(&run, now).await;
+    }
+    wake_silent_seats(&run, now).await;
+}
+
+async fn wake_silent_seats(run: &Run<'_>, now: DateTime<Utc>) {
+    for (task, session) in run.seated.workers() {
+        match wake_silent(run, session, now).await {
+            Ok(Some(unread)) => {
+                let detail = serde_json::json!({ "unread": unread });
+                record(run, (task, session), detail).await;
+            }
+            Ok(None) => {}
+            Err(error) => {
+                tracing::warn!(run = run.id, session_id = %session, %error, "fleet: a silent seat could not be woken");
+            }
         }
     }
 }
 
-fn seats(def: &FleetDefinition) -> Vec<(String, Uuid)> {
-    def.tasks
-        .iter()
-        .filter_map(|(task, seat)| {
-            let session = Uuid::parse_str(seat.session.as_deref()?).ok()?;
-            Some((task.clone(), session))
-        })
-        .collect()
+async fn wake_silent(
+    run: &Run<'_>,
+    session: Uuid,
+    now: DateTime<Utc>,
+) -> Result<Option<i64>, PersistError> {
+    let persist = run.persist;
+    let Some(id) = persist.resolve_session_db_id(&session.to_string()).await? else {
+        return Ok(None);
+    };
+    let unread = persist.fleet().seat_unread_mail(id, WAKE_OPENING).await?;
+    let Some(unread) = unread else {
+        return Ok(None);
+    };
+    let last = persist.fleet().seat_last_step(id).await?;
+    if last.is_some_and(|step| step.is_working) || !silent(last.map(|step| step.at), now) {
+        return Ok(None);
+    }
+    let key = wake_key(session, unread.newest);
+    if told::already(persist, run.id, &key).await {
+        return Ok(None);
+    }
+    let sent = mail(run, session, &wake_line(unread.count)).await?;
+    told::mark(persist, run.id, &[key]).await;
+    Ok(sent.then_some(unread.count))
+}
+
+async fn mail(run: &Run<'_>, to: Uuid, line: &str) -> Result<bool, PersistError> {
+    let inserted = run
+        .persist
+        .launch()
+        .insert_message(Uuid::new_v4(), to, None, line)
+        .await?;
+    let Some(inserted) = inserted else {
+        return Ok(false);
+    };
+    let queued = QueuedLaunchBrief {
+        message_uuid: inserted.message_uuid,
+        body: line.to_owned(),
+        queued_at: inserted.queued_at,
+    };
+    run.push
+        .deliver_or_enqueue(to, brief_reminder(to, &queued))
+        .await;
+    Ok(true)
 }
 
 pub fn silent(last: Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {
     last.is_none_or(|at| now - at >= Duration::seconds(SILENT_SECONDS))
 }
 
-pub fn wake_key(session: Uuid, last: Option<DateTime<Utc>>) -> String {
-    let since = last.map(|at| at.to_rfc3339()).unwrap_or_default();
-    format!("wake:{session}:{since}")
+pub fn wake_key(session: Uuid, newest_unread: i64) -> String {
+    format!("wake:{session}:{newest_unread}")
 }
 
-fn wake_reminder(unread: i64) -> SystemReminder {
-    SystemReminder {
-        source: ReminderSource::SessionMailbox {
-            message_uuid: Uuid::new_v4(),
-            from_session_uuid: None,
-        },
-        payload: format!(
-            "You have {unread} unread mike message(s) and have been silent for five minutes. Read your mailbox with workspace_heartbeat or get_session_messages, then carry on with your task."
-        ),
-    }
+fn wake_line(unread: i64) -> String {
+    format!(
+        "{WAKE_OPENING} {unread} unread mike message(s). Read your mailbox with workspace_heartbeat or get_session_messages, then carry on with your task."
+    )
 }
 
 #[cfg(test)]
 #[path = "wake_tests.rs"]
 mod tests;
 
-async fn record(
-    persist: &PersistHandle,
-    def: &FleetDefinition,
-    run: &str,
-    task: &str,
-    session: Uuid,
-    unread: i64,
-) {
+async fn record(run: &Run<'_>, (task, session): (&str, Uuid), mut detail: serde_json::Value) {
+    detail["session"] = session.to_string().into();
+    let (persist, def, run) = (run.persist, run.def, run.id);
     let Ok(Some(project_id)) = persist
         .fleet()
         .find_fleet_by_run(run)
@@ -111,7 +148,7 @@ async fn record(
         task: Some(task.to_string()),
         paths: Vec::new(),
         subject: SEAT_WOKEN.to_string(),
-        detail: serde_json::json!({ "session": session.to_string(), "unread": unread }),
+        detail,
         before_sha: None,
         after_sha: None,
     };

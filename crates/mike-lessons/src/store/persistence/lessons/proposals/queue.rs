@@ -113,6 +113,22 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         Ok(rows.into_iter().map(|row| row.0).collect())
     }
 
+    pub async fn leave_lesson_proposal_open(
+        self,
+        source: &ProposalSource,
+    ) -> Result<(), PersistError> {
+        sqlx::query!(
+            "UPDATE memory.lesson_proposal_jobs SET updated_at = NOW()
+             WHERE verdict_id = $1 OR interjection_id = $2 OR finish_check_turn_id = $3",
+            source.verdict_id(),
+            source.interjection_id(),
+            source.finish_check_turn_id(),
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     pub async fn touch_lesson_proposal(self, source: &ProposalSource) -> Result<(), PersistError> {
         sqlx::query!(
             "UPDATE memory.lesson_proposal_jobs SET updated_at = NOW(),

@@ -1,29 +1,28 @@
 use std::collections::BTreeMap;
-use std::sync::LazyLock;
-use std::time::{Duration, Instant};
 
-use dashmap::DashMap;
 use serde_json::{Value, json};
 
-use super::config::{Mode, Point};
+use super::config::Point;
 use super::{FleetDecisions, text};
 use crate::llm::decisions::Question;
 use crate::llm::decisions::point::{Asked, choice};
-use crate::llm::decisions::record::DecisionSubject;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::fleet::effort::{
     EffortRow, EffortShare, Labelled, SeatRequest, Unlabelled,
 };
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 
+#[path = "effort_pass.rs"]
+mod pass;
+#[cfg(test)]
+use pass::label_rest_within;
+pub use pass::{finish, label_pass, label_rest};
+
 pub const QUESTION_SET: &str = "fleet_effort_v3";
 pub const LABEL_AT: f64 = 0.6;
 const CHANNEL_OPEN: &str = "<channel ";
 const CHANNEL_CLOSE: &str = "</channel>";
 pub const OBSERVE_BATCH: i64 = 300;
-pub const LABEL_BATCH: i64 = 8;
-const LABEL_EVERY: Duration = Duration::from_secs(15);
-const RETRY_AFTER_FAILURE: Duration = Duration::from_secs(120);
 const STEP_TEXT_BYTES: usize = 500;
 const STEP_RESPONSE_CHARS: usize = 600;
 const MACHINERY_TOOL_PREFIXES: [&str; 2] = ["mcp__mike__fleet_", "mcp__mike__send_session_message"];
@@ -250,7 +249,7 @@ pub fn compose(asked: &Asked, steps: &[Unlabelled]) -> Vec<(i64, Label, f64)> {
 }
 
 pub fn answered(asked: &Asked, steps: &[Unlabelled]) -> Vec<(i64, Label, f64)> {
-    if asked.failed() {
+    if asked.error.is_some() {
         return Vec::new();
     }
     steps
@@ -268,16 +267,6 @@ fn decided_by(probability: f64) -> &'static str {
     } else {
         "jev_unsure"
     }
-}
-
-static LAST_LABELLED: LazyLock<DashMap<String, Instant>> = LazyLock::new(DashMap::new);
-
-fn due(run: &str, now: Instant) -> bool {
-    LAST_LABELLED.get(run).is_none_or(|next| now >= *next)
-}
-
-fn paced(run: &str, wait: Duration) {
-    LAST_LABELLED.insert(run.to_owned(), Instant::now() + wait);
 }
 
 async fn settle_by_tools(
@@ -305,77 +294,6 @@ async fn settle_by_tools(
         .await
         .map_or(0, |n| n as usize);
     (done, rest)
-}
-
-pub async fn label_pass(
-    decisions: Option<&FleetDecisions>,
-    mode: Mode,
-    persist: &PersistHandle,
-    (run, fleet_id): (&str, i64),
-) -> usize {
-    let Some(decider) = decisions.and_then(|d| d.decider(Point::Effort, mode)) else {
-        return 0;
-    };
-    if !due(run, Instant::now()) || !decider.applies() {
-        return 0;
-    }
-    let Ok(steps) = persist.fleet().unlabelled_efforts(run, LABEL_BATCH).await else {
-        return 0;
-    };
-    let (settled, steps) = settle_by_tools(persist, steps).await;
-    if steps.is_empty() {
-        return settled;
-    }
-    let subject = DecisionSubject {
-        fleet_run_id: Some(fleet_id),
-        ..DecisionSubject::default()
-    };
-    let asked = decider
-        .ask(
-            QUESTION_SET,
-            state(&steps),
-            questions(&steps),
-            subject,
-            json!({}),
-        )
-        .await;
-    let chosen = compose(&asked, &steps);
-    let score = if chosen.is_empty() {
-        1.0
-    } else {
-        chosen.iter().map(|(_, _, p)| p).sum::<f64>() / chosen.len() as f64
-    };
-    let applied = if chosen.is_empty() {
-        "none"
-    } else {
-        "labelled"
-    };
-    decider
-        .mark(&asked, asked.composed(json!({"score": score})), applied)
-        .await;
-    paced(
-        run,
-        if chosen.is_empty() {
-            RETRY_AFTER_FAILURE
-        } else {
-            LABEL_EVERY
-        },
-    );
-    let labelled: Vec<Labelled> = answered(&asked, &steps)
-        .iter()
-        .map(|(id, label, p)| Labelled {
-            request_id: *id,
-            label: label.as_str().to_owned(),
-            decided_by: decided_by(*p).to_owned(),
-            record_id: asked.record_id,
-        })
-        .collect();
-    settled
-        + persist
-            .fleet()
-            .label_request_efforts(&labelled)
-            .await
-            .map_or(0, |n| n as usize)
 }
 
 pub fn shares_document(rows: &[EffortShare]) -> Value {
@@ -440,3 +358,7 @@ mod tests;
 #[cfg(test)]
 #[path = "effort_db_tests.rs"]
 mod db_tests;
+
+#[cfg(test)]
+#[path = "effort_unanswered_db_tests.rs"]
+mod unanswered_db_tests;

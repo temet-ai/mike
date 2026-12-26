@@ -1,5 +1,11 @@
 use crate::store::persistence::PersistError;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnjudgedHolds {
+    pub released: i64,
+    pub too_young: i64,
+}
+
 impl crate::store::persistence::launch_repo::LaunchDb<'_> {
     pub async fn reply_answers_session(
         self,
@@ -37,6 +43,18 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
             .execute(&self.pool)
             .await?;
             Ok(done.rows_affected() > 0)
+        })
+        .await
+    }
+
+    pub async fn release_unjudged_holds(self) -> Result<UnjudgedHolds, PersistError> {
+        crate::metrics::time_db("mailbox_release_unjudged_holds", async move {
+            Ok(sqlx::query_file_as!(
+                UnjudgedHolds,
+                "src/store/persistence/mailbox/release_unjudged_holds.sql",
+            )
+            .fetch_one(self.background_pool())
+            .await?)
         })
         .await
     }

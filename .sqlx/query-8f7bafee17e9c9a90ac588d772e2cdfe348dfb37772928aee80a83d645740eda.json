@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(min(r.created_at) <= now() - interval '3 days', false) AS \"for_three_days!\",\n                          COALESCE(max(r.created_at) > now()\n                              - least(interval '1 day', interval '5 minutes' * (2 ^ least(count(*), 10))),\n                              false) AS \"waits!\"\n                     FROM decisions.records r\n                    WHERE r.point = $1\n                      AND r.mode = 'on'\n                      AND (r.outcome IN ('ok', 'schema_error', 'timeout')\n                           OR r.outcome = 'http_error' AND r.http_status IN (400, 413, 422))\n                      AND r.created_at > now() - interval '7 days'\n                      AND r.state = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "for_three_days!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "waits!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "8f7bafee17e9c9a90ac588d772e2cdfe348dfb37772928aee80a83d645740eda"
+}

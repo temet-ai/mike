@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.created_at AS at,\n       (st.code IN ('pending', 'streaming')\n        OR (p.id IS NULL AND st.code <> 'error')\n        OR COALESCE(sr.code = 'tool_use', false)) AS \"is_working!\"\n  FROM requests.requests r\n  JOIN requests.statuses st ON st.id = r.status_id\n  LEFT JOIN responses.responses p ON p.request_id = r.id\n  LEFT JOIN responses.stop_reasons sr ON sr.id = p.stop_reason_id\n WHERE r.session_id = $1\n   AND r.turn_origin_id IN (1, 6)\n   AND r.claude_code_agent_id IS NULL\n ORDER BY r.created_at DESC, r.id DESC\n LIMIT 1\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "is_working!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "661c954c8d2e37a5a495294ccd73a21dc0ce922c4998de4fb9ee79533b20124d"
+}

@@ -69,7 +69,7 @@ test("the own seat's goal is read by session, within the limit, from the own fle
   expect(ownGoal(panel([seat("acceptance-aaaa1111", OWN, "x".repeat(GOAL_MAX_CHARS + 1))]), OWN)).toBe(null);
 });
 
-type World = { goal: string | null; ran: string[]; role?: string; seatName?: string; saved?: Record<string, unknown>; failStore?: boolean; dropPrompt?: boolean; notes?: string[]; failNotes?: boolean };
+type World = { isDown?: boolean; goal: string | null; ran: string[]; role?: string; seatName?: string; saved?: Record<string, unknown>; failStore?: boolean; dropPrompt?: boolean; notes?: string[]; failNotes?: boolean; stopCheck?: (asked: Record<string, unknown>) => { status: number; body: unknown } };
 
 function status(w: World) {
   return {
@@ -108,7 +108,7 @@ function boot($: Engine, on: On, w: World) {
   on("session.start", (_, e) => ({ cwd: e.cwd }));
   on("command.register", (_, e) => ({ value: { command: e.name } }));
   on("turn.complete", () => ({ text: "" }));
-  on("classic.Stop", () => ({ block: "The goal is not met; continue working." }));
+  on("classic.Stop", () => (w.stopCheck === undefined ? { block: "The goal is not met; continue working." } : {}));
   on("prompt.submit", (_, e) => w.dropPrompt ? { drop: "not submitted" } : { text: e.text });
   on("ui.panes", () => ({ value: [] }));
   on("command.run", (_, e, next) => {
@@ -117,12 +117,17 @@ function boot($: Engine, on: On, w: World) {
     return { text: `Goal set: ${e.args}` };
   });
   on("http.fetch", (_, e) => {
+    if (w.isDown) throw new Error("connection refused");
     const ok = (body: unknown) => ({
       value: { status: 200, ok: true, headers: {}, text: JSON.stringify(body) },
     });
     if (e.url.endsWith("/notes")) {
       w.notes?.push(String(e.init?.body));
       if (w.failNotes) throw new Error("notes unavailable");
+    }
+    if (e.url.endsWith("/stop-facts") && w.stopCheck !== undefined) {
+      const { status: code, body } = w.stopCheck(JSON.parse(String(e.init?.body ?? "{}")));
+      return { value: { status: code, ok: code < 400, headers: {}, text: JSON.stringify(body) } };
     }
     if (e.url.includes("/api/fleets/by-session/")) return ok(status(w));
     if (e.url.endsWith("/messages")) return ok({ inbox: [], outbox: [] });
@@ -315,4 +320,99 @@ test("failed pause telemetry cannot restart continuations or retry every stop", 
   expect((await $.classic.Stop(STOP)).preventContinuation).toBe(true);
   expect((await $.classic.Stop(STOP)).preventContinuation).toBe(true);
   expect(w.notes?.length).toBe(1);
+});
+
+const DECIDING = () => ({ status: 200, body: { decision: "let_through", reason: "the stop check is active" } });
+const FAILING: [string, () => { status: number; body: unknown }][] = [
+  ["mike answers with an error", () => ({ status: 503, body: {} })],
+  ["mike cannot be reached", () => { throw new Error("connection refused"); }],
+];
+
+for (const [why, failure] of FAILING) {
+  test(`when ${why} after the stop check took over the goal, a stop is sent back once and goes through the second time`, async ($, on) => {
+    const w: World = { goal: "Finish T2", ran: [], stopCheck: DECIDING };
+    const clock = boot($, on, w);
+    await start($, clock);
+    await $.turn.complete(TURN_DONE);
+    expect(w.ran).toEqual([]);
+    w.stopCheck = failure;
+    const first = await $.classic.Stop({ ...STOP, stop_hook_active: false });
+    expect(first.block).toContain("sent back once");
+    const second = await $.classic.Stop(STOP);
+    expect(second.block).toBeUndefined();
+    expect(second.preventContinuation).toBeUndefined();
+  });
+}
+
+test("a stop goes through when the fleet no longer runs or the stop check is switched off", async ($, on) => {
+  const w: World = { goal: "Finish T2", ran: [], stopCheck: DECIDING };
+  const clock = boot($, on, w);
+  await start($, clock);
+  await $.turn.complete(TURN_DONE);
+  for (const answer of [{ status: 409, body: {} }, { status: 200, body: { decision: "off", reason: "off" } }]) {
+    w.stopCheck = () => answer;
+    expect((await $.classic.Stop({ ...STOP, stop_hook_active: false })).block).toBeUndefined();
+  }
+});
+
+const RUNNING_TEST = { id: "b1", type: "shell", status: "running", description: "parser tests", command: "cx nextest run -p parser" };
+const RUNNING_HELPER = { id: "a1", type: "subagent", status: "running", description: "read the docs" };
+
+test("a stop tells mike which of the seat's own shell commands still run", async ($, on) => {
+  const asked: Record<string, unknown>[] = [];
+  const w: World = { goal: "Finish T2", ran: [], stopCheck: (body) => { asked.push(body); return DECIDING(); } };
+  const clock = boot($, on, w);
+  await start($, clock);
+  await $.classic.Stop({ ...STOP, background_tasks: [RUNNING_TEST, RUNNING_HELPER] });
+  await $.classic.Stop(STOP);
+  expect(asked.map((body) => body.background_commands)).toEqual([[{ id: "b1", command: "cx nextest run -p parser" }], []]);
+});
+
+test("while mike cannot be reached, a seat whose own command still runs is not sent back", async ($, on) => {
+  const w: World = { goal: "Finish T2", ran: [], stopCheck: DECIDING };
+  const clock = boot($, on, w);
+  await start($, clock);
+  await $.turn.complete(TURN_DONE);
+  w.stopCheck = () => ({ status: 503, body: {} });
+  const waiting = await $.classic.Stop({ ...STOP, stop_hook_active: false, background_tasks: [RUNNING_TEST] });
+  expect(waiting.block).toBeUndefined();
+});
+
+for (const [who, background_tasks] of [["", []], [" that waits for its own command", [RUNNING_TEST]]] as const) {
+  test(`with mike down, a seat${who} that was let through is not started again, and its goal is armed once mike answers`, async ($, on) => {
+    const w: World = { goal: "Finish T2", ran: [], stopCheck: DECIDING };
+    const clock = boot($, on, w);
+    await start($, clock);
+    await $.turn.complete(TURN_DONE);
+    w.isDown = true;
+    const tasks = background_tasks.map((task) => ({ ...task }));
+    const first = await $.classic.Stop({ ...STOP, stop_hook_active: false, background_tasks: tasks });
+    expect(first.block !== undefined).toBe(tasks.length === 0);
+    await $.turn.complete(TURN_DONE);
+    expect((await $.classic.Stop({ ...STOP, background_tasks: tasks })).block).toBeUndefined();
+    await $.turn.complete(TURN_DONE);
+    await clock.advance(30_000);
+    await clock.settle();
+    expect(w.ran).toEqual([]);
+    w.stopCheck = () => ({ status: 200, body: { decision: "off", reason: "off" } });
+    w.isDown = false;
+    await clock.advance(30_000);
+    await clock.settle();
+    expect(w.ran).toEqual(["Finish T2"]);
+  });
+}
+
+test("once mike answers and still checks the stops, no goal is armed", async ($, on) => {
+  const w: World = { goal: "Finish T2", ran: [], stopCheck: DECIDING };
+  const clock = boot($, on, w);
+  await start($, clock);
+  await $.turn.complete(TURN_DONE);
+  w.isDown = true;
+  await $.classic.Stop(STOP);
+  await $.turn.complete(TURN_DONE);
+  w.isDown = false;
+  await clock.advance(30_000);
+  await clock.settle();
+  await $.turn.complete(TURN_DONE);
+  expect(w.ran).toEqual([]);
 });

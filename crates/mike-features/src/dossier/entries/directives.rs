@@ -22,6 +22,12 @@ impl Polarity {
     }
 }
 
+pub const READ_AS: &str = "read_as";
+
+pub fn polarity_of(data: &serde_json::Value) -> Option<&str> {
+    data.get("polarity").or_else(|| data.get(READ_AS))?.as_str()
+}
+
 pub struct DirectivePattern {
     pub class: &'static str,
     pub polarity: Polarity,
@@ -146,36 +152,26 @@ pub fn extract(text: &str) -> Vec<DirectiveMatch> {
     found
 }
 
-pub fn entries_for(sources: &[DirectiveSourceRow]) -> Vec<NewDossierEntry> {
-    let mut entries: Vec<NewDossierEntry> = Vec::new();
-    for source in sources {
-        let mut seen: Vec<(&'static str, Polarity)> = Vec::new();
-        for found in extract(&source.user_prompt) {
-            if seen.contains(&(found.class, found.polarity)) {
-                continue;
-            }
-            seen.push((found.class, found.polarity));
-            entries.push(NewDossierEntry {
-                session_id: source.session_id,
-                operator_turn_id: Some(source.turn_id),
-                kind: EntryKind::Directive.code(),
-                data: json!({
-                    "class": found.class,
-                    "polarity": found.polarity.code(),
-                    "pattern": found.pattern,
-                    "span": [found.span.0, found.span.1],
-                }),
-                source_ref: SourceRef::request(source.start_request_id).to_string(),
-                dedup_key: format!(
-                    "request:{}:{}:{}",
-                    source.start_request_id,
-                    found.class,
-                    found.polarity.code()
-                ),
-                extractor_version: DIRECTIVES_VERSION,
-                effective_at: source.created_at,
-            });
-        }
+pub fn entry(
+    source: &DirectiveSourceRow,
+    found: &DirectiveMatch,
+    polarity: Polarity,
+) -> NewDossierEntry {
+    let request_id = source.start_request_id;
+    NewDossierEntry {
+        session_id: source.session_id,
+        operator_turn_id: Some(source.turn_id),
+        kind: EntryKind::Directive.code(),
+        data: json!({
+            "class": found.class,
+            "polarity": polarity.code(),
+            "pattern": found.pattern,
+            "span": [found.span.0, found.span.1],
+        }),
+        source_ref: SourceRef::request(request_id).to_string(),
+        dedup_key: format!("request:{request_id}:{}:{}", found.class, polarity.code()),
+        extractor_version: DIRECTIVES_VERSION,
+        effective_at: source.created_at,
+        withdrawn: false,
     }
-    entries
 }
