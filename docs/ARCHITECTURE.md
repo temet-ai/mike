@@ -46,6 +46,20 @@ Claude. Herdr receives the requested agent kind. A launch-specific proxy URL bin
 thread to the reserved Mike session; child threads remain distinct. Setup registers
 MCP and removes Mike-owned hooks. Capture, identity and context injection use the proxy.
 
+Every other Codex session reaches mike through one top-level setting in Codex's `config.toml`,
+`openai_base_url = "http://127.0.0.1:9987/codex"`. The sidecar serves that path as plain HTTP
+(`crates/proxy-forward/src/codex/`, `src/route/codex/`), names the pid of the Codex process, and sends
+the request to OpenAI itself when mike is down or refuses it before anything was sent. Deploys write
+the setting through `scripts/codex-hooks/install --route --unless-off`; `--unroute` takes a machine
+out until somebody routes it again.
+
+When an exchange ends, `responses_capture/turns.rs` writes it as a request row through
+`record_request`, so a Codex prompt opens an operator turn and the judges, classifiers and steerers
+work on it as on a Claude Code turn ([From exchange to turn](CODEX_CAPTURE.md#from-exchange-to-turn)).
+Lessons, memory topics and the work thread's card come from the function behind
+`POST /api/lessons/for-prompt`; `responses_capture/lessons.rs` keeps the text per prompt and puts it at
+the same place in every later request ([Lessons](CODEX_CAPTURE.md#lessons)).
+
 The MCP bridge resolves Codex's per-call thread metadata through
 `GET /api/codex/session?thread_id=...`. This read-only route looks up the existing
 runtime binding and returns the canonical Mike session only when the binding is
@@ -68,8 +82,8 @@ explicitly external Mike/peer context as a user message; it never promotes peer
 content into system/developer instructions or changes native permissions. Non-turn
 requests and unsupported bodies remain unchanged, with mail still pending.
 
-Before forwarding changed input, the host persists complete original and sent
-capture documents. Upstream success records `mailbox.capture_deliveries`, linking
+Before forwarding input that carries mail, the host persists complete original and sent
+capture documents; input with lessons only is persisted when the exchange ends. Upstream success records `mailbox.capture_deliveries`, linking
 the actual capture exchange and mailbox row by surrogate IDs. This delivery evidence
 permits explicit acknowledgement but does not itself mark a message read. Durable
 staging records accepted mail IDs so a restart can finish the receipt idempotently;

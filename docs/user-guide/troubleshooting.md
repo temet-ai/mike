@@ -49,7 +49,7 @@ Start with `mike doctor`. It checks your configuration, database, ports, Claude 
 ### OpenAI Codex
 
 1. [Check the installed and running build](install.md#choose-your-client-first). Alpha.5 does not have the Codex capture route. The managed launcher needs a running mike with durable PostgreSQL and a terminal backend.
-2. Run `mike doctor`. It says whether a Codex you start yourself goes through mike. Then [open a fresh Codex session through mike](codex.md#connect-codex). If your shell wrapper reported that it started Codex uncaptured, relaunch after mike is available.
+2. Run `mike doctor`. It says whether a Codex you start yourself goes through mike. If it doesn't, [route Codex through mike](codex.md#connect-codex) and restart Codex, as it reads the setting only when it starts. If a deploy printed a warning about Codex, [this table](codex.md#when-it-does-not-work) says what to do.
 3. [Send a harmless prompt and open its exchange](codex.md#check-capture). The capture list should show that exact request and reply. Claude Code’s environment variable and session header below do not configure Codex.
 
 ### Claude Code
