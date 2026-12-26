@@ -199,3 +199,24 @@ async fn a_keep_waits_for_the_operator_while_the_point_is_off() -> anyhow::Resul
     assert_eq!(stored_answers(&f.handle).await?, [waiting.clone(), waiting]);
     Ok(())
 }
+
+#[tokio::test]
+async fn a_keep_the_model_gives_no_usable_answer_to_goes_to_the_operator_at_the_third_try()
+-> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let detail = json!({"author": "tool_call"});
+    let (uuid, ids, _) = found(&f.handle, detail, "warning").await?;
+    let mut declined = noul_body(&[("defers", 0.1)]);
+    declined["answers"]["specific"] = json!({"type": "refusal"});
+    let server = stub_jev(200, declined).await;
+    let decider = jev_decider(&server, &f.handle, judge::POINT, DecisionMode::On)?;
+    let mut given = Vec::new();
+    for _ in 0..3 {
+        let ruling = answer(&f.handle, Some(&decider), ids[0], uuid, Claim::Keep, FACT).await?;
+        given.push(ruling.answer);
+    }
+    assert_eq!(given, ["refused", "refused", "waiting"]);
+    Ok(())
+}

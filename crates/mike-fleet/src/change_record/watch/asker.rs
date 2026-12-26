@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use tokio_util::sync::CancellationToken;
@@ -7,26 +7,19 @@ use tokio_util::sync::CancellationToken;
 use super::Decide;
 use super::author::{Authorship, blob_text};
 use super::author_jev::{self, FILES_PER_CALL, Facts, Verdict};
-use super::author_ref::Moved;
 use super::git::Git;
 use super::naming::{AuthorFacts, look, shells_of};
-use super::record::{Burst, Changed, Unnamed, Windows};
-use crate::change_record::{ChangeKind, ShellRun};
+use super::record::Unnamed;
+use super::waiting::{Waiting, bursts};
+use crate::change_record::ShellRun;
 use crate::llm::decisions::point::Decider;
 use crate::mike_state::InForce;
-use crate::store::persistence::change_record::author_questions::AuthorQuestion;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const EVERY: Duration = Duration::from_secs(15);
 const MOST_BETWEEN: Duration = Duration::from_secs(300);
 const FORGET_EVERY_HOURS: i64 = 1;
-
-#[derive(Debug)]
-pub struct Waiting {
-    pub checkout: String,
-    pub burst: Burst,
-}
 
 #[derive(Debug, Clone)]
 pub struct Open {
@@ -46,64 +39,6 @@ pub struct Group {
     pub candidates: Vec<i64>,
     pub runs: Arc<Vec<ShellRun>>,
     pub subjects: Vec<Subject>,
-}
-
-fn changed(row: AuthorQuestion) -> Option<Changed> {
-    let kind = ChangeKind::parse(&row.kind)?;
-    let marked: Vec<i64> = row
-        .candidates
-        .and_then(|candidates| serde_json::from_value(candidates).ok())
-        .unwrap_or_default();
-    match kind {
-        ChangeKind::Edit | ChangeKind::ShellChange => Some(Changed::File {
-            path: row.path?,
-            before_sha: row.before_sha,
-            after_sha: row.after_sha,
-        }),
-        ChangeKind::Commit => Some(Changed::Ref {
-            kind,
-            seat: None,
-            moved: Moved::Branch(row.branch?),
-            marked,
-        }),
-        ChangeKind::Push => Some(Changed::Ref {
-            kind,
-            seat: None,
-            moved: Moved::Remote { tip: row.pushed? },
-            marked,
-        }),
-        _ => None,
-    }
-}
-
-pub fn bursts(rows: Vec<AuthorQuestion>) -> Vec<Waiting> {
-    let mut all: Vec<Waiting> = Vec::new();
-    for row in rows {
-        let (id, checkout) = (row.change_event_id, row.checkout.clone());
-        let windows = Windows {
-            edits_from: row.edits_from,
-            shells_from: row.shells_from,
-            changed_at: row.changed_at,
-        };
-        let Some(change) = changed(row) else {
-            continue;
-        };
-        let unnamed = Unnamed { id, change };
-        let same = all
-            .iter_mut()
-            .find(|waiting| waiting.checkout == checkout && waiting.burst.windows == windows);
-        match same {
-            Some(waiting) => waiting.burst.changes.push(unnamed),
-            None => all.push(Waiting {
-                checkout,
-                burst: Burst {
-                    windows,
-                    changes: vec![unnamed],
-                },
-            }),
-        }
-    }
-    all
 }
 
 pub fn groups(open: Vec<Open>) -> Vec<Group> {
@@ -207,16 +142,16 @@ impl Asker {
                 .await?;
             self.forgot_at = Some(now);
         }
-        let Some(decider) = (self.decide)() else {
-            return Ok(Pass::Through);
-        };
+        let decider = (self.decide)();
+        let began = Instant::now();
         let rows = self
             .persist
             .fleet()
             .changes_to_ask_about(machine, now)
             .await?;
-        for waiting in bursts(rows) {
-            match self.settle_burst(&decider, &waiting, now).await {
+        for waiting in bursts(&rows) {
+            let now = now + chrono::Duration::from_std(began.elapsed()).unwrap_or_default();
+            match self.settle_burst(decider.as_ref(), &waiting, now).await {
                 Ok(Pass::Through) => {}
                 Ok(Pass::NoModel) => return Ok(Pass::NoModel),
                 Err(err) => {
@@ -234,7 +169,7 @@ impl Asker {
 
     async fn settle_burst(
         &self,
-        decider: &Decider,
+        decider: Option<&Decider>,
         waiting: &Waiting,
         now: DateTime<Utc>,
     ) -> Result<Pass, PersistError> {
@@ -243,8 +178,8 @@ impl Asker {
         let shells = shells_of(&self.persist, &git, &waiting.burst).await?;
         let mut open = Vec::new();
         for unnamed in &waiting.burst.changes {
-            let look = look(&self.persist, &git, &unnamed.change, windows, &shells).await?;
-            match look.ask {
+            let look = look(&self.persist, &git, unnamed, windows, &shells).await?;
+            match look.ask.filter(|_| decider.is_some()) {
                 Some(facts) => open.push(Open {
                     unnamed: unnamed.clone(),
                     who: look.who,
@@ -253,6 +188,9 @@ impl Asker {
                 None => self.settle(unnamed, &look.who, now).await?,
             }
         }
+        let Some(decider) = decider else {
+            return Ok(Pass::Through);
+        };
         for group in groups(open) {
             for subjects in group.subjects.chunks(FILES_PER_CALL) {
                 let asked = self.ask(decider, &git, (&group.candidates, subjects), now);

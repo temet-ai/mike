@@ -1,12 +1,13 @@
-WITH named AS (
-    UPDATE workspace.change_events
-       SET session_id = $2,
-           kind = $3,
-           detail = (detail - 'candidates') || $4::jsonb
-     WHERE id = $1
-    RETURNING id
+WITH open AS (
+    UPDATE workspace.change_author_questions
+       SET settled_at = $5
+     WHERE change_event_id = $1
+       AND settled_at IS NULL
+    RETURNING change_event_id
 )
-UPDATE workspace.change_author_questions q
-   SET settled_at = $5
-  FROM named
- WHERE q.change_event_id = named.id
+UPDATE workspace.change_events e
+   SET session_id = $2,
+       kind = $3,
+       detail = (e.detail - 'candidates') || $4::jsonb
+  FROM open
+ WHERE e.id = open.change_event_id

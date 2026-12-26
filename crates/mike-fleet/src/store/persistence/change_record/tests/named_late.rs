@@ -36,6 +36,7 @@ async fn waiting_change_with_a_finding(
             edits_from: at,
             shells_from: at,
             changed_at: at,
+            ref_home: None,
             ask_after: at,
         })
         .await?;
@@ -74,7 +75,7 @@ async fn a_finding_is_told_once_its_author_is_known_hours_after_it_was_found() -
     let mut poster = Poster::new(notes.clone());
     let roots = [CHECKOUT.to_owned()];
     poster.post(&f.handle, &roots).await;
-    poster.post_named_late(&f.handle, now).await;
+    poster.post_named_late(&f.handle, &roots, now).await;
     assert!(told(&notes, uuid).is_empty(), "nobody is known yet");
 
     let named = json!({"author": "jev", "percent": 90});
@@ -83,15 +84,27 @@ async fn a_finding_is_told_once_its_author_is_known_hours_after_it_was_found() -
         .settle_change_author(change, Some(author), ChangeKind::ShellChange, &named, now)
         .await?;
     poster.post(&f.handle, &roots).await;
-    poster.post_named_late(&f.handle, now).await;
+    let elsewhere = ["/work/beta".to_owned()];
+    poster.post_named_late(&f.handle, &elsewhere, now).await;
+    assert!(told(&notes, uuid).is_empty(), "nobody works there now");
+    poster.post_named_late(&f.handle, &roots, now).await;
     assert_eq!(told(&notes, uuid), ["r"]);
-    poster.post_named_late(&f.handle, now).await;
+    poster.post_named_late(&f.handle, &roots, now).await;
     assert!(told(&notes, uuid).is_empty(), "told once");
 
     let notes = Arc::new(CodeNotes::default());
     let mut restarted = Poster::new(notes.clone());
-    restarted.post_named_late(&f.handle, now).await;
+    restarted.post_named_late(&f.handle, &roots, now).await;
     assert_eq!(told(&notes, uuid), ["r"], "not told before the restart");
+
+    sqlx::query("UPDATE sessions.sessions SET ended_at = now() WHERE id = $1")
+        .bind(author)
+        .execute(f.handle.pool())
+        .await?;
+    let notes = Arc::new(CodeNotes::default());
+    let mut after_the_end = Poster::new(notes.clone());
+    after_the_end.post_named_late(&f.handle, &roots, now).await;
+    assert!(told(&notes, uuid).is_empty(), "the session has ended");
     f.db.cleanup().await
 }
 
@@ -126,7 +139,7 @@ async fn a_question_nobody_answered_in_three_days_ends_as_unknown() -> anyhow::R
 }
 
 #[tokio::test]
-async fn a_settled_change_keeps_its_author_and_drops_its_candidates() -> anyhow::Result<()> {
+async fn a_settled_change_keeps_its_first_author_and_drops_its_candidates() -> anyhow::Result<()> {
     let Some(f) = fixture().await? else {
         return Ok(());
     };
@@ -137,6 +150,10 @@ async fn a_settled_change_keeps_its_author_and_drops_its_candidates() -> anyhow:
     let fleet = f.handle.fleet();
     fleet
         .settle_change_author(change, Some(author), ChangeKind::ShellChange, &named, now)
+        .await?;
+    let nobody = json!({"author": "unknown", "candidates": [1, 2]});
+    fleet
+        .settle_change_author(change, None, ChangeKind::ShellChange, &nobody, now)
         .await?;
     let machine = f.handle.host_machine().unwrap_or_default();
     let later = now + Duration::hours(80);

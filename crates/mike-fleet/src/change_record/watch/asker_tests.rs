@@ -5,6 +5,9 @@ use chrono::{DateTime, Duration as Span, Utc};
 
 use super::*;
 use crate::change_record::watch::author::Window;
+use crate::change_record::watch::author_ref::Moved;
+use crate::change_record::watch::record::{Changed, Marked};
+use crate::store::persistence::change_record::author_questions::AuthorQuestion;
 
 fn row(id: i64, path: &str, changed_at: DateTime<Utc>) -> AuthorQuestion {
     AuthorQuestion {
@@ -16,7 +19,9 @@ fn row(id: i64, path: &str, changed_at: DateTime<Utc>) -> AuthorQuestion {
         after_sha: None,
         branch: None,
         pushed: None,
+        seat: None,
         candidates: Some(serde_json::json!([3, 7])),
+        ref_home: Some("/w/b".to_owned()),
         edits_from: changed_at - Span::seconds(32),
         shells_from: changed_at - Span::seconds(2),
         changed_at,
@@ -45,6 +50,7 @@ fn open(id: i64, path: &str, candidates: &[i64], runs: &Arc<Vec<ShellRun>>) -> O
                 before_sha: None,
                 after_sha: None,
             },
+            marked: None,
         },
         who: Authorship::Unknown {
             candidates: candidates.to_vec(),
@@ -55,6 +61,7 @@ fn open(id: i64, path: &str, candidates: &[i64], runs: &Arc<Vec<ShellRun>>) -> O
             calls: Vec::new(),
             runs: runs.clone(),
             changed: Window { from: at, to: at },
+            ref_home: None,
             after_sha: None,
         },
     }
@@ -121,7 +128,7 @@ fn bursts_keep_each_changes_own_window_and_rebuild_ref_moves() {
     let mut push = row(4, "src/a.rs", earlier);
     push.kind = "push".to_owned();
     push.pushed = Some("7c50".to_owned());
-    let found = bursts(vec![
+    let found = bursts(&[
         row(1, "a.rs", earlier),
         row(2, "b.rs", now),
         row(3, "c.rs", earlier),
@@ -133,10 +140,16 @@ fn bursts_keep_each_changes_own_window_and_rebuild_ref_moves() {
         .collect();
     assert_eq!(ids, [vec![1, 3, 4], vec![2]]);
     assert_eq!(found[0].burst.windows.changed_at, earlier);
+    let push = &found[0].burst.changes[2];
     assert!(matches!(
-        &found[0].burst.changes[2].change,
-        Changed::Ref { moved: Moved::Remote { tip }, marked, .. } if tip == "7c50" && *marked == [3, 7]
+        &push.change,
+        Changed::Ref { moved: Moved::Remote { tip }, .. } if tip == "7c50"
     ));
+    let marked = Marked {
+        candidates: vec![3, 7],
+        ref_home: Some("/w/b".to_owned()),
+    };
+    assert_eq!(push.marked, Some(marked));
 }
 
 #[test]

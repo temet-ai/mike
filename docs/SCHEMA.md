@@ -6976,7 +6976,7 @@ unaffected. `kind` has a CHECK on the ten values below.
 | `task` | `TEXT NULL` | The fleet task, for a seat of a fleet |
 | `paths` | `TEXT[] NOT NULL` | The files the event concerns, relative to the checkout |
 | `subject` | `TEXT NOT NULL` | One line: a commit subject, a note title, the first line of a mail |
-| `detail` | `JSONB NOT NULL` | Per-kind payload: the tool_use id of an edit, the candidates when no author could be named, a note's or message's id. `author` is `pending` until the first look, and `unanswered` while a row of `change_author_questions` is open |
+| `detail` | `JSONB NOT NULL` | Per-kind payload: the tool_use id of an edit, the candidates when no author could be named, a note's or message's id. `author` is `pending` until the first look, and `unanswered` while a row of `change_author_questions` is open. `naming` is there until the looks by code are done, with how far back they look |
 | `before_sha` / `after_sha` | `TEXT NULL` | Git blob ids of a file's content before and after a change; the content itself is in the repository's object store |
 
 **Indexes:**
@@ -7001,7 +7001,8 @@ checkout, and deletes its rows three days after the change (`change_record/watch
 | `machine_uuid` | `UUID NOT NULL` | FK → `projects.machines(machine_uuid)` ON DELETE CASCADE; the machine that asks |
 | `edits_from` / `shells_from` | `TIMESTAMPTZ NOT NULL` | Where the windows for edit calls and for shell commands start |
 | `changed_at` | `TIMESTAMPTZ NOT NULL` | When the change was seen; both windows end here |
-| `tries` | `INTEGER NOT NULL` | How often the model gave this change no usable answer; an outage does not count |
+| `ref_home` | `TEXT NULL` | For a commit or push, the worktree that held the ref when the change was marked; its shell commands count too |
+| `tries` | `INTEGER NOT NULL` | How often the model gave this change no usable answer or was too slow; a model that cannot be reached does not count |
 | `ask_after` | `TIMESTAMPTZ NOT NULL` | Not asked about before this time |
 | `settled_at` | `TIMESTAMPTZ NULL` | When the author was stored, a session or nobody; NULL while the question is open |
 

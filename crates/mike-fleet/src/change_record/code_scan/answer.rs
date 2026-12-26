@@ -20,6 +20,7 @@ const TO_OPERATOR_REFUSED: &str = "Two answers were refused, so this one is with
 const TO_OPERATOR_UNJUDGED: &str =
     "The reason could not be judged now, so it is with the operator. The finding stays open.";
 const ASK_AGAIN: &str = "mike could not judge the reason now, so nothing is stored and the finding stays open. Give the same answer again in about ten minutes.";
+const NO_VERDICT: &str = "mike's judge gave no usable answer to this reason, so it does not count. Put it in other words and answer again; after two such answers the finding goes to the operator.";
 const ACCEPTED: &str = "Accepted and closed.";
 const NOT_MINE: &str = "Recorded as not yours and closed. Leave the file alone.";
 const TOO_SHORT: &str = "Give the reason: what about this code makes the rule wrong here.";
@@ -101,6 +102,7 @@ pub fn from_judge(judged: &Judged, findings: usize) -> Ruling {
         Judged::Accepted => Ruling::new("kept", ACCEPTED, findings),
         Judged::Refused(why) => Ruling::new("refused", &format!("Refused. {why}"), findings),
         Judged::Unanswered => Ruling::new(UNANSWERED, ASK_AGAIN, findings),
+        Judged::Unusable => Ruling::new("refused", NO_VERDICT, findings),
         Judged::NotAsked => Ruling::new("waiting", TO_OPERATOR_UNJUDGED, findings),
     }
 }

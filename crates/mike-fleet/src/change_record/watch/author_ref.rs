@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use super::author::{Authorship, Window, from_shell_runs};
 use super::git::Git;
 use super::git_calls::{Dir, git_calls};
+use super::record::Marked;
 use crate::change_record::ShellRun;
 use crate::store::persistence::{PersistError, PersistHandle};
 
@@ -208,6 +209,24 @@ pub struct RefLook {
     pub who: Authorship,
     pub runs: Vec<ShellRun>,
     pub ran_git: bool,
+    pub home: Option<String>,
+}
+
+pub async fn of_marked_move(
+    persist: &PersistHandle,
+    root: &str,
+    marked: &Marked,
+    shell: Window,
+) -> Result<RefLook, PersistError> {
+    let home = marked.ref_home.clone();
+    Ok(RefLook {
+        who: Authorship::Unknown {
+            candidates: marked.candidates.clone(),
+        },
+        runs: runs_around(persist, root, home.as_deref(), shell).await?,
+        ran_git: true,
+        home,
+    })
 }
 
 pub async fn of_ref_move(
@@ -217,13 +236,19 @@ pub async fn of_ref_move(
     shell: Window,
 ) -> Result<RefLook, PersistError> {
     let worktrees = worktrees(git).await;
-    let runs = runs_around(persist, git.root(), home(moved, &worktrees), shell).await?;
+    let home = home(moved, &worktrees);
+    let runs = runs_around(persist, git.root(), home, shell).await?;
     let (who, ran_git) = match pick(&runs, moved, &worktrees) {
         Pick::Ran(who) => (who, true),
         Pick::Tied(candidates) => (Authorship::Unknown { candidates }, true),
         Pick::NoGit => (from_shell_runs(&runs), false),
     };
-    Ok(RefLook { who, runs, ran_git })
+    Ok(RefLook {
+        who,
+        runs,
+        ran_git,
+        home: home.map(str::to_owned),
+    })
 }
 
 #[cfg(test)]

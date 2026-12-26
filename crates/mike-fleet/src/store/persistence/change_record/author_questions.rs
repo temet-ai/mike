@@ -19,7 +19,9 @@ pub struct AuthorQuestion {
     pub after_sha: Option<String>,
     pub branch: Option<String>,
     pub pushed: Option<String>,
+    pub seat: Option<Uuid>,
     pub candidates: Option<serde_json::Value>,
+    pub ref_home: Option<String>,
     pub edits_from: DateTime<Utc>,
     pub shells_from: DateTime<Utc>,
     pub changed_at: DateTime<Utc>,
@@ -33,6 +35,7 @@ pub struct NewAuthorQuestion<'a> {
     pub edits_from: DateTime<Utc>,
     pub shells_from: DateTime<Utc>,
     pub changed_at: DateTime<Utc>,
+    pub ref_home: Option<&'a str>,
     pub ask_after: DateTime<Utc>,
 }
 
@@ -51,6 +54,7 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
                 asked.edits_from,
                 asked.shells_from,
                 asked.changed_at,
+                asked.ref_home,
                 asked.ask_after,
             )
             .execute(&self.pool)
@@ -80,6 +84,27 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
         .await
     }
 
+    pub async fn unfinished_changes(
+        self,
+        checkout: &str,
+        edit_window_ms: i64,
+        now: DateTime<Utc>,
+    ) -> Result<Vec<AuthorQuestion>, PersistError> {
+        crate::metrics::time_db("change_record_unfinished", async move {
+            let rows = sqlx::query_file_as!(
+                AuthorQuestion,
+                "src/store/persistence/change_record/unfinished_changes.sql",
+                checkout,
+                edit_window_ms,
+                now,
+            )
+            .fetch_all(&self.pool)
+            .await?;
+            Ok(rows)
+        })
+        .await
+    }
+
     pub async fn settle_change_author(
         self,
         event_id: i64,
@@ -89,7 +114,7 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
         now: DateTime<Utc>,
     ) -> Result<(), PersistError> {
         crate::metrics::time_db("change_record_settle_author", async move {
-            sqlx::query_file!(
+            let done = sqlx::query_file!(
                 "src/store/persistence/change_record/settle_change_author.sql",
                 event_id,
                 session,
@@ -100,7 +125,7 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
             .execute(&self.pool)
             .await?;
             self.memo::<super::open_memo::OpenChangesMemo>().revise();
-            if session.is_some() {
+            if session.is_some() && done.rows_affected() > 0 {
                 self.memo::<NamedLate>().0.fetch_add(1, Ordering::AcqRel);
             }
             Ok(())

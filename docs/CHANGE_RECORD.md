@@ -96,9 +96,14 @@ a change feed it asks every 30 seconds.
   names the file or the checkout. An answer settles the change for good, also when it is "none of
   them". Without an answer the row stays, over a restart too, and is asked about again with the
   same time window: five minutes later when the model could not be reached, and after one, two,
-  four minutes and so on up to six hours when the answer for this one file was refused or missing.
-  After three days the author is stored as unknown. With the point off nothing is marked, and the
-  author is unknown at once.
+  four minutes and so on up to an hour when the answer for this one file was refused, missing or
+  too slow. A later look by code uses only what cannot have changed since: the calls in the time
+  window, not who owns the file now or where the worktrees stand. After three days, or as soon as
+  the point is switched off, the author is stored as unknown.
+- **After a restart or a failed query.** Until its looks by code are done, an event carries
+  `naming` in its detail, with how far back to look. A watcher that starts takes up the events of
+  the last day in its checkout that still carry it, and a look that failed is tried again five
+  times.
 - **Commits and pushes.** The watcher also watches the branch refs. A new commit is one event
   with the commit's paths, and a moved remote ref is one `push` event. Linked worktrees share
   their refs with the main checkout, so every watched checkout of the repository records the
@@ -247,11 +252,13 @@ and the checkout's own rules. A built-in rule holds in any repository; one proje
   tool loops included: its open warnings and errors from the last hour, grouped by file and rule
   (eight groups, then a count). It waits until nothing was added for 20 s, and a session gets at
   most one note in five minutes. Nothing is pushed and no session is woken. Hints are recorded
-  and never delivered. A finding on a change that waited for its author is added within an hour of
-  the author being stored, however long ago the change was.
+  and never delivered. A finding on a change that waited for its author is added within a day of
+  the author being stored, however long ago the change was, while the checkout is watched and the
+  session has not ended.
 - `mike findings keep` stores nothing when the reason could not be judged because the decision
   model gave no answer: the finding stays open, the command exits 1 and tells the session to give the same
-  answer again later. With the `code_finding_keep` point off the finding waits for the operator.
+  answer again later. An answer the model declines to judge counts as refused, so the third one goes
+  to the operator. With the `code_finding_keep` point off the finding waits for the operator.
 - **Code git brought in.** A finding already present in a version of the file that was committed
   outside this worktree (a merge, rebase, pull or checkout) is not the session's and is not
   recorded. Commits made here are told apart by the worktree's `HEAD` reflog.

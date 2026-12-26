@@ -3,7 +3,9 @@ use uuid::Uuid;
 
 use super::{by_owner, could_name, from_named_calls, owns};
 use crate::change_record::ShellRun;
-use crate::change_record::watch::author::Authorship;
+use crate::change_record::watch::Git;
+use crate::change_record::watch::author::{Authorship, FileChange, Window, of_file_change};
+use crate::launch::fleet::decisions::test_support::DecisionsFixture;
 use crate::launch::fleet::{FleetDefinition, definition::TaskDefinition};
 use crate::store::persistence::change_record::NamedShellCall;
 
@@ -104,4 +106,45 @@ fn the_named_shell_lookup_reads_nothing_when_no_shell_command_ran_in_the_checkou
         cwd: None,
     };
     assert!(could_name(&[run]));
+}
+
+#[tokio::test]
+async fn a_file_is_given_to_the_seat_that_owns_it_on_the_first_look_only() -> anyhow::Result<()> {
+    let Some(fx) = DecisionsFixture::boot(serde_json::json!({})).await? else {
+        return Ok(());
+    };
+    let mut runs = Vec::new();
+    for seat in [fx.worker, fx.peer] {
+        let known = fx.handle.session_identity_by_uuid(seat).await?;
+        let session_id = known.map(|identity| identity.id).unwrap_or_default();
+        runs.push(ShellRun {
+            session_id,
+            tool_use_id: session_id,
+            started: at(10),
+            finished: Some(at(11)),
+            names_checkout: false,
+            command: None,
+            cwd: None,
+        });
+    }
+    let window = Window {
+        from: at(9),
+        to: at(11),
+    };
+    let mut change = FileChange {
+        absolute_path: "/tmp/decisions-test/src/parser/a.rs",
+        relative_path: "src/parser/a.rs",
+        before_sha: None,
+        after_sha: None,
+        edit: window,
+        shell: window,
+        owners_as_then: true,
+    };
+    let git = Git::new("/tmp/decisions-test");
+    let (who, _) = of_file_change(&fx.handle, &git, &change, &runs).await?;
+    assert_eq!(who.session(), runs.first().map(|run| run.session_id));
+    change.owners_as_then = false;
+    let (who, _) = of_file_change(&fx.handle, &git, &change, &runs).await?;
+    assert_eq!(who.session(), None, "the owner may have changed since");
+    fx.finish().await
 }

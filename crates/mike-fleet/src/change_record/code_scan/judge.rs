@@ -30,6 +30,7 @@ pub enum Judged {
     Accepted,
     Refused(&'static str),
     Unanswered,
+    Unusable,
     NotAsked,
 }
 
@@ -68,11 +69,11 @@ pub fn state(group: &[GroupFinding], reason: &str, code: &[String]) -> Value {
 }
 
 pub fn compose(asked: &Asked) -> Judged {
-    if asked.failed() {
+    if asked.next_would_fail() {
         return Judged::Unanswered;
     }
     let (Some(specific), Some(defers)) = (asked.noul(SPECIFIC), asked.noul(DEFERS)) else {
-        return Judged::Unanswered;
+        return Judged::Unusable;
     };
     if defers > MAX_DEFERS {
         Judged::Refused(DEFERRING)
@@ -104,7 +105,7 @@ pub async fn judge(decider: &Decider, group: &[GroupFinding], reason: &str) -> J
             "none",
             json!({"keep": false, "score": asked.noul(SPECIFIC)}),
         ),
-        Judged::Unanswered | Judged::NotAsked => ("none", json!({"score": 1.0})),
+        Judged::Unanswered | Judged::Unusable | Judged::NotAsked => ("none", json!({"score": 1.0})),
     };
     let applied = if decider.applies() { applied } else { "none" };
     decider.mark(&asked, asked.composed(verdict), applied).await;
@@ -167,6 +168,11 @@ mod tests {
             compose(&Asked::failed_with("no answer")),
             Judged::Unanswered
         );
+        let mut declined = answered(0.9, 0.1);
+        declined
+            .answers
+            .insert(SPECIFIC.to_owned(), Answer::Refusal);
+        assert_eq!(compose(&declined), Judged::Unusable);
     }
 
     #[test]

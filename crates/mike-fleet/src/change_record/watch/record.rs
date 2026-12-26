@@ -68,6 +68,13 @@ impl Windows {
 pub struct Unnamed {
     pub id: i64,
     pub change: Changed,
+    pub marked: Option<Marked>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Marked {
+    pub candidates: Vec<i64>,
+    pub ref_home: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -81,7 +88,6 @@ pub enum Changed {
         kind: ChangeKind,
         seat: Option<uuid::Uuid>,
         moved: Moved,
-        marked: Vec<i64>,
     },
 }
 
@@ -91,31 +97,46 @@ pub struct Burst {
     pub changes: Vec<Unnamed>,
 }
 
+impl Burst {
+    pub fn of(&self, changes: Vec<Unnamed>) -> Self {
+        Self {
+            windows: self.windows,
+            changes,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct RefFacts {
     pub seat: Option<uuid::Uuid>,
     pub moved: Moved,
 }
 
+pub fn unfinished(windows: &Windows, seat: Option<uuid::Uuid>) -> serde_json::Value {
+    let looked_back = windows.changed_at - windows.shells_from;
+    json!({"looked_back_ms": looked_back.num_milliseconds(), "seat": seat})
+}
+
 pub fn file_events(
     checkout: &Checkout,
     deltas: &[FileDelta],
-    at: DateTime<Utc>,
+    windows: &Windows,
     source: Source,
 ) -> Vec<NewChangeEvent> {
+    let naming = unfinished(windows, None);
     deltas
         .iter()
         .map(|d| NewChangeEvent {
             project_id: checkout.project_id,
             checkout: checkout.root.clone(),
-            at,
+            at: windows.changed_at,
             kind: ChangeKind::ShellChange,
             session_id: None,
             run_id: None,
             task: None,
             paths: vec![d.path.clone()],
             subject: format!("{} {}", d.change.as_str(), d.path),
-            detail: json!({"change": d.change.as_str(), "seen_by": source.as_str(), "author": "pending"}),
+            detail: json!({"change": d.change.as_str(), "seen_by": source.as_str(), "author": "pending", "naming": naming}),
             before_sha: d.before_sha.clone(),
             after_sha: d.after_sha.clone(),
         })
@@ -132,6 +153,7 @@ pub fn file_unnamed(ids: &[i64], deltas: &[FileDelta]) -> Vec<Unnamed> {
                 before_sha: d.before_sha.clone(),
                 after_sha: d.after_sha.clone(),
             },
+            marked: None,
         })
         .collect()
 }
@@ -140,8 +162,9 @@ pub async fn ref_events(
     git: &Git,
     checkout: &Checkout,
     moves: &[RefMove],
-    at: DateTime<Utc>,
+    windows: &Windows,
 ) -> (Vec<NewChangeEvent>, Vec<RefFacts>) {
+    let at = windows.changed_at;
     let mut events = Vec::new();
     let mut facts = Vec::new();
     for movement in moves {
@@ -160,7 +183,8 @@ pub async fn ref_events(
             ),
         };
         match built {
-            Ok((event, seat)) => {
+            Ok((mut event, seat)) => {
+                event.detail["naming"] = unfinished(windows, seat);
                 events.push(event);
                 facts.push(RefFacts { seat, moved });
             }
@@ -240,8 +264,8 @@ pub fn ref_unnamed(ids: &[i64], events: &[NewChangeEvent], facts: &[RefFacts]) -
                 kind: event.kind,
                 seat: facts.seat,
                 moved: facts.moved.clone(),
-                marked: Vec::new(),
             },
+            marked: None,
         })
         .collect()
 }

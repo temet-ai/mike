@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use chrono::Utc;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -11,7 +12,8 @@ use super::author::{self, Authorship, FileChange, Window};
 use super::author_jev::{self, Facts};
 use super::author_ref;
 use super::git::Git;
-use super::record::{Burst, Changed, Unnamed, Windows};
+use super::record::{self, Burst, Changed, Unnamed, Windows};
+use super::waiting::bursts;
 use super::{Decide, WatchStats};
 use crate::change_record::{ChangeKind, ShellRun};
 use crate::store::persistence::change_record::EditCall;
@@ -20,6 +22,7 @@ use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const LOOKS_APART: u32 = 6;
+const MOST_FAILURES: u32 = 5;
 
 #[derive(Debug, Clone)]
 pub struct AuthorFacts {
@@ -29,6 +32,7 @@ pub struct AuthorFacts {
     pub runs: Arc<Vec<ShellRun>>,
     pub changed: Window,
     pub after_sha: Option<String>,
+    pub ref_home: Option<String>,
 }
 
 pub struct Look {
@@ -87,11 +91,11 @@ fn worth_asking(who: &Authorship, facts: AuthorFacts, ran_git: bool) -> Option<A
 pub async fn look(
     persist: &PersistHandle,
     git: &Git,
-    change: &Changed,
+    unnamed: &Unnamed,
     windows: Windows,
     shells: &Arc<Vec<ShellRun>>,
 ) -> Result<Look, PersistError> {
-    match change {
+    match &unnamed.change {
         Changed::File {
             path,
             before_sha,
@@ -105,6 +109,7 @@ pub async fn look(
                 after_sha: after_sha.as_deref(),
                 edit: windows.edits(),
                 shell: windows.shells(),
+                owners_as_then: unnamed.marked.is_none(),
             };
             let (who, calls) = author::of_file_change(persist, git, &changed, shells).await?;
             let facts = AuthorFacts {
@@ -114,44 +119,56 @@ pub async fn look(
                 runs: shells.clone(),
                 changed: windows.edits().span(windows.shells()),
                 after_sha: after_sha.clone(),
+                ref_home: None,
             };
             let ask = worth_asking(&who, facts, false);
             Ok(Look { who, ask })
         }
-        Changed::Ref {
-            seat,
-            moved,
-            marked,
-            ..
-        } => {
+        Changed::Ref { seat, moved, .. } => {
             if let Some(who) = author::of_seat(persist, *seat).await? {
                 return Ok(Look { who, ask: None });
             }
-            let found = author_ref::of_ref_move(persist, git, moved, windows.shells()).await?;
+            let during = windows.shells();
+            let found = match &unnamed.marked {
+                Some(marked) => {
+                    author_ref::of_marked_move(persist, git.root(), marked, during).await?
+                }
+                None => author_ref::of_ref_move(persist, git, moved, during).await?,
+            };
             let facts = AuthorFacts {
                 candidates: Vec::new(),
                 path: git.root().to_owned(),
                 calls: Vec::new(),
                 runs: Arc::new(found.runs),
-                changed: windows.shells(),
+                changed: during,
                 after_sha: None,
+                ref_home: found.home,
             };
-            let (who, ran_git) = if marked.is_empty() {
-                (found.who, found.ran_git)
-            } else {
-                let candidates = marked.clone();
-                (Authorship::Unknown { candidates }, true)
-            };
-            let ask = worth_asking(&who, facts, ran_git);
-            Ok(Look { who, ask })
+            let ask = worth_asking(&found.who, facts, found.ran_git);
+            Ok(Look {
+                who: found.who,
+                ask,
+            })
         }
     }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Try {
+    second: bool,
+    failures: u32,
 }
 
 struct Due {
     at: Instant,
     burst: Burst,
-    second: bool,
+    this: Try,
+}
+
+#[derive(Default)]
+struct Named {
+    again: Vec<Unnamed>,
+    failed: Vec<Unnamed>,
 }
 
 pub struct Namer {
@@ -190,7 +207,7 @@ impl Namer {
             tokio::select! {
                 () = stopped.cancelled() => break,
                 burst = self.bursts.recv() => match burst {
-                    Some(burst) => self.schedule(self.delay, burst, false),
+                    Some(burst) => self.schedule(self.delay, burst, Try::default()),
                     None => break,
                 },
                 () = sleep_until(next) => self.name_due(&stopped).await,
@@ -198,73 +215,100 @@ impl Namer {
         }
     }
 
-    fn schedule(&mut self, after: Duration, burst: Burst, second: bool) {
+    pub async fn take_up_unfinished(&mut self, edit_window: Duration) {
+        let edit_window = i64::try_from(edit_window.as_millis()).unwrap_or(i64::MAX);
+        let left = self
+            .persist
+            .fleet()
+            .unfinished_changes(self.git.root(), edit_window, Utc::now())
+            .await;
+        match left {
+            Ok(rows) => {
+                for waiting in bursts(&rows) {
+                    self.schedule(self.delay, waiting.burst, Try::default());
+                }
+            }
+            Err(err) => {
+                tracing::warn!(root = %self.git.root(), error = %err, "change record: the changes left without an author could not be read");
+            }
+        }
+    }
+
+    fn schedule(&mut self, after: Duration, burst: Burst, this: Try) {
         if burst.changes.is_empty() {
             return;
         }
         let at = Instant::now() + after;
-        self.due.push_back(Due { at, burst, second });
+        self.due.push_back(Due { at, burst, this });
         self.due.make_contiguous().sort_by_key(|due| due.at);
     }
 
     async fn name_due(&mut self, stopped: &CancellationToken) {
-        let Some(due) = self.due.pop_front() else {
+        let Some(Due { burst, this, .. }) = self.due.pop_front() else {
             return;
         };
-        if due.second && self.stats.retries_held.load(Ordering::Acquire) {
-            self.schedule(self.delay, due.burst, true);
+        if this.second && self.stats.retries_held.load(Ordering::Acquire) {
+            self.schedule(self.delay, burst, this);
             return;
         }
-        match self.name(&due, stopped).await {
-            Ok(again) => {
-                let burst = Burst {
-                    windows: due.burst.windows,
-                    changes: again,
-                };
-                self.schedule(self.delay * LOOKS_APART, burst, true);
-            }
-            Err(err) => {
-                tracing::warn!(root = %self.git.root(), error = %err, "change record: the running commands could not be read, so no author was named");
-            }
+        let Named { again, failed } = self.name(&burst, this, stopped).await;
+        let apart = self.delay * LOOKS_APART;
+        let second = Try {
+            second: true,
+            failures: 0,
+        };
+        self.schedule(apart, burst.of(again), second);
+        if this.failures < MOST_FAILURES {
+            let retry = Try {
+                failures: this.failures + 1,
+                ..this
+            };
+            self.schedule(apart * (1 << this.failures), burst.of(failed), retry);
         }
         self.stats
             .authors_named
-            .fetch_add(due.burst.changes.len() as u64, Ordering::AcqRel);
+            .fetch_add(burst.changes.len() as u64, Ordering::AcqRel);
     }
 
-    async fn name(
-        &self,
-        due: &Due,
-        stopped: &CancellationToken,
-    ) -> Result<Vec<Unnamed>, PersistError> {
-        let shells = shells_of(&self.persist, &self.git, &due.burst).await?;
-        let mut again = Vec::new();
-        for unnamed in &due.burst.changes {
+    async fn name(&self, burst: &Burst, this: Try, stopped: &CancellationToken) -> Named {
+        let shells = match shells_of(&self.persist, &self.git, burst).await {
+            Ok(shells) => shells,
+            Err(err) => {
+                tracing::warn!(root = %self.git.root(), error = %err, "change record: the running commands could not be read, so no author was named");
+                return Named {
+                    failed: burst.changes.clone(),
+                    ..Named::default()
+                };
+            }
+        };
+        let mut named = Named::default();
+        for unnamed in &burst.changes {
             if stopped.is_cancelled() {
                 break;
             }
-            match self.name_one(unnamed, due.burst.windows, &shells).await {
+            match self.name_one(unnamed, burst.windows, this, &shells).await {
                 Ok(true) => {}
-                Ok(false) if due.second => {}
-                Ok(false) => again.push(unnamed.clone()),
+                Ok(false) => named.again.push(unnamed.clone()),
                 Err(err) => {
                     tracing::warn!(root = %self.git.root(), error = %err, "change record: an author could not be named");
+                    named.failed.push(unnamed.clone());
                 }
             }
         }
-        Ok(again)
+        named
     }
 
     async fn name_one(
         &self,
         unnamed: &Unnamed,
         windows: Windows,
+        this: Try,
         shells: &Arc<Vec<ShellRun>>,
     ) -> Result<bool, PersistError> {
-        let look = look(&self.persist, &self.git, &unnamed.change, windows, shells).await?;
+        let look = look(&self.persist, &self.git, unnamed, windows, shells).await?;
         let kind = unnamed.change.kind_when(&look.who);
         let machine = self.persist.host_machine();
-        if let (Some(_), Some(machine)) = (&look.ask, machine)
+        if let (Some(facts), Some(machine)) = (&look.ask, machine)
             && (self.decide)().is_some()
         {
             let wait = chrono::Duration::from_std(self.delay * LOOKS_APART).unwrap_or_default();
@@ -278,16 +322,22 @@ impl Namer {
                     edits_from: windows.edits_from,
                     shells_from: windows.shells_from,
                     changed_at: windows.changed_at,
+                    ref_home: facts.ref_home.as_deref(),
                     ask_after: windows.changed_at + wait,
                 })
                 .await?;
             return Ok(true);
         }
+        let finished = this.second || look.who.settles(&unnamed.change);
+        let mut detail = look.who.detail();
+        if !finished {
+            detail["naming"] = record::unfinished(&windows, None);
+        }
         self.persist
             .fleet()
-            .update_change_author(unnamed.id, look.who.session(), kind, &look.who.detail())
+            .update_change_author(unnamed.id, look.who.session(), kind, &detail)
             .await?;
-        Ok(look.who.settles(&unnamed.change))
+        Ok(finished)
     }
 }
 

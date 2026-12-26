@@ -19,7 +19,7 @@ pub struct Script {
     pub refuses: Option<&'static str>,
     pub leaves_out: Option<&'static str>,
     pub delay: Duration,
-    pub per_question: Duration,
+    pub slow: Option<&'static str>,
 }
 
 impl Script {
@@ -71,9 +71,18 @@ impl Respond for Script {
             };
             answers.insert(question.clone(), answer);
         }
-        let questions = u32::try_from(answers.len()).unwrap_or(u32::MAX);
+        let slow = body["questions"]
+            .as_object()
+            .into_iter()
+            .flat_map(|questions| questions.keys())
+            .any(|question| self.slow == Some(file_of(question, &body["state"]).as_str()));
+        let delay = if slow {
+            Duration::from_secs(2)
+        } else {
+            self.delay
+        };
         ResponseTemplate::new(200)
-            .set_delay(self.delay + self.per_question * questions)
+            .set_delay(delay)
             .set_body_json(json!({
                 "model": "typesafe/jev-1.14",
                 "answers": answers,

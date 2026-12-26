@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT f.id AS \"id!\", s.session_uuid AS \"session!\", f.path AS \"path!\", f.line AS \"line!\",\n       f.rule_id AS \"rule_id!\", f.message AS \"message!\", f.fix\n  FROM workspace.change_author_questions q\n  JOIN workspace.change_events e ON e.id = q.change_event_id\n  JOIN sessions.sessions s ON s.id = e.session_id\n  JOIN workspace.code_findings f ON f.change_event_id = q.change_event_id\n WHERE q.machine_uuid = $1\n   AND q.settled_at > $3::timestamptz - interval '1 hour'\n   AND f.delivered_request_id IS NULL\n   AND f.delivered_at IS NULL\n   AND f.outcome = 'open'\n   AND f.severity = ANY($2::text[])\n ORDER BY f.id\n LIMIT 200\n",
+  "query": "SELECT f.id AS \"id!\", s.session_uuid AS \"session!\", f.path AS \"path!\", f.line AS \"line!\",\n       f.rule_id AS \"rule_id!\", f.message AS \"message!\", f.fix\n  FROM workspace.change_author_questions q\n  JOIN workspace.change_events e ON e.id = q.change_event_id\n  JOIN sessions.sessions s ON s.id = e.session_id\n  JOIN workspace.code_findings f ON f.change_event_id = q.change_event_id\n WHERE q.machine_uuid = $1\n   AND q.settled_at > $3::timestamptz - interval '1 day'\n   AND s.ended_at IS NULL\n   AND f.checkout = ANY($4::text[])\n   AND f.delivered_request_id IS NULL\n   AND f.delivered_at IS NULL\n   AND f.outcome = 'open'\n   AND f.severity = ANY($2::text[])\n ORDER BY f.id\n LIMIT 200\n",
   "describe": {
     "columns": [
       {
@@ -85,7 +85,8 @@
       "Left": [
         "Uuid",
         "TextArray",
-        "Timestamptz"
+        "Timestamptz",
+        "TextArray"
       ]
     },
     "nullable": [
@@ -98,5 +99,5 @@
       true
     ]
   },
-  "hash": "9091ea5cabed78dd9a6e162dc068277742d8d58472cc58a5b0cda8280d888435"
+  "hash": "901ab3de079e414e13dbac20116481c44d8e6cf0468cea2a78e4e20f3e56500a"
 }

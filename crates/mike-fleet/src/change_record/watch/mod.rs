@@ -14,6 +14,7 @@ pub mod shell_folders;
 pub mod skip;
 pub mod supervisor;
 pub mod tree;
+pub mod waiting;
 mod working;
 
 #[cfg(test)]
@@ -152,7 +153,7 @@ pub fn start_with(
         },
     );
     let (names, bursts) = mpsc::unbounded_channel();
-    let namer = naming::Namer::new(
+    let mut namer = naming::Namer::new(
         persist.clone(),
         &root,
         decide,
@@ -173,6 +174,7 @@ pub fn start_with(
     let handle = tokio::spawn(async move {
         match checkout::Watch::open(persist, checkout, config, out).await {
             Ok(watch) => {
+                namer.take_up_unfinished(config.edit_window).await;
                 let stopped = task_token.child_token();
                 let naming = tokio::spawn(namer.run(stopped.clone()));
                 watch.run(task_token).await;

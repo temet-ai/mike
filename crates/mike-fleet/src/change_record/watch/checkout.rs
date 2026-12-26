@@ -246,13 +246,14 @@ impl Watch {
         if moves.is_empty() {
             return;
         }
-        let (events, facts) = record::ref_events(&self.git, &self.checkout, &moves, at).await;
+        let back = chrono::Duration::from_std(looked_back).unwrap_or_default();
+        let windows = Windows::of_refs(at, back);
+        let (events, facts) = record::ref_events(&self.git, &self.checkout, &moves, &windows).await;
         let Some(ids) = self.insert(&events).await else {
             return;
         };
-        let back = chrono::Duration::from_std(looked_back).unwrap_or_default();
         self.name_later(Changes {
-            windows: Windows::of_refs(at, back),
+            windows,
             changes: record::ref_unnamed(&ids, &events, &facts),
         });
     }
@@ -267,12 +268,13 @@ impl Watch {
         if deltas.is_empty() {
             return;
         }
-        let events = record::file_events(&self.checkout, &deltas, at, source);
+        let back = chrono::Duration::from_std(looked_back).unwrap_or_default();
+        let edit = chrono::Duration::from_std(self.config.edit_window).unwrap_or_default();
+        let windows = Windows::of_files(at, back, edit);
+        let events = record::file_events(&self.checkout, &deltas, &windows, source);
         if let Some(ids) = self.insert(&events).await {
-            let back = chrono::Duration::from_std(looked_back).unwrap_or_default();
-            let edit = chrono::Duration::from_std(self.config.edit_window).unwrap_or_default();
             self.name_later(Changes {
-                windows: Windows::of_files(at, back, edit),
+                windows,
                 changes: record::file_unnamed(&ids, &deltas),
             });
         }

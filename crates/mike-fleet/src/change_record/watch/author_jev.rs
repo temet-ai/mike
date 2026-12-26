@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use super::author::{Window, written_texts};
 use crate::change_record::ShellRun;
+use crate::llm::LlmError;
 use crate::llm::decisions::Question;
 use crate::llm::decisions::point::{Asked, Decider, choice, noul};
 use crate::llm::decisions::record::DecisionSubject;
@@ -21,6 +22,7 @@ const UNKNOWN: &str = "unknown";
 const WRITES_AT: f64 = 0.7;
 const PICK_AT: f64 = 0.6;
 const COMMAND_CHARS: usize = 300;
+const THIS_CALL_REFUSED: [u16; 3] = [400, 413, 422];
 const REUSE_FOR: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Clone, Copy)]
@@ -339,6 +341,15 @@ fn mean_probability(verdicts: &[Verdict]) -> Option<f64> {
     (!named.is_empty()).then(|| named.iter().sum::<f64>() / named.len() as f64)
 }
 
+fn about_this_call_only(asked: &Asked) -> bool {
+    let told = |error: LlmError| asked.error.as_deref() == Some(error.to_string().as_str());
+    asked.this_item_only
+        || told(LlmError::Timeout)
+        || THIS_CALL_REFUSED
+            .into_iter()
+            .any(|status| told(LlmError::Http { status }))
+}
+
 async fn ask_once(decider: &Decider, candidates: &[i64], files: &[Facts<'_>]) -> (Answered, bool) {
     let asked = answers(decider, candidates, files).await;
     let verdicts: Vec<Verdict> = (0..files.len())
@@ -352,13 +363,15 @@ async fn ask_once(decider: &Decider, candidates: &[i64], files: &[Facts<'_>]) ->
     };
     let score = json!({"score": named.unwrap_or(1.0)});
     decider.mark(&asked, asked.composed(score), applied).await;
-    let stopped = asked.next_would_fail();
-    (Answered { verdicts, stopped }, asked.error.is_some())
+    let failed = asked.error.is_some();
+    let split = failed && about_this_call_only(&asked);
+    let stopped = failed && !split;
+    (Answered { verdicts, stopped }, split)
 }
 
 pub async fn ask(decider: &Decider, candidates: &[i64], files: &[Facts<'_>]) -> Answered {
-    let (together, no_answer) = ask_once(decider, candidates, files).await;
-    if !no_answer || files.len() < 2 {
+    let (together, split) = ask_once(decider, candidates, files).await;
+    if !split || files.len() < 2 {
         return together;
     }
     let mut alone = Answered {

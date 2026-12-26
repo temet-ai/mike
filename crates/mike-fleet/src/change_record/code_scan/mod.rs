@@ -115,7 +115,9 @@ impl Worker {
         self.poster.record_delivered(&self.persist).await;
         if current.code_findings {
             self.poster.post(&self.persist, &roots).await;
-            self.poster.post_named_late(&self.persist, Utc::now()).await;
+            self.poster
+                .post_named_late(&self.persist, &roots, Utc::now())
+                .await;
         } else {
             self.poster.mark_stale();
         }

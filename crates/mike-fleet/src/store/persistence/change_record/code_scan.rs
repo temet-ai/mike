@@ -295,6 +295,7 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
     pub async fn code_findings_named_late(
         self,
         machine: Uuid,
+        checkouts: &[String],
         severities: &[String],
         now: DateTime<Utc>,
     ) -> Result<Vec<ReadyFinding>, PersistError> {
@@ -305,6 +306,7 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
                 machine,
                 severities,
                 now,
+                checkouts,
             )
             .fetch_all(&self.pool)
             .await?;

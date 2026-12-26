@@ -6,7 +6,9 @@ SELECT q.change_event_id,
        e.after_sha,
        e.detail->>'branch' AS branch,
        e.detail->>'new' AS pushed,
+       NULL::uuid AS seat,
        e.detail->'candidates' AS candidates,
+       q.ref_home,
        q.edits_from,
        q.shells_from,
        q.changed_at
@@ -16,5 +18,5 @@ SELECT q.change_event_id,
    AND q.settled_at IS NULL
    AND q.ask_after <= $2
    AND q.changed_at > $2::timestamptz - interval '3 days'
- ORDER BY q.change_event_id
+ ORDER BY q.ask_after, q.change_event_id
  LIMIT 200

@@ -18,7 +18,7 @@ pub struct Poster {
     cursor: i64,
     posted: HashSet<i64>,
     posted_late: HashSet<i64>,
-    named_late: Option<u64>,
+    named_late: Option<(u64, Vec<String>)>,
     stale: bool,
     last_delivery: Option<Instant>,
 }
@@ -101,18 +101,28 @@ impl Poster {
         self.posted.retain(|id| *id > cursor);
     }
 
-    pub async fn post_named_late(&mut self, persist: &PersistHandle, now: DateTime<Utc>) {
-        let named = persist.fleet().authors_named_late();
-        let (Some(machine), true) = (persist.host_machine(), self.named_late != Some(named)) else {
+    pub async fn post_named_late(
+        &mut self,
+        persist: &PersistHandle,
+        roots: &[String],
+        now: DateTime<Utc>,
+    ) {
+        let mut watched = roots.to_vec();
+        watched.sort_unstable();
+        let read = Some((persist.fleet().authors_named_late(), watched));
+        let Some(machine) = persist.host_machine() else {
             return;
         };
+        if roots.is_empty() || self.named_late == read {
+            return;
+        }
         match persist
             .fleet()
-            .code_findings_named_late(machine, &delivered_severities(), now)
+            .code_findings_named_late(machine, roots, &delivered_severities(), now)
             .await
         {
             Ok(rows) => {
-                self.named_late = Some(named);
+                self.named_late = read;
                 self.hand_over_late(rows);
             }
             Err(err) => {

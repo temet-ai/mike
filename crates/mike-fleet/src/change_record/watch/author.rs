@@ -277,6 +277,7 @@ pub struct FileChange<'a> {
     pub after_sha: Option<&'a str>,
     pub edit: Window,
     pub shell: Window,
+    pub owners_as_then: bool,
 }
 
 pub async fn of_file_change(
@@ -317,7 +318,7 @@ async fn named_from(
         .map(EditCall::naming)
         .collect();
     match decide(&naming, runs) {
-        Authorship::Unknown { candidates } => {
+        Authorship::Unknown { candidates } if change.owners_as_then => {
             let owner =
                 super::author_named::owner_among(persist, &candidates, change.relative_path)
                     .await?;
