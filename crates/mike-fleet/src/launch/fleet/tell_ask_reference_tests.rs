@@ -241,6 +241,7 @@ fn seat(name: &str, opened: &str) -> SeatStatus {
         opened_at: Some(at(opened)),
         closed: false,
         first_request_cache: None,
+        waits: Vec::new(),
     }
 }
 

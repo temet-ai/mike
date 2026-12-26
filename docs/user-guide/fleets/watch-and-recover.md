@@ -25,7 +25,9 @@ scripts. Every command takes `--config <FILE>`. The full list is in
 ![The mike fleet status screen for the example fleet: T1 accepted, T2 working, T3 waiting for T1 and T2, and one NEEDS YOU line](../images/fleet-status.png)
 
 The screen lists every task with its state and the session working on it, every open session
-with how much of its context it has used, and the newest verdicts. A fleet is in one of these
+with how much of its context it has used, and the newest verdicts. Under a session that is waiting
+for something it has registered with mike, a line says what it waits for and until when. If the
+condition is in plain words, the line also gives mike's last answer to it and the reason. A fleet is in one of these
 states: `draft`, `ready`, `starting`, `running`, `stopping`, `failed` or `done`.
 
 Three flags appear straight under the header when they apply:
@@ -57,7 +59,8 @@ the reference session.
 Open **Fleet** in the menu, or <http://localhost:9990/fleet>. It shows the sessions of one
 project, chosen at the top, over the last 24 hours, in three views: **Relationships** (a graph
 of sessions linked by the messages between them), **Board** and **Notebook**. It lists any
-captured sessions, fleet or not. It does not show a fleet's tasks or verdicts; use
+captured sessions, fleet or not. Select a fleet's session to see what it waits for, until when,
+and mike's last answer to a condition in plain words. The page does not show a fleet's tasks or verdicts; use
 `mike fleet status` for those. See [The web UI](../web-ui.md) and [Projects](../projects.md).
 
 ![The Fleet page's Relationships view, with sessions linked by the messages between them](../images/fleet.png)

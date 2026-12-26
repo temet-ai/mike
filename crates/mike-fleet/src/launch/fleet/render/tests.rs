@@ -54,6 +54,7 @@ pub fn seat(name: &str, role: &str, state: &str, tokens: Option<i64>, closed: bo
         opened_at: None,
         closed,
         first_request_cache: None,
+        waits: Vec::new(),
     }
 }
 
@@ -175,6 +176,46 @@ fn render_wide_frame_draws_a_row_per_task_with_its_newest_verdict() -> anyhow::R
     assert!(p3.contains("working") && p3.contains("no verdict yet"));
     let p4 = &lines[position(&lines, "○ P4")?];
     assert!(p4.contains("queued") && p4.contains("no seat yet"));
+    Ok(())
+}
+
+#[test]
+fn render_wide_frame_says_what_a_seat_waits_for_under_its_row() -> anyhow::Result<()> {
+    let mut status = fixture()?;
+    let now = status.now;
+    let seat = status
+        .seats
+        .iter_mut()
+        .find(|seat| seat.seat == "acceptance")
+        .ok_or_else(|| anyhow::anyhow!("no acceptance seat"))?;
+    seat.waits = vec![crate::launch::fleet::status::SeatWait {
+        condition: uuid::Uuid::nil(),
+        state: "armed".into(),
+        kind: "words".into(),
+        waits_for: "observer-9: the page is written".into(),
+        not_before: now,
+        deadline: Some(now),
+        last_verdict: Some(crate::launch::fleet::status::LastVerdict {
+            answer: "not_yet".into(),
+            reason: "it still writes".into(),
+            at: now,
+        }),
+    }];
+    let lines = plain_lines(&status, 170);
+    let row = position(&lines, "waits for")?;
+    assert!(
+        lines[row - 1].contains("acceptance  "),
+        "{}",
+        lines[row - 1]
+    );
+    let until = super::clock::day_and_time(now);
+    assert_eq!(
+        lines[row].trim(),
+        format!(
+            "waits for observer-9: the page is written, until {until}; last answer: not yet, it still writes"
+        )
+    );
+    assert_eq!(lines.iter().filter(|l| l.contains("waits for")).count(), 1);
     Ok(())
 }
 

@@ -39,6 +39,7 @@ fn seat(name: &str, state: &str, last: &str) -> SeatStatus {
         opened_at: Some(at("2026-10-04T09:00:00Z")),
         closed: false,
         first_request_cache: None,
+        waits: Vec::new(),
     }
 }
 

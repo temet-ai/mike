@@ -6,6 +6,7 @@
 	import { shortSessionId } from '$lib/format';
 	import { proxyEvents } from '$lib/ws.svelte';
 	import { acceptanceStatusFixture } from '$lib/fleet/__fixtures__/acceptance';
+	import { OPEN_TURN, OPEN_WORDS } from '$lib/fleet/__fixtures__/waits';
 	import type {
 		FleetGraphEdge,
 		FleetGraphNode,
@@ -300,6 +301,14 @@
 
 	const NODES_BY_SESSION_ID = new Map(ALL_NODES.map((n) => [n.session_id, n]));
 
+	function waitingStatus() {
+		const waits = [OPEN_TURN, OPEN_WORDS];
+		return {
+			...acceptanceStatusFixture(),
+			seats: [{ seat: 'rust-T1', session: RUST_DEV_ID, waits }]
+		};
+	}
+
 	function installFleetFetchStub(): void {
 		globalThis.fetch = async (input: Request | string | URL) => {
 			const url =
@@ -311,7 +320,9 @@
 				});
 			if (url.includes('/api/fleet/graph')) return json(GRAPH);
 			if (url.includes('/api/fleets/by-session/')) {
-				return url.includes(COORD_ID) ? json(acceptanceStatusFixture()) : json({}, 404);
+				if (url.includes(COORD_ID)) return json(acceptanceStatusFixture());
+				if (url.includes(RUST_DEV_ID)) return json(waitingStatus());
+				return json({}, 404);
 			}
 			if (url.includes('/api/projects')) return json(PROJECTS);
 			const goalMatch = /\/api\/sessions\/([^/]+)\/goal/.exec(url);
@@ -430,6 +441,13 @@
 		await userEvent.type(searchInput, 'nonexistent-history-only-term-zzz');
 		await expect(await canvas.findByText('no match in this view')).toBeInTheDocument();
 		await userEvent.clear(searchInput);
+
+		const waitsOf = () => canvasElement.querySelector('[data-slot="fleet-inspector-waits"]');
+		await userEvent.click(rustDevRow().querySelector('.flb-row__id') as HTMLElement);
+		await waitFor(() => expect(waitsOf()?.querySelector('h4')?.textContent).toBe('Waits for'));
+		await expect(waitsOf()?.textContent).toContain('two parser tests still fail');
+		await userEvent.click(coordRow().querySelector('.flb-row__id') as HTMLElement);
+		await waitFor(() => expect(waitsOf()).toBeNull());
 
 		const relBtn = await canvas.findByRole('button', { name: /Relationships \(13\)/ });
 		await relBtn.click();

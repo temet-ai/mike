@@ -195,6 +195,7 @@ fn seat_status(def: &FleetDefinition, facts: &SeatFacts, now: DateTime<Utc>) -> 
         opened_at: facts.opened_at,
         closed: facts.closed_at.is_some(),
         first_request_cache: facts.first_request_cache,
+        waits: Vec::new(),
     }
 }
 
@@ -308,6 +309,7 @@ pub async fn assemble_with_rows(
     }
     let mut status = build_with_evidence(header, &def, (&seats, &notes), evidence, &recorded);
     super::staff_claims::annotate(&mut status);
+    super::seat_waits::add(persist, &mut status).await;
     Ok((status, seat_rows))
 }
 

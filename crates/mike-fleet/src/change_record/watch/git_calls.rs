@@ -21,17 +21,64 @@ pub struct GitCall {
     pub subcommand: String,
 }
 
+struct Folders {
+    here: Dir,
+    before: Dir,
+    pushed: Vec<Dir>,
+}
+
+impl Folders {
+    fn starting_in(cwd: Option<&str>) -> Self {
+        let here = cwd
+            .filter(|cwd| cwd.starts_with('/'))
+            .map_or(Dir::Unknown, |cwd| Dir::Assumed(normal(Path::new(cwd))));
+        Self {
+            here,
+            before: Dir::Unknown,
+            pushed: Vec::new(),
+        }
+    }
+
+    fn go(&mut self, to: Dir) {
+        self.before = std::mem::replace(&mut self.here, to);
+    }
+
+    fn follow(&mut self, program: &str, args: &[String]) -> bool {
+        match program {
+            "cd" => self.go(self.entered(args)),
+            "pushd" => {
+                self.pushed.push(self.here.clone());
+                self.go(self.entered(args));
+            }
+            "popd" => {
+                let back = self.pushed.pop().unwrap_or(Dir::Unknown);
+                self.go(back);
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn entered(&self, args: &[String]) -> Dir {
+        match args
+            .iter()
+            .find(|arg| *arg == "-" || !arg.starts_with('-'))
+            .map(String::as_str)
+        {
+            Some("-") => self.before.clone(),
+            Some(folder) => resolve(&self.here, folder),
+            None => Dir::Unknown,
+        }
+    }
+}
+
 pub fn git_calls(command: &str, cwd: Option<&str>) -> Vec<GitCall> {
-    let mut dir = cwd
-        .filter(|cwd| cwd.starts_with('/'))
-        .map_or(Dir::Unknown, |cwd| Dir::Assumed(normal(Path::new(cwd))));
+    let mut folders = Folders::starting_in(cwd);
     let mut calls = Vec::new();
     for words in simple_commands(&without_heredoc_bodies(command)) {
         match past_prefixes(&words).split_first() {
-            Some((first, rest)) if first == "cd" || first == "pushd" => {
-                dir = entered(&dir, rest);
-            }
-            Some((first, rest)) if is_git(first) => calls.extend(git_call(&dir, rest)),
+            Some((first, rest)) if folders.follow(first, rest) => {}
+            Some((first, rest)) if is_git(first) => calls.extend(git_call(&folders.here, rest)),
             _ => {}
         }
     }
@@ -40,12 +87,6 @@ pub fn git_calls(command: &str, cwd: Option<&str>) -> Vec<GitCall> {
 
 fn is_git(word: &str) -> bool {
     word == "git" || word.ends_with("/git")
-}
-
-fn entered(dir: &Dir, args: &[String]) -> Dir {
-    args.iter()
-        .find(|arg| *arg == "-" || !arg.starts_with('-'))
-        .map_or(Dir::Unknown, |arg| resolve(dir, arg))
 }
 
 fn git_call(dir: &Dir, args: &[String]) -> Option<GitCall> {
@@ -77,7 +118,7 @@ fn git_call(dir: &Dir, args: &[String]) -> Option<GitCall> {
 }
 
 fn resolve(dir: &Dir, text: &str) -> Dir {
-    if text.is_empty() || text == "-" || text.contains(['$', '~', '*', '`', '{']) {
+    if text.is_empty() || text.contains(['$', '~', '*', '`', '{']) {
         return Dir::Unknown;
     }
     if text.starts_with('/') {

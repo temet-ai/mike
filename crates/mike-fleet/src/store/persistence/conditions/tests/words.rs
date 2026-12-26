@@ -46,7 +46,11 @@ async fn words_gate_opens_on_a_new_turn_and_closes_once_judged() -> anyhow::Resu
 
     f.handle
         .fleet()
-        .mark_condition_judged(row.id, Utc::now() + Duration::seconds(5))
+        .mark_condition_judged(
+            row.id,
+            Utc::now() + Duration::seconds(5),
+            ("not_yet", "no build ran"),
+        )
         .await?;
     let judged = f
         .handle
