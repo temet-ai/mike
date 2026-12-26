@@ -172,10 +172,7 @@ fn topic_not_given_twice_in_one_context() {
     let first = catalog(&snapshot, &session, "deploy the release");
     assert_eq!(first, [DEPLOY]);
     hold_carried(&snapshot, &session, &mod_body());
-    assert!(
-        catalog(&snapshot, &session, "deploy the release")
-        .is_empty()
-    );
+    assert!(catalog(&snapshot, &session, "deploy the release").is_empty());
 }
 
 fn two_lessons_on_one_topic() -> LessonSnapshot {
@@ -194,7 +191,11 @@ fn two_lessons_on_one_topic() -> LessonSnapshot {
 
 #[test]
 fn topic_line_for_tether_names_the_best_matching_lesson_of_the_topic() {
-    let offered = catalog(&two_lessons_on_one_topic(), &uuid::Uuid::new_v4().to_string(), "watch the release checks, then deploy");
+    let offered = catalog(
+        &two_lessons_on_one_topic(),
+        &uuid::Uuid::new_v4().to_string(),
+        "watch the release checks, then deploy",
+    );
     assert_eq!(
         offered,
         ["deploy — seen before: Watch the release checks before the deploy · lesson 2"]
@@ -232,15 +233,9 @@ fn topic_given_again_after_compaction() {
     let session = uuid::Uuid::new_v4().to_string();
     compacted(&session, 1, Utc::now() - Duration::hours(1));
     hold_carried(&snapshot, &session, &mod_body());
-    assert!(
-        catalog(&snapshot, &session, "deploy the release")
-        .is_empty()
-    );
+    assert!(catalog(&snapshot, &session, "deploy the release").is_empty());
     compacted(&session, 2, Utc::now() + Duration::seconds(1));
-    assert_eq!(
-        catalog(&snapshot, &session, "deploy the release"),
-        [DEPLOY]
-    );
+    assert_eq!(catalog(&snapshot, &session, "deploy the release"), [DEPLOY]);
 }
 
 #[test]
@@ -363,10 +358,7 @@ async fn client_placed_topics_suppressed_after_switch_to_proxy() -> anyhow::Resu
 fn assert_topics_held(snapshot: &LessonSnapshot, session: &str) {
     let holdings = snapshot.relevance.holdings();
     assert!(holdings.holds_topic(session, "deploy") && holdings.holds_topic(session, "tests"));
-    assert!(
-        catalog(snapshot, session, "deploy and run tests")
-        .is_empty()
-    );
+    assert!(catalog(snapshot, session, "deploy and run tests").is_empty());
     let lessons: Vec<_> = snapshot.for_project(Some(PROJECT)).iter().collect();
     let proxy = build_session_lesson_reminder_text(session, &lessons, snapshot, true);
     assert_eq!(

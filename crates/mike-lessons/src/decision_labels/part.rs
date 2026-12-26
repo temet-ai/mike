@@ -21,7 +21,7 @@ where
 pub struct LabelSettings {
     pub second_judge_per_day: i64,
     pub let_through_percent: i64,
-    pub let_through_percent_launched: i64,
+    pub let_through_percent_programs: i64,
 }
 
 impl PartSettings for LabelSettings {
@@ -42,14 +42,14 @@ impl PartSettings for LabelSettings {
                 5,
                 0..=100,
                 "Held lessons sent anyway (%)",
-                "How many in a hundred of the lessons mike holds back go to the session anyway, picked at random, so that mike learns whether holding them was right. Each one is marked, and its supply verdict says whether the session used it. A lesson whose situation has not come up is never sent this way. Sessions that a program started have their own share below. 0 sends none.",
+                "How many in a hundred of the lessons mike holds back go to the session anyway, picked at random, so that mike learns whether holding them was right. Each one is marked, and its supply verdict says whether the session used it. A lesson whose situation has not come up is never sent this way. Sessions that a program runs have their own share below. 0 sends none.",
             ),
-            let_through_percent_launched: from.int(
-                "decision_labels.let_through_percent_launched",
+            let_through_percent_programs: from.int(
+                "decision_labels.let_through_percent_programs",
                 5,
                 0..=99,
-                "Held lessons sent anyway, launched sessions (%)",
-                "The same share for sessions that a program started: mike, a fleet or temet-work. Every held lesson can be picked there, also one whose situation has not come up, because most lessons are held for that reason. 0 sends none.",
+                "Held lessons sent anyway, program sessions (%)",
+                "The same share for sessions that a program runs: a fleet's seats, temet-work and mike's own jobs. A session you spawn and work in yourself is not one of them. Every held lesson can be picked there, also one whose situation has not come up, because most lessons are held for that reason. 0 sends none.",
             ),
         }
     }

@@ -200,7 +200,7 @@ A decision that holds something back leaves no outcome, so nobody learns when it
 
 | Point | What it holds | Share | Why |
 |---|---|---|---|
-| `lesson_supply` | a lesson | 5% | Jev held 715 lessons and kept 719 in the week to 25 Dec 2026, so about 36 more lessons a week go out. A month gives about 150 scored holds, which puts the right-rate within 6 points. A wrong one costs a few lines in one prompt. The draw is wider in launched sessions, see below |
+| `lesson_supply` | a lesson | 5% | Jev held 715 lessons and kept 719 in the week to 25 Dec 2026, so about 36 more lessons a week go out. A month gives about 150 scored holds, which puts the right-rate within 6 points. A wrong one costs a few lines in one prompt. The draw is wider in sessions that a program runs, see below |
 | `thread_pick` | a work thread's card | none | About 7 calls a week. No share under a half would score the holds within months |
 | `fleet_wake_check` | a wake for a seat that has mail | none | It wakes a working seat for nothing, and the mail reaches the seat on its next turn in any case. The point has no records in the last 30 days |
 | `fleet_stop_check` | a seat's stop, once | none | A stop let through ends a task with work undone. Its push-backs already get a label from what the seat did next (`next_stop_facts`) |
@@ -210,9 +210,9 @@ A decision that holds something back leaves no outcome, so nobody learns when it
 
 **How lesson supply does it** (`crates/mike-lessons/src/reminders/supply_floor/let_through.rs`):
 
-- `decision_labels.let_through_percent` sets the share, and `decision_labels.let_through_percent_launched` the share in sessions that a program started (mike, a fleet, temet-work). The draw depends on the session, its context and the lesson, so a lesson has one outcome per context: one that was let through can go out again there once its ten prompts are over.
+- `decision_labels.let_through_percent` sets the share, and `decision_labels.let_through_percent_programs` the share in sessions that a program runs: a fleet's seats, temet-work and mike's own jobs. A session started with `mike spawn` or in TemeT counts as a person's, because Dawid works in those himself. The draw depends on the session, its context and the lesson, so a lesson has one outcome per context: one that was let through can go out again there once its ten prompts are over.
 - It applies to the lessons a client asks for with a prompt, which is all but one or two calls a week. Lessons from a recall and an agent's own lessons are not recorded as supplies, so they could not be scored.
-- In a session that a person started, a lesson tied to a situation is let through only when the decision model says its situation has come up. In a launched session every held lesson can be picked. Without that, most holds could never be scored: from 25 December 2026, 20:46 UTC to 26 December, 12:15 UTC there were 459 holds, 94 could be drawn, and 2 were.
+- In a person's session, a lesson tied to a situation is let through only when the decision model says its situation has come up. In a program's session every held lesson can be picked. Without that, most holds could never be scored: from 25 December 2026, 20:46 UTC to 26 December, 12:15 UTC there were 459 holds, 94 could be drawn, and 2 were.
 - A print session gets no verdict, so its holds cannot be scored. It keeps the narrower draw.
 - A topic line is never let through. Its lesson was not given, so nothing would say whether the hold was right.
 - The record keeps the model's answer in `hold`, and adds `let_through` and `let_through_chance`. The supply gets that chance in `memory.supplied_items.chance`, which is 1 for every other lesson.

@@ -8,6 +8,7 @@ use crate::lesson_delivery::DeliveredLesson;
 use crate::lesson_delivery::prompt_context::PromptContext;
 use crate::llm::decisions::typed_stub;
 use crate::reminders::supply_floor::POINT;
+use crate::reminders::supply_floor::let_through::Share;
 use crate::reminders::supply_floor::rows_tests::reply_with_situations;
 use crate::state::AppState;
 use crate::store::persistence::supplied_items::tests::Fixture;
@@ -72,16 +73,17 @@ async fn kept(state: &AppState, f: &Fixture, prompt: &str) -> anyhow::Result<Vec
         .iter()
         .map(|lesson| {
             Offered::Lesson(DeliveredLesson {
-            id: lesson.id,
-            kind: lesson.kind.clone(),
-            text: lesson.text.clone(),
-            revision: String::new(),
-            rev: 1,
-            situational: lesson.situational,
-        })
+                id: lesson.id,
+                kind: lesson.kind.clone(),
+                text: lesson.text.clone(),
+                revision: String::new(),
+                rev: 1,
+                situational: lesson.situational,
+            })
         })
         .collect();
-    let kept = above_floor(state, &request, PromptContext::default(), chosen).await;
+    let earlier = (PromptContext::default(), Share::default());
+    let kept = above_floor(state, &request, earlier, chosen).await;
     let (kept, _) = Offered::sorted(kept);
     Ok(kept.rows.iter().map(|lesson| lesson.id).collect())
 }

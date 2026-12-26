@@ -162,10 +162,8 @@ impl Acceptance<'_> {
                 let why = allowed
                     .err()
                     .unwrap_or_else(|| "it was changed meanwhile".to_owned());
-                let kept = rewording
-                    .lessons()
-                    .map(|old| entry(old, Decision::Keep, &rewording.evidence));
-                decided.entries.extend(kept);
+                let kept = entry(&rewording.lesson, Decision::Keep, &rewording.evidence);
+                decided.entries.push(kept);
                 decided.findings.push(rewording.refused(&why));
             }
         }

@@ -134,14 +134,24 @@ impl LessonSnapshot {
         &self,
         chosen: Vec<&'a InjectableLesson>,
     ) -> Vec<&'a InjectableLesson> {
-        let ids: HashSet<i64> = chosen.iter().map(|lesson| lesson.id).collect();
+        let sure: HashSet<i64> = chosen
+            .iter()
+            .filter(|lesson| !lesson.situational)
+            .map(|lesson| lesson.id)
+            .collect();
+        let every: HashSet<i64> = chosen.iter().map(|lesson| lesson.id).collect();
         chosen
             .into_iter()
             .filter(|lesson| {
-                self.newer_repeats(lesson.id)
-                    .is_none_or(|newer| newer.is_disjoint(&ids))
+                let in_its_place = if lesson.situational { &every } else { &sure };
+                !self.repeats_one_of(lesson.id, in_its_place)
             })
             .collect()
+    }
+
+    pub fn repeats_one_of(&self, lesson_id: i64, newer: &HashSet<i64>) -> bool {
+        self.newer_repeats(lesson_id)
+            .is_some_and(|repeats| !repeats.is_disjoint(newer))
     }
 
     pub fn for_project(&self, project_id: Option<i64>) -> &[InjectableLesson] {

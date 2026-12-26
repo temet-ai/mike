@@ -2,13 +2,14 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use super::candidates::{CandidateAsk, ClientHeld, LeaveOut, candidates};
+use super::candidates::{CandidateAsk, ClientHeld, LeaveOut, candidates, newer_present};
 use super::held::{HeldTag, held_lesson_tags, is_held};
 use super::supply_tally::SupplyTally;
 use crate::lesson_cache::supply_hold::{self, Standing};
 use crate::lesson_cache::{Ask, SessionAudience};
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
 use crate::recall_injector::topic_line;
+use crate::reminders::supply_floor::topic_is_held;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct DeliveredLesson {
@@ -216,9 +217,15 @@ pub fn topics_for_prompt(request: PromptTopics<'_>) -> Vec<TopicLine> {
         audience,
     } = request;
     let holdings = snapshot.relevance.holdings();
+    let supplies = supply_hold::supplies(session);
+    let present = newer_present(snapshot, project_id, |lesson| {
+        snapshot.relevance.standing(&supplies, lesson) == Standing::Held
+    });
     let candidates: Vec<_> = project_pool(snapshot, project_id)
         .filter(|lesson| snapshot.withholds_content(lesson))
         .filter(|lesson| !lesson.recorded_by(session))
+        .filter(|lesson| !topic_is_held(session, lesson.id))
+        .filter(|lesson| !snapshot.repeats_one_of(lesson.id, &present))
         .filter(|lesson| {
             lesson.topic.as_deref().is_none_or(|topic| {
                 audience.admits_topic(topic) && !holdings.holds_topic(session, topic)

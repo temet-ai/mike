@@ -93,7 +93,7 @@ async fn a_lesson_let_through_goes_out_once_and_counts_as_sent() -> anyhow::Resu
 }
 
 #[test]
-fn a_launched_session_can_get_any_held_lesson_but_never_a_topic_line() {
+fn a_programs_session_can_get_any_held_lesson_but_never_a_topic_line() {
     let supply = Supply {
         not_yet: vec![1],
         ..held(&[2, 3, 4], vec![(2, 0.1), (4, 0.9)])
@@ -105,8 +105,6 @@ fn a_launched_session_can_get_any_held_lesson_but_never_a_topic_line() {
     let lessons = [lesson(1, true), lesson(2, true), lesson(3, true), topic];
     let share = Share::percent(100);
     assert!(share.picks(("s", 0), &supply, &lessons).is_empty());
-    let picked = share
-        .in_any_situation()
-        .picks(("s", 0), &supply, &lessons);
+    let picked = share.in_any_situation().picks(("s", 0), &supply, &lessons);
     assert_eq!(picked, [2, 3]);
 }

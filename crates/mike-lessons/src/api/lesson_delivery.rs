@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use axum::Json;
 use axum::extract::State;
@@ -151,6 +151,7 @@ async fn chosen(
     (query, context): (&str, PromptContext),
     audience: SessionAudience,
 ) -> Lessons {
+    let share = let_through_share(state, &request.session, &audience);
     let mut lessons = lessons(state, request, query, audience);
     if lessons.outcome.early.is_some() {
         return lessons;
@@ -159,12 +160,19 @@ async fn chosen(
     let topics = lessons.memory_topics.take();
     let named = topics.is_some();
     let offered = Offered::all(lessons.lessons, topics.unwrap_or_default());
-    let (kept, topics) = Offered::sorted(above_floor(state, request, context, offered).await);
+    let (kept, topics) =
+        Offered::sorted(above_floor(state, request, (context, share), offered).await);
     lessons.memory_topics = named.then_some(topics);
+    let snapshot = state.lesson_cache.load();
+    let sent: HashSet<i64> = kept.rows.iter().map(|lesson| lesson.id).collect();
     lessons.outcome.tally.jev_kept(asked, &kept);
     lessons.lessons = kept.rows;
+    lessons
+        .lessons
+        .retain(|lesson| !snapshot.repeats_one_of(lesson.id, &sent));
+    let repeated = sent.len() - lessons.lessons.len();
     let held = copied_history::leave_out_held(&request.session, &mut lessons.lessons);
-    lessons.outcome.tally.held_since(held);
+    lessons.outcome.tally.held_since(held + repeated);
     lessons
 }
 
@@ -206,7 +214,7 @@ async fn match_text(
 async fn above_floor(
     state: &AppState,
     request: &ForPromptRequest,
-    earlier: PromptContext,
+    (earlier, let_through): (PromptContext, Share),
     chosen: Vec<Offered>,
 ) -> ForPrompt<Offered> {
     let decider = state
@@ -217,16 +225,16 @@ async fn above_floor(
         request_id: 0,
         text: &request.prompt,
         earlier,
-        let_through: let_through_share(state, &request.session),
+        let_through,
         ..Context::default()
     };
     keep_for_prompt(decider.as_ref(), context, chosen, Offered::candidate).await
 }
 
-fn let_through_share(state: &AppState, session: &str) -> Share {
+fn let_through_share(state: &AppState, session: &str, audience: &SessionAudience) -> Share {
     let settings = LabelSettings::in_force(&state.in_force);
-    if audience::started_by_a_program(session) {
-        Share::percent(settings.let_through_percent_launched).in_any_situation()
+    if audience::run_by_a_program(session, audience) {
+        Share::percent(settings.let_through_percent_programs).in_any_situation()
     } else {
         Share::percent(settings.let_through_percent)
     }

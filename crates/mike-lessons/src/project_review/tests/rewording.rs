@@ -237,7 +237,14 @@ async fn two_repeating_lessons_are_joined_into_one_that_replaces_both() -> anyho
     let replaced: Vec<_> = saved
         .lessons
         .iter()
-        .map(|entry| (entry.id, entry.decision, entry.joined_with, entry.replacement))
+        .map(|entry| {
+            (
+                entry.id,
+                entry.decision,
+                entry.joined_with,
+                entry.replacement,
+            )
+        })
         .collect();
     let joined = |old, with| (old, Decision::Reword, Some(with), Some(new));
     assert_eq!(replaced, [joined(first, second), joined(second, first)]);

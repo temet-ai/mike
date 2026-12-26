@@ -2,10 +2,12 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::lesson_cache::SessionAudience;
-use crate::lesson_delivery::{PromptLessons, select_counted};
+use crate::lesson_cache::run_rules::DeliveryStep;
+use crate::lesson_delivery::{PromptLessons, PromptTopics, select_counted, topics_for_prompt};
 use crate::lesson_worker::refresh::refresh_lesson_cache_inner;
 use crate::lesson_worker::{LessonCache, LessonSnapshot};
 use crate::project_review::test_support::lessons;
+use crate::reminders::supply_floor::decided;
 use crate::store::persistence::test_support::{acquire_ephemeral_db, seed_project};
 
 const PROJECT: i64 = 1;
@@ -98,4 +100,72 @@ async fn pairs_are_read_at_nine_tenths_and_the_later_lesson_is_the_newer() -> an
     assert_eq!(*cache.load().repeats, expected);
     handle.pool().close().await;
     db.cleanup().await
+}
+
+#[test]
+fn a_newer_lesson_that_waits_for_its_situation_does_not_push_out_a_plain_one() {
+    let session = uuid::Uuid::new_v4().to_string();
+    let mut snapshot = pair();
+    let situational = |snapshot: &mut LessonSnapshot, id: i64| {
+        for lesson in snapshot.by_project.values_mut().flatten() {
+            lesson.situational |= lesson.id == id;
+        }
+    };
+    situational(&mut snapshot, 2);
+    assert_eq!(given(&snapshot, &session), [1, 2, 3], "the model decides");
+    situational(&mut snapshot, 1);
+    assert_eq!(given(&snapshot, &session), [2, 3]);
+}
+
+fn topics(snapshot: &LessonSnapshot, session: &str, audience: SessionAudience) -> Vec<i64> {
+    topics_for_prompt(PromptTopics {
+        snapshot,
+        session,
+        project_id: Some(PROJECT),
+        prompt: "deploy and merge the release",
+        limit: 3,
+        audience,
+    })
+    .iter()
+    .map(|topic| topic.lesson_id)
+    .collect()
+}
+
+fn three_topic_lessons() -> LessonSnapshot {
+    LessonSnapshot::from_topic_fixtures(
+        PROJECT,
+        vec![
+            ("the release goes to every machine", Some("deploy"), true),
+            ("merge the release", Some("releases"), true),
+            ("merge the release branch first", Some("releases"), true),
+        ],
+    )
+}
+
+#[test]
+fn a_seat_whose_run_forbids_a_step_gets_no_topic_of_that_name() {
+    let session = uuid::Uuid::new_v4().to_string();
+    let snapshot = three_topic_lessons();
+    let seat = SessionAudience::FleetSeat {
+        ruled: vec![DeliveryStep::Deploy],
+    };
+    assert_eq!(topics(&snapshot, &session, seat), [2]);
+    assert!(topics(&snapshot, &session, SessionAudience::Operator).contains(&1));
+}
+
+#[test]
+fn a_held_topic_lesson_makes_way_for_the_next_and_stays_free_for_a_recall() {
+    let session = uuid::Uuid::new_v4().to_string();
+    let snapshot = three_topic_lessons();
+    let operator = SessionAudience::Operator;
+    assert!(topics(&snapshot, &session, operator.clone()).contains(&2));
+    let hold = decided::Remembered {
+        lesson_id: decided::of_topic(2),
+        decision: decided::Decided::Held,
+        asked: None,
+    };
+    decided::remember(&session, decided::context_of(&session), [hold]);
+    let after = topics(&snapshot, &session, operator);
+    assert!(after.contains(&3) && !after.contains(&2), "{after:?}");
+    assert!(!crate::reminders::supply_floor::is_held(&session, 2));
 }

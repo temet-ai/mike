@@ -10,9 +10,9 @@ pub mod hooks;
 pub mod new_messages;
 pub mod origin;
 pub mod prompt_context;
-pub mod select;
 #[cfg(test)]
 mod repeats_tests;
+pub mod select;
 #[cfg(test)]
 mod shared_withheld_tests;
 pub mod standing_file;
@@ -26,8 +26,8 @@ pub use held::held_lesson_ids;
 pub use held::{HeldTag, REVISION_MARK, held_lesson_tags, is_held};
 pub use origin::label_mod_lessons;
 pub use select::{
-    DeliveredLesson, MOST_TOPICS, PromptLessons, PromptSelection, PromptTopics, TopicLine, already_present_ids, client_held,
-    revisions_of, select_counted, tagged_in_body,
+    DeliveredLesson, MOST_TOPICS, PromptLessons, PromptSelection, PromptTopics, TopicLine,
+    already_present_ids, client_held, revisions_of, select_counted, tagged_in_body,
     topics_for_prompt,
 };
 

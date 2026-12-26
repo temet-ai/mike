@@ -7,10 +7,10 @@ use uuid::Uuid;
 use crate::bounded_map::BoundedMap;
 use crate::lesson_cache::SessionAudience;
 use crate::lesson_cache::run_rules::{DeliveryStep, forbidden_by};
-use crate::session_state::{Launcher, SessionKind};
 use crate::session_state::actors::{self, Inputs, OPERATORS, Policy, SessionView};
 use crate::session_state::interjection::stage_key;
 use crate::session_state::kind::is_stage_cwd;
+use crate::session_state::{Launcher, SessionKind};
 use crate::state_store::REQUEST_PRIME_BUDGET;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
@@ -80,14 +80,24 @@ pub async fn of_session(
     audience
 }
 
-pub fn started_by_a_program(session: &str) -> bool {
+const RUN_BY_A_PROGRAM: [Launcher; 4] = [
+    Launcher::MikeFleet,
+    Launcher::TemetWork,
+    Launcher::MikeJob,
+    Launcher::OtherProgram,
+];
+
+pub fn run_by_a_program(session: &str, audience: &SessionAudience) -> bool {
+    if matches!(audience, SessionAudience::FleetSeat { .. }) {
+        return true;
+    }
     Uuid::parse_str(session)
         .ok()
         .and_then(actors::calls::cached_by_uuid)
         .is_some_and(|view| {
             let program = view
                 .launcher
-                .is_some_and(|launcher| launcher != Launcher::Person);
+                .is_some_and(|launcher| RUN_BY_A_PROGRAM.contains(&launcher));
             program && !crate::judge_worker::supply_verdict::POLICY.leaves_alone(view.kind)
         })
 }

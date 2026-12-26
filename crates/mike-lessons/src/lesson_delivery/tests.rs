@@ -313,8 +313,7 @@ fn a_prompt_matching_no_topic_names_none() {
         vec![("CSS animation timing", Some("motion"), true)],
     );
     assert!(
-        super::topic_holdings_tests::catalog(&snapshot, "s1", "rename the config field")
-        .is_empty()
+        super::topic_holdings_tests::catalog(&snapshot, "s1", "rename the config field").is_empty()
     );
 }
 
