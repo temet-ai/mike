@@ -1,11 +1,23 @@
 use crate::store::persistence::lessons::LessonRow;
 use crate::wire::system_reminder::{Producer, block};
 
-pub fn format_recall_reminder(topics: &[String], rows: &[LessonRow]) -> Option<String> {
-    if rows.is_empty() {
-        return None;
-    }
+pub fn format_recall_reminder(
+    topics: &[String],
+    rows: &[LessonRow],
+    unknown: &[String],
+) -> Option<String> {
+    let lessons = recalled_lessons(topics, rows);
+    let parts: Vec<String> = [
+        (!unknown.is_empty()).then(|| unknown.join("\n")),
+        lessons.map(|out| format!("Recalled project memory:{out}")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!parts.is_empty()).then(|| block(Producer::Recall, &parts.join("\n\n")))
+}
 
+fn recalled_lessons(topics: &[String], rows: &[LessonRow]) -> Option<String> {
     let mut out = String::new();
 
     let requested_topics: std::collections::HashSet<&str> =
@@ -26,14 +38,7 @@ pub fn format_recall_reminder(topics: &[String], rows: &[LessonRow]) -> Option<S
         }
     }
 
-    if out.is_empty() {
-        return None;
-    }
-
-    Some(block(
-        Producer::Recall,
-        &format!("Recalled project memory:{out}"),
-    ))
+    (!out.is_empty()).then_some(out)
 }
 
 pub const MEMORY_TAG_GRAMMAR: &str = "Write <mem:recall topic=\"X\"/> in the last reply of a turn and topic X's stored text is added to your next turn; a topic made into a skill is also in this session's skill catalog. To record a rule for later sessions without a tool call, write <mem:update topic=\"X\" kind=\"correction|convention|warning|preference\">the rule</mem:update> in the last reply of a turn; it is stored as a lesson on topic X. Both are read only from that reply: text before a tool call does not carry them.";
@@ -115,7 +120,7 @@ mod tests {
                 Some("db-ports"),
             ),
         ];
-        let result = format_recall_reminder(&topics, &rows)
+        let result = format_recall_reminder(&topics, &rows, &[])
             .ok_or_else(|| anyhow::anyhow!("format_recall_reminder returned None"))?;
         assert!(result.contains("Use :6666"));
         assert!(result.contains("Export MIKE_TEST_ADMIN_URL"));
@@ -128,7 +133,7 @@ mod tests {
     #[test]
     fn format_recall_reminder_returns_none_for_empty_rows() {
         let topics = vec!["x".to_string()];
-        assert!(format_recall_reminder(&topics, &[]).is_none());
+        assert!(format_recall_reminder(&topics, &[], &[]).is_none());
     }
 
     #[test]
@@ -136,7 +141,7 @@ mod tests {
         let long_text = "A".repeat(2000);
         let row = make_row("warning", &long_text, Some("big-topic"));
         let topics = vec!["big-topic".to_string()];
-        let result = format_recall_reminder(&topics, &[row])
+        let result = format_recall_reminder(&topics, &[row], &[])
             .ok_or_else(|| anyhow::anyhow!("format_recall_reminder returned None"))?;
         assert!(
             result.contains(&long_text),
@@ -153,7 +158,7 @@ mod tests {
     fn format_recall_reminder_skips_rows_not_matching_requested_topics() {
         let topics = vec!["alpha".to_string()];
         let rows = vec![make_row("convention", "beta content", Some("beta"))];
-        assert!(format_recall_reminder(&topics, &rows).is_none());
+        assert!(format_recall_reminder(&topics, &rows, &[]).is_none());
     }
 
     #[test]

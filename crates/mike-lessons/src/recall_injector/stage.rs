@@ -42,6 +42,7 @@ impl RequestStage for RecallInjectorStage {
                 raw: body.body(),
                 project_id: ctx.project_id,
                 persist: &ctx.state.persist,
+                snapshot: ctx.lesson_snapshot,
                 cfg: &cfg,
                 request_id: ctx.request_id,
                 session_id: ctx.session_id,
@@ -51,12 +52,13 @@ impl RequestStage for RecallInjectorStage {
             body.continued_reply(),
         )
         .await;
-        let (new_body, topics, lesson_count) = match &outcome {
+        let (new_body, topics, unknown, lesson_count) = match &outcome {
             RecallOutcome::Injected {
                 new_body,
                 topics,
+                unknown,
                 lesson_count,
-            } => (new_body, topics, lesson_count),
+            } => (new_body, topics, unknown, lesson_count),
             RecallOutcome::Declined(reason) => {
                 body.decline("recall_injector", reason, serde_json::json!({}));
                 return;
@@ -67,6 +69,7 @@ impl RequestStage for RecallInjectorStage {
             request_id = %ctx.request_id,
             session_id = %ctx.session_id,
             ?topics,
+            ?unknown,
             lesson_count,
             "recall injector appended <system-reminder>"
         );
@@ -78,12 +81,19 @@ impl RequestStage for RecallInjectorStage {
                 policy_version: 1,
                 resolved_parameters: serde_json::json!({
                     "topics": topics,
+                    "unknown_topics": unknown,
                     "lesson_count": lesson_count,
                 }),
                 new_bytes: new_body.as_ref(),
                 targets: Vec::new(),
-                reason_code: "recall_lessons_injected",
-                detail: Some(format!("topics={topics:?} lesson_count={lesson_count}")),
+                reason_code: if *lesson_count == 0 {
+                    "recall_unknown_topic_told"
+                } else {
+                    "recall_lessons_injected"
+                },
+                detail: Some(format!(
+                    "topics={topics:?} unknown_topics={unknown:?} lesson_count={lesson_count}"
+                )),
             },
         );
     }

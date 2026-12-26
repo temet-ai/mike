@@ -21,15 +21,15 @@ fn topics(names: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn unmatched_typed_topics_without_a_row_are_returned_in_order() {
+fn without_rows_typed_topics_are_returned_in_order() {
     let rows = vec![row(1, Some("deploy")), row(2, None)];
-    let missing = unmatched(&topics(&["zzz", "deploy", "aaa"]), &rows);
+    let missing = without_rows(&topics(&["zzz", "deploy", "aaa"]), &rows);
     assert_eq!(missing, topics(&["zzz", "aaa"]));
 }
 
 #[test]
-fn unmatched_with_no_rows_returns_every_typed_topic() {
-    let missing = unmatched(&topics(&["deploy", "zzz"]), &[]);
+fn without_rows_and_no_rows_returns_every_typed_topic() {
+    let missing = without_rows(&topics(&["deploy", "zzz"]), &[]);
     assert_eq!(missing, topics(&["deploy", "zzz"]));
 }
 

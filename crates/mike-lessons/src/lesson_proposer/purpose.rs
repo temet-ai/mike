@@ -32,7 +32,7 @@ fn stem(word: &str) -> String {
     word.to_owned()
 }
 
-fn words(topic: &str) -> BTreeSet<String> {
+pub(crate) fn words(topic: &str) -> BTreeSet<String> {
     topic
         .split(|c: char| !c.is_ascii_alphanumeric())
         .map(str::to_lowercase)

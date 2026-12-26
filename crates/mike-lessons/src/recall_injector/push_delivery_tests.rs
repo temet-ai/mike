@@ -1,5 +1,6 @@
 use uuid::Uuid;
 
+use crate::lesson_cache::LessonSnapshot;
 use crate::proxy::remote_control::ReplyStreams;
 use crate::proxy::remote_control::inject::PushDeps;
 use crate::store::RequestStore;
@@ -78,6 +79,7 @@ async fn apply_recall_injection_appends_instead_of_pushing_to_a_live_channel() -
         raw: &raw,
         project_id: Some(project_id),
         persist: &Some(handle.clone()),
+        snapshot: &LessonSnapshot::default(),
         cfg: &cfg,
         request_id: RequestId::next(),
         session_id: &session.to_string(),

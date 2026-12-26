@@ -3,6 +3,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use super::{RecallInjectionRequest, RecallInjectorConfig, RecallOutcome, apply_recall_injection};
+use crate::lesson_cache::LessonSnapshot;
 use crate::proxy::remote_control::ReplyStreams;
 use crate::proxy::remote_control::inject::PushDeps;
 use crate::store::models::RequestId;
@@ -60,6 +61,7 @@ async fn recall_after_a_reply_with_thinking_injects_the_topic_lessons() -> anyho
         raw: &serde_json::to_vec(&sent)?,
         project_id: Some(project_id),
         persist: &Some(f.handle.clone()),
+        snapshot: &LessonSnapshot::default(),
         cfg: &RecallInjectorConfig {
             enabled: true,
             max_lessons_per_topic: 5,

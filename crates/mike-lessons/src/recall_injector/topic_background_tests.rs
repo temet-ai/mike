@@ -71,6 +71,7 @@ impl Fixture {
             Some((env, &self.session.to_string(), "preparing a release", None)),
         )
         .await
+        .filter(|gathered| !gathered.rows.is_empty())
     }
 }
 
