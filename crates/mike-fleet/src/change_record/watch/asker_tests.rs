@@ -22,6 +22,9 @@ fn row(id: i64, path: &str, changed_at: DateTime<Utc>) -> AuthorQuestion {
         seat: None,
         candidates: Some(serde_json::json!([3, 7])),
         ref_home: Some("/w/b".to_owned()),
+        folders: None,
+        worktrees: None,
+        owner: None,
         edits_from: changed_at - Span::seconds(32),
         shells_from: changed_at - Span::seconds(2),
         changed_at,
@@ -51,6 +54,7 @@ fn open(id: i64, path: &str, candidates: &[i64], runs: &Arc<Vec<ShellRun>>) -> O
                 after_sha: None,
             },
             marked: None,
+            owner: None,
         },
         who: Authorship::Unknown {
             candidates: candidates.to_vec(),

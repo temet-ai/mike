@@ -8,12 +8,14 @@ use tokio::sync::{broadcast, mpsc};
 use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 
+use super::author_ref;
 use super::git::{Git, GitError};
 use super::notifications::{Notifier, Places, QUEUE, Signal};
-use super::record::{self, Burst as Changes, Checkout, Source, Windows};
+use super::record::{self, Burst as Changes, Checkout, Moment, Source, Windows};
 use super::refs::RefState;
 use super::tree::{FileDelta, KnownTree};
 use super::{WatchConfig, WatchStats};
+use crate::change_record::placed::Placed;
 use crate::store::persistence::PersistHandle;
 
 pub struct Watch {
@@ -248,14 +250,40 @@ impl Watch {
         }
         let back = chrono::Duration::from_std(looked_back).unwrap_or_default();
         let windows = Windows::of_refs(at, back);
-        let (events, facts) = record::ref_events(&self.git, &self.checkout, &moves, &windows).await;
+        let worktrees = author_ref::worktrees(&self.git).await.map(Arc::new);
+        let mut folders = vec![self.checkout.root.clone()];
+        if let Some(trees) = &worktrees {
+            folders.extend(moves.iter().filter_map(|movement| {
+                author_ref::home(&record::moved_by(movement), trees).map(str::to_owned)
+            }));
+        }
+        let moment = self.moment(windows, &folders).await;
+        let moves = (moves.as_slice(), worktrees.as_ref());
+        let (events, facts) = record::ref_events(&self.git, &self.checkout, moves, &moment).await;
         let Some(ids) = self.insert(&events).await else {
             return;
         };
-        self.name_later(Changes {
+        self.name_later(moment.burst(record::ref_unnamed(&ids, &events, &facts)));
+    }
+
+    async fn moment(&self, windows: Windows, folders: &[String]) -> Moment {
+        let then = self
+            .persist
+            .fleet()
+            .sessions_in_folders(folders, windows.shells_from)
+            .await
+            .inspect_err(|err| {
+                tracing::warn!(root = %self.checkout.root, error = %err, "change record: the sessions in the checkout could not be read");
+            })
+            .ok();
+        Moment {
             windows,
-            changes: record::ref_unnamed(&ids, &events, &facts),
-        });
+            placed: Placed {
+                then: then.map(Arc::new),
+                late: false,
+            },
+            machine: self.persist.host_machine(),
+        }
     }
 
     async fn record_files(
@@ -271,12 +299,12 @@ impl Watch {
         let back = chrono::Duration::from_std(looked_back).unwrap_or_default();
         let edit = chrono::Duration::from_std(self.config.edit_window).unwrap_or_default();
         let windows = Windows::of_files(at, back, edit);
-        let events = record::file_events(&self.checkout, &deltas, &windows, source);
+        let moment = self
+            .moment(windows, std::slice::from_ref(&self.checkout.root))
+            .await;
+        let events = record::file_events(&self.checkout, &deltas, &moment, source);
         if let Some(ids) = self.insert(&events).await {
-            self.name_later(Changes {
-                windows,
-                changes: record::file_unnamed(&ids, &deltas),
-            });
+            self.name_later(moment.burst(record::file_unnamed(&ids, &deltas)));
         }
         if self.feed.receiver_count() > 0 && self.feed.send(deltas).is_err() {
             tracing::debug!(root = %self.checkout.root, "change record: the fleet feed closed");

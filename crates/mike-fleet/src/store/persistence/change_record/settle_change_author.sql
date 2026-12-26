@@ -8,6 +8,6 @@ WITH open AS (
 UPDATE workspace.change_events e
    SET session_id = $2,
        kind = $3,
-       detail = (e.detail - 'candidates') || $4::jsonb
+       detail = (e.detail - 'candidates' - 'folders') || $4::jsonb
   FROM open
  WHERE e.id = open.change_event_id

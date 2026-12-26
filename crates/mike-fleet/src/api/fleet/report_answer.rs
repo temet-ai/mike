@@ -105,7 +105,7 @@ fn output_warning(req: &ReportRequest, missing: NoOutput) -> (String, bool) {
     let (command, cut) = entry(command.unwrap_or_default());
     let why = missing.why();
     let warning = format!(
-        "mike has no output for the exercised command `{command}`: {why}. The report is filed, and whoever judges it sees no output of this command. Run it in Bash exactly as you report it, in the foreground and printing its result, or cite its finished fleet_check as `receipt <id>`, and report again."
+        "mike has no output for the exercised command `{command}`: {why}. The report is filed, and whoever judges it sees no output of this command. Run it in Bash exactly as you report it, let it finish and print its result, or cite its finished fleet_check as `receipt <id>`, and report again."
     );
     (warning, cut)
 }

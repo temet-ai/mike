@@ -2,6 +2,7 @@ use crate::store::persistence::fleet_repo::FleetPersist as _;
 use chrono::{Duration, Utc};
 
 use super::fixture;
+use crate::change_record::placed::Placed;
 use crate::change_record::{ChangeKind, ChangeQuery};
 
 #[tokio::test]
@@ -45,7 +46,7 @@ async fn every_function_reports_a_database_error_when_the_pool_is_closed() -> an
     assert!(
         f.handle
             .fleet()
-            .shell_commands_running("/work/alpha", now, now)
+            .shell_commands_running("/work/alpha", now, now, &Placed::default())
             .await
             .is_err()
     );

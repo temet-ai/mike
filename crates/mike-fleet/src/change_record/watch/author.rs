@@ -5,6 +5,7 @@ use chrono::{DateTime, Duration, Utc};
 use serde_json::json;
 
 use super::git::Git;
+use crate::change_record::placed::Placed;
 use crate::change_record::{ChangeKind, ShellRun, ToolCallNaming};
 use crate::store::persistence::change_record::EditCall;
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -27,6 +28,9 @@ pub enum Authorship {
     Seat {
         session: i64,
     },
+    Owner {
+        session: i64,
+    },
     Judged {
         session: i64,
         percent: u32,
@@ -42,6 +46,7 @@ impl Authorship {
             Authorship::Edit { session, .. }
             | Authorship::Shell { session, .. }
             | Authorship::Seat { session }
+            | Authorship::Owner { session }
             | Authorship::Judged { session, .. } => Some(*session),
             Authorship::Unknown { .. } => None,
         }
@@ -74,7 +79,7 @@ impl Authorship {
                 named_by: Some(tool_use_id),
                 ..
             } => json!({"author": "shell", "named_by_tool_use_id": tool_use_id}),
-            Authorship::Shell { named_by: None, .. } => {
+            Authorship::Shell { named_by: None, .. } | Authorship::Owner { .. } => {
                 json!({"author": "shell", "inferred": true})
             }
             Authorship::Seat { .. } => json!({"author": "fleet_seat_trailer"}),
@@ -277,7 +282,8 @@ pub struct FileChange<'a> {
     pub after_sha: Option<&'a str>,
     pub edit: Window,
     pub shell: Window,
-    pub owners_as_then: bool,
+    pub placed: &'a Placed,
+    pub owner_then: Option<i64>,
 }
 
 pub async fn of_file_change(
@@ -309,7 +315,9 @@ async fn named_from(
         return Ok(who);
     }
     let paths = (git.root(), change.relative_path, change.absolute_path);
-    if let Some(who) = super::author_named::named_shell(persist, paths, change.shell, runs).await? {
+    if let Some(who) =
+        super::author_named::named_shell(persist, paths, change.shell, runs, change.placed).await?
+    {
         return Ok(who);
     }
     let naming: Vec<ToolCallNaming> = calls
@@ -318,15 +326,14 @@ async fn named_from(
         .map(EditCall::naming)
         .collect();
     match decide(&naming, runs) {
-        Authorship::Unknown { candidates } if change.owners_as_then => {
-            let owner =
-                super::author_named::owner_among(persist, &candidates, change.relative_path)
-                    .await?;
+        Authorship::Unknown { candidates } => {
+            let owner = if change.placed.late {
+                change.owner_then.filter(|then| candidates.contains(then))
+            } else {
+                super::author_named::owner_among(persist, &candidates, change.relative_path).await?
+            };
             Ok(owner.map_or(Authorship::Unknown { candidates }, |session| {
-                Authorship::Shell {
-                    session,
-                    named_by: None,
-                }
+                Authorship::Owner { session }
             }))
         }
         who => Ok(who),

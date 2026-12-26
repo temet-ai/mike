@@ -15,6 +15,7 @@ pub mod pass;
 pub mod report_judge;
 #[cfg(test)]
 pub mod report_judge_tests;
+mod run_output;
 pub mod solver;
 pub mod solver_jev;
 pub mod task_diff;

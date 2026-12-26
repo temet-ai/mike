@@ -1,11 +1,14 @@
+use std::sync::Arc;
+
 use chrono::{DateTime, Duration, Utc};
 use serde_json::json;
 
 use super::author::Window;
-use super::author_ref::Moved;
+use super::author_ref::{Moved, Worktree};
 use super::git::Git;
 use super::refs::{self, RefMove};
 use super::tree::FileDelta;
+use crate::change_record::placed::Placed;
 use crate::change_record::{ChangeKind, NewChangeEvent};
 
 #[derive(Debug, Clone)]
@@ -69,6 +72,7 @@ pub struct Unnamed {
     pub id: i64,
     pub change: Changed,
     pub marked: Option<Marked>,
+    pub owner: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,12 +92,14 @@ pub enum Changed {
         kind: ChangeKind,
         seat: Option<uuid::Uuid>,
         moved: Moved,
+        worktrees: Option<Arc<Vec<Worktree>>>,
     },
 }
 
 #[derive(Debug, Clone)]
 pub struct Burst {
     pub windows: Windows,
+    pub placed: Placed,
     pub changes: Vec<Unnamed>,
 }
 
@@ -101,6 +107,7 @@ impl Burst {
     pub fn of(&self, changes: Vec<Unnamed>) -> Self {
         Self {
             windows: self.windows,
+            placed: self.placed.clone(),
             changes,
         }
     }
@@ -110,26 +117,48 @@ impl Burst {
 pub struct RefFacts {
     pub seat: Option<uuid::Uuid>,
     pub moved: Moved,
+    pub worktrees: Option<Arc<Vec<Worktree>>>,
 }
 
-pub fn unfinished(windows: &Windows, seat: Option<uuid::Uuid>) -> serde_json::Value {
-    let looked_back = windows.changed_at - windows.shells_from;
-    json!({"looked_back_ms": looked_back.num_milliseconds(), "seat": seat})
+#[derive(Debug, Clone)]
+pub struct Moment {
+    pub windows: Windows,
+    pub placed: Placed,
+    pub machine: Option<uuid::Uuid>,
+}
+
+impl Moment {
+    pub fn naming(&self) -> serde_json::Value {
+        let looked_back = self.windows.changed_at - self.windows.shells_from;
+        json!({
+            "looked_back_ms": looked_back.num_milliseconds(),
+            "machine": self.machine,
+            "folders": self.placed.by_folder(),
+        })
+    }
+
+    pub fn burst(self, changes: Vec<Unnamed>) -> Burst {
+        Burst {
+            windows: self.windows,
+            placed: self.placed,
+            changes,
+        }
+    }
 }
 
 pub fn file_events(
     checkout: &Checkout,
     deltas: &[FileDelta],
-    windows: &Windows,
+    moment: &Moment,
     source: Source,
 ) -> Vec<NewChangeEvent> {
-    let naming = unfinished(windows, None);
+    let naming = moment.naming();
     deltas
         .iter()
         .map(|d| NewChangeEvent {
             project_id: checkout.project_id,
             checkout: checkout.root.clone(),
-            at: windows.changed_at,
+            at: moment.windows.changed_at,
             kind: ChangeKind::ShellChange,
             session_id: None,
             run_id: None,
@@ -154,39 +183,48 @@ pub fn file_unnamed(ids: &[i64], deltas: &[FileDelta]) -> Vec<Unnamed> {
                 after_sha: d.after_sha.clone(),
             },
             marked: None,
+            owner: None,
         })
         .collect()
+}
+
+pub fn moved_by(movement: &RefMove) -> Moved {
+    match movement {
+        RefMove::Commit { branch, .. } => Moved::Branch(branch.clone()),
+        RefMove::Push { new, .. } => Moved::Remote { tip: new.clone() },
+    }
 }
 
 pub async fn ref_events(
     git: &Git,
     checkout: &Checkout,
-    moves: &[RefMove],
-    windows: &Windows,
+    (moves, worktrees): (&[RefMove], Option<&Arc<Vec<Worktree>>>),
+    moment: &Moment,
 ) -> (Vec<NewChangeEvent>, Vec<RefFacts>) {
-    let at = windows.changed_at;
+    let at = moment.windows.changed_at;
     let mut events = Vec::new();
     let mut facts = Vec::new();
     for movement in moves {
-        let (built, moved) = match movement {
-            RefMove::Commit { sha, branch } => (
-                commit_event(git, checkout, sha, branch, at).await,
-                Moved::Branch(branch.clone()),
-            ),
+        let built = match movement {
+            RefMove::Commit { sha, branch } => commit_event(git, checkout, sha, branch, at).await,
             RefMove::Push {
                 remote_ref,
                 old,
                 new,
-            } => (
-                push_event(git, checkout, remote_ref, old.as_deref(), new, at).await,
-                Moved::Remote { tip: new.clone() },
-            ),
+            } => push_event(git, checkout, remote_ref, old.as_deref(), new, at).await,
         };
         match built {
             Ok((mut event, seat)) => {
-                event.detail["naming"] = unfinished(windows, seat);
+                let mut naming = moment.naming();
+                naming["seat"] = json!(seat);
+                naming["worktrees"] = json!(worktrees.map(|trees| trees.as_slice()));
+                event.detail["naming"] = naming;
                 events.push(event);
-                facts.push(RefFacts { seat, moved });
+                facts.push(RefFacts {
+                    seat,
+                    moved: moved_by(movement),
+                    worktrees: worktrees.cloned(),
+                });
             }
             Err(err) => {
                 tracing::warn!(root = %checkout.root, error = %err, "change record: a ref move could not be read")
@@ -264,8 +302,10 @@ pub fn ref_unnamed(ids: &[i64], events: &[NewChangeEvent], facts: &[RefFacts]) -
                 kind: event.kind,
                 seat: facts.seat,
                 moved: facts.moved.clone(),
+                worktrees: facts.worktrees.clone(),
             },
             marked: None,
+            owner: None,
         })
         .collect()
 }

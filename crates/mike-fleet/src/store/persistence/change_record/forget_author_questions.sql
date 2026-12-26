@@ -5,7 +5,7 @@ WITH forgotten AS (
     RETURNING change_event_id, settled_at
 )
 UPDATE workspace.change_events e
-   SET detail = e.detail || '{"author": "unknown"}'::jsonb
+   SET detail = (e.detail - 'folders') || '{"author": "unknown"}'::jsonb
   FROM forgotten f
  WHERE e.id = f.change_event_id
    AND f.settled_at IS NULL

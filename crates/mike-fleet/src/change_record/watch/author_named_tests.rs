@@ -2,6 +2,7 @@ use chrono::{DateTime, Duration, Utc};
 
 use super::{by_owner, could_name, from_named_calls, owns};
 use crate::change_record::ShellRun;
+use crate::change_record::placed::Placed;
 use crate::change_record::watch::Git;
 use crate::change_record::watch::author::{Authorship, FileChange, Window, of_file_change};
 use crate::launch::fleet::decisions::test_support::DecisionsFixture;
@@ -121,6 +122,7 @@ async fn a_file_is_given_to_the_seat_that_owns_it_on_the_first_look_only() -> an
         from: at(9),
         to: at(11),
     };
+    let (now, later) = (Placed::default(), Placed::read_later(None));
     let mut change = FileChange {
         absolute_path: "/tmp/decisions-test/src/parser/a.rs",
         relative_path: "src/parser/a.rs",
@@ -128,13 +130,17 @@ async fn a_file_is_given_to_the_seat_that_owns_it_on_the_first_look_only() -> an
         after_sha: None,
         edit: window,
         shell: window,
-        owners_as_then: true,
+        placed: &now,
+        owner_then: None,
     };
     let git = Git::new("/tmp/decisions-test");
     let (who, _) = of_file_change(&fx.handle, &git, &change, &runs).await?;
     assert_eq!(who.session(), runs.first().map(|run| run.session_id));
-    change.owners_as_then = false;
+    change.placed = &later;
     let (who, _) = of_file_change(&fx.handle, &git, &change, &runs).await?;
     assert_eq!(who.session(), None, "the owner may have changed since");
+    change.owner_then = runs.first().map(|run| run.session_id);
+    let (who, _) = of_file_change(&fx.handle, &git, &change, &runs).await?;
+    assert_eq!(who.session(), change.owner_then, "the owner of that time");
     fx.finish().await
 }

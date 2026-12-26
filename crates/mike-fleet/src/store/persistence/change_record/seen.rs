@@ -1,5 +1,6 @@
 use chrono::{DateTime, Utc};
 
+use crate::change_record::placed::Placed;
 use crate::change_record::{SeenPath, ShellRun, ToolCallNaming};
 use crate::store::persistence::PersistError;
 
@@ -41,7 +42,9 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
         (relative, absolute): (&str, &str),
         from: DateTime<Utc>,
         to: DateTime<Utc>,
+        placed: &Placed,
     ) -> Result<Vec<NamedShellCall>, PersistError> {
+        let (sessions, folders) = placed.columns();
         crate::metrics::time_db("change_record_shell_calls_naming_path", async move {
             let rows = sqlx::query_file_as!(
                 NamedShellCall,
@@ -51,6 +54,9 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
                 absolute,
                 from,
                 to,
+                &sessions,
+                &folders,
+                placed.by_present_folder(),
             )
             .fetch_all(&self.pool)
             .await?;
@@ -104,7 +110,9 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
         checkout: &str,
         from: DateTime<Utc>,
         to: DateTime<Utc>,
+        placed: &Placed,
     ) -> Result<Vec<ShellRun>, PersistError> {
+        let (sessions, folders) = placed.columns();
         crate::metrics::time_db("change_record_shell_commands_running", async move {
             let rows = sqlx::query_file_as!(
                 ShellRun,
@@ -112,10 +120,34 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
                 checkout,
                 from,
                 to,
+                &sessions,
+                &folders,
+                placed.by_present_folder(),
             )
             .fetch_all(&self.pool)
             .await?;
             Ok(rows)
+        })
+        .await
+    }
+
+    pub async fn sessions_in_folders(
+        self,
+        folders: &[String],
+        from: DateTime<Utc>,
+    ) -> Result<Vec<(i64, String)>, PersistError> {
+        crate::metrics::time_db("change_record_sessions_in_folders", async move {
+            let rows = sqlx::query_file!(
+                "src/store/persistence/change_record/sessions_in_folders.sql",
+                folders,
+                from,
+            )
+            .fetch_all(&self.pool)
+            .await?;
+            Ok(rows
+                .into_iter()
+                .map(|row| (row.session_id, row.cwd))
+                .collect())
         })
         .await
     }

@@ -263,11 +263,9 @@ pub async fn refine(
 ) -> HashSet<i64> {
     let candidates = candidates(corrections, tops, earlier);
     let calls = calls(&candidates);
-    let (within, past_budget) = calls.split_at(calls.len().min(MAX_CALLS));
+    let within = &calls[..calls.len().min(MAX_CALLS)];
     let mut open: HashSet<i64> = candidates.iter().map(|c| c.correction.item_id).collect();
-    let mut cut_short = true;
     if let Some(texts) = texts(decider.persist(), &within.concat()).await {
-        cut_short = false;
         for call in within {
             let group = units(call, &texts);
             let (asked, decided) = ask(decider, &group).await;
@@ -278,18 +276,12 @@ pub async fn refine(
                 open.remove(id);
             }
             if asked.next_would_fail() {
-                cut_short = true;
                 break;
             }
         }
     }
     if !decider.applies() {
         return HashSet::new();
-    }
-    if !cut_short {
-        for never_asked in past_budget.iter().flatten().filter(|c| c.tries == 0) {
-            open.remove(&never_asked.correction.item_id);
-        }
     }
     open
 }

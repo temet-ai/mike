@@ -97,12 +97,19 @@ a change feed it asks every 30 seconds.
   them". Without an answer the row stays, over a restart too, and is asked about again with the
   same time window: five minutes later when the model could not be reached, and after one, two,
   four minutes and so on up to an hour when the answer for this one file was refused, missing or
-  too slow. A later look by code uses only what cannot have changed since: the calls in the time
-  window, not who owns the file now or where the worktrees stand. After three days, or as soon as
-  the point is switched off, the author is stored as unknown.
+  too slow. A later look by code uses only what was true when the change was made: the calls in
+  the time window, and the folder each session was in then. It leaves out who owns the file now
+  and where the worktrees stand now. After three days, or as soon as the point is switched off,
+  the author is stored as unknown.
 - **After a restart or a failed query.** Until its looks by code are done, an event carries
-  `naming` in its detail, with how far back to look. A watcher that starts takes up the events of
-  the last day in its checkout that still carry it, and a look that failed is tried again five
+  `naming` in its detail: how far back to look, the machine that recorded it, the sessions in or
+  above the checkout by folder, and for a commit or push the repository's worktrees with the
+  branch and commit each held, and the session a first look named because its fleet task owned the
+  file. A watcher that starts takes up the events of the last day in its checkout that still carry
+  it and that its own machine recorded, and judges them by those stored facts. A commit or push
+  stored without its worktrees ends as unknown, and a file stored without its sessions goes by the
+  folders they are in now. Only an event that still waits gets a new author. When a checkout is
+  removed, its changes that still wait end as unknown. A look that failed is tried again five
   times.
 - **Commits and pushes.** The watcher also watches the branch refs. A new commit is one event
   with the commit's paths, and a moved remote ref is one `push` event. Linked worktrees share
