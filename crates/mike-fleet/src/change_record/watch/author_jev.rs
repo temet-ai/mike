@@ -14,7 +14,7 @@ use crate::store::persistence::change_record::EditCall;
 
 pub const POINT: &str = "change_author";
 pub const QUESTION_SET: &str = "change_author_v5";
-pub const FILES_PER_CALL: usize = 5;
+pub const FILES_PER_CALL: usize = 4;
 const WHO: &str = "who";
 const WRITES: &str = "writes";
 const UNKNOWN: &str = "unknown";
@@ -352,14 +352,13 @@ async fn ask_once(decider: &Decider, candidates: &[i64], files: &[Facts<'_>]) ->
     };
     let score = json!({"score": named.unwrap_or(1.0)});
     decider.mark(&asked, asked.composed(score), applied).await;
-    let unreadable = asked.error.is_some() && asked.this_item_only;
     let stopped = asked.next_would_fail();
-    (Answered { verdicts, stopped }, unreadable)
+    (Answered { verdicts, stopped }, asked.error.is_some())
 }
 
 pub async fn ask(decider: &Decider, candidates: &[i64], files: &[Facts<'_>]) -> Answered {
-    let (together, unreadable) = ask_once(decider, candidates, files).await;
-    if !unreadable || files.len() < 2 {
+    let (together, no_answer) = ask_once(decider, candidates, files).await;
+    if !no_answer || files.len() < 2 {
         return together;
     }
     let mut alone = Answered {

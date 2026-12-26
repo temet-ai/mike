@@ -19,6 +19,7 @@ pub struct AuthorQuestion {
     pub after_sha: Option<String>,
     pub branch: Option<String>,
     pub pushed: Option<String>,
+    pub candidates: Option<serde_json::Value>,
     pub edits_from: DateTime<Utc>,
     pub shells_from: DateTime<Utc>,
     pub changed_at: DateTime<Utc>,

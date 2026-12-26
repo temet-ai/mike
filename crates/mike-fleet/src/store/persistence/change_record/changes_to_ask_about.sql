@@ -6,6 +6,7 @@ SELECT q.change_event_id,
        e.after_sha,
        e.detail->>'branch' AS branch,
        e.detail->>'new' AS pushed,
+       e.detail->'candidates' AS candidates,
        q.edits_from,
        q.shells_from,
        q.changed_at

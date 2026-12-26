@@ -81,6 +81,7 @@ pub enum Changed {
         kind: ChangeKind,
         seat: Option<uuid::Uuid>,
         moved: Moved,
+        marked: Vec<i64>,
     },
 }
 
@@ -239,6 +240,7 @@ pub fn ref_unnamed(ids: &[i64], events: &[NewChangeEvent], facts: &[RefFacts]) -
                 kind: event.kind,
                 seat: facts.seat,
                 moved: facts.moved.clone(),
+                marked: Vec::new(),
             },
         })
         .collect()

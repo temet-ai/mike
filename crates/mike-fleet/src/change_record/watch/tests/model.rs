@@ -19,6 +19,7 @@ pub struct Script {
     pub refuses: Option<&'static str>,
     pub leaves_out: Option<&'static str>,
     pub delay: Duration,
+    pub per_question: Duration,
 }
 
 impl Script {
@@ -70,8 +71,9 @@ impl Respond for Script {
             };
             answers.insert(question.clone(), answer);
         }
+        let questions = u32::try_from(answers.len()).unwrap_or(u32::MAX);
         ResponseTemplate::new(200)
-            .set_delay(self.delay)
+            .set_delay(self.delay + self.per_question * questions)
             .set_body_json(json!({
                 "model": "typesafe/jev-1.14",
                 "answers": answers,
@@ -105,8 +107,12 @@ impl Model {
     }
 
     pub fn decide(&self, persist: &PersistHandle) -> anyhow::Result<Decide> {
+        self.decide_within(persist, 30_000)
+    }
+
+    pub fn decide_within(&self, persist: &PersistHandle, limit_ms: i64) -> anyhow::Result<Decide> {
         let overlay = SettingsOverlay {
-            decisions_timeout_ms: 30_000,
+            decisions_timeout_ms: limit_ms,
             ..SettingsOverlay::default()
         };
         let decider = jev_decider_with(&self.server, persist, POINT, DecisionMode::On, &overlay)?;

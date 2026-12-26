@@ -16,6 +16,7 @@ fn row(id: i64, path: &str, changed_at: DateTime<Utc>) -> AuthorQuestion {
         after_sha: None,
         branch: None,
         pushed: None,
+        candidates: Some(serde_json::json!([3, 7])),
         edits_from: changed_at - Span::seconds(32),
         shells_from: changed_at - Span::seconds(2),
         changed_at,
@@ -134,7 +135,7 @@ fn bursts_keep_each_changes_own_window_and_rebuild_ref_moves() {
     assert_eq!(found[0].burst.windows.changed_at, earlier);
     assert!(matches!(
         &found[0].burst.changes[2].change,
-        Changed::Ref { moved: Moved::Remote { tip }, .. } if tip == "7c50"
+        Changed::Ref { moved: Moved::Remote { tip }, marked, .. } if tip == "7c50" && *marked == [3, 7]
     ));
 }
 

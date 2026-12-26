@@ -13,7 +13,7 @@ use crate::change_record::watch::asker::{Asker, Pass};
 use crate::change_record::watch::author_ref::Moved;
 use crate::change_record::watch::naming::Namer;
 use crate::change_record::watch::record::{Burst, Changed, Unnamed, Windows};
-use crate::change_record::watch::{Checkout, Decide, WatchStats, start_with};
+use crate::change_record::watch::{Checkout, Decide, Git, WatchStats, start_with};
 use crate::change_record::{ChangeEvent, ChangeKind, NewChangeEvent};
 use crate::store::persistence::change_record::test_seed::{
     ToolUse, request, response, session, tool_result, tool_use_with_input,
@@ -275,14 +275,44 @@ async fn a_file_left_out_of_a_joined_answer_does_not_hold_up_the_others() -> any
 }
 
 #[tokio::test]
-async fn a_push_two_sessions_could_have_made_waits_for_the_model_like_a_file() -> anyhow::Result<()>
-{
+async fn files_too_many_for_the_time_limit_of_a_call_are_asked_about_one_at_a_time()
+-> anyhow::Result<()> {
+    let Some(scene) = two_sessions(1).await? else {
+        return Ok(());
+    };
+    let model = Model::with(Script {
+        per_question: Duration::from_millis(100),
+        ..Script::picking(scene.editor)
+    })
+    .await;
+    let decide = model.decide_within(&scene.db.persist, 450)?;
+    let paths = ["src/a.txt", "src/b.txt", "src/c.txt"];
+    scene.files_changed(&paths, decide.clone()).await?;
+    let mut asker = Asker::new(scene.db.persist.clone(), decide);
+    assert_eq!(asker.pass(Utc::now()).await?, Pass::Through);
+    let named = by(scene.editor);
+    assert_eq!(
+        scene.authors().await?,
+        [named.clone(), named.clone(), named]
+    );
+    assert_eq!(model.asked().await?.len(), 4);
+    scene.finish().await
+}
+
+#[tokio::test]
+async fn a_push_that_waited_is_settled_by_the_model_and_not_by_todays_worktrees()
+-> anyhow::Result<()> {
     let Some(scene) = two_sessions(3).await? else {
         return Ok(());
     };
-    for one in [scene.editor, scene.other] {
-        command(&scene.db, one, "git push -q origin main", scene.at).await?;
-    }
+    let tree = format!("{}/.claude/worktrees/side", scene.repo.root);
+    scene
+        .repo
+        .git(&["worktree", "add", "-q", "-b", "side", &tree])
+        .await?;
+    let pull = format!("cd {tree} && git pull -q");
+    command(&scene.db, scene.editor, "git push -q origin main", scene.at).await?;
+    command(&scene.db, scene.other, &pull, scene.at).await?;
     let model = Model::with(Script::picking(scene.editor)).await;
     model.goes_down();
     let decide = model.decide(&scene.db.persist)?;
@@ -302,6 +332,7 @@ async fn a_push_two_sessions_could_have_made_waits_for_the_model_like_a_file() -
                 kind: ChangeKind::Push,
                 seat: None,
                 moved: Moved::Remote { tip: "7c50".into() },
+                marked: Vec::new(),
             },
         })
         .collect();
@@ -313,6 +344,14 @@ async fn a_push_two_sessions_could_have_made_waits_for_the_model_like_a_file() -
     let now = Utc::now();
     assert_eq!(asker.pass(now).await?, Pass::NoModel);
     assert_eq!(scene.authors().await?, [waiting()]);
+    let git = Git::new(tree);
+    git.run(&["commit", "-q", "--allow-empty", "-m", "pushed"])
+        .await?;
+    let tip = String::from_utf8(git.run(&["rev-parse", "HEAD"]).await?)?;
+    sqlx::query("UPDATE workspace.change_events SET detail = detail || $1")
+        .bind(json!({"new": tip.trim()}))
+        .execute(scene.db.persist.pool())
+        .await?;
     model.answers_again();
     asker.pass(now + Span::minutes(6)).await?;
     let all = events(&scene.db, &scene.repo.root).await?;

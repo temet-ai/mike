@@ -118,7 +118,12 @@ pub async fn look(
             let ask = worth_asking(&who, facts, false);
             Ok(Look { who, ask })
         }
-        Changed::Ref { seat, moved, .. } => {
+        Changed::Ref {
+            seat,
+            moved,
+            marked,
+            ..
+        } => {
             if let Some(who) = author::of_seat(persist, *seat).await? {
                 return Ok(Look { who, ask: None });
             }
@@ -131,11 +136,14 @@ pub async fn look(
                 changed: windows.shells(),
                 after_sha: None,
             };
-            let ask = worth_asking(&found.who, facts, found.ran_git);
-            Ok(Look {
-                who: found.who,
-                ask,
-            })
+            let (who, ran_git) = if marked.is_empty() {
+                (found.who, found.ran_git)
+            } else {
+                let candidates = marked.clone();
+                (Authorship::Unknown { candidates }, true)
+            };
+            let ask = worth_asking(&who, facts, ran_git);
+            Ok(Look { who, ask })
         }
     }
 }

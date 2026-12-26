@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT q.change_event_id,\n       e.checkout,\n       e.kind,\n       e.paths[1] AS path,\n       e.before_sha,\n       e.after_sha,\n       e.detail->>'branch' AS branch,\n       e.detail->>'new' AS pushed,\n       q.edits_from,\n       q.shells_from,\n       q.changed_at\n  FROM workspace.change_author_questions q\n  JOIN workspace.change_events e ON e.id = q.change_event_id\n WHERE q.machine_uuid = $1\n   AND q.settled_at IS NULL\n   AND q.ask_after <= $2\n   AND q.changed_at > $2::timestamptz - interval '3 days'\n ORDER BY q.change_event_id\n LIMIT 200\n",
+  "query": "SELECT q.change_event_id,\n       e.checkout,\n       e.kind,\n       e.paths[1] AS path,\n       e.before_sha,\n       e.after_sha,\n       e.detail->>'branch' AS branch,\n       e.detail->>'new' AS pushed,\n       e.detail->'candidates' AS candidates,\n       q.edits_from,\n       q.shells_from,\n       q.changed_at\n  FROM workspace.change_author_questions q\n  JOIN workspace.change_events e ON e.id = q.change_event_id\n WHERE q.machine_uuid = $1\n   AND q.settled_at IS NULL\n   AND q.ask_after <= $2\n   AND q.changed_at > $2::timestamptz - interval '3 days'\n ORDER BY q.change_event_id\n LIMIT 200\n",
   "describe": {
     "columns": [
       {
@@ -78,6 +78,12 @@
       },
       {
         "ordinal": 8,
+        "name": "candidates",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
         "name": "edits_from",
         "type_info": "Timestamptz",
         "origin": {
@@ -88,7 +94,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "shells_from",
         "type_info": "Timestamptz",
         "origin": {
@@ -99,7 +105,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "changed_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -125,10 +131,11 @@
       true,
       null,
       null,
+      null,
       false,
       false,
       false
     ]
   },
-  "hash": "066098c87b91801abfa1f627a3fad5753ad409b230f2cb4ad47c48e70776213b"
+  "hash": "b39e818cb0c7e62dff2f3d1578b4ca9d5586e93cfa982aacfbe3b3836fe5cdc6"
 }

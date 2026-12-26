@@ -95,34 +95,52 @@ async fn a_finding_is_told_once_its_author_is_known_hours_after_it_was_found() -
     f.db.cleanup().await
 }
 
+async fn detail_of(handle: &PersistHandle, change: i64) -> anyhow::Result<serde_json::Value> {
+    Ok(
+        sqlx::query_scalar("SELECT detail FROM workspace.change_events WHERE id = $1")
+            .bind(change)
+            .fetch_one(handle.pool())
+            .await?,
+    )
+}
+
 #[tokio::test]
-async fn a_settled_change_drops_its_candidates_and_an_old_question_is_forgotten()
--> anyhow::Result<()> {
+async fn a_question_nobody_answered_in_three_days_ends_as_unknown() -> anyhow::Result<()> {
     let Some(f) = fixture().await? else {
         return Ok(());
     };
     let now = Utc::now();
-    let found_at = now - Duration::hours(80);
+    let found_at = now - Duration::hours(71);
     let (change, _) = waiting_change_with_a_finding(&f.handle, found_at).await?;
     let machine = f.handle.host_machine().unwrap_or_default();
-    let due = f.handle.fleet().changes_to_ask_about(machine, now).await?;
-    assert!(due.is_empty(), "three days are over");
-    let named = json!({"author": "shell"});
-    f.handle
-        .fleet()
-        .settle_change_author(change, None, ChangeKind::ShellChange, &named, now)
+    let fleet = f.handle.fleet();
+    assert_eq!(fleet.changes_to_ask_about(machine, now).await?.len(), 1);
+    assert_eq!(fleet.forget_author_questions(machine, now).await?, 0);
+
+    let later = now + Duration::hours(2);
+    assert!(fleet.changes_to_ask_about(machine, later).await?.is_empty());
+    assert_eq!(fleet.forget_author_questions(machine, later).await?, 1);
+    let ended = json!({"author": "unknown", "candidates": [1, 2]});
+    assert_eq!(detail_of(&f.handle, change).await?, ended);
+    f.db.cleanup().await
+}
+
+#[tokio::test]
+async fn a_settled_change_keeps_its_author_and_drops_its_candidates() -> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let now = Utc::now();
+    let (change, project_id) = waiting_change_with_a_finding(&f.handle, now).await?;
+    let author = session(f.handle.pool(), project_id, None).await?;
+    let named = json!({"author": "jev", "percent": 90});
+    let fleet = f.handle.fleet();
+    fleet
+        .settle_change_author(change, Some(author), ChangeKind::ShellChange, &named, now)
         .await?;
-    let detail: serde_json::Value =
-        sqlx::query_scalar("SELECT detail FROM workspace.change_events WHERE id = $1")
-            .bind(change)
-            .fetch_one(f.handle.pool())
-            .await?;
-    assert_eq!(detail, named);
-    let forgotten = f
-        .handle
-        .fleet()
-        .forget_author_questions(machine, now)
-        .await?;
-    assert_eq!(forgotten, 1);
+    let machine = f.handle.host_machine().unwrap_or_default();
+    let later = now + Duration::hours(80);
+    assert_eq!(fleet.forget_author_questions(machine, later).await?, 0);
+    assert_eq!(detail_of(&f.handle, change).await?, named);
     f.db.cleanup().await
 }

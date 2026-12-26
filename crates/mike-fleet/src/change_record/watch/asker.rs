@@ -50,6 +50,10 @@ pub struct Group {
 
 fn changed(row: AuthorQuestion) -> Option<Changed> {
     let kind = ChangeKind::parse(&row.kind)?;
+    let marked: Vec<i64> = row
+        .candidates
+        .and_then(|candidates| serde_json::from_value(candidates).ok())
+        .unwrap_or_default();
     match kind {
         ChangeKind::Edit | ChangeKind::ShellChange => Some(Changed::File {
             path: row.path?,
@@ -60,11 +64,13 @@ fn changed(row: AuthorQuestion) -> Option<Changed> {
             kind,
             seat: None,
             moved: Moved::Branch(row.branch?),
+            marked,
         }),
         ChangeKind::Push => Some(Changed::Ref {
             kind,
             seat: None,
             moved: Moved::Remote { tip: row.pushed? },
+            marked,
         }),
         _ => None,
     }

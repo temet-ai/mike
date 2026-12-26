@@ -90,13 +90,15 @@ a change feed it asks every 30 seconds.
   `workspace.change_author_questions`, which holds the change's own time window. One task for each
   mike (`watch/asker.rs`) looks at these rows every 15 seconds, from 30 seconds after the change:
   it tries by code once more, then asks the decision model. Files of one burst with the same
-  candidates go in one call, five files at most, because a call has three seconds. Only a session
-  with an edit or a command that overlaps the change is a candidate, and nothing is asked when none
-  of those calls names the file or the checkout. An answer settles the change for good, also when
-  it is "none of them". Without an answer the row stays, over a restart too, and is asked about
-  again with the same time window for three days: five minutes later when the model could not be
-  reached, and after one, two, four minutes and so on up to six hours when the answer for this one
-  file was refused or missing. With the point off nothing is marked, and the author is unknown.
+  candidates go in one call, four files at most, because a call has three seconds; when such a
+  call gets no answer, its files are asked about one at a time. Only a session with an edit or a
+  command that overlaps the change is a candidate, and nothing is asked when none of those calls
+  names the file or the checkout. An answer settles the change for good, also when it is "none of
+  them". Without an answer the row stays, over a restart too, and is asked about again with the
+  same time window: five minutes later when the model could not be reached, and after one, two,
+  four minutes and so on up to six hours when the answer for this one file was refused or missing.
+  After three days the author is stored as unknown. With the point off nothing is marked, and the
+  author is unknown at once.
 - **Commits and pushes.** The watcher also watches the branch refs. A new commit is one event
   with the commit's paths, and a moved remote ref is one `push` event. Linked worktrees share
   their refs with the main checkout, so every watched checkout of the repository records the
