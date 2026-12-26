@@ -17,7 +17,7 @@ pub enum Asks {
     Level(usize),
 }
 
-fn by_stored_order(left: &str, right: &str) -> std::cmp::Ordering {
+pub fn by_stored_order(left: &str, right: &str) -> std::cmp::Ordering {
     left.len().cmp(&right.len()).then_with(|| left.cmp(right))
 }
 
@@ -158,6 +158,29 @@ pub fn request(model: &str, slot: u8, user: &str) -> Value {
         "cache_prompt": true,
         "id_slot": slot,
     })
+}
+
+pub fn yes_no(text: &str) -> Option<usize> {
+    match text.trim().to_ascii_lowercase().as_str() {
+        "yes" => Some(0),
+        "no" => Some(1),
+        _ => None,
+    }
+}
+
+pub fn shares(token: &Value, same: impl Fn(&str) -> Option<usize>, of: usize) -> Option<Vec<f64>> {
+    let likely = token["top_logprobs"].as_array()?;
+    let mut shares = vec![0.0; of];
+    for one in likely {
+        let (Some(text), Some(logprob)) = (one["token"].as_str(), one["logprob"].as_f64()) else {
+            continue;
+        };
+        if let Some(at) = same(text.trim()) {
+            shares[at] += logprob.exp();
+        }
+    }
+    let all: f64 = shares.iter().sum();
+    (all > 0.0 && all.is_finite()).then(|| shares.iter().map(|share| share / all).collect())
 }
 
 pub fn letter(at: usize) -> Option<char> {

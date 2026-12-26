@@ -9,6 +9,7 @@ use tokio::sync::{Semaphore, SemaphorePermit};
 use super::fit;
 use super::prompt::{self, Asks};
 use super::routes::{Corrections, Lane};
+use super::together::{self, Together};
 use super::{Answered, outcome_of};
 use crate::analysis::embeddings::egress::is_loopback_url;
 use crate::llm::decisions::record::CallResult;
@@ -128,6 +129,16 @@ impl LocalModel {
                     .to_owned(),
             ));
         }
+        if let Some(together) =
+            Together::of(point, request).filter(|asked| asked.measured_in(&self.corrections))
+        {
+            match self.all_at_once(&together, lane).await {
+                Err(LlmError::Schema(why)) => {
+                    tracing::warn!(%why, point, "decisions: the questions are asked one by one");
+                }
+                done => return done,
+            }
+        }
         for (at, chars) in fit::CHARS.iter().enumerate() {
             match self.questions_within(point, request, lane, *chars).await {
                 Err(error) if too_long(&error) && at + 1 < fit::CHARS.len() => {}
@@ -135,6 +146,39 @@ impl LocalModel {
             }
         }
         Err(schema_error("the facts do not fit the model".to_owned()))
+    }
+
+    async fn all_at_once(
+        &self,
+        together: &Together,
+        lane: Lane,
+    ) -> Result<BTreeMap<String, Read>, LlmError> {
+        let reply = self
+            .post(&together.request(&self.served_as, lane.slot()))
+            .await?;
+        let mut tokens = tokens_read(&reply);
+        let read = together.read(&reply)?;
+        Ok(read
+            .into_iter()
+            .map(|(key, yes)| {
+                let answer = Answer::Noul {
+                    noul: self
+                        .corrections
+                        .yes(together::POINT, &together::measured_as(&key), yes),
+                    confidence: None,
+                };
+                let raw = json!({ "yes": yes });
+                let tokens = std::mem::take(&mut tokens);
+                (
+                    key,
+                    Read {
+                        answer,
+                        raw,
+                        tokens,
+                    },
+                )
+            })
+            .collect())
     }
 
     async fn questions_within(
@@ -218,11 +262,13 @@ impl LocalModel {
         lane: Lane,
     ) -> Result<Read, LlmError> {
         let (user, asks) = prompt::user(state, question)?;
-        let reply = self.post(&user, lane).await?;
+        let reply = self
+            .post(&prompt::request(&self.served_as, lane.slot(), &user))
+            .await?;
         read_reply(&self.corrections, named, asks, &reply)
     }
 
-    async fn post(&self, user: &str, lane: Lane) -> Result<Value, LlmError> {
+    async fn post(&self, request: &Value) -> Result<Value, LlmError> {
         let http = HTTP
             .as_ref()
             .ok_or_else(|| LlmError::Transport("no HTTP client".to_owned()))?;
@@ -232,7 +278,7 @@ impl LocalModel {
         );
         let response = http
             .post(url)
-            .json(&prompt::request(&self.served_as, lane.slot(), user))
+            .json(request)
             .send()
             .await
             .map_err(|e| LlmError::Transport(e.without_url().to_string()))?;
@@ -329,22 +375,11 @@ fn in_rounds(question: &Question) -> Vec<Question> {
     }
 }
 
-fn shares(reply: &Value, same: impl Fn(&str) -> Option<usize>, of: usize) -> Option<Vec<f64>> {
-    let likely = reply
-        .pointer("/choices/0/logprobs/content/0/top_logprobs")?
-        .as_array()?;
-    let mut shares = vec![0.0; of];
-    for token in likely {
-        let (Some(text), Some(logprob)) = (token["token"].as_str(), token["logprob"].as_f64())
-        else {
-            continue;
-        };
-        if let Some(at) = same(text.trim()) {
-            shares[at] += logprob.exp();
-        }
-    }
-    let all: f64 = shares.iter().sum();
-    (all > 0.0 && all.is_finite()).then(|| shares.iter().map(|share| share / all).collect())
+fn tokens_read(reply: &Value) -> i32 {
+    reply["usage"]["prompt_tokens"]
+        .as_i64()
+        .and_then(|n| i32::try_from(n).ok())
+        .unwrap_or(0)
 }
 
 fn letters(of: usize) -> impl Fn(&str) -> Option<usize> {
@@ -363,18 +398,11 @@ fn read_reply(
     reply: &Value,
 ) -> Result<Read, LlmError> {
     let nothing = || schema_error(format!("no answer to `{key}` among the likely tokens"));
-    let tokens = reply["usage"]["prompt_tokens"]
-        .as_i64()
-        .and_then(|n| i32::try_from(n).ok())
-        .unwrap_or(0);
+    let tokens = tokens_read(reply);
+    let first = &reply["choices"][0]["logprobs"]["content"][0];
     let (answer, raw) = match asks {
         Asks::YesOrNo => {
-            let of = |text: &str| match text.to_ascii_lowercase().as_str() {
-                "yes" => Some(0),
-                "no" => Some(1),
-                _ => None,
-            };
-            let yes = shares(reply, of, 2).ok_or_else(nothing)?[0];
+            let yes = prompt::shares(first, prompt::yes_no, 2).ok_or_else(nothing)?[0];
             let answer = Answer::Noul {
                 noul: corrections.yes(point, key, yes),
                 confidence: None,
@@ -382,7 +410,8 @@ fn read_reply(
             (answer, json!({ "yes": yes }))
         }
         Asks::OneOf(options) => {
-            let found = shares(reply, letters(options.len()), options.len()).ok_or_else(nothing)?;
+            let found =
+                prompt::shares(first, letters(options.len()), options.len()).ok_or_else(nothing)?;
             let read: BTreeMap<String, f64> = options.into_iter().zip(found).collect();
             let raw = json!(read);
             let probabilities = corrections.choice(point, key, read);
@@ -399,7 +428,7 @@ fn read_reply(
             (answer, raw)
         }
         Asks::Level(levels) => {
-            let found = shares(reply, letters(levels), levels).ok_or_else(nothing)?;
+            let found = prompt::shares(first, letters(levels), levels).ok_or_else(nothing)?;
             let score = found.iter().enumerate().map(|(at, p)| at as f64 * p).sum();
             let probabilities: BTreeMap<String, f64> = found
                 .iter()

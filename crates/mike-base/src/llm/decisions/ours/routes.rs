@@ -142,6 +142,10 @@ impl Corrections {
         })
     }
 
+    pub fn has(&self, point: &str, question: &str) -> bool {
+        self.get(point, question).is_some()
+    }
+
     fn get(&self, point: &str, question: &str) -> Option<&Correction> {
         let of_point = self.0.get(point)?;
         of_point.get(question).or_else(|| {
