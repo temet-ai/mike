@@ -40,6 +40,14 @@ pub(super) async fn limited<R, E, B>(
     Ok(until.filter(|until| *until > Utc::now()))
 }
 
+fn holds_shared(row: &FixBatchRow) -> bool {
+    row.pr_url.is_none()
+        || row
+            .branches
+            .iter()
+            .any(|name| worktree::in_shared_use(name))
+}
+
 fn needs_engineer(row: &FixBatchRow) -> bool {
     row.state == batch_states::GATING && row.gate_exit.is_some_and(|exit| exit != 0)
 }
@@ -56,9 +64,14 @@ where
         .web()
         .wright_fix_batches_to_land(ctx.machine)
         .await?;
+    let held = ctx
+        .persist
+        .web()
+        .held_wright_fix_batches(ctx.machine)
+        .await?;
     let waiting = due.iter().any(needs_engineer) && limited(ctx).await?.is_some();
     let mut ended = Vec::new();
-    for row in due {
+    for row in due.into_iter().chain(held) {
         if waiting && needs_engineer(&row) {
             continue;
         }
@@ -66,7 +79,10 @@ where
             break;
         }
         let id = row.id;
-        ended.push((id, land(ctx, row).await?));
+        match land(ctx, row).await? {
+            BatchEnd::Waiting => {}
+            end => ended.push((id, end)),
+        }
     }
     Ok(ended)
 }
@@ -87,7 +103,7 @@ where
     let landing = web.wright_fix_batches_to_land(ctx.machine).await?;
     if landing
         .iter()
-        .any(|batch| batch.day < today && batch.worktree == shared)
+        .any(|batch| batch.day < today && batch.worktree == shared && holds_shared(batch))
     {
         return Ok(None);
     }

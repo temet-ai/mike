@@ -413,7 +413,7 @@ export interface RepairStep {
 
 const REPAIR_PATH: { state: RepairState; label: string }[] = [
 	{ state: 'prepared', label: 'Prepared' },
-	{ state: 'gating', label: 'Checked by the push hook' },
+	{ state: 'gating', label: 'Checked on GitHub' },
 	{ state: 'landed', label: 'Landed on main' },
 	{ state: 'deployed', label: 'Deployed' },
 	{ state: 'healthy', label: 'Healthy' }
@@ -437,7 +437,7 @@ export function repairSteps(state: RepairState): RepairStep[] {
 }
 
 export const REPAIR_STOPPED: Partial<Record<RepairState, string>> = {
-	gate_failed: 'The push hook failed on this change, so it was not landed.',
+	gate_failed: 'A check failed on this change, so it was not landed.',
 	refused: 'Refused: the change touches something Wright may not change.',
 	dropped: "Taken off the day's branch before it landed.",
 	ineffective: 'Deployed, but the problem came back or never went away.'

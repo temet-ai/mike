@@ -2,7 +2,7 @@ use crate::store::persistence::web_repo::WebPersist as _;
 
 use super::attempt::AttemptEnd;
 use super::batch_land::BatchEnd;
-use super::fixtures_tests::{Bench, FIXED, WritesFiles, sh};
+use super::fixtures_tests::{Bench, Checks, FIXED, WritesFiles, sh};
 use super::{batch_states, states, tick};
 
 fn bulk(prefix: &str, count: usize) -> Vec<(String, String)> {
@@ -78,7 +78,8 @@ async fn repair_touching_a_crate_runs_one_cargo_check_for_it() -> anyhow::Result
 }
 
 #[tokio::test]
-async fn batch_closes_at_the_utc_day_boundary_before_any_claim() -> anyhow::Result<()> {
+async fn batch_closes_at_the_utc_day_boundary_and_today_works_while_its_checks_run()
+-> anyhow::Result<()> {
     let bench = Bench::boot(
         WritesFiles::new(&[])
             .then(&[("src/calc.sh", FIXED)])
@@ -91,12 +92,23 @@ async fn batch_closes_at_the_utc_day_boundary_before_any_claim() -> anyhow::Resu
     bench.backdate(yesterday.id).await?;
     let (_, second) = bench.defect_in("src/b.txt").await?;
 
+    bench
+        .ctx
+        .runner
+        .set_github(|github| github.checks = Checks::Running);
     let report = tick(&bench.ctx, true, true).await?;
-    assert_eq!(report.batches, vec![(yesterday.id, BatchEnd::Landed)]);
     assert_eq!(
         report.attempted.map(|(_, end)| end),
-        Some(AttemptEnd::Batched)
+        Some(AttemptEnd::Batched),
+        "today's batch does not wait for yesterday's checks"
     );
+    assert_eq!(bench.repair_of(first).await?.state, states::BATCHED);
+    bench
+        .ctx
+        .runner
+        .set_github(|github| github.checks = Checks::Passed);
+    let report = tick(&bench.ctx, true, true).await?;
+    assert_eq!(report.batches, vec![(yesterday.id, BatchEnd::Landed)]);
     let old = bench.repair_of(first).await?;
     let new = bench.repair_of(second).await?;
     assert_eq!(old.state, states::LANDED);
@@ -108,11 +120,10 @@ async fn batch_closes_at_the_utc_day_boundary_before_any_claim() -> anyhow::Resu
     assert_eq!(batches.len(), 2);
     assert_eq!(batches[0].state, batch_states::LANDED);
     assert_eq!(batches[1].state, batch_states::OPEN);
-    assert!(batches[0].landed_at <= Some(new.created_at));
     assert_eq!(
-        sh(&bench.batch_dir(), &["show", "HEAD:src/calc.sh"])?,
-        FIXED.trim_end(),
-        "the new batch starts from main with yesterday's fix"
+        sh(&bench.batch_dir(), &["rev-parse", "--abbrev-ref", "HEAD"])?,
+        bench.batch_branch(),
+        "landing yesterday's batch leaves today's branch alone"
     );
     bench.cleanup().await
 }
@@ -180,6 +191,7 @@ async fn batch_waits_for_a_live_fixer_and_no_claim_starts_meanwhile() -> anyhow:
         .web()
         .mark_wright_followup_closed(followup, "dropped", "the issue was closed as not planned")
         .await?;
+    tick(&bench.ctx, true, true).await?;
     let report = tick(&bench.ctx, true, true).await?;
     assert_eq!(report.batches, vec![(yesterday.id, BatchEnd::Landed)]);
     assert_eq!(bench.repair_of(finding).await?.state, states::LANDED);
@@ -203,6 +215,7 @@ async fn conflicting_fix_is_dropped_at_the_rebase_and_the_rest_lands() -> anyhow
     bench.scratch.move_main("README.md")?;
     bench.backdate(batch.id).await?;
 
+    tick(&bench.ctx, true, true).await?;
     let report = tick(&bench.ctx, true, true).await?;
     assert_eq!(report.batches, vec![(batch.id, BatchEnd::Landed)]);
     let dropped = bench.repair_of(conflicted).await?;
@@ -259,6 +272,7 @@ async fn operator_can_close_a_batch_that_holds_a_fix() -> anyhow::Result<()> {
         closed.map(|b| b.state),
         Some(batch_states::CLOSED.to_owned())
     );
+    tick(&bench.ctx, true, true).await?;
     let report = tick(&bench.ctx, true, true).await?;
     assert_eq!(report.batches, vec![(empty.id, BatchEnd::Landed)]);
     assert_eq!(bench.repair_of(finding).await?.state, states::LANDED);

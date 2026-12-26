@@ -32,7 +32,7 @@ pub(super) async fn three_batched(bench: &Bench) -> anyhow::Result<[i64; 3]> {
     Ok(findings)
 }
 
-const ALLOWED: [&str; 25] = [
+const ALLOWED: [&str; 26] = [
     "git fetch",
     "git checkout",
     "git rev-parse",
@@ -57,7 +57,8 @@ const ALLOWED: [&str; 25] = [
     "gh pr create",
     "gh pr merge",
     "gh pr view",
-    "gh pr close",
+    "gh pr list",
+    "gh run list",
 ];
 
 fn verb(cmd: &Cmd) -> String {
@@ -98,6 +99,12 @@ async fn three_fixes_of_a_day_land_through_one_gate_and_one_pull_request() -> an
     assert!(bench.batch_dir().exists());
 
     bench.backdate(batch.id).await?;
+    tick(&bench.ctx, true, true).await?;
+    assert_eq!(
+        bench.scratch.remote_main()?,
+        before,
+        "nothing is merged in the pass that opens the pull request"
+    );
     let report = tick(&bench.ctx, true, true).await?;
     assert_eq!(report.batches, vec![(batch.id, BatchEnd::Landed)]);
 
@@ -152,6 +159,7 @@ async fn three_fixes_of_a_day_land_through_one_gate_and_one_pull_request() -> an
         "the landed batch's branch is deleted"
     );
     assert_eq!(bench.scratch.remote_branch(&landed.branch), None);
+    assert_eq!(bench.scratch.remote_branch(&bench.batch_branch()), None);
     for cmd in bench
         .ctx
         .runner
@@ -180,7 +188,8 @@ async fn three_fixes_of_a_day_land_through_one_gate_and_one_pull_request() -> an
 }
 
 #[tokio::test]
-async fn batch_regates_on_a_new_branch_when_main_moves_after_the_gate() -> anyhow::Result<()> {
+async fn main_moving_while_the_checks_run_does_not_open_another_pull_request() -> anyhow::Result<()>
+{
     let bench = Bench::boot(three_fixes()).await?;
     three_batched(&bench).await?;
     let batch = bench.only_batch().await?;
@@ -190,6 +199,8 @@ async fn batch_regates_on_a_new_branch_when_main_moves_after_the_gate() -> anyho
     }
 
     tick(&bench.ctx, true, true).await?;
+    let report = tick(&bench.ctx, true, true).await?;
+    assert_eq!(report.batches, vec![(batch.id, BatchEnd::Landed)]);
     let landed = bench
         .ctx
         .persist
@@ -197,29 +208,18 @@ async fn batch_regates_on_a_new_branch_when_main_moves_after_the_gate() -> anyho
         .wright_fix_batch(batch.id)
         .await?
         .ok_or_else(|| anyhow::anyhow!("batch vanished"))?;
-    assert_eq!(landed.state, batch_states::LANDED, "{:?}", landed.reason);
-    let first = landed.branches.first().cloned().unwrap_or_default();
-    assert_eq!(landed.branches, vec![first.clone(), format!("{first}-2")]);
-    let log = bench.scratch.gate_log();
-    let gated: Vec<&str> = log.lines().collect();
-    assert_eq!(gated.len(), 2, "both branches pass the push hook: {log}");
-    assert_ne!(gated[0], gated[1]);
-    let second = gated[1].trim_start_matches("pass ");
-    let merge = landed.merge_sha.clone().unwrap_or_default();
-    assert_eq!(
-        tree(&bench.scratch.remote, &merge)?,
-        tree(&bench.scratch.remote, second)?
+    assert!(
+        landed
+            .reason
+            .as_deref()
+            .is_some_and(|why| why.contains("main moved")),
+        "{:?}",
+        landed.reason
     );
-    let prs = bench.ctx.runner.prs();
-    assert_eq!(prs.len(), 2);
-    assert_eq!(prs[0].state, PrState::Closed);
-    assert!(matches!(prs[1].state, PrState::Merged(_)));
+    assert_eq!(bench.scratch.gate_log().lines().count(), 1);
+    assert_eq!(bench.ctx.runner.prs().len(), 1);
     assert_eq!(bench.scratch.on_main("docs/peer.md")?, "a peer landed this");
     assert_eq!(bench.scratch.on_main("src/calc.sh")?, FIXED.trim_end());
-    for repair in bench.repairs_in(batch.id).await? {
-        assert_eq!(repair.state, states::LANDED);
-        assert_eq!(repair.merge_sha, landed.merge_sha);
-    }
     bench.cleanup().await
 }
 
