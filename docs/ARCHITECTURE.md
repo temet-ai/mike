@@ -2355,7 +2355,7 @@ Codex sessions get the same facts from their observations. `observation_write::a
 
 ### What kind of session it is
 
-`kind` is one of `interactive`, `stage`, `print`, `ask_kit`, `fleet_seat`, `template`, `workflow`, `subagent`, `wright_engineer`, `codex`, `agy` and `unknown`. `session_state::kind::classify` takes the evidence a writer has and returns the kind with the rule that decided it. The rules, highest rank first, with the rank `sessions.kind_rule_rank` gives them (migrations `20261213100003_sessions_state_functions.sql`, `20261230100001_sessions_kind_stage_functions.sql` and `20261231231000_codex_kind_yields.sql`):
+`kind` is one of `interactive`, `stage`, `print`, `ask_kit`, `fleet_seat`, `template`, `workflow`, `subagent`, `wright_engineer`, `codex`, `agy` and `unknown`. `session_state::kind::classify` takes the evidence a writer has and returns the kind with the rule that decided it. The rules, highest rank first, with the rank `sessions.kind_rule_rank` gives them (migrations `20261213100003_sessions_state_functions.sql`, `20261230100001_sessions_kind_stage_functions.sql` and `20261231231010_codex_kind_yields.sql`):
 
 | Rule | Rank | Evidence | Kind |
 |---|---|---|---|
