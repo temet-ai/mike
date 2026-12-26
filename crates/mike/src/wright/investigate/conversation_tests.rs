@@ -305,6 +305,11 @@ fn each_reason_to_start_again_is_named() {
     let now = Utc::now();
     let reason = |thread: &ProviderThread| reason_to_start_again(thread, &here, now);
     assert_eq!(reason(&kept()), None);
+    let as_long_as_the_engineer_gets = ProviderThread {
+        context_tokens: 237_294,
+        ..kept()
+    };
+    assert_eq!(reason(&as_long_as_the_engineer_gets), None);
     let late = ProviderThread {
         last_request_at: now - Duration::minutes(55),
         ..kept()
