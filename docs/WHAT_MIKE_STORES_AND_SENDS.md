@@ -2,7 +2,7 @@
 title: What mike stores and sends
 status: active
 created: 2026-11-05
-updated: 2026-12-22
+updated: 2026-12-26
 summary: Reference list of what mike sends off the machine, what it writes and where, and how to remove it.
 ---
 
@@ -22,6 +22,8 @@ and where keys live; [`CONFIGURATION.md`](CONFIGURATION.md) lists every setting 
 | `openrouter.ai` | Captured conversation text, for the steerer, session judge, judge worker, `mike eval run` judge runs and lesson-relation detection | Only when an OpenRouter key is set and the feature is on; all are off by default |
 | The configured embedding URL | Text to embed, for semantic recall | Only when `embedding.enabled` is on. A non-loopback URL is refused unless `semantic.allow_remote_embedding` is on |
 | The configured reranker URL (`rerank.url`) | The search query and the top candidate passages (each cut to 600 characters), to reorder search results | Only when `rerank.enabled` is on. A non-loopback URL is refused unless `semantic.allow_remote_embedding` is on |
+| The decision model's address (`local_answers.url`) | The text one question needs, such as a prompt, the end of an answer, a lesson or a commit's diff | Only when `decisions` is on. A non-loopback URL is refused unless `semantic.allow_remote_embedding` is on |
+| `huggingface.co` and `github.com` | Nothing of yours: the download of the decision model and of llama.cpp | `scripts/install-decision-model` |
 | The `claude` or `codex` CLI the prompt assistant starts | Prompts the operator writes there, under that CLI's own login | Only when the prompt assistant is used |
 | Docker Hub, the Debian package mirror and `github.com` (the pgvector release tag) | The image pull and local build of the managed database | `mike db up`, `mike database provision` |
 
