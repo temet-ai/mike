@@ -15,6 +15,7 @@ pub struct SweepPass {
     pub lapse_statements: usize,
     pub kinds_filled: u64,
     pub kind_statements: usize,
+    pub kinds_given_back: u64,
     pub launchers_filled: u64,
     pub launcher_statements: usize,
     pub turns_taken_back: u64,
@@ -24,6 +25,7 @@ impl SweepPass {
     pub fn changed(&self) -> bool {
         self.lapsed > 0
             || self.kinds_filled > 0
+            || self.kinds_given_back > 0
             || self.launchers_filled > 0
             || self.turns_taken_back > 0
     }
@@ -84,6 +86,7 @@ impl PersistHandle {
     pub async fn sweep_session_state(&self) -> Result<SweepPass, PersistError> {
         let (lapsed, lapse_statements) = self.end_lapsed_sessions().await?;
         let (kinds_filled, kind_statements) = self.fill_pending_kinds().await?;
+        let kinds_given_back = self.give_back_typed_sessions().await?;
         let (launchers_filled, launcher_statements) = self.fill_pending_launchers().await?;
         let now = Utc::now();
         let late = self
@@ -95,6 +98,7 @@ impl PersistHandle {
             lapse_statements,
             kinds_filled,
             kind_statements,
+            kinds_given_back,
             launchers_filled,
             launcher_statements,
             turns_taken_back,
@@ -141,6 +145,17 @@ impl PersistHandle {
             let ended = end_guarded(&mut tx, &ends, Some(cutoff)).await?;
             tx.commit().await?;
             Ok((candidates.len(), ended.len() as u64))
+        })
+        .await
+    }
+
+    pub async fn give_back_typed_sessions(&self) -> Result<u64, PersistError> {
+        crate::metrics::time_db("session_state_give_back_typed", async move {
+            let given_back =
+                sqlx::query_file!("src/store/persistence/session_state/kinds_given_back.sql")
+                    .execute(&self.pool)
+                    .await?;
+            Ok(given_back.rows_affected())
         })
         .await
     }
