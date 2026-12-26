@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::at_ready::AtReady;
 use crate::launch::fleet::plan::ordered_tasks;
-use crate::launch::fleet::status::FleetStatus;
+use crate::launch::fleet::status::{FleetStatus, SeatWait};
 use crate::launch::fleet::tell_digest::{SlotQueue, rows as digest_rows};
 use crate::launch::fleet::{FleetDefinition, definition::TaskDefinition};
 use crate::store::persistence::PersistError;
@@ -137,6 +137,15 @@ pub fn seat_view(
     view
 }
 
+fn open_waits<'a>(status: &'a FleetStatus, seat: Option<&str>) -> Vec<&'a SeatWait> {
+    status
+        .seats
+        .iter()
+        .filter(|row| seat == Some(row.seat.as_str()))
+        .flat_map(|row| row.waits.iter().filter(|wait| wait.is_open()))
+        .collect()
+}
+
 pub fn digest_view(status: &FleetStatus, queue: SlotQueue) -> Value {
     let tasks: Vec<Value> = digest_rows(status)
         .into_iter()
@@ -151,6 +160,10 @@ pub fn digest_view(status: &FleetStatus, queue: SlotQueue) -> Value {
             row.insert("accepted".into(), json!(task.accepted));
             if let Some(idle) = task.idle_seconds {
                 row.insert("idle_seconds".into(), json!(idle));
+            }
+            let waits = open_waits(status, task.seat.as_deref());
+            if !waits.is_empty() {
+                row.insert("waits".into(), json!(waits));
             }
             row.insert("passes".into(), json!(task.passes));
             row.insert("fails".into(), json!(task.fails));

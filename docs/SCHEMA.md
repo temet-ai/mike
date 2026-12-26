@@ -7456,6 +7456,8 @@ its turn. Owned by the fleet crate (`store/persistence/conditions/`); the `condi
 | `attempts` | `INTEGER NOT NULL DEFAULT 0` | failed attempts; `failed` at four |
 | `next_attempt_at` | `TIMESTAMPTZ NULL` | earliest retry after a failure (1, 5, 30 minutes) |
 | `last_error` | `TEXT NULL` | |
+| `last_verdict` | `TEXT NULL` | `words` kind: CHECK in `holds`, `not_yet`, `unsure`; the judge's last answer. Added by `20261231233500_condition_last_verdict.sql` |
+| `last_verdict_reason` / `last_verdict_at` | `TEXT NULL` / `TIMESTAMPTZ NULL` | the one sentence that explains it, and when it was given |
 
 Indexes: a partial `(machine_uuid, not_before) WHERE state = 'armed'` (`idx_conditions_machine_armed`,
 the worker's read), a partial `(thread_slug) WHERE thread_slug IS NOT NULL`

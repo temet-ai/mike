@@ -367,6 +367,7 @@ fn closed_work_tripwire_ignores_a_live_replacement_and_ready_handoffs() {
         opened_at: None,
         closed: true,
         first_request_cache: None,
+        waits: Vec::new(),
     };
     status.seats.push(seat.clone());
     status.tasks[0].seat = None;

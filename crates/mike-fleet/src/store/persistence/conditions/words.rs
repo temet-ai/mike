@@ -51,11 +51,14 @@ impl FleetDb<'_> {
         self,
         condition_id: i64,
         through: DateTime<Utc>,
+        (verdict, reason): (&str, &str),
     ) -> Result<(), ConditionError> {
         sqlx::query_file!(
             "src/store/persistence/conditions/sql/mark_judged.sql",
             condition_id,
-            through
+            through,
+            verdict,
+            reason
         )
         .execute(&self.pool)
         .await?;
