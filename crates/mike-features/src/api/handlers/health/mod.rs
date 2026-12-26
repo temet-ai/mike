@@ -175,6 +175,7 @@ fn probes_of(
         capture_gap: capture_gap.alarm,
         database_load: false,
         vector_models: Some(vector_models_probe(state)),
+        rerank_failing_since: state.rerank_service().status().failing_since,
     }
 }
 

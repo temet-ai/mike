@@ -83,7 +83,7 @@ async fn blocked_dialog(cli: &HcCli, address: &str) -> Option<String> {
         .ok()
         .filter(|screen| !screen.trim().is_empty())?;
     let decider = crate::llm::decisions::ambient::decider(blocked_jev::POINT);
-    blocked_jev::dialog(decider.as_ref(), &screen).await
+    blocked_jev::dialog(decider.as_ref(), &cli.inspect_url, &screen).await
 }
 
 pub fn blocked_detail(address: &str, dialog: Option<&str>) -> String {

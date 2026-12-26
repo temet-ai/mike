@@ -238,3 +238,27 @@ fn read_within_stays_in_the_folder_a_placed_link_names() -> anyhow::Result<()> {
     assert_eq!(held.folder, at.outside.canonicalize()?);
     Ok(())
 }
+
+#[test]
+fn read_within_follows_a_placed_link_when_the_path_reaches_the_root_through_another_link()
+-> anyhow::Result<()> {
+    let at = fixture()?;
+    git(&at.root, &["init", "-q"])?;
+    for name in ["placed", "brought"] {
+        symlink(&at.outside, at.root.join(name))?;
+    }
+    git(&at.root, &["add", "brought"])?;
+    let elsewhere = tempfile::tempdir()?;
+    let alias = elsewhere.path().join("alias");
+    symlink(&at.root, &alias)?;
+    let real = at.root.canonicalize()?;
+
+    let placed = read_within(Some(&real), &alias.join("placed/b.md"), 100)?;
+    assert_eq!(placed, b"outside");
+    let brought = read_within(Some(&real), &alias.join("brought/b.md"), 100);
+    assert!(
+        matches!(brought, Err(PathError::Outside { .. })),
+        "{brought:?}"
+    );
+    Ok(())
+}

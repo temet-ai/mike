@@ -27,6 +27,15 @@ pub fn base_url() -> String {
     }
 }
 
+pub fn url_of(address: &str) -> String {
+    let address = address.trim_end_matches('/');
+    if address.contains("://") {
+        address.to_owned()
+    } else {
+        format!("http://{address}")
+    }
+}
+
 pub fn dialog_named_by(answer: &BlockedDialogAnswer) -> Option<String> {
     if answer.layer != "on" {
         return None;
@@ -39,9 +48,8 @@ pub fn dialog_named_by(answer: &BlockedDialogAnswer) -> Option<String> {
 }
 
 async fn fetch(base: &str, screen: &str) -> Result<BlockedDialogAnswer, String> {
-    let client = mike_base::http_client::builder("blocked-remote")
+    let client = mike_base::http_client::direct_builder("blocked-remote")
         .timeout(TIMEOUT)
-        .no_proxy()
         .build()
         .map_err(|e| format!("could not build an HTTP client: {e}"))?;
     let body = BlockedDialogRequest {

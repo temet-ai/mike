@@ -2,7 +2,7 @@
 title: Troubleshooting
 status: active
 created: 2026-06-17
-updated: 2026-12-17
+updated: 2026-12-26
 summary: Fixes for common local runtime failures — DB reachability, port conflicts, inspect-API Host/Origin 403s, MCP connection errors, and stale frontend state.
 ---
 
@@ -230,6 +230,21 @@ The SPA runs under `vite dev` with HMR, so most edits apply live. If a change do
 HMR gets stuck), reload the browser tab first — a full dev-server restart is rarely needed. If
 reload doesn't help, HMR occasionally splits a context store across the old and new module
 instance, leaving an in-memory guard wedged; a full reload (not just HMR) resolves that.
+
+### The notice "mike's own decision model does not answer"
+
+mike asks its own model at every decision point. After five failed calls in a row it pauses, tries again
+after 30 to 60 seconds, and keeps this notice in `/api/health` until the model answers. Until then every
+decision point does what it does without an answer. OpenRouter has no part in it.
+
+1. Read the address in the setting `local_answers.url`, and check that this machine reaches it.
+2. Check that `local_answers.model` is the name of the model that answers there. A server that runs
+   another model counts as failed.
+3. On the machine that runs the model, check its service. [How our own model is
+   asked](DECISION_LABELS.md#how-our-own-model-is-asked) says how it is installed and how to go back to the
+   former model.
+
+The notice shows only for the machine whose mike cannot reach the model.
 
 ### An LLM worker stops running and nothing says so
 

@@ -49,6 +49,7 @@ pub(crate) async fn pre_forward(
     progress.exchange.metadata["sent_stored_encoding"] = serde_json::json!("identity");
     progress.exchange.metadata["sent_changed"] = serde_json::json!(true);
     progress.exchange.metadata["injected_messages"] = serde_json::json!(progress.injected_messages);
+    let carries_mail = !progress.injected_messages.is_empty();
     record.progress = Some(progress);
     record
         .request_body
@@ -56,6 +57,9 @@ pub(crate) async fn pre_forward(
         .await
         .map_err(anyhow::Error::msg)
         .context("finish original request staging")?;
+    if !carries_mail {
+        return Ok(());
+    }
     let persist = state
         .persist
         .as_ref()
@@ -93,7 +97,7 @@ pub(crate) async fn accepted(
     if !record
         .progress
         .as_ref()
-        .is_some_and(|progress| progress.sent_changed)
+        .is_some_and(|progress| !progress.injected_messages.is_empty())
     {
         return Ok(());
     }

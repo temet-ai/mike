@@ -165,9 +165,8 @@ pub(super) async fn daemon(config: &ProxyConfig) -> Check {
             "Selected inspect listener is not a valid supported local endpoint; no request was sent.",
         );
     };
-    let Ok(client) = mike_base::http_client::builder("probes")
+    let Ok(client) = mike_base::http_client::direct_builder("probes")
         .timeout(Duration::from_secs(2))
-        .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .build()
     else {
@@ -235,9 +234,8 @@ pub(super) async fn code_scan(config: &ProxyConfig) -> Check {
 
 async fn fetch_code_scan(config: &ProxyConfig) -> Option<super::code_scan::CodeScanFacts> {
     let endpoint = crate::config::endpoint::inspect_url(config).ok()?;
-    let client = mike_base::http_client::builder("probes")
+    let client = mike_base::http_client::direct_builder("probes")
         .timeout(Duration::from_secs(2))
-        .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .ok()?;

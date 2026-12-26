@@ -60,7 +60,7 @@ pub(super) enum PassResult {
 
 pub(super) fn result_of(pass: &Pass) -> PassResult {
     let useful = pass.judged > 0;
-    if pass.rate_limited && !useful && !pass.database_failed {
+    if pass.rate_limited && pass.is_empty() && !pass.database_failed {
         return PassResult::Refused(Refusal {
             skip: Skip::UsageLimited,
             detail: pass.refusal.clone(),

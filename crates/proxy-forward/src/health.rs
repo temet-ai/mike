@@ -130,6 +130,12 @@ pub async fn run_prober(
     timeout: Duration,
     cancel: CancellationToken,
 ) {
+    #[cfg(any(test, feature = "test-seams"))]
+    assert!(
+        !health_url.contains("127.0.0.1:9989") && !health_url.contains("localhost:9989"),
+        "a test probes {health_url}, the default inspect address, where this machine's own mike \
+         answers. Give the forward proxy the health URL of a stub."
+    );
     let client: Client<HttpConnector, Empty<Bytes>> =
         Client::builder(TokioExecutor::new()).build_http();
     let timeout = effective_probe_timeout(timeout);

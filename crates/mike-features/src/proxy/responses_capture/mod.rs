@@ -1,8 +1,10 @@
+mod answers;
 mod capture_write;
 pub mod correlation;
 pub mod diagnostic;
 pub mod headers;
 mod injection;
+mod lessons;
 pub mod record;
 mod recovery;
 pub mod relay;
@@ -155,6 +157,8 @@ fn routes_with<S: Clone + Send + Sync + 'static>(state: ResponsesState) -> Route
 
 #[cfg(test)]
 mod capture_tests;
+#[cfg(test)]
+mod conversation_test_support;
 #[cfg(test)]
 mod launcher_pid_tests;
 #[cfg(test)]

@@ -1,7 +1,8 @@
 -- One row per point, answerer and week of the decision. A decision with several labels counts once
--- in each rate: by the operator's label if there is one, else by the best writer's newest. The answerer is Jev for every model of Jev's, else the model
--- that was asked, so a second answerer shows beside Jev as soon as it writes records. Of the labels
--- that say nothing about the point as a whole, only those of the turns Jev was unsure about are shown.
+-- in each rate: by the operator's label if there is one, else by the best writer's newest. A label drawn
+-- from a verdict of mike's own model counts in no rate, only in `writers`. The answerer is Jev for every
+-- model of Jev's, else the model that was asked. Of the labels that say nothing about the point as a
+-- whole, only those of the turns the judge was unsure about are shown.
 WITH calls AS (
     SELECT r.id, r.point, date_trunc('week', r.created_at)::date AS week, r.latency_ms,
            CASE WHEN r.model_requested LIKE '%typesafe/%' THEN 'jev' ELSE r.model_requested END
@@ -26,8 +27,8 @@ labels AS (
 ),
 rated AS (
     SELECT point, answerer, week,
-           count(*) FILTER (WHERE whole_point) AS labelled,
-           count(*) FILTER (WHERE whole_point AND is_right) AS labelled_right,
+           count(*) FILTER (WHERE whole_point AND writer <> 'our_model') AS labelled,
+           count(*) FILTER (WHERE whole_point AND writer <> 'our_model' AND is_right) AS labelled_right,
            count(*) FILTER (WHERE whole_point AND not_by_jev) AS checked,
            count(*) FILTER (WHERE whole_point AND not_by_jev AND is_right) AS checked_right,
            count(*) FILTER (WHERE NOT whole_point) AS unsure,

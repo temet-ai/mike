@@ -3,7 +3,9 @@ use std::time::Duration;
 use serde_json::json;
 
 use super::{FakeHerdr, agent_entry, envelope};
+use crate::launch::cli::test_kit::fake_proxy;
 use crate::launch::herdr::cli::HerdrCli;
+use crate::launch::herdr::prompt::blocked_remote::ROUTE;
 use crate::launch::herdr::prompt::{Pacing, PromptOutcome, deliver_paced};
 
 const NAME: &str = "cc-11111111";
@@ -38,7 +40,14 @@ fn call_count(fake: &FakeHerdr, head: [&str; 2]) -> usize {
 }
 
 async fn run(fake: &FakeHerdr) -> anyhow::Result<PromptOutcome> {
-    let cli = HerdrCli::new(fake.bin());
+    run_beside_mike(fake, r#"{"dialog":null,"layer":"off"}"#).await
+}
+
+async fn run_beside_mike(fake: &FakeHerdr, answer: &str) -> anyhow::Result<PromptOutcome> {
+    let route = ("POST", ROUTE.to_owned(), 200, answer.to_owned());
+    let mike = fake_proxy(vec![route]).await?;
+    let mut cli = HerdrCli::new(fake.bin());
+    cli.inspect_url = format!("http://{}", mike.addr);
     Ok(deliver_paced(&cli, NAME, PROMPT, 30_000, INSTANT).await?)
 }
 
@@ -192,6 +201,23 @@ async fn prompt_blocked_by_an_unknown_dialog_quotes_its_question() -> anyhow::Re
     let outcome = run(&fake).await?;
     let detail = outcome.detail.unwrap_or_default();
     assert!(detail.contains("\"Enable auto mode?\""), "{detail}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn prompt_blocked_by_an_unknown_dialog_is_named_by_the_mike_the_launch_belongs_to()
+-> anyhow::Result<()> {
+    let fake = FakeHerdr::new();
+    fake.error(
+        "agent prompt",
+        "agent_blocked",
+        "agent is blocked on a dialog",
+    )
+    .answer("agent get", &agent_reply("blocked"))
+    .answer("agent read", "Enable auto mode?\n1. Yes\n2. No\n");
+    let outcome = run_beside_mike(&fake, r#"{"dialog":"permission_prompt","layer":"on"}"#).await?;
+    let detail = outcome.detail.unwrap_or_default();
+    assert!(detail.contains("a tool permission prompt"), "{detail}");
     Ok(())
 }
 

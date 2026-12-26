@@ -5,6 +5,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::launch::error::LaunchError;
+use crate::launch::herdr::prompt::blocked_remote;
 
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -15,6 +16,7 @@ pub const INSTALL_REMEDY: &str =
 pub struct HcCli {
     hc: PathBuf,
     app: PathBuf,
+    pub(crate) inspect_url: String,
 }
 
 impl HcCli {
@@ -22,6 +24,7 @@ impl HcCli {
         Self {
             hc: hc.into(),
             app: app.into(),
+            inspect_url: blocked_remote::base_url(),
         }
     }
 

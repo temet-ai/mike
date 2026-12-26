@@ -4,6 +4,8 @@ pub mod attribute_callers;
 #[cfg(test)]
 pub mod attribute_callers_tests;
 #[cfg(test)]
+pub mod clock_drift_tests;
+#[cfg(test)]
 pub mod fixture_tests;
 pub mod mark_used;
 pub mod open_shown;

@@ -92,6 +92,18 @@ result="$(order "$newer" "$between")"
 has "order: a free number below main's newest is refused" "1|" "$result"
 has "order: the refusal names both versions" "20260103120000 sorts below 20260104000000" "$result"
 has "order: a commit without the folder is refused" "1|migration-guard: commit" "$(order "$sha" absent)"
+g() { git -C "$scratch/repo" -c user.name=t -c user.email=t@t "$@"; }
+g checkout -q -b ours "$newer"; : >"$dir/20260105000000_ours.sql"; g add -A; g commit -qm ours
+g checkout -q -b theirs "$newer"; : >"$dir/20260105000000_theirs.sql"; g add -A; g commit -qm theirs
+eq "order: each of two branches with one number passes alone" "0|0|" "$(order "$newer" ours)$(order "$newer" theirs)"
+result="$(order theirs ours)"
+has "order: once one of them is on main the other is refused" "1|" "$result"
+has "order: the refusal names the shared version" "two migrations have the version 20260105000000" "$result"
+g merge -q ours -m both
+has "order: main itself is refused when it holds both" "1|migration-guard: two migrations" "$(order theirs theirs)"
+g checkout -q -b renamed; g mv "$MIGRATION_GUARD_DIR/20260105000000_ours.sql" "$MIGRATION_GUARD_DIR/20260106000000_ours.sql"
+g commit -qm renamed
+eq "order: the commit that renames one of the two is accepted" "0|" "$(order theirs renamed)"
 has "CI runs the order guard on pull requests" "scripts/check-migration-order" \
     "$(cat "$root/.github/workflows/rust-quality.yml")"
 

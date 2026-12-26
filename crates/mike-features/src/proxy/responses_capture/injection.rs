@@ -4,7 +4,7 @@ mod tests;
 
 use std::path::PathBuf;
 
-use mike_codex::injection::{InjectionOutcome, RequestInfo, RequestInspection};
+use mike_codex::injection::{InjectionOutcome, Insert, RequestInfo, RequestInspection};
 
 use super::ResponsesState;
 use super::record::ExchangeRecord;
@@ -42,32 +42,35 @@ pub(super) async fn prepare(
             return Ok(());
         }
     };
+    let inserts = super::lessons::inserts(host, record, &path, &info).await;
     let selected = selection::select(host, &session, info.last_input_is_tool_result).await;
-    if selected.is_empty() {
+    if selected.is_empty() && inserts.is_empty() {
         return Ok(());
     }
-    let context = selection::context(&session, &selected);
+    let last = (!selected.is_empty()).then(|| selection::context(&session, &selected));
     record.injection = Some(PendingInjection { session, selected });
-    write_context(state, record, path, context).await
+    write_context(state, record, path, (inserts, last)).await
 }
 
 async fn write_context(
     state: &ResponsesState,
     record: &mut ExchangeRecord,
     path: PathBuf,
-    context: String,
+    context: (Vec<Insert>, Option<String>),
 ) -> Result<(), String> {
+    let carries_mail = context.1.is_some();
     let target = record.spool.directory.join("sent");
-    match splice(path, target, context).await {
-        Ok(InjectionOutcome::Injected { .. }) => Ok(()),
-        Ok(InjectionOutcome::Unchanged(reason)) => {
-            finish(state, record, false).await;
-            tracing::warn!(capture = %record.spool.id, reason = reason.as_str(), "Codex context remains pending");
+    let unsent = match splice(path, target, context).await {
+        Ok(InjectionOutcome::Injected { .. }) => return Ok(()),
+        Ok(InjectionOutcome::Unchanged(reason)) => Ok(reason.as_str().to_owned()),
+        Err(error) => Err(error),
+    };
+    finish(state, record, false).await;
+    match unsent {
+        Err(error) if carries_mail => Err(error),
+        Ok(reason) | Err(reason) => {
+            tracing::warn!(capture = %record.spool.id, reason, "Codex request goes on without mike's context");
             Ok(())
-        }
-        Err(error) => {
-            finish(state, record, false).await;
-            Err(error)
         }
     }
 }
@@ -131,12 +134,13 @@ pub(super) async fn decoded_request(record: &ExchangeRecord) -> Result<PathBuf, 
 async fn splice(
     input: PathBuf,
     target: PathBuf,
-    context: String,
+    (inserts, last): (Vec<Insert>, Option<String>),
 ) -> Result<InjectionOutcome, String> {
     tokio::task::spawn_blocking(move || {
         let mut input = std::fs::File::open(input)?;
         let mut output = std::io::BufWriter::new(std::fs::File::create(&target)?);
-        let outcome = mike_codex::injection::inject_context(&mut input, &mut output, &context)?;
+        let outcome =
+            mike_codex::injection::inject(&mut input, &mut output, &inserts, last.as_deref())?;
         output.get_ref().sync_all()?;
         Ok::<_, mike_codex::injection::InjectionError>(outcome)
     })

@@ -34,9 +34,8 @@ fn keep(row: &LaunchRow, filter: &LaunchListFilter) -> bool {
 
 impl ProxyLedger {
     pub async fn connect(addr: &str) -> Result<(Self, LedgerHello), String> {
-        let client = mike_base::http_client::builder("proxy-ledger")
+        let client = mike_base::http_client::direct_builder("proxy-ledger")
             .timeout(REQUEST_TIMEOUT)
-            .no_proxy()
             .build()
             .map_err(|e| format!("could not build an HTTP client: {e}"))?;
         let ledger = Self {

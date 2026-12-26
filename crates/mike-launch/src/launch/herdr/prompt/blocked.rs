@@ -23,7 +23,9 @@ async fn describe(cli: &HerdrCli, name: &str, pacing: Pacing) -> String {
     let screen = read_screen(cli, name).await;
     let decider = crate::llm::decisions::ambient::decider(super::blocked_jev::POINT);
     let found = match screen.as_deref() {
-        Some(screen) => super::blocked_jev::dialog(decider.as_ref(), screen).await,
+        Some(screen) => {
+            super::blocked_jev::dialog(decider.as_ref(), &cli.inspect_url, screen).await
+        }
         None => None,
     };
     match found {

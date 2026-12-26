@@ -12,6 +12,8 @@ mod deferred;
 mod evaluation;
 #[cfg(test)]
 mod fallback_tests;
+#[cfg(test)]
+mod held_tests;
 pub mod jev;
 #[cfg(test)]
 mod launcher_turn_tests;
@@ -313,7 +315,11 @@ async fn judge_with_model(
     match decider {
         Some(decider) => {
             let decided = jev::JevJudge::new(&judge, decider);
-            Tick::Ran(judge_batch(persist, &decided, now).await)
+            let pass = judge_batch(persist, &decided, now).await;
+            if decided.heard_nothing() {
+                persist.give_role_back_unanswered(LEASE_ROLE).await;
+            }
+            Tick::Ran(pass)
         }
         None => Tick::Ran(judge_batch(persist, &judge, now).await),
     }

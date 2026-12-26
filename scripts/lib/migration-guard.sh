@@ -11,11 +11,14 @@
 #   migration_versions_in_binary <bin>          what <bin> --list-embedded-migrations prints
 #   <versions> | migration_guard <bin>          0 when the sets match; else says what differs
 #   migration_order_guard <repo> <main> <sha>   0 when every migration <sha> adds to <main> has a
-#                                               higher version than main's newest
+#                                               higher version than main's newest, and no two
+#                                               migrations share one
 #
 # `mike serve` refuses to start on a pending migration older than one already applied
 # (refuse_out_of_order in mike-base), so a pull request that adds one would merge and then fail
-# to deploy on every machine. CI runs migration_order_guard on each pull request.
+# to deploy on every machine. sqlx refuses two migrations with one version. CI runs
+# migration_order_guard on each pull request and on main, and scripts/merge-check runs it against
+# main as it is at the merge, because two pull requests that each passed alone can bring one version.
 #
 # Versions are the digits before the first `_` of each `.sql` file; `.down.sql` files are
 # left out, as `mike --list-embedded-migrations` leaves out down migrations.
@@ -41,13 +44,31 @@ migration_versions_in_dir() {
     done | migration_versions_from_names
 }
 
-migration_versions_at_commit() {
-    local names
-    names="$(git -C "$1" ls-tree --name-only "$2:${MIGRATION_GUARD_DIR}" 2>/dev/null)" || {
+migration_names_at_commit() {
+    git -C "$1" ls-tree --name-only "$2:${MIGRATION_GUARD_DIR}" 2>/dev/null || {
         echo "migration-guard: commit $2 has no ${MIGRATION_GUARD_DIR} in $1" >&2
         return 1
     }
+}
+
+migration_versions_at_commit() {
+    local names
+    names="$(migration_names_at_commit "$1" "$2")" || return 1
     printf '%s\n' "${names}" | migration_versions_from_names
+}
+
+# <names of main> <names of the commit>: the versions that two up migrations would share once the
+# commit is on main. A name that only main has is counted only against the names the commit adds,
+# so a commit that renames one of two clashing migrations passes.
+migration_shared_versions() {
+    local main="$1" commit="$2"
+    { printf '%s\n' "${commit}"
+      LC_ALL=C comm -13 <(printf '%s\n' "${main}" | LC_ALL=C sort) <(printf '%s\n' "${commit}" | LC_ALL=C sort) |
+          while IFS= read -r added; do
+              printf '%s\n' "${main}" | grep "^${added%%_*}_" || true
+          done
+    } | grep -E '^[0-9]+_.*\.sql$' | grep -v '\.down\.sql$' | LC_ALL=C sort -u |
+        cut -d_ -f1 | uniq -d
 }
 
 migration_versions_in_binary() {
@@ -87,10 +108,15 @@ migration_guard() {
 }
 
 migration_order_guard() {
-    local on_main at_sha newest version
+    local on_main at_sha newest version shared
     local -a low=()
     on_main="$(migration_versions_at_commit "$1" "$2")" || return 1
     at_sha="$(migration_versions_at_commit "$1" "$3")" || return 1
+    shared="$(migration_shared_versions "$(migration_names_at_commit "$1" "$2")" "$(migration_names_at_commit "$1" "$3")")"
+    if [[ -n "${shared}" ]]; then
+        echo "migration-guard: two migrations have the version $(printf '%s' "${shared}" | tr '\n' ' '). sqlx refuses to apply either, so this would fail to deploy on every machine. If main has already renamed one of them, merge main. Otherwise rename the newer one to a version above every other, and change the number wherever the change uses it." >&2
+        return 1
+    fi
     newest="$(printf '%s\n' "${on_main}" | tail -n 1)"
     while IFS= read -r version; do
         if [[ -n "${version}" && "${version}" < "${newest}" ]]; then low+=("${version}"); fi

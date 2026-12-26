@@ -52,10 +52,9 @@ pub fn refused_address(url: &str, may_leave: bool) -> Option<String> {
 }
 
 pub fn client() -> Result<reqwest::Client, reqwest::Error> {
-    crate::http_client::builder("local-answers")
+    crate::http_client::direct_builder("local-answers")
         .timeout(REQUEST_TIMEOUT)
         .redirect(Policy::none())
-        .no_proxy()
         .build()
 }
 
@@ -90,7 +89,7 @@ pub async fn ask(
         }),
         _ => Ok(reply::answer(
             &body,
-            &Corrections::of_setting(&settings.corrections),
+            &Corrections::of_setting(&settings.corrections, &settings.model),
         )),
     }
 }

@@ -24,6 +24,8 @@ pub struct NewInput {
     pub effort: Option<String>,
     pub opens_thread: bool,
     pub prompt: Option<String>,
+    pub prompt_item: Option<String>,
+    pub last_answer: Option<String>,
     pub tool_outputs: Vec<ToolOutput>,
 }
 
@@ -61,6 +63,7 @@ impl Default for Input {
 
 #[derive(Deserialize)]
 struct Item {
+    id: Option<String>,
     #[serde(rename = "type", default)]
     kind: String,
     role: Option<String>,
@@ -104,6 +107,22 @@ impl Item {
         match (own, turn) {
             (Some(own), Some(turn)) => own == turn,
             _ => true,
+        }
+    }
+
+    fn answer_text(&self) -> Option<String> {
+        if self.role.as_deref() != Some("assistant") {
+            return None;
+        }
+        match self.content.as_ref()? {
+            Content::Text(text) => Some(text.clone()),
+            Content::Parts(parts) => Some(
+                parts
+                    .iter()
+                    .filter_map(|part| part.text.as_deref())
+                    .collect(),
+            ),
+            Content::Other(_) => None,
         }
     }
 
@@ -181,11 +200,14 @@ pub fn read_new_input(body: &[u8], turn: Option<&str>) -> Result<NewInput, serde
     let answered = items.iter().rposition(Item::is_model_output);
     read.opens_thread = answered.is_none();
     let new = items.split_off(answered.map_or(0, |last| last + 1));
-    let prompts: Vec<String> = new
-        .iter()
-        .filter(|item| item.belongs_to(turn))
-        .filter_map(Item::typed_text)
-        .collect();
+    read.last_answer = items.iter().rev().find_map(Item::answer_text);
+    let mut prompts = Vec::new();
+    for item in new.iter().filter(|item| item.belongs_to(turn)) {
+        if let Some(text) = item.typed_text() {
+            prompts.push(text);
+            read.prompt_item.clone_from(&item.id);
+        }
+    }
     read.prompt = (!prompts.is_empty()).then(|| prompts.join("\n\n"));
     read.tool_outputs = new.into_iter().filter_map(Item::tool_output).collect();
     Ok(read)
