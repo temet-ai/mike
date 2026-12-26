@@ -32,7 +32,7 @@ struct Turn {
     prompt: String,
 }
 
-fn conversation(record: &ExchangeRecord) -> Option<Uuid> {
+pub(super) fn conversation(record: &ExchangeRecord) -> Option<Uuid> {
     let of_the_user = matches!(
         record.correlation.thread_source.as_deref(),
         None | Some("user")
@@ -42,7 +42,12 @@ fn conversation(record: &ExchangeRecord) -> Option<Uuid> {
         .flatten()
 }
 
-pub(super) async fn record(state: &ResponsesState, record: &ExchangeRecord, finished: &Finished) {
+pub(super) async fn record(
+    state: &ResponsesState,
+    record: &mut ExchangeRecord,
+    finished: &Finished,
+) {
+    let given = record.given.take();
     if finished.status == ExchangeStatus::Refused {
         return;
     }
@@ -53,13 +58,29 @@ pub(super) async fn record(state: &ResponsesState, record: &ExchangeRecord, fini
         return;
     };
     let turn = turn_of(persist, session, record, &exchange.input).await;
-    let id = match persist.reserve_request_id().await {
-        Ok(id) => RequestId::from_raw(id.unsigned_abs()),
-        Err(_) => RequestId::fallback(),
+    let id = match &given {
+        Some(given) => given.request_id,
+        None => row_id(persist).await,
     };
-    let request = request_row(id, session, record, finished, &exchange, &turn);
+    let mut request = request_row(id, session, record, finished, &exchange, &turn);
+    if let Some(host) = &state.host {
+        super::answers::diagnose(host, &mut request).await;
+    }
     write(state, persist, &request).await;
     classify(persist, session, &request, &turn).await;
+    if let Some(host) = &state.host {
+        if let Some(given) = given {
+            super::lessons::record_supply(host, given, &request);
+        }
+        super::answers::harvest(host, &request, record.correlation.cwd.as_deref()).await;
+    }
+}
+
+async fn row_id(persist: &PersistHandle) -> RequestId {
+    match persist.reserve_request_id().await {
+        Ok(id) => RequestId::from_raw(id.unsigned_abs()),
+        Err(_) => RequestId::fallback(),
+    }
 }
 
 async fn write(state: &ResponsesState, persist: &PersistHandle, request: &InterceptedRequest) {
@@ -224,7 +245,7 @@ fn messages_body(input: &NewInput) -> Value {
     json!({"model": input.model, "messages": [{"role": "user", "content": content}]})
 }
 
-fn header_pairs(headers: &Value) -> Vec<(String, String)> {
+pub(super) fn header_pairs(headers: &Value) -> Vec<(String, String)> {
     serde_json::from_value(headers.clone()).unwrap_or_default()
 }
 

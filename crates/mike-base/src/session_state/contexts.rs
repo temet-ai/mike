@@ -56,12 +56,14 @@ impl ClientCause {
 #[serde(rename_all = "snake_case")]
 pub enum Reporter {
     Tether,
+    Proxy,
 }
 
 impl Reporter {
     pub fn as_str(self) -> &'static str {
         match self {
             Reporter::Tether => "tether",
+            Reporter::Proxy => "proxy",
         }
     }
 }
