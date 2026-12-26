@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT date_trunc('week', supplied_at)::date AS \"week!\",\n                          count(*) AS \"let_through!\",\n                          count(hold_was_right) FILTER (WHERE writer <> 'jev') AS \"judged!\",\n                          count(*) FILTER (WHERE hold_was_right AND writer <> 'jev') AS \"right!\"\n                     FROM decisions.let_through_lessons\n                    WHERE supplied_at >= $1\n                    GROUP BY 1 ORDER BY 1",
+  "query": "SELECT date_trunc('week', supplied_at)::date AS \"week!\",\n                          count(*) AS \"let_through!\",\n                          count(hold_was_right) FILTER (WHERE writer IN ('claude', 'operator')) AS \"judged!\",\n                          count(*) FILTER (WHERE hold_was_right AND writer IN ('claude', 'operator')) AS \"right!\"\n                     FROM decisions.let_through_lessons\n                    WHERE supplied_at >= $1\n                    GROUP BY 1 ORDER BY 1",
   "describe": {
     "columns": [
       {
@@ -40,5 +40,5 @@
       null
     ]
   },
-  "hash": "7218dfa49b15fa13fb25a6dcbb317482e09ebb84afc8320fac4da6607eefdfcc"
+  "hash": "35ec0e43299ff4e10e11178738acb428a16b94acae174d69e579845d60b66a49"
 }
