@@ -11,7 +11,7 @@ use super::questions::{self, OpenQuestion, Picked};
 use super::text::{chars, shortened};
 
 pub const MAX_CHARS: usize = 24_000;
-pub const FIXED_CHARS: usize = 3_000;
+pub const FIXED_CHARS: usize = 3_300;
 pub const SYSTEM: &str = include_str!("system.md");
 
 const LAST: &str = "\n## Your last assessment\n";

@@ -359,7 +359,7 @@ position are not read there; the 14-day counts include them.
 
 | Part | At most |
 |---|---|
-| Instructions | 3,000 characters with the headings |
+| Instructions | 3,300 characters with the headings |
 | The last assessment | 8,000 |
 | Open questions | 10 questions, 4,000 |
 | Findings of merged projects | 3,000 |
@@ -391,7 +391,7 @@ and keeps its audience, placement and machine. A text that came from two rewordi
 reworded again. A review can also join two lessons that state the same rule into one new text that
 supersedes both (#1056), at most two pairs a review: both are active, belong to this project, are
 not the operator's words and not in the rules file, and reach the same sessions. A lesson to decide
-is shown with the text of each known repeat. The saved entry says `reword` and names the other lesson
+is shown with the text of at most two known repeats. The saved entry says `reword` and names the other lesson
 in `with`, so that a machine on an older build can read it. A proposal that may not be applied is kept as a finding, and when the embedder does
 not answer the lesson is watched instead. The next review shows the new text's verdicts beside the
 old text and its counts.

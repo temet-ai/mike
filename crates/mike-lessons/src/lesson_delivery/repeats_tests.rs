@@ -117,12 +117,16 @@ fn a_newer_lesson_that_waits_for_its_situation_does_not_push_out_a_plain_one() {
     assert_eq!(given(&snapshot, &session), [2, 3]);
 }
 
-fn topics(snapshot: &LessonSnapshot, session: &str, audience: SessionAudience) -> Vec<i64> {
+fn topics(
+    snapshot: &LessonSnapshot,
+    (session, prompt): (&str, &str),
+    audience: SessionAudience,
+) -> Vec<i64> {
     topics_for_prompt(PromptTopics {
         snapshot,
         session,
         project_id: Some(PROJECT),
-        prompt: "deploy and merge the release",
+        prompt,
         limit: 3,
         audience,
     })
@@ -135,7 +139,7 @@ fn three_topic_lessons() -> LessonSnapshot {
     LessonSnapshot::from_topic_fixtures(
         PROJECT,
         vec![
-            ("the release goes to every machine", Some("deploy"), true),
+            ("every machine gets the release", Some("deploy"), true),
             ("merge the release", Some("releases"), true),
             ("merge the release branch first", Some("releases"), true),
         ],
@@ -145,27 +149,29 @@ fn three_topic_lessons() -> LessonSnapshot {
 #[test]
 fn a_seat_whose_run_forbids_a_step_gets_no_topic_of_that_name() {
     let session = uuid::Uuid::new_v4().to_string();
+    let asked = (session.as_str(), "merge the release to every machine");
     let snapshot = three_topic_lessons();
     let seat = SessionAudience::FleetSeat {
         ruled: vec![DeliveryStep::Deploy],
     };
-    assert_eq!(topics(&snapshot, &session, seat), [2]);
-    assert!(topics(&snapshot, &session, SessionAudience::Operator).contains(&1));
+    assert_eq!(topics(&snapshot, asked, seat), [2]);
+    assert!(topics(&snapshot, asked, SessionAudience::Operator).contains(&1));
 }
 
 #[test]
 fn a_held_topic_lesson_makes_way_for_the_next_and_stays_free_for_a_recall() {
     let session = uuid::Uuid::new_v4().to_string();
+    let asked = (session.as_str(), "deploy and merge the release");
     let snapshot = three_topic_lessons();
     let operator = SessionAudience::Operator;
-    assert!(topics(&snapshot, &session, operator.clone()).contains(&2));
+    assert!(topics(&snapshot, asked, operator.clone()).contains(&2));
     let hold = decided::Remembered {
         lesson_id: decided::of_topic(2),
         decision: decided::Decided::Held,
         asked: None,
     };
     decided::remember(&session, decided::context_of(&session), [hold]);
-    let after = topics(&snapshot, &session, operator);
+    let after = topics(&snapshot, asked, operator);
     assert!(after.contains(&3) && !after.contains(&2), "{after:?}");
     assert!(!crate::reminders::supply_floor::is_held(&session, 2));
 }

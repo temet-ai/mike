@@ -9,6 +9,8 @@ use super::text::{chars, ids, shortened};
 pub const MAX_VERDICTS: usize = 300;
 pub const FILES_ROOM: usize = 1_000;
 const LESSON_CHARS: usize = 1_500;
+const REPEAT_CHARS: usize = 600;
+const REPEATS: usize = 2;
 const RATIONALE_CHARS: usize = 300;
 const RATIONALES: usize = 3;
 const HASH_CHARS: usize = 8;
@@ -237,7 +239,7 @@ impl Material {
                 Some(lesson) => {
                     open.insert(*id);
                     asked.push_str(&lesson_block(lesson, verdicts));
-                    for other in self.repeats_of(*id) {
+                    for other in self.repeats_of(*id).take(REPEATS) {
                         asked.push_str(&repeat_line(lesson, other));
                     }
                 }
@@ -295,7 +297,7 @@ fn repeat_line(lesson: &Lesson, other: &Lesson) -> String {
         other.id,
         other.counts.used,
         other.counts.judged,
-        shortened(&other.text, LESSON_CHARS)
+        shortened(&other.text, REPEAT_CHARS)
     )
 }
 
