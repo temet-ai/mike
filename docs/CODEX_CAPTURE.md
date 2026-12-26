@@ -215,7 +215,7 @@ launcher's as well. The session's `kind` follows from the same facts (`interacti
 
 ## Lessons
 
-Lessons need the `mod_lesson_delivery` toggle and the **Inject lessons** setting, as in a session with the
+Lessons need the `mod_lesson_delivery` toggle (on by default) and the **Inject lessons** setting, as in a session with the
 tether mod; the memory topics need the `recall_injector` toggle.
 
 A typed or launched prompt is asked for at the shared path a client with the tether mod uses

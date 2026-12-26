@@ -8,6 +8,7 @@ pub(crate) mod native_inbox;
 pub mod profiles;
 pub mod resources;
 pub(crate) mod server;
+mod tether_tools;
 pub mod tools;
 
 pub use profiles::Profile;

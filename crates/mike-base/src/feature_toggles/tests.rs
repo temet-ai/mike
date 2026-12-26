@@ -232,7 +232,6 @@ fn toggle_meta_covers_all_keys() {
             "client_serves_git_read_hint",
             "client_serves_mail",
             "client_serves_memory_keeper",
-            "client_serves_prompt_shaping",
             "client_serves_recall",
             "client_serves_reminders",
             "client_serves_self_identity",

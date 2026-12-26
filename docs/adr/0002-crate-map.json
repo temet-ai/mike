@@ -438,7 +438,6 @@
   "api/poll_answers_db_tests": "launch",
   "api/poll_answers_tests": "launch",
   "api/project_knowledge": "knowledge",
-  "api/prompt_shaping": "proxy",
   "api/proposals": "lessons",
   "api/questions": "fleet",
   "api/rerank_search": "knowledge",

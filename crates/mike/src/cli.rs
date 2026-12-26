@@ -132,10 +132,10 @@ mod tests {
         };
         assert_eq!(shell.name.as_deref(), Some("mcc"));
         assert_eq!(shell.shells, vec![Shell::Zsh, Shell::Fish]);
-        let ClaudeCodeCommand::Mods(mods) = parse(&["mods", "--with-wiretap"])? else {
+        let ClaudeCodeCommand::Mods(mods) = parse(&["mods", "--remove"])? else {
             anyhow::bail!("expected mods");
         };
-        assert!(mods.with_wiretap);
+        assert!(mods.remove);
         let ClaudeCodeCommand::Trust(trust) = parse(&["trust", "off"])? else {
             anyhow::bail!("expected trust");
         };

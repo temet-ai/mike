@@ -124,7 +124,7 @@ These are off, and none of the first four sends text to another service:
 | `seat_memory_index` | Knowledge search also finds fleet seats' briefs, reports and mail, labelled by seat and run and ranked below your own material. Turning it back on needs a restart. |
 | `wright` | Off by default. Watches mike's faults and can apply remedies, investigate with a model, land repairs and file GitHub issues for ordinary fixer sessions. This is not a read-only monitor. Read [Wright's authority and controls](#review-wright-before-enabling-it) before switching it on. |
 
-`workspace_briefing`, `native_peer_mail`, `mod_lesson_delivery` and the `client_serves_*` switches other than `client_serves_self_identity` are also off. They relate to fleets, messages between sessions and mods; the settings page describes each. [Codex sessions](codex.md#lessons-and-checks) get lessons only while `mod_lesson_delivery` and **Inject lessons** are both on.
+`workspace_briefing` and `native_peer_mail` are also off. They relate to fleets and messages between sessions; the settings page describes each. [Codex sessions](codex.md#lessons-and-checks) get lessons only while `mod_lesson_delivery`, which is on by default, and **Inject lessons** are both on.
 
 ### On by default
 
@@ -140,7 +140,7 @@ These are off, and none of the first four sends text to another service:
 | `fleet_auto_start` | Starts a fleet when its definition is ready. Off means it waits for `mike fleet start`. |
 | `prompt_assistant` | The prompt assistant; its sign-in and limits are on `/settings/assistants`. |
 | `launch_brief` | Sends a started session's long brief as mail from mike and keeps it as the session's note. Off, the brief is written to a file the session is told to read. |
-| `client_serves_self_identity` | When a client such as a Claude Code mod supplies a session's identity note, mike stands aside for that session. |
+| `mod_lesson_delivery` and the ten `client_serves_*` switches | Let the tether add-on do one of mike's jobs in a session, such as adding lessons or delivering messages. mike then stands aside in that session. Without tether they change nothing in Claude Code. |
 | `code_scan` | Locally scans recorded edits with ast-grep. Needs `change_record`, which is off by default. `code_findings` controls whether findings reach Claude. |
 
 A switch can be on in this list and still do nothing. `semantic_context` needs an embedding service, and `embedding.enabled` is off in the boot defaults. If the settings page shows `embedding.enabled` or `lesson_relations.enabled` as on in a fresh install, that is the page's own default and the capability panel says whether it works.

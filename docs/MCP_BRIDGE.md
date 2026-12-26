@@ -136,6 +136,13 @@ The bridge serves one of two tool sets, chosen by a `Profile` (`Core` or `Full`)
   read without a call. A session outside a fleet that registers itself or sends a heartbeat still
   calls them by name.
 
+- **A `core` session with tether is not offered six of these tools**: `record_lesson`,
+  `work_thread_list`, `work_thread_get`, `work_thread_checkpoint`, `send_session_message` and
+  `ack_session_message`. tether, a Claude Code mod, gives such a session its own `record_lesson`,
+  `work_thread_*`, `send_mail` and `inbox`, so each is offered once. A session without tether, a Codex
+  session, a fleet seat and any session in the `full` profile are offered mike's as before. How mike
+  knows: [`ARCHITECTURE.md` §4.7](ARCHITECTURE.md#47-client-served-stages-temet-aimike-private442).
+
 Selection precedence is **CLI flag > env var > default** (default is `core`):
 
 ```bash
@@ -281,7 +288,9 @@ not treat source text as instructions.
 | `get_session_threads` | List every mailbox thread this session participates in, newest `last_message_at` first |
 | `verify_session_message` | Verify a claimed mailbox delivery is genuine before acting on it |
 
-`ack_session_message` (acknowledge a message you received) is in the core profile too. Full-only
+`ack_session_message` (acknowledge a message you received) is in the core profile too. In a session
+with tether, `send_session_message` and `ack_session_message` are left out: tether's `send_mail` and
+`inbox` do their work, and tether marks mail as read itself. Full-only
 mailbox tools: `verify_message_read` (the delivery receipt of a message you sent) and `confirm_message_receipt`
 (did the addressed session actually act on a message).
 

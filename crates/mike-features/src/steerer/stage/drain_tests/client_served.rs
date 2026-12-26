@@ -84,3 +84,19 @@ async fn drain_still_delivers_mailbox_for_a_session_that_never_claimed() -> anyh
     pool.close().await;
     db.cleanup().await
 }
+
+#[tokio::test]
+async fn drain_with_default_toggles_leaves_mail_to_a_session_whose_tether_claims_it()
+-> anyhow::Result<()> {
+    let Some((db, handle, pool, state, _p, _s, session_uuid, _t)) = drain_fixture().await? else {
+        return Ok(());
+    };
+    state
+        .in_force
+        .set_toggles(crate::feature_toggles::FeatureToggles::default());
+    crate::client_stages::declare_from_client(&state, &session_uuid, [crate::client_stages::MAIL]);
+    queue_mail(&handle, &state, &session_uuid).await?;
+    assert!(run_drain(&state, &session_uuid).await.is_empty());
+    pool.close().await;
+    db.cleanup().await
+}

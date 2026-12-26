@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
-	import { expect, userEvent } from 'storybook/test';
+	import { expect, userEvent, waitFor } from 'storybook/test';
+	import { __resetApiCacheForTests } from '$lib/stores/cache/apiCache.svelte';
 	import AssistantsPage from './+page.svelte';
 	import type { FeatureDto, SettingMeta } from '$lib/api/settings';
 	import type { AssistantHealth } from '$lib/api/assistant';
@@ -170,6 +171,9 @@
 		'claude-haiku-4-5'
 	];
 
+	/** Seen in captured traffic only: $lib/claudeModels.ts does not list it. */
+	const UNLISTED_MODEL_ID = 'claude-seen-in-traffic-only';
+
 	function buildData(health: AssistantHealth = HEALTH): AssistantsPageData {
 		return {
 			features: FEATURES,
@@ -178,7 +182,8 @@
 			settingsLoadError: null,
 			health,
 			healthError: null,
-			observedClaudeModelIds: OBSERVED_CLAUDE_MODEL_IDS
+			observedClaudeModelIds: OBSERVED_CLAUDE_MODEL_IDS,
+			modelUsageLate: false
 		};
 	}
 
@@ -242,7 +247,7 @@
 		if (url.includes('/api/usage/models'))
 			return json({
 				days: 30,
-				models: OBSERVED_CLAUDE_MODEL_IDS.map((model, i) => ({
+				models: [...OBSERVED_CLAUDE_MODEL_IDS, UNLISTED_MODEL_ID].map((model, i) => ({
 					model,
 					requests: 100 - i,
 					input_tokens: 1000,
@@ -334,5 +339,22 @@
 		const link = canvasElement.querySelector('.st-env-label a[href*="/settings/integrations"]');
 		await expect(link).not.toBeNull();
 		await expect(link?.getAttribute('href')).toContain('#anthropic');
+	}}
+/>
+
+<!-- The model usage query answers after the page has drawn, as it does just after mike starts. -->
+<Story
+	name="ModelsArriveLate"
+	loaders={[
+		async () => {
+			globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
+				fetchStub(input, init, HEALTH)) as typeof globalThis.fetch;
+			__resetApiCacheForTests();
+			return {};
+		}
+	]}
+	args={{ data: { ...buildData(HEALTH), observedClaudeModelIds: [], modelUsageLate: true } }}
+	play={async ({ canvasElement }) => {
+		await waitFor(() => expect(canvasElement.textContent).toContain(UNLISTED_MODEL_ID));
 	}}
 />

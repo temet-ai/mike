@@ -194,3 +194,48 @@ async fn session_lessons_enabled_only_on_session_own_lane_without_agent_id() -> 
     assert!(!SessionLessonsStage.enabled(&subagent_lane));
     Ok(())
 }
+
+#[tokio::test]
+async fn session_lessons_with_default_toggles_go_to_a_session_without_tether_only()
+-> anyhow::Result<()> {
+    let config = crate::config::ProxyConfig::for_tests_in_memory();
+    let state = crate::state::AppState::new(config).await?;
+    state
+        .in_force
+        .set_toggles(crate::feature_toggles::FeatureToggles::default());
+    let (tether, plain) = (
+        uuid::Uuid::new_v4().to_string(),
+        uuid::Uuid::new_v4().to_string(),
+    );
+    crate::client_stages::declare_from_client(&state, &tether, [crate::client_stages::LESSONS]);
+    let mut toggles_on: ResolvedToggles = (*state.resolve_session_toggles(&plain)).clone();
+    toggles_on
+        .features
+        .update::<crate::features_settings::RemindersOverlay>(|o| o.inject_lessons = true);
+    let lesson = "always use make targets";
+    let snapshot =
+        LessonSnapshot::from_pairs([(1, vec![("correction".to_string(), lesson.to_string())])]);
+    let raw = serde_json::to_vec(
+        &serde_json::json!({"messages":[{"role":"user","content":[{"type":"text","text":"Use make targets"}]}]}),
+    )?;
+    let filter_cfg = FilterConfig::default();
+    for (session_id, from_proxy) in [(&plain, true), (&tether, false)] {
+        let ctx = make_ctx(StageCtxFixture {
+            state: &state,
+            session_toggles: &toggles_on,
+            filter_cfg: &filter_cfg,
+            lesson_snapshot: &snapshot,
+            turn_origin: &TurnOrigin::PrimaryFirst,
+            session_id,
+            cwd: "my-project",
+            project_id: Some(1),
+            is_tool_loop: false,
+            subagent_persona: None,
+        });
+        let mut body = StageBody::new(Bytes::from(raw.clone()), "orig".to_string());
+        SessionLessonsStage.apply(&ctx, &mut body).await;
+        let carried = String::from_utf8_lossy(body.body()).contains(lesson);
+        assert_eq!(carried, from_proxy);
+    }
+    Ok(())
+}
