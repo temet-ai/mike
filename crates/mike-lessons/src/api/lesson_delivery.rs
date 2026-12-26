@@ -185,7 +185,7 @@ async fn chosen(
     let topics = lessons.memory_topics.take();
     let named = topics.is_some();
     let offered = Offered::all(lessons.lessons, topics.unwrap_or_default());
-    let (kept, topics) =
+    let (kept, mut topics) =
         Offered::sorted(above_floor(state, request, (context, share), offered).await);
     let snapshot = state.lesson_cache.load();
     let sent: HashSet<i64> = kept.rows.iter().map(|lesson| lesson.id).collect();
