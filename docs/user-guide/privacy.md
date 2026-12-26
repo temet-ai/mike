@@ -169,7 +169,7 @@ The first two rows describe routed model traffic. Captures also leave the machin
 | The provider reached by `claude` or `codex` | Prompts you write to the prompt assistant, and the small test call that `mike setup models` makes | Only when you use them. The local tool runs under its own sign-in; running the tool locally does not mean its model inference stays on your machine. |
 | Your OpenTelemetry collector | Timing spans with ids, sizes and counts | Only when `otel_endpoint` is set. It is unset by default. |
 | Docker Hub, Debian package mirrors and GitHub | The download and build of the managed database image | Once, when `mike database provision` or `docker` setup first builds it |
-| Hugging Face and GitHub | The download of the decision model and of llama.cpp, the program that runs it. Nothing of yours is sent | Once, when you run `scripts/install-decision-model` in a checkout |
+| Hugging Face and GitHub | The download of the decision model and of llama.cpp, the program that runs it. Nothing of yours is sent | Once, when you run `scripts/install-decision-model` in a checkout on a Linux machine |
 
 Every outbound model call's full body is recorded in the database, so you can read exactly what was sent. A few evaluation commands, such as `mike eval run`, can also send past turns to OpenRouter; they send nothing unless you run them with a key set. `mike decisions replay` sends them to the address in `local_answers.url`.
 

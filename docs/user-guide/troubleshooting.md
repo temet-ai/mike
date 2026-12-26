@@ -48,8 +48,8 @@ Start with `mike doctor`. It checks your configuration, database, ports, Claude 
 
 ### OpenAI Codex
 
-1. [Check the installed and running build](install.md#choose-your-client-first). Alpha.5 does not have the Codex capture route. The managed launcher needs a running mike with durable PostgreSQL and a terminal backend. `mike doctor` says whether Codex is routed through mike when you start it yourself.
-2. [Open a fresh Codex session through mike](codex.md#connect-codex). If your shell wrapper reported that it started Codex uncaptured, relaunch after mike is available.
+1. [Check the installed and running build](install.md#choose-your-client-first). Alpha.5 does not have the Codex capture route. The managed launcher needs a running mike with durable PostgreSQL and a terminal backend.
+2. Run `mike doctor`. It says whether a Codex you start yourself goes through mike. Then [open a fresh Codex session through mike](codex.md#connect-codex). If your shell wrapper reported that it started Codex uncaptured, relaunch after mike is available.
 3. [Send a harmless prompt and open its exchange](codex.md#check-capture). The capture list should show that exact request and reply. Claude Code’s environment variable and session header below do not configure Codex.
 
 ### Claude Code
@@ -144,7 +144,8 @@ The local API only answers requests whose `Host` is `localhost` or a loopback ad
 
 Open <http://localhost:9990/settings>. The capability panel at the top names what a feature is waiting for.
 
-- **Features that call a model need a provider.** With the default models, that is an OpenRouter key in `MIKE_STEERER_OPENROUTER_API_KEY` or `OPENROUTER_API_KEY` in the environment mike starts with, or a model set to `claude/...` or `codex/...` with that tool signed in. Without one, the feature is listed as inert and sends nothing. Run `mike setup models`. **Decisions** is the exception: it needs no key, but a running model server; see [Switch decisions on](decisions.md#switch-decisions-on).
+- **Features that call a model need a provider.** With the default models, that is an OpenRouter key in `MIKE_STEERER_OPENROUTER_API_KEY` or `OPENROUTER_API_KEY` in the environment mike starts with, or a model set to `claude/...` or `codex/...` with that tool signed in. Without one, the feature is listed as inert and sends nothing. Run `mike setup models`.
+- **Decisions needs a model server.** It uses the address in `local_answers.url` and no key. Without the server, most decision points work as they did before; see [Switch decisions on](decisions.md#switch-decisions-on).
 - **Embedding needs a server.** Search by meaning uses the address in the Embedding settings. Without it, recall falls back to plain text search.
 - **A service started in the background may not see your shell.** Variables exported in a terminal are not there for `mike service`. Put the setting in the configuration file, or restart the service after you set them where it can read them.
 - **The word list is empty.** The forbidden-word intercept does nothing until you add at least one word.

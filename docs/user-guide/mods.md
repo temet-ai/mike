@@ -32,9 +32,9 @@ installs nothing.
 Check the result with `mike claude-code status`; its `mods:` line says how many folders are
 listed.
 
-Claude Code skips a listed folder that no longer exists, without a message. That happens when you move
-or rename mike's checkout. `mike doctor` names such folders; run `mike claude-code mods` again to put
-the right ones in.
+Claude Code skips a listed folder that no longer exists, without a message. This can happen when you run
+mike from a source checkout and then move or rename it. `mike doctor` names the missing folders. Run
+`mike claude-code mods` again to replace the ones mike added, then restart Claude Code.
 
 ## Turn mods off
 

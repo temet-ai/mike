@@ -112,11 +112,11 @@ With no runs the page reads **No accuracy runs yet** and shows the command to st
 
 - **Sent to Anthropic:** nothing. Labels are stored; they change a request only when you
   approve a lesson or directive.
-- **Sent to mike's decision model:** with [Decisions](decisions.md) on, the turn judge asks that model
-  first, at the address in `local_answers.url`. It asks the judge's own model only about a turn the
-  decision model was unsure of, or one that ended without an answer in words.
-- **Sent to another service:** yes. With Decisions off, the turn judge sends each finished turn it labels; the
-  session judge sends a digest of the session's turns. The model name decides where: a name
+- **Sent to mike's decision model:** with [Decisions](decisions.md) and its **Turn judge** point on,
+  each finished turn goes first to the decision model, at the address in `local_answers.url`.
+- **Sent to another service:** yes. The turn judge sends each finished turn it labels. With the decision
+  model answering, it sends only the turns that model was unsure of and the turns that ended without an
+  answer in words. The session judge always sends a digest of the session's turns. The model name decides where: a name
   that begins `claude/` runs the `claude` program on this machine, `codex/` runs the local
   Codex program, and others such as `google/…` or `openai/…` go to OpenRouter. Lesson proposals and the steerer use the same
   providers; see [Steering](steering.md).

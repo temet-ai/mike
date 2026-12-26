@@ -110,15 +110,16 @@ command says so and saves the choice for the next start. Each preset is also a c
 [setup](setup.md), and every switch is at <http://localhost:9990/settings>. See
 [Settings](settings.md).
 
-With **Decisions** on, mike asks its decision model whether a lesson would help with the prompt, and holds
-back the ones that would not. It sends 5 in 100 of the held lessons anyway, picked at random, to learn
-whether holding them was right. The setting `decision_labels.let_through_percent` changes that share, and
-0 stops it.
+With **Decisions** on, mike asks its decision model whether a lesson fits the prompt, and holds back
+the ones that do not. When the mike mod delivers the lessons, or the session is a Codex one, 5 in 100 of
+the held lessons are sent anyway, picked at random, so that mike can learn whether holding them was
+right. A lesson whose situation has not come up is never sent this way. Change the share with
+`decision_labels.let_through_percent`; 0 turns it off.
 
-A session that starts as a copy of another one is not given the lessons that its copied history already
-holds.
+A session forked from another one (`--fork-session`, or `mike spawn fork`) is not given lessons that are
+already in the conversation it copied.
 
-Codex sessions get lessons too; see [Codex sessions](codex.md#lessons).
+Codex sessions can get lessons too; see [Codex sessions](codex.md#lessons).
 
 Proxy-delivered lessons and recall ride the request as context; they do not wake an idle
 Remote Control session. Other features, such as a steerer or session mail, have different

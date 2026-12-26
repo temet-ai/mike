@@ -124,7 +124,7 @@ These are off, and none of the first four sends text to another service:
 | `seat_memory_index` | Knowledge search also finds fleet seats' briefs, reports and mail, labelled by seat and run and ranked below your own material. Turning it back on needs a restart. |
 | `wright` | Off by default. Watches mike's faults and can apply remedies, investigate with a model, land repairs and file GitHub issues for ordinary fixer sessions. This is not a read-only monitor. Read [Wright's authority and controls](#review-wright-before-enabling-it) before switching it on. |
 
-`workspace_briefing`, `native_peer_mail`, `mod_lesson_delivery` and the `client_serves_*` switches other than `client_serves_self_identity` are also off. They relate to fleets, messages between sessions and mods; the settings page describes each. `mod_lesson_delivery` also gives [Codex sessions](codex.md#lessons) their lessons.
+`workspace_briefing`, `native_peer_mail`, `mod_lesson_delivery` and the `client_serves_*` switches other than `client_serves_self_identity` are also off. They relate to fleets, messages between sessions and mods; the settings page describes each. [Codex sessions](codex.md#lessons) get lessons only while `mod_lesson_delivery` and **Inject lessons** are both on.
 
 ### On by default
 

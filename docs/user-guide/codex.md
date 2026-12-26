@@ -66,11 +66,11 @@ capture and injection boundary.
 
 ## Lessons
 
-A Codex session gets the project's [lessons](memory.md) on the same terms as a Claude Code session, in
-builds that contain [PR #1076](https://github.com/temet-ai/mike/pull/1076). Two switches have to be on
-in <http://localhost:9990/settings>: **Inject lessons** and **Lessons delivered by the mike mod**
-(`mod_lesson_delivery`), which covers Codex although it is named after the Claude Code mod. With **Recall from
-project memory** on, the session also gets the project's list of memory topics.
+In builds that contain [PR #1076](https://github.com/temet-ai/mike/pull/1076), a Codex session can get
+the project's [lessons](memory.md). Switch on both **Inject lessons** and **Lessons delivered by the mike
+mod** (`mod_lesson_delivery`) at <http://localhost:9990/settings>. The second is named after the Claude
+Code mod, but Codex needs it too. With **Recall from project memory** on, mike also names up to three
+memory topics that fit the prompt.
 
 When you send a prompt, mike looks for lessons that fit it and adds them to the request. This takes at
 most three seconds; after that the prompt goes on without them. Requests in the middle of a turn do not
@@ -80,12 +80,17 @@ Codex can use the same two tags as Claude in an answer:
 
 - `<mem:update topic="…" kind="correction">…</mem:update>` stores a lesson, when the **Harvester**
   switch is on.
-- `<mem:recall topic="…"/>` asks for the lessons of a topic. They come with your next prompt.
+- `<mem:recall topic="…"/>` asks for the lessons of a topic, when **Recall from project memory** is on.
+  They come with your next prompt.
+
+mike reads both tags only from the last reply of a turn.
 
 A Codex subagent gets no lessons.
 
-With the [judge](judge.md) on, mike labels the turns of a Codex session as well. Prompts that a program
-sent, such as `codex exec` in a script, count as that program's and not as yours.
+## Turn labels
+
+With the [judge](judge.md) on, mike labels the turns of a Codex session as well. A prompt sent with
+`codex exec` is recorded as written by a program.
 
 ## Mail and context
 
