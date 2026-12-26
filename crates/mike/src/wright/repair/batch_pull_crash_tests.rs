@@ -63,6 +63,8 @@ async fn today_does_not_start_on_a_branch_that_could_not_be_moved_aside() -> any
     assert_eq!(row(&bench, batch).await?.branches, vec![BATCH_BRANCH]);
     assert_eq!(bench.batches().await?.len(), 1, "today waits");
     std::fs::remove_file(bench.scratch.branch_lock())?;
+    let runner = &bench.ctx.runner;
+    runner.set_github(|github| github.locks_branch = false);
     assert_eq!(ticked(&bench).await?, vec![]);
     let aside = format!("wright/held-{batch}");
     assert_eq!(row(&bench, batch).await?.branches, vec![aside]);
