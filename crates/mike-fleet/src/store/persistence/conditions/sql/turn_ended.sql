@@ -1,6 +1,6 @@
 SELECT EXISTS (
     SELECT 1
-      FROM memory.operator_turns ot
-      JOIN sessions.sessions s ON s.id = ot.session_id
-     WHERE s.session_uuid = $1 AND ot.closed_at >= $2
+      FROM state.turn_ends e
+     WHERE e.session_id = (SELECT s.id FROM sessions.sessions s WHERE s.session_uuid = $1)
+       AND e.known_at >= $2
 ) AS "holds!"

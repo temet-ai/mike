@@ -2,6 +2,22 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
+const LOOPBACK_NAMES = ['127.0.0.1', 'localhost', '[::1]'];
+
+/**
+ * Whether the Host header names this machine or the address the service was told to bind.
+ * A web page whose own name points at 127.0.0.1 sends that name, and is refused.
+ */
+export function isThisMachine(host: string | undefined, bound: string): boolean {
+	const name = (host ?? '').replace(/:\d+$/, '').toLowerCase();
+	return LOOPBACK_NAMES.includes(name) || (name !== '' && name === bound.toLowerCase());
+}
+
+/** A form on another site can send a body of any other type here without the browser asking first. */
+export function isJson(contentType: string | undefined): boolean {
+	return contentType?.split(';')[0]?.trim().toLowerCase() === 'application/json';
+}
+
 export async function readJsonBody(req: IncomingMessage): Promise<unknown> {
 	const chunks: Buffer[] = [];
 	let total = 0;

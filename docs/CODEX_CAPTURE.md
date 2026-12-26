@@ -40,6 +40,13 @@ address that isn't mike's, and leaves the rest of the file as it is. Codex reads
 it starts, so a session or a Codex background server that is already running keeps its old address
 until it is restarted. `mike doctor` warns when Codex is installed and the setting is missing.
 
+`--unroute` also leaves the empty file `mike/route-off` in the Codex home. Deploys and the shell
+shortcuts below pass `--unless-off`, so they leave such a home alone. `--route` without that flag
+removes the file and routes Codex again.
+
+A failed step never fails a deploy. It prints `WARNING: Codex sessions on this machine may not reach
+mike`, and the installer's own line above it gives the reason.
+
 `scripts/shell/cdx.zsh` has two shortcuts for Zsh: `cdx` is plain `codex`, and `cx` is `codex`
 without approvals or sandbox. When the setting is missing they run the installer, and if it is
 still missing they print `UNCAPTURED` and start Codex anyway. The shell function `cx` is unrelated
@@ -177,7 +184,7 @@ When a Codex exchange ends, `responses_capture/turns.rs` also writes it as a row
 `requests.requests`, through `record_request`, the write a Claude Code request goes through. The
 prompt then opens an operator turn, and the jobs that read turns, tool calls and answers read
 Codex's too: the turn judge, the correction classifier, the steerers and the session jobs. They ask
-the shared `Decider`, so `decisions.jev_points` decides who answers.
+the shared `Decider`, so mike's own decision model (`local_answers.model`) answers.
 
 | In the row | Where it comes from |
 |---|---|
@@ -189,6 +196,8 @@ the shared `Decider`, so `decisions.jev_points` decides who answers.
 
 The row holds what the exchange added; the complete bodies stay in the capture documents. It has no
 token usage, which is in `runtime.model_calls`.
+
+The threads Codex opens for itself (a title, a memory pass) are not listed on the workspace roster.
 
 What opens no turn:
 
@@ -204,6 +213,9 @@ launcher's as well. The session's `kind` follows from the same facts (`interacti
 `stage`, `fleet_seat`); `codex` is the kind of a session about which nothing but its runtime is known.
 
 ## Lessons
+
+Lessons need the `mod_lesson_delivery` toggle and the **Inject lessons** setting, as in a session with the
+tether mod; the memory topics need the `recall_injector` toggle.
 
 A typed or launched prompt is asked for at the shared path a client with the tether mod uses
 (`api::lesson_delivery::for_prompt`), before the request goes on. So the same lessons are eligible, the

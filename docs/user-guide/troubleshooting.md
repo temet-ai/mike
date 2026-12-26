@@ -49,7 +49,7 @@ Start with `mike doctor`. It checks your configuration, database, ports, Claude 
 ### OpenAI Codex
 
 1. [Check the installed and running build](install.md#choose-your-client-first). Alpha.5 does not have the Codex capture route. The managed launcher needs a running mike with durable PostgreSQL and a terminal backend.
-2. [Open a fresh Codex session through mike](codex.md#connect-codex). If your shell wrapper reported that it started Codex uncaptured, relaunch after mike is available.
+2. Run `mike doctor`. It says whether a Codex you start yourself goes through mike. If it doesn't, [route Codex through mike](codex.md#connect-codex) and restart Codex, as it reads the setting only when it starts. If a deploy printed a warning about Codex, [this table](codex.md#when-it-does-not-work) says what to do.
 3. [Send a harmless prompt and open its exchange](codex.md#check-capture). The capture list should show that exact request and reply. Claude Code’s environment variable and session header below do not configure Codex.
 
 ### Claude Code
@@ -145,6 +145,7 @@ The local API only answers requests whose `Host` is `localhost` or a loopback ad
 Open <http://localhost:9990/settings>. The capability panel at the top names what a feature is waiting for.
 
 - **Features that call a model need a provider.** With the default models, that is an OpenRouter key in `MIKE_STEERER_OPENROUTER_API_KEY` or `OPENROUTER_API_KEY` in the environment mike starts with, or a model set to `claude/...` or `codex/...` with that tool signed in. Without one, the feature is listed as inert and sends nothing. Run `mike setup models`.
+- **Decisions needs a model server.** It uses the address in `local_answers.url` and no key. Without the server, most decision points work as they did before; see [Switch decisions on](decisions.md#switch-decisions-on).
 - **Embedding needs a server.** Search by meaning uses the address in the Embedding settings. Without it, recall falls back to plain text search.
 - **A service started in the background may not see your shell.** Variables exported in a terminal are not there for `mike service`. Put the setting in the configuration file, or restart the service after you set them where it can read them.
 - **The word list is empty.** The forbidden-word intercept does nothing until you add at least one word.
@@ -278,7 +279,7 @@ before enabling workers or raising limits.
 | Investigation ended without establishing a cause | Read its evidence and exit reason. No finding is not proof the fault is absent. Investigation attempts are bounded, not an unlimited retry loop. |
 | Follow-up stays open or filed | Read its failure reason, separate filing/handoff budgets, GitHub access, available fixer machines and their activity. An empty fixer list selects local fallback, not disabled handoff. |
 | Follow-up is stuck | Inspect its attempt history and linked fixer session before raising limits or launching another. |
-| Repair is batched | In source containing PR #409, inspect its daily batch. Committed is not merged, deployed or healthy. Check the UTC day boundary, fix host, active writers and gate state. |
+| Repair is batched | In source containing PR #409, inspect its daily batch. Committed is not merged, deployed or healthy. Check the UTC day boundary, fix host, active writers and the batch's state. |
 | Shutdown interrupted a repair | Inspect the interrupted marker and recovery record, not just a failed command. Do not remove the shared daily worktree to retry. |
 | SQL repair cannot measure | In source containing PR #411, check the executor error, database availability and executable SQL inputs. Wright requires exit status 0 plus a `Perf-Verdict`; unavailable measurement is not successful evidence. |
 | Repair landed but the symptom remains | Merged code may not be deployed, or may not fix the check. Verify the running build and a subsequent check result. |

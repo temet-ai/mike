@@ -155,10 +155,11 @@ impl LocalModel {
         request: &DecisionRequest,
         parts: &Parts,
     ) -> Result<BTreeMap<String, Read>, LlmError> {
-        for (at, chars) in fit::SHEET_CHARS.iter().enumerate() {
+        let limits = fit::sheet_chars(point);
+        for (at, chars) in limits.iter().enumerate() {
             let sheet = Sheet::of(request, *chars)?;
             match self.post("/v1/systemone", &sheet, parts).await {
-                Err(error) if too_long(&error) && at + 1 < fit::SHEET_CHARS.len() => {}
+                Err(error) if too_long(&error) && at + 1 < limits.len() => {}
                 reply => return sheet::read(&self.corrections, point, request, &reply?),
             }
         }

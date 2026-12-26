@@ -2,6 +2,8 @@
 
 mike can retain model traffic routed through it from Claude Code or, on newer builds than alpha.5, [Codex](codex.md). This can include prompts, answers, file contents and command output that the client sends. Local activity that does not enter captured traffic is not visible through the proxy. That copy is as sensitive as the projects you work in. This page says where it lives, what leaves your machine and when, how to delete it, and what protects it.
 
+Once Codex is routed, that covers every Codex session that reads `~/.codex/config.toml`, in every folder, also those a script or a service starts. [Codex sessions](codex.md#connect-codex) says how to take Codex out again.
+
 Routed Claude Code requests go to Anthropic; routed Codex requests go to OpenAI. A configured remote PostgreSQL server also receives stored captures. Optional jobs and integrations can send data to the services you configure, as listed below.
 
 You do not need to open anything to read this page. To see the facts for your own install, `mike print-config --paths` prints the folders mike uses without contacting any service, and the capability panel at the top of <http://localhost:9990/settings> names which features are on and what each is waiting for.
@@ -161,7 +163,7 @@ The first two rows describe routed model traffic. Captures also leave the machin
 | To | What | When |
 |---|---|---|
 | Anthropic (`https://api.anthropic.com`) | The request Claude Code sent, with its own credential, after any applicable rewrites or protocol corrections. History read through MCP also enters Claude Code's subsequent requests as tool results. | When Claude Code traffic goes through mike |
-| OpenAI (the upstream for your Codex sign-in) | The routed [Codex](codex.md) model request. Eligible requests can carry pending Mike mail and context. Tool results or history read through MCP are included when Codex sends them. | When newer builds route Codex model traffic through mike |
+| OpenAI (the upstream for your Codex sign-in) | The routed [Codex](codex.md) model request. It can carry what mike added: lessons, memory topics, a work thread's summary, mail and reminders. Tool results or history read through MCP are included when Codex sends them. | When newer builds route Codex model traffic through mike. While mike is down, its sidecar sends Codex's requests on to OpenAI without storing them. |
 | The provider configured for a background model job: OpenRouter, Claude or Codex | Captured conversation text appropriate to the job, such as prompts, answers, tool-call summaries and stored lessons | When the feature is enabled and its provider is available. Examples include steering, judging and lesson proposals. OpenRouter needs its key; jobs routed to `claude/` or `codex/` use that tool's own sign-in and send the job's text through that provider instead. |
 | The address in `embedding.url` | Text to embed: turns, lessons, recall queries | When `embedding.enabled` is on; it is off in a fresh configuration. The default address is on your own machine. mike refuses a non-local address unless `semantic.allow_remote_embedding` is also on. |
 | The address in `rerank.url` (after alpha.5) | Search queries and candidate passages | When `rerank.enabled` is on and a search uses the reranker. It is off by default, and its default address is `http://127.0.0.1:11435`. A server on another machine receives that text. |
@@ -169,6 +171,7 @@ The first two rows describe routed model traffic. Captures also leave the machin
 | The provider reached by `claude` or `codex` | Prompts you write to the prompt assistant, and the small test call that `mike setup models` makes | Only when you use them. The local tool runs under its own sign-in; running the tool locally does not mean its model inference stays on your machine. |
 | Your OpenTelemetry collector | Timing spans with ids, sizes and counts | Only when `otel_endpoint` is set. It is unset by default. |
 | Docker Hub, Debian package mirrors and GitHub | The download and build of the managed database image | Once, when `mike database provision` or `docker` setup first builds it |
+| Hugging Face and GitHub | The download of the decision model and of llama.cpp, the program that runs it. Nothing of yours is sent | Once, when you run `scripts/install-decision-model` in a checkout on a Linux machine |
 
 Every outbound model call's full body is recorded in the database, so you can read exactly what was sent. A few evaluation commands, such as `mike eval run`, can also send past turns to OpenRouter; they send nothing unless you run them with a key set. `mike decisions replay` sends them to the address in `local_answers.url`.
 
@@ -176,7 +179,7 @@ Adding a lesson or reminder to a request sends that context to the upstream prov
 
 ### The forwarding sidecar
 
-The optional sidecar sits on `127.0.0.1:9987`, opens HTTPS connections on Claude Code's behalf and signs them with a certificate authority it generates for itself. A client that trusts that authority accepts certificates the sidecar signs for any hostname. Protect its private signing key (`ca-key.pem`), which is separate from the certificate (`ca-cert.pem`) a client loads. Keep that trust limited to the intended client; do not add the CA to your system's certificate store. Keep the sidecar on `127.0.0.1`: bound to any other address, it would let other machines reach mike's local API as if they were you.
+The optional sidecar sits on `127.0.0.1:9987`. For Codex it takes plain HTTP from this machine and passes it to mike, or to OpenAI over HTTPS while mike is down. For Claude Code it opens HTTPS connections on its behalf and signs them with a certificate authority it generates for itself. A client that trusts that authority accepts certificates the sidecar signs for any hostname. Protect its private signing key (`ca-key.pem`), which is separate from the certificate (`ca-cert.pem`) a client loads. Keep that trust limited to the intended client; do not add the CA to your system's certificate store. Keep the sidecar on `127.0.0.1`: bound to any other address, it would let other machines reach mike's local API as if they were you.
 
 ## Delete what mike stored
 

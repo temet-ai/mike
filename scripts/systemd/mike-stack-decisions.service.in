@@ -4,6 +4,8 @@
 # first answers compile the shaders and take up to 20 seconds, which no caller should wait for.
 # The model reads a text and all questions about it in one batch, so -ub is the longest text it takes,
 # in tokens. It holds about 1.6 GB of the GPU and is unloaded after 30 idle minutes.
+# -np 1: with two slots a long text waited as long as shorter ones kept coming, 61 seconds in a test, because
+# the server fills a batch in the order of the slots. One slot answers in the order of arrival.
 # --cache-ram 0: with a cache in main memory the server copies the last prompt there before it reads
 # a new one, 30 to 240 ms of a call (#1067).
 [Unit]
@@ -13,7 +15,7 @@ StopWhenUnneeded=yes
 [Service]
 Type=simple
 WorkingDirectory=@LLAMA_DIR@
-ExecStart="@LLAMA_DIR@/llama-server" -m "@MODEL@" --alias @MODEL_NAME@ --host 127.0.0.1 --port 11440 -ngl 99 -c 8192 -np 2 -b 4096 -ub 4096 -fa on --jinja --sleep-idle-seconds 1800 --no-slots --cache-ram 0
+ExecStart="@LLAMA_DIR@/llama-server" -m "@MODEL@" --alias @MODEL_NAME@ --host 127.0.0.1 --port 11440 -ngl 99 -c 4096 -np 1 -b 4096 -ub 4096 -fa on --jinja --sleep-idle-seconds 1800 --no-slots --cache-ram 0
 ExecStartPost="@LLAMA_DIR@/warm-up" 11440
 TimeoutStartSec=150
 Restart=no

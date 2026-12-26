@@ -13,7 +13,7 @@ use crate::base_state::BaseState;
 use crate::change_feed::{ChangeFeed, Generation};
 use crate::store::models::RowChangedTable;
 use crate::store::persistence::{PersistError, PersistHandle};
-use crate::worker_state::{Cadence, DueReason, Ran, WorkerSpec};
+use crate::worker_state::{Cadence, DueReason, Ran, WorkerRecord, WorkerSpec};
 
 const SWEEP_INTERVAL: Duration = Duration::from_secs(5);
 const IDLE_BACKSTOP: Duration = Duration::from_secs(120);
@@ -45,12 +45,8 @@ pub fn spawn_mail_outbox(state: &BaseState) {
         let mut backlog = Backlog::default();
         loop {
             let since = feed.generation();
-            record.started();
-            let wait = pass(&persist, &feed, &mut bindings, &mut backlog, since).await;
-            let empty = matches!(wait, Wait::Change(_));
-            record
-                .ran(Ran::scheduled(empty, DueReason::Scheduled))
-                .await;
+            let wait =
+                recorded_pass(&persist, &feed, &mut bindings, &mut backlog, &record, since).await;
             tokio::select! {
                 biased;
                 () = shutdown.cancelled() => break,
@@ -66,32 +62,49 @@ enum Wait {
     Change(&'static [RowChangedTable]),
 }
 
+async fn recorded_pass(
+    persist: &PersistHandle,
+    feed: &ChangeFeed,
+    bindings: &mut Bindings,
+    backlog: &mut Backlog,
+    record: &WorkerRecord,
+    since: Generation,
+) -> Wait {
+    record.started();
+    let ran = |empty| Ran::scheduled(empty, DueReason::Scheduled);
+    match pass(persist, feed, bindings, backlog, since).await {
+        Ok(wait) => {
+            record.ran(ran(matches!(wait, Wait::Change(_)))).await;
+            wait
+        }
+        Err(error) => {
+            record.failed(&error.to_string(), ran(false)).await;
+            Wait::Interval
+        }
+    }
+}
+
 async fn pass(
     persist: &PersistHandle,
     feed: &ChangeFeed,
     bindings: &mut Bindings,
     backlog: &mut Backlog,
     since: Generation,
-) -> Wait {
-    match bindings.bound(persist, feed, since).await {
-        Ok(true) => after_sweep(sweep(persist, backlog, feed.is_fed()).await),
-        Ok(false) => Wait::Change(&UNBOUND_WATCHED),
-        Err(error) => {
-            tracing::warn!(error = %error, "mail_outbox: reading Codex bindings failed");
-            Wait::Interval
-        }
+) -> Result<Wait, PersistError> {
+    let bound = bindings.bound(persist, feed, since).await.inspect_err(
+        |error| tracing::warn!(error = %error, "mail_outbox: reading Codex bindings failed"),
+    )?;
+    if !bound {
+        return Ok(Wait::Change(&UNBOUND_WATCHED));
     }
-}
-
-fn after_sweep(swept: Result<bool, PersistError>) -> Wait {
-    match swept {
-        Ok(false) => Wait::Change(&WATCHED),
-        Ok(true) => Wait::Interval,
-        Err(error) => {
-            tracing::warn!(error = %error, "mail_outbox: sweep failed");
-            Wait::Interval
-        }
-    }
+    let more = sweep(persist, backlog, feed.is_fed())
+        .await
+        .inspect_err(|error| tracing::warn!(error = %error, "mail_outbox: sweep failed"))?;
+    Ok(if more {
+        Wait::Interval
+    } else {
+        Wait::Change(&WATCHED)
+    })
 }
 
 #[derive(Default)]
@@ -292,3 +305,7 @@ async fn recipient_for(persist: &PersistHandle, mail: &Mail) -> Option<Box<dyn R
 #[cfg(test)]
 #[path = "worker_wait_tests.rs"]
 mod wait_tests;
+
+#[cfg(test)]
+#[path = "worker_record_tests.rs"]
+mod record_tests;

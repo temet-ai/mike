@@ -888,6 +888,12 @@ kind = "local"
 reason = "client or handle set once at startup"
 
 [[store]]
+file = "crates/mike-features/src/api/prompt_assistant.rs"
+name = "CLIENT"
+kind = "local"
+reason = "client or handle set once at startup"
+
+[[store]]
 file = "crates/mike-features/src/cross_session/mod.rs"
 name = "SNAPSHOT"
 kind = "cache_of"

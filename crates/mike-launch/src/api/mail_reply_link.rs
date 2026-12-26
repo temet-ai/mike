@@ -8,17 +8,18 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::base_state::BaseState;
-use crate::llm::decisions::Question;
 use crate::llm::decisions::point::{Asked, Decider, choice};
 use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::decisions::text::{head_chars, tail_chars};
+use crate::llm::decisions::{Answer, Question};
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 
 pub const POINT: &str = "mail_reply_link";
 pub const QUESTION_SET: &str = "mail_reply_link_v1";
 const WHICH: &str = "which";
 const NONE: &str = "none";
-pub const MIN_LINK: f64 = 0.5;
+pub const NONE_FROM: f64 = 0.5;
+pub const NEWEST_COUNTS: f64 = 8.0;
 const MAX_CANDIDATES: usize = 8;
 const BODY_CHARS: usize = 600;
 const REPLY_CHARS: usize = 1200;
@@ -107,19 +108,37 @@ pub fn compose(asked: &Asked, candidates: &[Candidate]) -> Linked {
     if asked.failed() {
         return Linked::Unanswered;
     }
-    let Some((picked, probability)) = asked.choice(WHICH) else {
+    let Some(Answer::Choice {
+        choice,
+        probabilities,
+        ..
+    }) = asked.answers.get(WHICH)
+    else {
         return Linked::Unanswered;
     };
-    if picked == NONE || probability < MIN_LINK {
-        return Linked::Nothing { probability };
+    let share = |key: &str| probabilities.get(key).copied().unwrap_or(0.0);
+    if share(NONE) >= NONE_FROM || (choice == NONE && probabilities.is_empty()) {
+        return Linked::Nothing {
+            probability: share(NONE),
+        };
     }
-    candidates
+    let newest = candidates.len().saturating_sub(1);
+    let weighed: Vec<(Uuid, f64)> = candidates
         .iter()
         .enumerate()
-        .find(|(at, _)| key(*at) == picked)
-        .map_or(Linked::Unanswered, |(_, c)| Linked::Message {
-            id: c.id,
-            probability,
+        .map(|(at, candidate)| {
+            let counts = if at == newest { NEWEST_COUNTS } else { 1.0 };
+            (candidate.id, share(&key(at)) * counts)
+        })
+        .collect();
+    let all = share(NONE) + weighed.iter().map(|(_, share)| share).sum::<f64>();
+    weighed
+        .into_iter()
+        .filter(|(_, share)| *share > 0.0)
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map_or(Linked::Unanswered, |(id, share)| Linked::Message {
+            id,
+            probability: share / all,
         })
 }
 

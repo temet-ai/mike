@@ -26,6 +26,7 @@ pub mod machine_probe;
 pub mod memory_cap;
 pub mod observability;
 pub mod pipeline;
+pub mod prompt_assistant;
 pub mod proxy;
 pub mod proxy_tools;
 pub mod quiescence_worker;
