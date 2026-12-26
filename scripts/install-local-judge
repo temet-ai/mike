@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# scripts/install-local-judge <model.gguf> <name>   install the local judge's model and its on-demand units
+# scripts/install-local-judge --remove              stop the units and delete them (the model file stays)
+#
+# The model answers a decision point beside Jev (docs/DECISION_LABELS.md). It runs in the llama.cpp
+# build that `mike setup rerank` installed, listens on 127.0.0.1:11437 and loads on the first request.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+data="${XDG_DATA_HOME:-${HOME}/.local/share}/mike"
+units="${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user"
+unit=mike-stack-local-judge
+
+die() { printf '%s\n' "$*" >&2; exit 1; }
+
+if [[ "${1:-}" == --remove ]]; then
+    systemctl --user disable --now "${unit}.socket" 2>/dev/null || true
+    systemctl --user stop "${unit}-proxy.service" "${unit}.service" 2>/dev/null || true
+    rm -f "${units}/${unit}.socket" "${units}/${unit}-proxy.service" "${units}/${unit}.service"
+    systemctl --user daemon-reload
+    exit 0
+fi
+
+[[ $# -eq 2 ]] || die "usage: scripts/install-local-judge <model.gguf> <name> | --remove"
+source_file="$1"
+name="$2"
+[[ -f "${source_file}" ]] || die "no such file: ${source_file}"
+[[ "${name}" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || die "the name may hold a-z, 0-9, '.', '_' and '-': ${name}"
+
+# mike-keep: sh-gnu-readlink-stat-find it installs systemd user units, so it only ever runs on Linux
+llama="$(find "${data}/llama.cpp" -mindepth 2 -maxdepth 2 -name llama-server -perm -u+x -printf '%h\n' 2>/dev/null | sort -V | tail -n 1)"
+[[ -n "${llama}" ]] || die "no llama-server under ${data}/llama.cpp: run 'mike setup rerank' first"
+proxyd=/usr/lib/systemd/systemd-socket-proxyd
+[[ -x "${proxyd}" ]] || die "not found: ${proxyd}"
+
+model="${data}/models/${name}.gguf"
+mkdir -p "${data}/models" "${units}"
+if [[ ! "${source_file}" -ef "${model}" ]]; then
+    cp -- "${source_file}" "${model}.part"
+    mv -- "${model}.part" "${model}"
+fi
+
+for file in "${unit}.socket" "${unit}-proxy.service" "${unit}.service"; do
+    sed -e "s|@LLAMA_DIR@|${llama}|g" -e "s|@MODEL@|${model}|g" -e "s|@MODEL_NAME@|${name}|g" \
+        -e "s|@SOCKET_PROXYD@|${proxyd}|g" "${root}/scripts/systemd/${file}.in" > "${units}/${file}"
+done
+systemctl --user daemon-reload
+systemctl --user stop "${unit}-proxy.service" "${unit}.service" 2>/dev/null || true
+systemctl --user enable --now "${unit}.socket"
+printf 'installed %s; it starts on the first request to http://127.0.0.1:11437\n' "${name}"
+printf 'set local_answers.model to %s, so that its answers are stored under its name\n' "${name}"

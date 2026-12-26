@@ -52,6 +52,21 @@ export interface AnswererWeek {
 	unsure_right: number;
 }
 
+/**
+ * What Jev or the local model answered in one week to whether a turn was corrected, over the turns
+ * both answered. `week` is the Monday, as a plain date.
+ */
+export interface LocalAnswerWeek {
+	answerer: string;
+	week: string;
+	answered: number;
+	latency_p50_ms: number | null;
+	checked: number;
+	checked_right: number;
+	unsure: number;
+	unsure_right: number;
+}
+
 /** Lessons Jev held back that were sent anyway in one week. */
 export interface LessonHoldsWeek {
 	week: string;
@@ -69,6 +84,8 @@ export interface DecisionPointRow {
 	score: PointScore | null;
 	/** Absent from a server older than the weekly figures, as are `weeks` and `lesson_holds`. */
 	weekly?: AnswererWeek[];
+	/** Absent from a server older than the local answers, and empty where no local model answered. */
+	local_answers?: LocalAnswerWeek[];
 }
 
 export interface DecisionSpend {

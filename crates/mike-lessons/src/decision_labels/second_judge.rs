@@ -271,6 +271,19 @@ async fn answer(judge: &OpenRouterClient, asked: &Call) -> Result<Value, LlmErro
     judge.verdict(SYSTEM, &user, schema).await
 }
 
+fn evidence(compared: Compared, jev: &Answers, second: Value, model: &str) -> Value {
+    let axes = match compared {
+        Compared::ReactionAndDelivery => answered(jev.keys(), &second).and_then(axes),
+        Compared::Every | Compared::One(_) | Compared::Decided(_) => None,
+    };
+    let mut evidence = json!({ "answers": second, "model": model });
+    if let Some((reaction, delivery)) = axes {
+        evidence["reaction"] = reaction.code().into();
+        evidence["delivery"] = delivery.code().into();
+    }
+    evidence
+}
+
 async fn label(
     persist: &PersistHandle,
     sampled: &Sampled,
@@ -282,7 +295,7 @@ async fn label(
     else {
         return false;
     };
-    let evidence = json!({ "answers": second, "model": judge.model() });
+    let evidence = evidence(sampled.compared, &asked.jev(), second, judge.model());
     let label = if right { "right" } else { "wrong" };
     record_outcome(persist, asked.id, label, SOURCE, evidence).await;
     true

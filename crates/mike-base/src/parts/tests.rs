@@ -16,6 +16,7 @@ struct Sample {
     days: i64,
     share: f64,
     prompt: String,
+    place: String,
 }
 
 impl PartSettings for Sample {
@@ -28,6 +29,7 @@ impl PartSettings for Sample {
             days: from.int("sample.days", 14, 1..=90, "Days", "How far back."),
             share: from.float("sample.share", 0.5, 0.0..=1.0, "Share", "How much."),
             prompt: from.text("sample.prompt", "Ask.", 100, "Prompt", "What it asks."),
+            place: from.string("sample.place", "", 100, "Place", "Where it runs."),
         }
     }
 }
@@ -73,7 +75,8 @@ fn settings_without_rows_read_their_declared_defaults() {
             on: false,
             days: 14,
             share: 0.5,
-            prompt: "Ask.".to_owned()
+            prompt: "Ask.".to_owned(),
+            place: String::new(),
         }
     );
 }
@@ -97,6 +100,7 @@ fn settings_stored_with_the_wrong_type_or_blank_read_their_default() {
     assert_eq!(read(&[("sample.days", json!("ten"))]).days, 14);
     assert!(!read(&[("sample.on", json!("yes"))]).on);
     assert_eq!(read(&[("sample.prompt", json!(" \n "))]).prompt, "Ask.");
+    assert_eq!(read(&[("sample.place", json!("omit"))]).place, "omit");
 }
 
 #[test]
@@ -151,6 +155,14 @@ fn settings_declared_carry_what_the_settings_page_shows() {
                 "Prompt",
                 None
             ),
+            (
+                "sample.place",
+                "Sample",
+                SettingKind::String,
+                json!(""),
+                "Place",
+                None
+            ),
         ]
     );
 }
@@ -160,9 +172,10 @@ fn registered_settings_join_the_settings_list_and_its_validation() {
     let before = SETTINGS_META.len();
     register(vec![sample()]);
 
-    assert_eq!(SETTINGS_META.len(), before + 4);
+    assert_eq!(SETTINGS_META.len(), before + 5);
     assert!(validate_setting_value("sample.days", json!(90)).is_ok());
     assert!(validate_setting_value("sample.days", json!(91)).is_err());
+    assert!(validate_setting_value("sample.place", json!("")).is_ok());
 }
 
 #[test]

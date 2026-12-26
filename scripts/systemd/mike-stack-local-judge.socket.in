@@ -1,0 +1,12 @@
+# Written by scripts/install-local-judge. Run it again to regenerate this file.
+# Listens on this machine only: the turns the model reads must not leave it.
+# The first connection starts mike-stack-local-judge-proxy, which starts the server.
+[Unit]
+Description=mike local judge socket (127.0.0.1:11437, starts the model on demand)
+
+[Socket]
+ListenStream=127.0.0.1:11437
+Service=mike-stack-local-judge-proxy.service
+
+[Install]
+WantedBy=sockets.target

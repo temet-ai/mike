@@ -2,7 +2,7 @@
 title: Architecture
 status: active
 created: 2026-01-01
-updated: 2026-12-25
+updated: 2026-12-26
 summary: Design rationale, key decisions, and domain layout for mike.
 ---
 
@@ -2285,6 +2285,8 @@ A point is scored only from labels in `decisions.outcomes`, and a label is `righ
 No point is scored from how the operator took the turn. The `next_turn_reaction` source is no longer synced for any point: it scored a record right exactly when the operator did not correct the turn, whatever Jev answered.
 
 The same worker asks a Claude model for second answers at the points no later event settles: it takes a random call of the last day, puts its stored questions to `judge_lessons.model` with the same stored facts, and labels Jev's answer right when the two agree (`second_answer`, `second_judge.rs`; `decision_labels.second_judge_per_day`, 10 a point and at most 24, because the worker asks one an hour at each point).
+
+The `local_answers` worker (`crates/mike-lessons/src/local_answers/`, #719) has a small model on one of the operator's machines answer one of the turn judge's questions, was the turn corrected, beside Jev. It reads finished `decisions.records` rows once a minute and writes `decisions.local_answers`, apart from the judge, so a slow or stopped model cannot delay a verdict, and no verdict reads its answers. The setting `local_answers.machine` names the machine (empty by default, which turns it off), and the worker sends the text of a turn to a loopback address only, without a proxy or a redirect. The answers are not `decisions.records` rows, because the readers of that table take each one for a call to Jev. `sql/weekly_local.sql` compares the two on the same turns against labels Jev did not write ([`DECISION_LABELS.md`](DECISION_LABELS.md#a-local-model-beside-jev)).
 
 Retired sources stay in `decisions.outcomes` as history, but the view `decisions.labels`, which every reader uses, leaves out the (point, source) pairs in `decisions.retired_labels`. Where a decision has several labels, the operator's counts first, whenever it was written, and a source whose `whole_point` is false is left out of the point's rates and counts: one that can only say right or only say wrong, or that labels only calls that are harder or easier than the rest (`message_anchor`, `thread_kept_moving`, `lesson_operator_verdict`, `operator_merge` and `sonnet_rejudge`). A label that a source gives because nothing happened in the days it waits has the writer `silence`; `decisions.label_writers.silent_label` says which label that is. The pairs are `next_turn_reaction` for `diagnostic_phrase`, `text_origin`, `directive` and `prod_detect`; `next_commit_author` for `change_author`; `jev_after_stream` for `weasel_after`; and `operator_label` for `turn_judge`. The sources that replace them follow.
 

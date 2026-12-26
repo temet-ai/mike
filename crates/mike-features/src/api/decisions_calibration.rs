@@ -5,6 +5,7 @@ use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 
+use crate::llm::decisions::local_answers::LocalAnswerWeek;
 use crate::llm::decisions::loop_store::PointCounts;
 use crate::llm::decisions::weekly::{AnswererWeek, HoldsWeek, weeks_until};
 use crate::settings::SettingsOverlay;
@@ -27,6 +28,7 @@ pub struct PointRow {
     pub mode_source: &'static str,
     pub score: Option<PointScore>,
     pub weekly: Vec<AnswererWeek>,
+    pub local_answers: Vec<LocalAnswerWeek>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -113,6 +115,7 @@ fn row(overlay: &SettingsOverlay, point: &str, label: Option<&'static str>) -> P
         mode_source,
         score: None,
         weekly: Vec::new(),
+        local_answers: Vec::new(),
     }
 }
 
@@ -135,6 +138,7 @@ pub fn rows(
     overlay: &SettingsOverlay,
     scores: Vec<PointScore>,
     weekly: Vec<AnswererWeek>,
+    local_answers: Vec<LocalAnswerWeek>,
 ) -> Vec<PointRow> {
     let mut out: Vec<PointRow> = POINTS
         .iter()
@@ -149,6 +153,10 @@ pub fn rows(
     for week in weekly {
         let point = week.point.clone();
         row_of(&mut out, overlay, &point).weekly.push(week);
+    }
+    for week in local_answers {
+        let point = week.point.clone();
+        row_of(&mut out, overlay, &point).local_answers.push(week);
     }
     out
 }
@@ -171,6 +179,7 @@ struct Read {
     last_loop_at: Option<DateTime<Utc>>,
     spent: f64,
     weekly: Vec<AnswererWeek>,
+    local_answers: Vec<LocalAnswerWeek>,
     lesson_holds: Vec<HoldsWeek>,
 }
 
@@ -180,11 +189,12 @@ async fn read(
     weeks: &[NaiveDate],
 ) -> Result<Read, crate::store::persistence::PersistError> {
     let store = crate::llm::decisions::store(persist);
-    let (scores, last_loop_at, spent, weekly, lesson_holds) = tokio::try_join!(
+    let (scores, last_loop_at, spent, weekly, local_answers, lesson_holds) = tokio::try_join!(
         scores(persist, since),
         store.last_decision_loop_at(),
         decision_spend_today(persist),
         store.weekly_answers(weeks),
+        store.weekly_local_answers(weeks),
         store.weekly_lesson_holds(weeks),
     )?;
     Ok(Read {
@@ -192,6 +202,7 @@ async fn read(
         last_loop_at,
         spent,
         weekly,
+        local_answers,
         lesson_holds,
     })
 }
@@ -217,7 +228,7 @@ pub async fn get_calibration(State(state): State<AppState>) -> Response {
             last_loop_at: read.last_loop_at,
             weeks,
             lesson_holds: read.lesson_holds,
-            points: rows(&overlay, read.scores, read.weekly),
+            points: rows(&overlay, read.scores, read.weekly, read.local_answers),
         })
         .into_response(),
         Err(e) => (
@@ -281,13 +292,25 @@ mod tests {
             unsure_right: 0,
         };
         let weekly = vec![week("turn_judge"), week("rule_check"), week("rule_check")];
-        let out = rows(&overlay, vec![score], weekly);
+        let local = LocalAnswerWeek {
+            point: "turn_judge".to_owned(),
+            answerer: "small-1".to_owned(),
+            week: NaiveDate::MIN,
+            answered: 1,
+            latency_p50_ms: None,
+            checked: 0,
+            checked_right: 0,
+            unsure: 0,
+            unsure_right: 0,
+        };
+        let out = rows(&overlay, vec![score], weekly, vec![local]);
         assert_eq!(out.len(), POINTS.len() + FLEET_POINTS.len() + 1);
         let gone = out.iter().find(|r| r.point == "rule_check");
         assert_eq!(gone.map(|r| r.weekly.len()), Some(2));
         let judge = out.iter().find(|r| r.point == "turn_judge");
         assert_eq!(judge.map(|r| r.mode.as_str()), Some("shadow"));
         assert!(judge.is_some_and(|r| r.score.is_none() && r.area == "judges"));
+        assert_eq!(judge.map(|r| r.local_answers.len()), Some(1));
         let scored = out.iter().find(|r| r.point == "correction_classifier");
         assert!(scored.is_some_and(|r| r.score.is_some() && r.mode == "on"));
         let stop = out.iter().find(|r| r.point == "fleet_stop_check");

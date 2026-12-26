@@ -1,0 +1,79 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Jev beside the local model on one question, was the turn corrected, over the turns both answered:\n-- one row per point, answerer and week of the decision. Only the model of the newest answer counts,\n-- so that both rows are over the same turns. The answers of earlier models stay in the table. The\n-- truth is a reaction that Jev did not write: the operator's own, else Claude's second answer. The\n-- turns Jev was unsure about have Claude's answer from the time of judging, counted apart because it\n-- covers no other turns.\nWITH newest AS (\n    SELECT a.model\n      FROM decisions.local_answers a\n     WHERE a.error IS NULL\n     ORDER BY a.answered_at DESC, a.id DESC\n     LIMIT 1\n),\nanswers AS (\n    SELECT DISTINCT ON (a.record_id) a.record_id, a.model, a.yes, a.latency_ms\n      FROM decisions.local_answers a\n      JOIN newest n ON n.model = a.model\n      JOIN decisions.records r ON r.id = a.record_id\n     WHERE a.error IS NULL AND r.created_at >= $1\n     ORDER BY a.record_id, a.answered_at DESC, a.id DESC\n),\njudged AS (\n    SELECT r.id, r.point, date_trunc('week', r.created_at)::date AS week, r.latency_ms,\n           r.composed -> 'verdict' ->> 'reaction' = 'corrected' AS yes\n      FROM decisions.records r\n     WHERE r.id IN (SELECT record_id FROM answers)\n       AND r.composed -> 'verdict' ->> 'reaction' IS NOT NULL\n),\nsaid AS (\n    SELECT j.id AS record_id, j.point, j.week, 'jev' AS answerer, j.yes, j.latency_ms\n      FROM judged j\n    UNION ALL\n    SELECT j.id, j.point, j.week, a.model, a.yes, a.latency_ms\n      FROM judged j\n      JOIN answers a ON a.record_id = j.id\n),\ntruth AS (\n    SELECT DISTINCT ON (t.record_id, t.of_unsure) t.record_id, t.of_unsure,\n           t.reaction = 'corrected' AS corrected\n      FROM (SELECT o.record_id, o.id, o.labelled_at,\n                   o.label_source = 'sonnet_rejudge' AS of_unsure,\n                   o.label_source = 'operator_gold_axes' AS by_operator,\n                   CASE o.label_source WHEN 'operator_gold_axes' THEN o.evidence ->> 'gold_reaction'\n                                       ELSE o.evidence ->> 'reaction' END AS reaction\n              FROM decisions.outcomes o\n             WHERE o.record_id IN (SELECT id FROM judged)\n               AND o.label_source IN ('operator_gold_axes', 'second_answer', 'sonnet_rejudge')) t\n     WHERE t.reaction IS NOT NULL\n     ORDER BY t.record_id, t.of_unsure, t.by_operator DESC, t.labelled_at DESC, t.id DESC\n)\nSELECT s.point AS \"point!\", s.answerer AS \"answerer!\", s.week AS \"week!\",\n       count(*) AS \"answered!\",\n       percentile_cont(0.5) WITHIN GROUP (ORDER BY s.latency_ms) AS \"latency_p50_ms?\",\n       count(c.record_id) AS \"checked!\",\n       count(*) FILTER (WHERE c.corrected = s.yes) AS \"checked_right!\",\n       count(u.record_id) AS \"unsure!\",\n       count(*) FILTER (WHERE u.corrected = s.yes) AS \"unsure_right!\"\n  FROM said s\n  LEFT JOIN truth c ON c.record_id = s.record_id AND NOT c.of_unsure\n  LEFT JOIN truth u ON u.record_id = s.record_id AND u.of_unsure\n GROUP BY s.point, s.answerer, s.week\n ORDER BY s.point, s.answerer, s.week\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "point!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "answerer!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "week!",
+        "type_info": "Date",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "answered!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "latency_p50_ms?",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "checked!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "checked_right!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "unsure!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "unsure_right!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "6c727e20e3af0a7973198246e9eeab8d98722a47f3bee57493b1a6d55203f155"
+}

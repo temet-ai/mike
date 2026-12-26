@@ -2,7 +2,8 @@ import type {
 	AnswererWeek,
 	DecisionPointRow,
 	LabelWriter,
-	LessonHoldsWeek
+	LessonHoldsWeek,
+	LocalAnswerWeek
 } from '$lib/api/decisions';
 import { formatCount, formatMs } from './calibration';
 
@@ -80,7 +81,7 @@ function inWeek(week: string, words: string): string {
 }
 
 /** Jev first, then the others by name. */
-export function answerersOf(weekly: readonly AnswererWeek[]): Answerer[] {
+export function answerersOf(weekly: readonly { answerer: string }[]): Answerer[] {
 	const ids = [...new Set(weekly.map((w) => w.answerer))];
 	return ids
 		.map((id) => ({ id, name: id === JEV ? 'Jev' : (id.split('/').at(-1) ?? id) }))
@@ -106,6 +107,12 @@ function rate(week: string, right: number, total: number, calls: number): RateFi
 				? `${callWords}, no labels`
 				: 'no calls';
 	return { right, total, asked, title: inWeek(week, words) };
+}
+
+/** Not every call was unsure, so a week without a label shows no empty track. */
+function unsureRate(week: string, right: number, total: number): RateFigures {
+	if (total > 0) return rate(week, right, total, 0);
+	return { right: 0, total: 0, asked: false, title: inWeek(week, 'no labels') };
 }
 
 /** The row itself: right on labels Jev did not write, one line of cells per answerer. */
@@ -200,6 +207,76 @@ function holdLines(holds: readonly LessonHoldsWeek[], weeks: readonly string[]):
 	];
 }
 
+/** A week of turns both answered. Its count is of shared turns, not of Jev's calls that week. */
+function sharedRate(week: string, right: number, total: number, turns: number): RateFigures {
+	const words =
+		total > 0
+			? `${formatCount(right)} of ${formatCount(total)} right`
+			: turns > 0
+				? `${formatCount(turns)} ${turns === 1 ? 'turn' : 'turns'} answered by both, no labels`
+				: 'no turns answered by both';
+	return { right, total, asked: turns > 0, title: inWeek(week, words) };
+}
+
+/** Jev beside the local model on one question, over the turns both answered. */
+function localLines(answers: readonly LocalAnswerWeek[], weeks: readonly string[]): DetailLine[] {
+	const local = answers.filter((a) => weeks.includes(a.week));
+	const named = answerersOf(local);
+	const models = named.filter((a) => a.id !== JEV);
+	const only = models.length === 1 ? models[0] : undefined;
+	const everyone = named.map((a) => (a === only ? { ...a, name: 'Local model' } : a));
+	const cellsOf = <T>(id: string, cell: (entry: LocalAnswerWeek | undefined, week: string) => T) =>
+		weeks.map((week) =>
+			cell(
+				local.find((a) => a.answerer === id && a.week === week),
+				week
+			)
+		);
+	const rates = (cell: (entry: LocalAnswerWeek | undefined, week: string) => RateFigures) =>
+		everyone.map((answerer) => ({ answerer, cells: cellsOf(answerer.id, cell) }));
+	const texts = (cell: (entry: LocalAnswerWeek | undefined) => string) =>
+		models.map((model) => ({
+			answerer: model === only ? null : model,
+			cells: cellsOf(model.id, cell)
+		}));
+
+	const lines: DetailLine[] = [];
+	if (local.some((a) => a.checked > 0))
+		lines.push({
+			key: 'local-checked',
+			kind: 'rate',
+			label: 'Right on corrections',
+			tip: "Was the turn corrected? Only this question, over the turns both answered. Checked against the operator's answer or Claude's.",
+			rows: rates((a, week) =>
+				sharedRate(week, a?.checked_right ?? 0, a?.checked ?? 0, a?.answered ?? 0)
+			)
+		});
+	if (local.some((a) => a.unsure > 0))
+		lines.push({
+			key: 'local-unsure',
+			kind: 'rate',
+			label: 'Right on corrections, Jev unsure',
+			tip: "The same question, over the turns Jev was unsure about, checked against Claude's answer. The line 'Right when Jev was unsure' above counts Jev's whole verdict on a turn.",
+			rows: rates((a, week) => unsureRate(week, a?.unsure_right ?? 0, a?.unsure ?? 0))
+		});
+	if (models.length > 0)
+		lines.push(
+			{
+				key: 'local-answered',
+				kind: 'text',
+				label: 'Answers by the local model',
+				rows: texts((a) => countOrBlank(a?.answered))
+			},
+			{
+				key: 'local-median',
+				kind: 'text',
+				label: 'Median time of the local model',
+				rows: texts((a) => (a?.latency_p50_ms == null ? '' : formatMs(a.latency_p50_ms)))
+			}
+		);
+	return lines;
+}
+
 /** The weekly lines of an opened row, each only when it has something to show. */
 export function detailLines(
 	row: DecisionPointRow,
@@ -239,12 +316,7 @@ export function detailLines(
 			key: 'unsure',
 			kind: 'rate',
 			label: 'Right when Jev was unsure',
-			// Not every call was unsure, so a week without a label shows no empty track.
-			rows: rates((e, week) => {
-				const total = e?.unsure ?? 0;
-				if (total > 0) return rate(week, e?.unsure_right ?? 0, total, 0);
-				return { right: 0, total: 0, asked: false, title: inWeek(week, 'no labels') };
-			})
+			rows: rates((e, week) => unsureRate(week, e?.unsure_right ?? 0, e?.unsure ?? 0))
 		});
 	for (const { writer, label, tip } of WRITER_LINES) {
 		if (!weekly.some((w) => (w.writers[writer] ?? 0) > 0)) continue;
@@ -256,6 +328,7 @@ export function detailLines(
 			rows: text((e) => countOrBlank(e?.writers[writer]))
 		});
 	}
+	lines.push(...localLines(row.local_answers ?? [], weeks));
 	if (row.point === 'lesson_supply' && holds.length > 0) lines.push(...holdLines(holds, weeks));
 	return lines;
 }

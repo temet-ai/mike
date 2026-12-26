@@ -11,7 +11,7 @@ async fn a_lesson_that_was_held_and_sent_anyway_is_not_retired_for_being_ignored
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let db = factory.acquire_shared().await?;
+    let db = factory.acquire_isolated().await?;
     let handle = db.persist().await?;
     let pool = handle.pool();
     let path = format!("lesson-let-through-{}", uuid::Uuid::new_v4());
@@ -33,5 +33,6 @@ async fn a_lesson_that_was_held_and_sent_anyway_is_not_retired_for_being_ignored
 
     assert_eq!(retired(pool, chosen).await?.0.as_deref(), Some("outcome"));
     assert_eq!(retired(pool, tried).await?.0, None);
-    Ok(())
+    pool.close().await;
+    db.cleanup().await
 }
