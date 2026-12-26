@@ -186,6 +186,13 @@ impl Process {
             .await
     }
 
+    pub async fn lookup_by_a_slow_clock(&self, query: &str, secs: i64) -> anyhow::Result<i64> {
+        let stamped = self.ago(secs) - Duration::milliseconds(500);
+        self.fixture
+            .record_asked((Some(self.startup.uuid), stamped), query, &[ANSWER])
+            .await
+    }
+
     pub async fn pass(&self) -> anyhow::Result<u64> {
         let knowledge = self.fixture.handle.knowledge();
         let attributed = knowledge.attribute_search_callers().await?;

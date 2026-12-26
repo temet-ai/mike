@@ -138,12 +138,21 @@ pub fn holder(root: &Path, path: &Path) -> Result<Held, PathError> {
     }
 }
 
+fn below<'a>(root: &Path, base: &Path, wanted: &'a Path) -> Option<&'a Path> {
+    let spelled_as_base = || {
+        wanted
+            .ancestors()
+            .find(|folder| canonical(folder).is_ok_and(|real| real == base))
+    };
+    [root, base]
+        .into_iter()
+        .find_map(|folder| wanted.strip_prefix(folder).ok())
+        .or_else(|| wanted.strip_prefix(spelled_as_base()?).ok())
+}
+
 fn placed_here(root: &Path, base: &Path, path: &Path) -> Result<Option<Held>, PathError> {
     let wanted = root.join(path);
-    let Ok(relative) = wanted
-        .strip_prefix(root)
-        .or_else(|_| wanted.strip_prefix(base))
-    else {
+    let Some(relative) = below(root, base, &wanted) else {
         return Ok(None);
     };
     let mut at = base.to_path_buf();
