@@ -25,5 +25,6 @@ SELECT COALESCE(p.lesson_id, i.lesson_id) AS "lesson_id!", i.session_id, i.suppl
         ORDER BY greatest(c.called_at - i.supplied_at, i.supplied_at - c.called_at)
         LIMIT 1) asked ON true
  WHERE i.item_kind = 'lesson'
+   AND decisions.verdict_writer(v.model, v.hand_verdict IS NOT NULL) <> 'our_model'
    AND (p.text_id IS NULL OR i.route <> 'standing')
  ORDER BY i.supplied_at, i.id

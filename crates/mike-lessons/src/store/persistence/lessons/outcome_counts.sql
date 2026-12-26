@@ -7,6 +7,7 @@ WITH judged AS (
       JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id
      WHERE i.item_kind = 'lesson'
        AND i.lesson_id = ANY($1::bigint[])
+       AND decisions.verdict_writer(v.model, v.hand_verdict IS NOT NULL) <> 'our_model'
      GROUP BY i.lesson_id, i.session_id
 )
 SELECT j.lesson_id,

@@ -85,6 +85,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                        FROM memory.supplied_items i
                        JOIN memory.lessons l ON l.id = i.lesson_id AND l.project_id = $1
                        LEFT JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id
+                        AND decisions.verdict_writer(v.model, v.hand_verdict IS NOT NULL) <> 'our_model'
                       GROUP BY i.lesson_id
                  ),
                  active AS (

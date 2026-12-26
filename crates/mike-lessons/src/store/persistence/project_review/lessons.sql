@@ -10,6 +10,7 @@ WITH RECURSIVE wanted AS (
       JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id
       JOIN sessions.sessions s ON s.id = i.session_id
      WHERE s.project_id = $1 AND v.judged_at > now() - interval '14 days'
+       AND decisions.verdict_writer(v.model, v.hand_verdict IS NOT NULL) <> 'our_model'
      GROUP BY i.lesson_id, i.session_id
 ), counts AS (
     SELECT lesson_id, count(*) AS judged, count(*) FILTER (WHERE used) AS used,

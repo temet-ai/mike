@@ -47,6 +47,7 @@ const SUPPLIES: &str = "SELECT i.id AS item_id, i.session_id, i.lesson_id, i.sup
         ORDER BY r.created_at DESC, r.id DESC
         LIMIT 1) call ON true
  WHERE i.item_kind = 'lesson' AND i.route <> 'standing' AND i.supplied_at >= $1
+   AND decisions.verdict_writer(v.model, v.hand_verdict IS NOT NULL) <> 'our_model'
  ORDER BY i.session_id, i.lesson_id, i.supplied_at, i.id";
 
 #[derive(Debug, Clone, sqlx::FromRow)]

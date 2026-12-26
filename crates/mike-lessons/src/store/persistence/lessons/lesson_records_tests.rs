@@ -159,3 +159,42 @@ async fn lesson_selection_ranks_a_reworded_lesson_by_the_old_texts_record() -> a
     assert!(before.is_some() && after < before, "{before:?} {after:?}");
     Ok(())
 }
+
+#[tokio::test]
+async fn verdicts_by_our_own_model_count_nowhere() -> anyhow::Result<()> {
+    let f = SituationFixture::shared().await?;
+    let lesson = f.lesson("Close the pager before the shell").await?;
+    f.judged(lesson, 1, "ignored", None).await?;
+    f.judged(lesson, 2, "not_applicable", Some("used")).await?;
+    let before = situation(&f, lesson).await?;
+    assert_eq!((before.used_n, before.not_used_n), (1, 1));
+    sqlx::query(
+        "UPDATE memory.supplied_item_verdicts v SET model = 'local/qwen3-4b-decisions-2'
+           FROM memory.supplied_items i
+          WHERE i.id = v.supplied_item_id AND i.lesson_id = $1",
+    )
+    .bind(lesson)
+    .execute(f.handle.pool())
+    .await?;
+    sqlx::query(
+        "UPDATE memory.lesson_situations SET refreshed_at = now() - interval '2 days'
+          WHERE lesson_id = $1",
+    )
+    .bind(lesson)
+    .execute(f.handle.pool())
+    .await?;
+
+    let after = situation(&f, lesson).await?;
+    assert_eq!((after.used_n, after.not_used_n), (1, 0));
+    assert_eq!(record(&f, lesson).await?, Some((1, 1, 0)));
+    let outcome = f.handle.lessons().lesson_outcome(lesson).await?;
+    assert_eq!((outcome.used, outcome.ignored), (1, 0));
+    let supplies = f.handle.lessons().judged_lesson_supplies().await?;
+    let verdicts: Vec<_> = supplies
+        .iter()
+        .filter(|supply| supply.lesson_id == lesson)
+        .map(|supply| supply.verdict.as_str())
+        .collect();
+    assert_eq!(verdicts, ["used"], "only the one checked by hand");
+    Ok(())
+}
