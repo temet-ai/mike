@@ -644,6 +644,198 @@ kind = "local"
 reason = "time of the last sidecar version write, to throttle writes"
 
 [[store]]
+file = "crates/mike-lessons/src/learning_audit/discovery/checks.rs"
+name = "CARGO_TEST"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/learning_audit/discovery/checks.rs"
+name = "COLOUR"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/learning_audit/discovery/checks.rs"
+name = "COUNT"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/learning_audit/discovery/checks.rs"
+name = "FAILURE_LINE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/learning_audit/discovery/checks.rs"
+name = "GO_TEST"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/learning_audit/discovery/checks.rs"
+name = "JS_TEST"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/learning_audit/discovery/checks.rs"
+name = "NEXTEST"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/learning_audit/discovery/checks.rs"
+name = "NODE_TEST"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/learning_audit/discovery/checks.rs"
+name = "PYTEST"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/learning_audit/discovery/detours.rs"
+name = "ADDRESS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/learning_audit/discovery/detours.rs"
+name = "NAMED_PATH"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/learning_audit/discovery/detours.rs"
+name = "PROGRAM"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/learning_audit/discovery/detours.rs"
+name = "UNIT"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/learning_audit/discovery/recoveries.rs"
+name = "HEREDOC_TO_FILE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/learning_audit/discovery/recoveries.rs"
+name = "SCRIPTED_WRITE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/learning_audit/discovery/recoveries.rs"
+name = "TEMPORARY"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/learning_audit/discovery/shell.rs"
+name = "HEREDOC"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/learning_audit/discovery/steps.rs"
+name = "BACKGROUND_ID"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/learning_audit/discovery/steps.rs"
+name = "STALLED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_proposer/techniques/evidence.rs"
+name = "REPORTS_A_FAILURE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_proposer/techniques/mod.rs"
+name = "LAST_SEARCH"
+kind = "local"
+reason = "time of the last local search for worked examples, reset on restart"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_proposer/techniques/private_text.rs"
+name = "ACCOUNT_IN_URL"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_proposer/techniques/private_text.rs"
+name = "ADDRESS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_proposer/techniques/private_text.rs"
+name = "BEARER"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_proposer/techniques/private_text.rs"
+name = "CREDENTIAL_STORE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_proposer/techniques/private_text.rs"
+name = "EMAIL"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_proposer/techniques/private_text.rs"
+name = "HOME"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_proposer/techniques/private_text.rs"
+name = "KNOWN_KEY"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_proposer/techniques/private_text.rs"
+name = "NAMED_SECRET"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_proposer/techniques/private_text.rs"
+name = "PRIVATE_KEY"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_proposer/techniques/private_text.rs"
+name = "RUN"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_proposer/techniques/private_text.rs"
+name = "UUID"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
 file = "crates/mike/src/serve/state_boot.rs"
 name = "WRITER_STOP"
 kind = "local"

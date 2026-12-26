@@ -53,6 +53,19 @@ fn a_kept_lesson_and_one_whose_situation_has_not_come_up_are_never_let_through()
 }
 
 #[test]
+fn a_held_worked_example_is_never_let_through() {
+    let example = Candidate {
+        text: "Previously, when a build stalls on a lock, end the process that owns it. \
+               Verified by a finished build. Limits: one host.",
+        ..lesson(1, true)
+    };
+    let supply = held(&[1, 2], vec![(1, 0.9), (2, 0.9)]);
+    let share = Share::percent(100).in_any_situation();
+    let picked = share.picks(("s", 0), &supply, &[example, lesson(2, true)]);
+    assert_eq!(picked, [2]);
+}
+
+#[test]
 fn the_record_keeps_jevs_hold_beside_what_went_out_and_its_chance() {
     let mut supply = held(&[2, 3], Vec::new());
     assert_eq!(supply.json().get("let_through"), None);

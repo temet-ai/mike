@@ -140,10 +140,10 @@ pub(super) fn keep_reviewed(
                 rows.push((*row).clone());
             }
         }
-        if rows.is_empty() {
+        if rows.iter().all(LessonRow::is_worked_example) {
             continue;
         }
-        rows.sort_by_key(|row| row.id);
+        rows.sort_by_key(|row| (row.is_worked_example(), row.id));
         candidates.insert(
             key.clone(),
             TopicCandidate {

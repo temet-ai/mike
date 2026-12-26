@@ -1,3 +1,4 @@
+use crate::lesson_delivery::worked_example::is_worked_example;
 use crate::store::persistence::PersistError;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,7 +70,11 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             )
             .fetch_all(&self.pool)
             .await?;
-            Ok(rows.into_iter().map(|r| r.topic).collect())
+            Ok(rows
+                .into_iter()
+                .map(|r| r.topic)
+                .filter(|topic| !is_worked_example(Some(topic)))
+                .collect())
         })
         .await
     }

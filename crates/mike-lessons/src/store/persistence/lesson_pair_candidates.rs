@@ -60,6 +60,8 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                      JOIN memory.lesson_stages sb ON sb.id = b.stage_id AND sb.code IN ('daily', 'long_term')
                     WHERE p.judged_at IS NULL
                       AND a.project_id = ANY($1)
+                      AND a.source_id NOT IN (SELECT so.id FROM memory.lesson_sources so WHERE so.code = 'worked_example')
+                      AND b.source_id NOT IN (SELECT so.id FROM memory.lesson_sources so WHERE so.code = 'worked_example')
                       AND NOT EXISTS (
                           SELECT 1 FROM memory.lesson_relations r
                            WHERE (r.from_lesson_id = a.id AND r.to_lesson_id = b.id)

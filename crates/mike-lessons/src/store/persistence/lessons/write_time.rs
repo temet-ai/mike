@@ -102,6 +102,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                      JOIN memory.lesson_sources src ON src.id = l.source_id
                     WHERE l.project_id = $1
                       AND l.archived_at IS NULL
+                      AND src.code <> 'worked_example'
                       AND l.embedding IS NOT NULL
                       AND l.embedding_model = $5
                       AND l.audience_role IS NOT DISTINCT FROM $6

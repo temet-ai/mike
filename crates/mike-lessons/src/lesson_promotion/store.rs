@@ -14,21 +14,57 @@ const CAP_SETTING: &str = "lessons.skills.max_per_project";
 const LOAD_WINDOW_DAYS: i32 = 30;
 
 pub(super) async fn accepted_lessons(pool: &PgPool, machine: Uuid) -> Result<Vec<LessonRow>> {
-    sqlx::query_file_as!(
+    let rows = sqlx::query_file_as!(
         LessonRow,
         "src/lesson_promotion/accepted_lessons.sql",
         machine
     )
     .fetch_all(pool)
     .await
-    .context("reading accepted lessons")
+    .context("reading accepted lessons")?;
+    let recorded: Vec<i64> = rows
+        .iter()
+        .filter(|row| row.source == "operator")
+        .map(|row| row.id)
+        .collect();
+    let generated: Vec<i64> = sqlx::query_scalar(
+        "SELECT lesson_id FROM memory.lesson_authors($1) WHERE author = 'generated'",
+    )
+    .bind(&recorded)
+    .fetch_all(pool)
+    .await
+    .context("reading who wrote the recorded lessons")?;
+    let generated: BTreeSet<i64> = generated.into_iter().collect();
+    Ok(rows
+        .into_iter()
+        .map(|row| row.attributed(&generated))
+        .collect())
 }
 
 pub(super) async fn drafts(pool: &PgPool) -> Result<Vec<DraftRow>> {
-    sqlx::query_file_as!(DraftRow, "src/lesson_promotion/drafts.sql")
+    let mut drafts = sqlx::query_file_as!(DraftRow, "src/lesson_promotion/drafts.sql")
         .fetch_all(pool)
         .await
-        .context("reading skill drafts")
+        .context("reading skill drafts")?;
+    // A draft can still quote a method after the source turn has been corrected.
+    // Removing just its entry in references/lessons.md would leave the quote in SKILL.md.
+    let withdrawn: Vec<i64> = sqlx::query_scalar(
+        "SELECT l.id FROM memory.lessons l
+           JOIN memory.lesson_sources src ON src.id = l.source_id
+          WHERE l.retired_at IS NOT NULL OR
+                (src.code = 'worked_example' AND NOT EXISTS (
+                    SELECT 1 FROM memory.worked_example_support e
+                     WHERE e.lesson_id = l.id AND e.sessions >= 2))",
+    )
+    .fetch_all(pool)
+    .await
+    .context("checking withdrawn material in skill drafts")?;
+    let withdrawn: BTreeSet<i64> = withdrawn.into_iter().collect();
+    drafts.retain(|draft| {
+        draft.review.as_deref() == Some("rejected")
+            || !draft.lesson_ids.iter().any(|id| withdrawn.contains(id))
+    });
+    Ok(drafts)
 }
 
 pub(super) async fn policies(pool: &PgPool) -> Result<BTreeMap<String, String>> {

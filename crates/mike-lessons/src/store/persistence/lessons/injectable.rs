@@ -18,7 +18,7 @@ pub struct InjectableLessonRow {
     pub audience: Option<String>,
     pub audience_role: Option<String>,
     pub project_path: String,
-    pub reworded_by_review: bool,
+    pub only_for_prompts: bool,
 }
 
 const FINGERPRINT: &str = "SELECT g.generation,
@@ -67,39 +67,9 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
     ) -> Result<Vec<InjectableLessonRow>, PersistError> {
         let machine = self.host_machine();
         crate::metrics::time_db("list_project_injectable_lessons", async move {
-            let rows = sqlx::query_as::<_, InjectableLessonRow>( // grader-allow: reads memory.lessons.revision and memory.lesson_routes, added in 20261115140100, before their .sqlx entries are prepared
-                r#"SELECT l.id, COALESCE(p.merged_into_id, p.id) AS project_id, lk.code AS kind, l.text, l.topic, l.agent_id,
-                          l.revision, lr.route, src_session.session_uuid::text AS source_session, l.audience, l.audience_role, p.project_path,
-                          EXISTS (
-                              SELECT 1
-                                FROM memory.lesson_relations r
-                                JOIN memory.lesson_relation_kinds rk ON rk.id = r.kind_id AND rk.code = 'supersedes'
-                                JOIN memory.lesson_relation_statuses rs ON rs.id = r.status_id AND rs.code = 'confirmed'
-                               WHERE r.from_lesson_id = l.id AND r.decided_by = 'project_review'
-                          ) AS reworded_by_review
-                     FROM memory.lessons l
-                     JOIN projects.projects p ON p.id = l.project_id
-                     LEFT JOIN memory.lesson_routes lr ON lr.lesson_id = l.id
-                     LEFT JOIN sessions.sessions src_session ON src_session.id = l.session_id
-                     JOIN memory.lesson_kinds lk ON lk.id = l.kind_id
-                     JOIN memory.lesson_stages ls ON ls.id = l.stage_id
-                     JOIN memory.lesson_sources src ON src.id = l.source_id
-                    WHERE (ls.code IN ('daily', 'long_term') OR (ls.code = 'raw' AND src.code = 'operator'))
-                      AND (l.expires_at IS NULL OR l.expires_at > NOW())
-                      AND l.retired_at IS NULL
-                      AND (l.machine_uuid IS NULL OR l.machine_uuid = $1)
-                      AND NOT EXISTS (
-                          SELECT 1
-                            FROM memory.lesson_relations r
-                            JOIN memory.lesson_relation_kinds rk ON rk.id = r.kind_id AND rk.code = 'supersedes'
-                            JOIN memory.lesson_relation_statuses rs ON rs.id = r.status_id AND rs.code = 'confirmed'
-                           WHERE r.to_lesson_id = l.id
-                      )
-                      AND (ls.code <> 'raw' OR NOT EXISTS (
-                          SELECT 1 FROM memory.lesson_shape_findings f
-                           WHERE f.lesson_id = l.id AND f.resolution IS NULL
-                      ))
-                    ORDER BY l.created_at DESC"#,
+            let rows = sqlx::query_as::<_, InjectableLessonRow>(
+                // grader-allow: reads memory.lessons.revision and memory.lesson_routes, added in 20261115140100, before their .sqlx entries are prepared
+                include_str!("injectable.sql"),
             )
             .bind(machine)
             .fetch_all(&self.pool)

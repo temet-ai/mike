@@ -8,7 +8,9 @@ use uuid::Uuid;
 use super::model::{key_folder, key_project};
 use crate::store::persistence::lessons::skill_live::{RetiredReason, SkillLiveOutcome};
 
-pub(super) const MIN_LOADS_TO_RETIRE: i64 = 10;
+const MIN_JUDGED_TO_RETIRE: i32 = 10;
+const ONE_SIDED_95: f64 = 1.645;
+const CORRECTED_ABOVE_BASE: &str = "corrected_above_base";
 pub(super) const UNLOADED_DAYS: i64 = 30;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -99,12 +101,85 @@ pub(super) fn shipped_skills(ledger: &Ledger, keys: &[String]) -> Vec<Shipped> {
         .collect()
 }
 
-pub(super) fn corrected_above_base(live: &LiveRow) -> bool {
-    live.loads >= MIN_LOADS_TO_RETIRE
-        && live.judged_turns > 0
-        && live.base_judged_turns > 0
-        && live.corrected_turns * live.base_judged_turns
-            > live.base_corrected_turns * live.judged_turns
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum AgainstBase {
+    NoWorse,
+    Unproven,
+    Worse,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Sample {
+    judged: i32,
+    corrected: i32,
+}
+
+impl Sample {
+    fn rate(self) -> f64 {
+        f64::from(self.corrected) / f64::from(self.judged)
+    }
+
+    fn lowest_likely_rate(self) -> f64 {
+        let (n, rate) = (f64::from(self.judged), self.rate());
+        let spread = ONE_SIDED_95 * ONE_SIDED_95 / n;
+        let margin = ONE_SIDED_95 * (rate * (1.0 - rate) / n + spread / (4.0 * n)).sqrt();
+        (rate + spread / 2.0 - margin) / (1.0 + spread)
+    }
+
+    fn against(self, base: Self) -> AgainstBase {
+        if self.judged <= 0 || base.judged <= 0 || self.rate() <= base.rate() {
+            AgainstBase::NoWorse
+        } else if self.judged >= MIN_JUDGED_TO_RETIRE
+            && base.judged >= MIN_JUDGED_TO_RETIRE
+            && self.lowest_likely_rate() > base.rate()
+        {
+            AgainstBase::Worse
+        } else {
+            AgainstBase::Unproven
+        }
+    }
+}
+
+pub(super) fn against_base(live: &LiveRow) -> AgainstBase {
+    let loaded = Sample {
+        judged: count(live.judged_turns),
+        corrected: count(live.corrected_turns),
+    };
+    loaded.against(Sample {
+        judged: count(live.base_judged_turns),
+        corrected: count(live.base_corrected_turns),
+    })
+}
+
+pub(super) fn retired_without_proof(entry: &LedgerEntry) -> bool {
+    if entry.retired_reason.as_deref() != Some(CORRECTED_ABOVE_BASE) {
+        return false;
+    }
+    let seen = entry
+        .outcome
+        .as_ref()
+        .and_then(|outcome| SkillLiveOutcome::deserialize(outcome).ok());
+    seen.is_some_and(|seen| {
+        let loaded = Sample {
+            judged: seen.judged_turns,
+            corrected: seen.corrected_turns,
+        };
+        let base = Sample {
+            judged: seen.base_judged_turns,
+            corrected: seen.base_corrected_turns,
+        };
+        loaded.against(base) != AgainstBase::Worse
+    })
+}
+
+pub(super) fn above_base_unproven(measured: &Measured, emitted: &Emitted) -> Vec<String> {
+    measured
+        .iter()
+        .filter(|(key, live)| {
+            emitted.contains_key(*key) && against_base(&live.row) == AgainstBase::Unproven
+        })
+        .map(|(key, _)| key.clone())
+        .collect()
 }
 
 pub(super) fn mark_retired(entry: &mut LedgerEntry, today: NaiveDate, reason: &str) {
@@ -171,7 +246,7 @@ pub(super) fn retire_corrected_above_base(
                 .is_some_and(|entry| entry.retired_at.is_none())
                 && measured
                     .get(*key)
-                    .is_some_and(|live| corrected_above_base(&live.row))
+                    .is_some_and(|live| against_base(&live.row) == AgainstBase::Worse)
         })
         .cloned()
         .collect();
@@ -180,7 +255,7 @@ pub(super) fn retire_corrected_above_base(
             drop_desired(desired, path);
         }
         if let Some(entry) = ledger.get_mut(key) {
-            mark_retired(entry, today, "corrected_above_base");
+            mark_retired(entry, today, CORRECTED_ABOVE_BASE);
         }
     }
     retired

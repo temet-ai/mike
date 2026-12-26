@@ -27,6 +27,7 @@ pub enum Decision {
     Watch,
     Reword,
     Join,
+    Withdraw,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -287,6 +288,7 @@ fn entry_line(entry: &LessonEntry) -> String {
         ),
         (Decision::Reword, None) => "reworded".to_owned(),
         (Decision::Join, _) => "joined".to_owned(),
+        (Decision::Withdraw, _) => "withdrawn".to_owned(),
     };
     let [judged, used, corrected, ignored, other] = entry.counts.into();
     let note = entry

@@ -7,6 +7,7 @@ use mike::store::persistence::test_support;
 use mike::store::persistence::{LessonRelationDraft, RelationDecisionOutcome};
 use sqlx::postgres::PgPoolOptions;
 
+use super::lesson_retirement::saving_session;
 use crate::test_db::TestDb;
 
 async fn seed_two_lessons(handle: &PersistHandle, project_id: i64) -> anyhow::Result<(i64, i64)> {
@@ -209,6 +210,7 @@ pub(super) async fn lesson(
     project_id: i64,
     text: &str,
 ) -> anyhow::Result<i64> {
+    let session_db_id = saving_session(handle, project_id).await?;
     Ok(handle
         .lessons()
         .create_lesson_with_topic(NewLessonWrite {
@@ -218,7 +220,7 @@ pub(super) async fn lesson(
             topic: None,
             source_turn_id: None,
             agent_id: None,
-            session_db_id: None,
+            session_db_id: Some(session_db_id),
             request_id: None,
         })
         .await?

@@ -1,10 +1,11 @@
 use std::collections::{BTreeSet, HashMap};
 
 use super::assessment::{Decision, Finding, LessonEntry};
-use super::evidence::Lesson;
+use super::lesson::Lesson;
 use super::prompt::{Answer, Input, LessonAnswer, QuestionAnswer, Request};
 use super::questions::{MAX_EVIDENCE, MAX_OPENED, QUESTION_CHARS, WAITS_FOR_CHARS};
 use super::text::shortened;
+use super::withdraw::{Withdrawal, not_withdrawn, stays_in_use};
 use crate::lesson_proposer::shape_rewrite::accepted_rules;
 
 const MAX_REWORDED: usize = 2;
@@ -95,6 +96,8 @@ pub struct Decided {
     pub entries: Vec<LessonEntry>,
     pub rewordings: Vec<Rewording>,
     pub taken_out: Vec<TakenOut>,
+    pub withdrawals: Vec<Withdrawal>,
+    pub withdrawn: usize,
     pub opened: Vec<NewQuestion>,
     pub settled: Vec<Settled>,
     pub standing: Vec<i64>,
@@ -169,11 +172,13 @@ pub fn decide(answer: Answer, input: &Input, request: &Request) -> Decided {
     for settled in answer.answered {
         reading.settle(settled);
     }
-    let (joins, others): (Vec<_>, Vec<_>) = answer
-        .lessons
-        .into_iter()
-        .partition(|lesson| lesson.decision == Decision::Join);
-    for lesson in joins.into_iter().chain(others) {
+    let mut lessons = answer.lessons;
+    lessons.sort_by_key(|lesson| match lesson.decision {
+        Decision::Withdraw => 0,
+        Decision::Join => 1,
+        _ => 2,
+    });
+    for lesson in lessons {
         reading.lesson(lesson);
     }
     reading.watch_the_undecided();
@@ -183,7 +188,72 @@ pub fn decide(answer: Answer, input: &Input, request: &Request) -> Decided {
             reading.decided.findings.push(finding);
         }
     }
+    reading.name_disputed_lessons_in_use();
     reading.decided
+}
+
+impl<'a> Reading<'a> {
+    fn shown_beside(&self, lesson: &Lesson, with: i64) -> Option<&'a Lesson> {
+        let material = &self.input.material;
+        let shown = self.request.batch.open.contains(&with)
+            || material.repeats_of(lesson.id).any(|other| other.id == with);
+        material
+            .lessons
+            .get(&with)
+            .filter(|other| shown && other.id != lesson.id && !self.seen.contains(&other.id))
+    }
+
+    fn withdraw(&mut self, lesson: &Lesson, answer: &LessonAnswer, evidence: Vec<i64>) {
+        if let Err(why) = self.shown_to_be_wrong(lesson, &evidence) {
+            let watched = entry(lesson, Decision::Watch, &evidence);
+            self.decided.entries.push(watched);
+            self.decided.findings.push(not_withdrawn(lesson.id, why));
+            return;
+        }
+        let same_rule = self
+            .shown_beside(lesson, answer.with)
+            .filter(|other| other.may_be_withdrawn_with(lesson).is_ok());
+        self.seen.extend(same_rule.map(|other| other.id));
+        self.decided.withdrawals.push(Withdrawal {
+            lesson: lesson.clone(),
+            same_rule: same_rule.cloned(),
+            evidence,
+        });
+    }
+
+    fn shown_to_be_wrong(&self, lesson: &Lesson, evidence: &[i64]) -> Result<(), &'static str> {
+        lesson.may_be_withdrawn()?;
+        let cited = self.input.material.verdicts[..self.request.batch.verdicts]
+            .iter()
+            .any(|v| {
+                v.lesson_id == lesson.id
+                    && v.disputes_current_text()
+                    && evidence.contains(&v.item_id)
+            });
+        if cited {
+            Ok(())
+        } else {
+            Err("no came_back verdict on this text was cited")
+        }
+    }
+
+    fn name_disputed_lessons_in_use(&mut self) {
+        let changed: BTreeSet<i64> = self
+            .decided
+            .withdrawals
+            .iter()
+            .flat_map(Withdrawal::lessons)
+            .chain(self.decided.rewordings.iter().flat_map(Rewording::lessons))
+            .chain(self.decided.taken_out.iter().map(|out| &out.lesson))
+            .map(|lesson| lesson.id)
+            .collect();
+        let (material, batch) = (&self.input.material, &self.request.batch);
+        let in_use = batch.open.difference(&changed).filter_map(|id| {
+            let lesson = material.lessons.get(id)?;
+            Some(stays_in_use(lesson, material.newest_dispute(batch, *id)?))
+        });
+        self.decided.findings.extend(in_use);
+    }
 }
 
 impl Reading<'_> {
@@ -272,6 +342,7 @@ impl Reading<'_> {
             Decision::Reword if lesson.in_rules_file => self.take_out(lesson, evidence),
             Decision::Reword => self.reword(lesson, &answer, evidence),
             Decision::Join => self.join(lesson, &answer, evidence),
+            Decision::Withdraw => self.withdraw(lesson, &answer, evidence),
         }
     }
 
@@ -350,16 +421,7 @@ impl Reading<'_> {
     }
 
     fn join(&mut self, lesson: &Lesson, answer: &LessonAnswer, evidence: Vec<i64>) {
-        let material = &self.input.material;
-        let shown = self.request.batch.open.contains(&answer.with)
-            || material
-                .repeats_of(lesson.id)
-                .any(|other| other.id == answer.with);
-        let other = material
-            .lessons
-            .get(&answer.with)
-            .filter(|other| shown && other.id != lesson.id && !self.seen.contains(&other.id));
-        let Some(other) = other else {
+        let Some(other) = self.shown_beside(lesson, answer.with) else {
             self.decided.dropped += 1;
             let watched = entry(lesson, Decision::Watch, &evidence);
             self.decided.entries.push(watched);

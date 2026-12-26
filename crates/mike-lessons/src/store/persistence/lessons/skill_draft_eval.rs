@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::skill_drafts::DraftLesson;
+use super::skill_drafts::{DraftLesson, draft_kind};
 use crate::store::persistence::PersistError;
 use crate::store::persistence::reconstruct;
 
@@ -131,9 +131,10 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
     ) -> Result<Vec<DraftLesson>, PersistError> {
         crate::metrics::time_db("skill_draft_lessons_by_id", async move {
             let rows = sqlx::query!(
-                r#"SELECT l.id, k.code AS "kind!", l.text, t.user_prompt
+                r#"SELECT l.id, k.code AS "kind!", src.code AS "source!", l.text, t.user_prompt
                      FROM memory.lessons l
                      JOIN memory.lesson_kinds k ON k.id = l.kind_id
+                     JOIN memory.lesson_sources src ON src.id = l.source_id
                      LEFT JOIN memory.operator_turns t ON t.id = l.source_turn_id
                     WHERE l.id = ANY($1)
                     ORDER BY l.id"#,
@@ -145,7 +146,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 .into_iter()
                 .map(|r| DraftLesson {
                     id: r.id,
-                    kind: r.kind,
+                    kind: draft_kind(&r.source, r.kind),
                     text: r.text,
                     user_prompt: r.user_prompt.filter(|p| !p.trim().is_empty()),
                 })

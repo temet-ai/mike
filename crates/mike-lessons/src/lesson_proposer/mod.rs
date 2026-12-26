@@ -26,6 +26,7 @@ pub mod shape_rewrite;
 pub mod skill_author;
 pub mod skill_eval;
 pub mod skill_findings;
+pub mod techniques;
 pub mod topic_pick;
 pub mod topics;
 mod worker_lock;

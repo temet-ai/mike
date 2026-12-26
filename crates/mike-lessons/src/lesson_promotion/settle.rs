@@ -4,7 +4,8 @@ use chrono::NaiveDate;
 
 use super::budget::{CapInputs, enforce_cap};
 use super::ledger::{
-    Emitted, Ledger, Measured, record, retire_corrected_above_base, retire_unloaded,
+    Emitted, Ledger, Measured, above_base_unproven, record, retire_corrected_above_base,
+    retire_unloaded,
 };
 use super::plan::SkillPlan;
 
@@ -19,6 +20,7 @@ pub(super) struct SettleInputs<'a> {
 pub(super) struct Settled {
     pub retired: Vec<String>,
     pub harmful: Vec<String>,
+    pub unproven: Vec<String>,
     pub capped: Vec<String>,
     pub held_for_cap: Vec<String>,
     pub authored: usize,
@@ -60,6 +62,7 @@ pub(super) fn settle(
         today,
         &remaining,
     );
+    let unproven = above_base_unproven(inputs.measured, &remaining);
     record(ledger, inputs.measured);
     for key in retired.iter().chain(&harmful) {
         withdraw(plan, key);
@@ -106,6 +109,7 @@ pub(super) fn settle(
     Settled {
         retired,
         harmful,
+        unproven,
         capped,
         held_for_cap,
         authored,

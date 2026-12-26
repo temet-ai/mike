@@ -1,3 +1,4 @@
+use crate::lesson_delivery::worked_example::is_worked_example;
 use crate::lesson_situation::{has_situation, last_part};
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use std::collections::{HashMap, HashSet};
@@ -27,7 +28,10 @@ pub async fn load_changed_lessons(
         return Ok(None);
     }
     let rows = persist.lessons().list_project_injectable_lessons().await?;
-    let repeats = persist.lessons().lessons_that_repeat_another().await?;
+    let repeats = never_an_example(
+        persist.lessons().lessons_that_repeat_another().await?,
+        &rows,
+    );
     let (by_project, by_agent) = group_injectable(rows);
     Ok(Some(LessonSet {
         fingerprint,
@@ -37,7 +41,20 @@ pub async fn load_changed_lessons(
     }))
 }
 
-fn group_injectable(
+pub(super) fn never_an_example(mut repeats: Repeats, rows: &[InjectableLessonRow]) -> Repeats {
+    let examples: HashSet<i64> = rows
+        .iter()
+        .filter(|row| is_worked_example(row.topic.as_deref()))
+        .map(|row| row.id)
+        .collect();
+    for newer in repeats.values_mut() {
+        newer.retain(|id| !examples.contains(id));
+    }
+    repeats.retain(|_, newer| !newer.is_empty());
+    repeats
+}
+
+pub(super) fn group_injectable(
     rows: Vec<InjectableLessonRow>,
 ) -> (
     HashMap<i64, Vec<InjectableLesson>>,
@@ -47,7 +64,9 @@ fn group_injectable(
     let mut by_agent: HashMap<i64, Vec<InjectableLesson>> = HashMap::new();
     for row in rows {
         let project_name = last_part(&row.project_path);
-        let situational = has_situation(&row.text, project_name, row.reworded_by_review);
+        let is_example = is_worked_example(row.topic.as_deref());
+        let waits = is_example || row.only_for_prompts;
+        let situational = has_situation(&row.text, project_name, waits);
         let lesson = InjectableLesson {
             id: row.id,
             kind: row.kind,
@@ -60,7 +79,7 @@ fn group_injectable(
             audience: LessonAudience::of_stored(row.audience.as_deref(), row.audience_role),
             situational,
         };
-        if let Some(agent_id) = lesson.agent_id {
+        if let Some(agent_id) = lesson.agent_id.filter(|_| !is_example) {
             by_agent.entry(agent_id).or_default().push(lesson.clone());
         }
         by_project.entry(row.project_id).or_default().push(lesson);

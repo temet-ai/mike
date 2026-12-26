@@ -3,6 +3,7 @@ use serde_json::Value;
 use super::findings::generated_skill_loads;
 use super::promotion::PromotionState;
 use super::render_activity::{render_memory_grammar, render_proposer_days, render_skill_live};
+use super::render_discoveries::{render_discoveries, render_overtaken, render_permissions};
 use super::render_quality::{render_lesson_quality, render_placement};
 use super::report::Report;
 use super::rows::{int, rows, show, text};
@@ -220,6 +221,10 @@ pub(super) fn render(report: &Report, promotion: &PromotionState) -> String {
     lines.extend(render_lesson_quality(&report.data));
     lines.extend(render_placement(&report.data, promotion));
     lines.extend(render_skill_live(&report.data));
+    lines.extend(super::exposures::render(&report.exposures));
+    lines.extend(render_discoveries(report));
+    lines.extend(render_overtaken(&report.overtaken_advice));
+    lines.extend(render_permissions(report));
     lines.extend(governor_lines(&report.data));
     lines.extend(project_lines(report));
     lines.extend(guidance_lines());

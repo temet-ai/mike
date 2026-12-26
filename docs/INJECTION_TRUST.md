@@ -355,6 +355,29 @@ Of two lessons that state the same rule only the newer reaches the session (#105
 `recurs` relation at 0.9 or more that is not contested. The older one also stays out while the session
 holds the newer, or reads it in the rules file.
 
+A lesson whose whole rule already opens a sentence of the prompt, word for word, is left out as held. A
+question does not count, nor does a sentence with another "not", "only" or "unless" in it.
+
+**Worked examples.** A lesson on a topic `technique:<slug>` is a method that a session proved, told as past
+experience ("Previously, when …"). One session's example is found only by a search or a recall of its topic.
+Once two sessions of the project have each proved it by themselves, and no lesson in use contradicts it, it
+can go out by the same routes as a lesson, tether, Codex and proxy alike (`lesson_delivery/worked_example.rs`,
+`lesson_delivery/candidates.rs`). It then goes out only when all of this holds:
+
+- The prompt or the session's last reply names the example's situation: its exact names, its platform and no
+  other, and two thirds of its other words, in a sentence that does not deny it and with nothing saying that
+  it is fixed.
+- The session does not have the method yet: not in the prompt, its recent work, or a lesson, rule or skill it
+  holds.
+- The decision model says that the situation comes up. Without an answer it stays out, and a held example is
+  never among the holds that go out anyway.
+- A place is free after the lessons. There is at most one example for a prompt.
+
+An example never stands in the rules file, is never a topic pointer, and never replaces a lesson as its newer
+version.
+
+A lesson that a project review took out of the rules file also waits until its situation comes up.
+
 A lesson the model holds stays out for the rest of the context. A share of the holds goes out anyway,
 so that they can be judged (#714). In a person's session that is 5%, without the lessons whose
 situation has not come up. In a program's session (a fleet's seats, temet-work, mike's own jobs) any

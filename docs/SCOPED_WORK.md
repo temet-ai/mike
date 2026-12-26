@@ -359,7 +359,7 @@ position are not read there; the 14-day counts include them.
 
 | Part | At most |
 |---|---|
-| Instructions | 3,300 characters with the headings |
+| Instructions | 4,200 characters with the headings |
 | The last assessment | 8,000 |
 | Open questions | 10 questions, 4,000 |
 | Findings of merged projects | 3,000 |
@@ -367,8 +367,8 @@ position are not read there; the 14-day counts include them.
 | New verdicts | 300 verdicts, 30 lessons to decide, and the room the other parts leave of 24,000 |
 
 A lesson is settled when the last decision kept it. It is asked about again when its judged
-sessions have doubled, its text changed, or a `came_back` or `corrected_anyway` verdict arrived.
-Until then its verdicts take one line. When everything in a batch is settled, and no question on
+sessions have doubled, its text changed, or a `came_back` or `corrected_anyway` verdict on its
+present text arrived. Until then its verdicts take one line. When everything in a batch is settled, and no question on
 those lessons and nothing of a merged project waits, the position moves on without a call.
 
 ### What is saved
@@ -381,11 +381,52 @@ stay in the older versions, where the next review still finds them. Open questio
 to the ones asked longest ago. No provider conversation is continued: two reviews of a project are
 at least an hour apart, and a Claude conversation is only continued within 55 minutes.
 
+### What the verdicts say
+
+Following a lesson and being corrected on it are two answers, and the counts keep both
+(`memory.lesson_verdicts`): `came_back` is a session that followed the lesson and was then corrected
+on what it says, so it counts as used and as corrected. `corrected_anyway` is a lesson that was right
+and not followed. `not_applicable` is about who gets a lesson, never about whether it is right. Only
+supplies of the lesson's present text count, and no verdict by mike's own model.
+
+A `came_back` disputes the lesson when a person checked it, or when Claude or mike's code gave it with
+the words it rests on. The request says in how many sessions a lesson was disputed, quotes the newest
+ones, and shows a use beside them when there is one. A dispute on a lesson that stays in use, whatever
+the review decided, is kept as a finding, so many uses cannot hide it.
+
+### Who wrote a lesson
+
+A review changes only generated lessons. `memory.lesson_authors` says who stands behind one: `person`
+when the operator approved it, it came from a directive, or its text stands word for word in the
+operator's own prompt, for the lesson itself or for a text it was rewritten from; `not_recorded` when
+it was saved with `record_lesson` and nothing says by which session; `generated` otherwise. The source
+`operator` is on every lesson saved with `record_lesson` and is no approval. The nightly retirement
+reads the same function.
+
+### Withdrawing a lesson
+
+`withdraw` is for a lesson that was itself what the operator corrected. Code allows it for a generated
+lesson of this project that was disputed in the last 14 days, and only when the answer cites a verdict
+that disputes the present text. A high use count does not cancel a dispute.
+
+When no narrower wording holds, the accepting transaction sets `retired_at`, `retired_kind`
+(`outcome`) and `retired_reason`. This stops fresh delivery, including on a prompt that matches,
+while history keeps the wording and evidence. The same decision can cover an exact copy under
+the same ownership and scope checks. A different wording needs its own evidence. Readers
+on earlier versions see `watch` with the note "withdrawn from delivery" and the cited verdicts.
+Clearing all three retirement fields restores eligibility. Either change refreshes the delivery
+snapshot without assigning the text a new revision. The next promotion removes generated
+rules and drafts that still include the retired lesson.
+
+Copies that a review cannot change are named in a finding: the file that covers the lesson, a shipped
+skill drafted from it, an instruction file that holds its text, and lessons known to state the same
+rule. Their owner decides.
+
 ### Rewording a lesson
 
-Code decides what may be reworded: an active lesson of this project that the operator did not write,
-judged in at least ten of its sessions in 14 days and used in at most a tenth of them, at most two a
-review. The rule is checked again in the accepting transaction. The new lesson supersedes the old
+Code decides what may be reworded: an active generated lesson of this project, not a worked example,
+that was disputed, or was judged in at least ten of its sessions in 14 days and used in at most a tenth
+of them, at most two a review. The rule is checked again in the accepting transaction. The new lesson supersedes the old
 one through the same path as the shape pass (`shape_apply.rs`), with `decided_by = 'project_review'`,
 and keeps its audience, placement and machine. A text that came from two rewordings in a row is not
 reworded again. A review can also join two lessons that state the same rule into one new text that

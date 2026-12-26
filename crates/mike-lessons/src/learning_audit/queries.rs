@@ -26,6 +26,16 @@ macro_rules! spec {
 }
 
 pub(super) const SPECS: &[Spec] = &[
+    Spec {
+        name: "permission_questions",
+        sql: concat!(
+            "SELECT row_to_json(a) FROM (",
+            include_str!("permission_questions.sql"),
+            ") a"
+        ),
+        binds: Binds::Window,
+        optional: false,
+    },
     spec!(
         "sessions",
         Binds::Window,

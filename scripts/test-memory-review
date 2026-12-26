@@ -24,6 +24,12 @@ SERVER=""
 cleanup() { [[ -n "$SERVER" ]] && kill "$SERVER" 2>/dev/null; rm -rf "$SCRATCH"; }
 trap cleanup EXIT
 
+# Isolate the checkout's weekly audit from the installed or developer's copy.
+mkdir -p "$SCRATCH/scripts" "$SCRATCH/artifacts/learning-audit"
+cp "$JOB" "$SCRATCH/scripts/"
+JOB="$SCRATCH/scripts/memory-review"
+audit="$SCRATCH/artifacts/learning-audit/latest.json"
+
 # The stub API. The file `mode` picks the case: pages, empty, broken (page 2 always fails), flaky
 # (every page fails once), stuck (page 2 gives its own cursor again) or long (one very large page).
 # Version 1 is only in the answer to a cursor the stub did not issue.
@@ -158,6 +164,29 @@ SESSION="$(sed -n 's/^session: --session-id //p' <<<"$OUT")"
 [[ -n "$SESSION" ]] && ok "--dry-run shows the session id" || bad "--dry-run shows the session id" "${OUT:0:300}"
 same "--dry-run shows the header with that session" "header:  $ORIGIN$SESSION" "$(grep '^header: ' <<<"$OUT")"
 [[ ! -e "$SCRATCH/args" ]] && ok "--print never starts claude" || bad "--print never starts claude" "$(cat "$SCRATCH/args")"
+
+cat >"$audit" <<'JSON'
+{"generated_at":"2026-12-16T06:00:00.675432+00:00","discoveries":[
+  {"turn_id":1,"request_id":10,"earlier_lessons":[{"lesson_id":8,"later_supplies":0}]},
+  {"turn_id":2,"request_id":20,"earlier_lessons":[{"lesson_id":9,"later_supplies":2}]},
+  {"turn_id":"untrusted-turn","request_id":30,"earlier_lessons":[]},
+  {"turn_id":4,"request_id":40,"project":"untrusted-project","earlier_lessons":[]},
+  {"turn_id":5,"request_id":50,"earlier_lessons":[]}]}
+JSON
+run_job empty
+check "an earlier lesson supplied after a result" "request 20. Lesson 9 was supplied again" "$PROMPT"
+check "a result with no prior lesson" "Turn 4, evidence through request 40" "$PROMPT"
+lacks "a lesson with no later exposure" "Turn 1," "$PROMPT"
+lacks "one new result at most" "Turn 5," "$PROMPT"
+lacks "captured text stays out" "untrusted-" "$PROMPT"
+run_job broken
+lacks "a failed review does not repeat the sample" "Candidates from the weekly audit" "$PROMPT"
+jq --arg until "$UNTIL" '.generated_at = $until' "$audit" >"$audit.tmp" && mv "$audit.tmp" "$audit"
+run_job pages
+lacks "the upper boundary belongs to the next window" "Candidates from the weekly audit" "$PROMPT"
+echo 'unreadable' >"$audit"
+run_job pages
+check "bad audit does not block the daily review" FINDING-TWO "$PROMPT"
 
 echo "memory-review: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

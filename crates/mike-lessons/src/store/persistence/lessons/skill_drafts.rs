@@ -2,6 +2,12 @@ use serde_json::Value;
 
 use crate::store::persistence::PersistError;
 
+pub const WORKED_EXAMPLE_KIND: &str = "optional worked example";
+const WORKED_EXAMPLE_SOURCE: &str = "worked_example";
+const LESSONS_FOR_A_SKILL: usize = 2;
+const EXAMPLE_MAX_DISTANCE: f64 = 0.25;
+const EXAMPLES_PER_DRAFT: i64 = 3;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DraftTarget {
     pub project_id: i64,
@@ -43,6 +49,14 @@ pub struct NewSkillDraft<'a> {
     pub cost_usd: Option<f64>,
 }
 
+pub(super) fn draft_kind(source: &str, kind: String) -> String {
+    if source == WORKED_EXAMPLE_SOURCE {
+        WORKED_EXAMPLE_KIND.to_owned()
+    } else {
+        kind
+    }
+}
+
 impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
     pub async fn next_skill_draft_target(self) -> Result<Option<DraftTarget>, PersistError> {
         crate::metrics::time_db("next_skill_draft_target", async move {
@@ -59,10 +73,12 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                            ON ls.id = l.stage_id AND ls.code IN ('daily', 'long_term')
                          LEFT JOIN memory.lesson_placements lp ON lp.id = l.placement_id
                         WHERE l.archived_at IS NULL
+                          AND l.retired_at IS NULL
                           AND (l.placement_id IS NULL OR lp.code = 'skill')
                           AND l.topic IS NOT NULL
                           AND l.topic NOT LIKE 'shared:%'
                           AND l.topic NOT LIKE 'verifier:%'
+                          AND l.topic NOT LIKE 'technique:%'
                           AND l.project_id IS NOT NULL
                         GROUP BY l.project_id, l.topic
                        HAVING count(*) >= 2),
@@ -118,6 +134,42 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         self,
         target: &DraftTarget,
     ) -> Result<Vec<DraftLesson>, PersistError> {
+        let mut lessons = self.skill_topic_lessons(target).await?;
+        if lessons.len() >= LESSONS_FOR_A_SKILL {
+            lessons.extend(self.skill_draft_examples(target).await?);
+        }
+        Ok(lessons)
+    }
+
+    async fn skill_draft_examples(
+        self,
+        target: &DraftTarget,
+    ) -> Result<Vec<DraftLesson>, PersistError> {
+        crate::metrics::time_db("skill_draft_examples", async move {
+            let rows: Vec<(i64, String)> = sqlx::query_as(include_str!("skill_draft_examples.sql"))
+                .bind(target.project_id)
+                .bind(&target.topic)
+                .bind(EXAMPLE_MAX_DISTANCE)
+                .bind(EXAMPLES_PER_DRAFT)
+                .fetch_all(&self.pool)
+                .await?;
+            Ok(rows
+                .into_iter()
+                .map(|(id, text)| DraftLesson {
+                    id,
+                    kind: WORKED_EXAMPLE_KIND.to_owned(),
+                    text,
+                    user_prompt: None,
+                })
+                .collect())
+        })
+        .await
+    }
+
+    async fn skill_topic_lessons(
+        self,
+        target: &DraftTarget,
+    ) -> Result<Vec<DraftLesson>, PersistError> {
         crate::metrics::time_db("skill_draft_lessons", async move {
             let rows = sqlx::query!(
                 r#"SELECT l.id, k.code AS "kind!", l.text, t.user_prompt
@@ -130,6 +182,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                     WHERE l.project_id = $1
                       AND l.topic = $2
                       AND l.archived_at IS NULL
+                      AND l.retired_at IS NULL
                       AND (l.placement_id IS NULL OR lp.code = 'skill')
                     ORDER BY l.id"#,
                 target.project_id,

@@ -143,6 +143,49 @@ and persona lessons never reach a skill, and an agent-scoped topic produces a `<
 skill only when its lessons are placed as skills and all belong to that one agent. The weekly
 learning audit lists the `rule` and `agent` lessons in full as proposals for the operator.
 
+### Learning from a successful step
+
+Run `mike learning-audit --end <RFC3339> --output <directory>` to inspect a week of captured
+work without changing what anyone receives. In `latest.json`, `discoveries` links the calls
+behind a recovery, a change of method or a verified first attempt. A tool can exit successfully
+while reporting failed tests. A passing check can also be worth studying when the rest of the
+task failed. `overtaken_advice` follows earlier guidance past a later result. Check the actual
+checkout before concluding that a workaround has expired.
+
+In the same report, `data.permission_questions` links a supply to a possible action and
+a later question about permission. It reads the opening 600 characters of an operator
+prompt, looks back through at most three previous operator turns and checks older
+injection receipts as well as supplied items. Inspect those links to see which instructions
+applied and whether the action actually occurred. No lesson is withdrawn on this signal.
+
+The background proposer uses the same discovery code. It keeps the trigger, method, proof and
+limits together under a project-local `technique:` topic. The first example is searchable.
+Offering it at a prompt requires independent corroboration, a matching situation and room in the
+existing allowance. The selector can leave it out if the method is already present. A worked
+example describes prior work and conveys no permission to act.
+
+The code is `lesson_proposer/techniques/`. It searches the last three days once an hour and drafts at
+most four finds a search, one per session, while less than half of the day's
+`judge_lessons.max_per_day` calls are used, so corrections always come first. Calls that open a
+credential store never reach the model, and keys, addresses, accounts and home folders are taken out of
+the rest. A draft is kept only when it quotes the call that carried out the method and a later result that
+shows it worked, both found word for word in what was captured. A draft that gives an order, claims a
+permission, skips a check or holds a private detail is turned down with a code such as
+`proof_not_in_the_results`, and none of its text is stored.
+
+A second call compares the example with the nearest five lessons and the project's own files. The same
+method backs the example that exists, and one already covered is turned down. When it disagrees with a lesson, both stay and a
+proposed `contradicts` relation records it. The example is offered only
+after two independent sessions, or `judge_lessons.auto_promote_min_evidence` when that is higher; `0`
+offers none. A session is not independent when it continues a session already behind the example, shares
+its run or issue, or was shown the example. A turn the operator later corrected stops counting.
+
+A worked example can support a skill draft but never start or reopen one. When
+a topic with at least two lessons of its own is drafted, the author and the reviewer also read up
+to three examples, marked `optional worked example`. Each must be proved independently in two
+sessions, hold for the whole project, be neither disputed nor replaced, and have its nearest lesson
+in that topic (`skill_draft_examples.sql`).
+
 **Skill budgets:** a project gets at most one mike-written skill per purpose. The purpose pass
 (`purpose.rs`, on the proposer tick) moves the skill-placed lessons of a topic whose words overlap
 an existing topic of the same project onto the surviving topic (the shipped one, then the larger),
@@ -279,8 +322,22 @@ verdicts beside its last assessment and decides to keep the lesson, to watch it 
 would settle it, or to reword it so that it opens with the situation it applies to. This is the only
 step that acts on `not_applicable`: retirement by outcome leaves those verdicts out. A rewording
 is followed up: the next review is shown the new text's verdicts beside the old text and its counts.
-The daily memory review is given every project review since its last run, so that it judges mike and
-does not repeat the work on each lesson.
+Following advice and having to correct it can happen together. A `came_back` verdict counts
+in both columns. A `corrected_anyway` verdict means the advice went unheeded. The review checks
+the wording that went out and distinguishes a tool save from evidence that a person endorsed it.
+When a cited correction disputes the current generated wording and no narrower version holds,
+review can retire it from automatic delivery and trace copies. The evidence stays searchable.
+Advice that only needs tighter placement can still move from standing rules to matching prompts.
+Skill retirement for excess corrections needs at least ten judged turns in each group. A load
+by itself provides no outcome.
+
+In the weekly audit, `exposures.comparisons` starts from situations the selector actually
+recognised. It separates delivery, withholding and a withheld lesson that went through in the
+existing random sample. Look at missing outcomes and prior exposure before comparing similar
+tasks. The groups can differ for other reasons, so the figures cannot establish time saved.
+The daily review receives the project reviews since its last run. When a new weekly report
+falls in that window, it can use up to two examples within its usual sample, one with later
+supplies of an earlier lesson and one without an earlier lesson.
 
 ## 6. Where this lives, and what the operator does
 

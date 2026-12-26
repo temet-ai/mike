@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT l.id, k.code AS \"kind!\", l.text, t.user_prompt\n                     FROM memory.lessons l\n                     JOIN memory.lesson_kinds k ON k.id = l.kind_id\n                     LEFT JOIN memory.operator_turns t ON t.id = l.source_turn_id\n                    WHERE l.id = ANY($1)\n                    ORDER BY l.id",
+  "query": "SELECT l.id, k.code AS \"kind!\", src.code AS \"source!\", l.text, t.user_prompt\n                     FROM memory.lessons l\n                     JOIN memory.lesson_kinds k ON k.id = l.kind_id\n                     JOIN memory.lesson_sources src ON src.id = l.source_id\n                     LEFT JOIN memory.operator_turns t ON t.id = l.source_turn_id\n                    WHERE l.id = ANY($1)\n                    ORDER BY l.id",
   "describe": {
     "columns": [
       {
@@ -27,6 +27,17 @@
       },
       {
         "ordinal": 2,
+        "name": "source!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.lesson_sources",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
         "name": "text",
         "type_info": "Text",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "user_prompt",
         "type_info": "Text",
         "origin": {
@@ -57,8 +68,9 @@
       false,
       false,
       false,
+      false,
       true
     ]
   },
-  "hash": "e0f8e81c06dee2bfdca3d5d6cebea37aa0c3296424ff80a5dda9bdea38e7a041"
+  "hash": "e4ca32d0b1efa743d6d530ce1ee6ded4c3d85baf541f0b22f3f4982132783744"
 }

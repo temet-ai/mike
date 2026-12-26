@@ -21,13 +21,30 @@ pub async fn lock_lessons(conn: &mut PgConnection, ids: &[i64]) -> Result<(), Pe
     Ok(())
 }
 
+pub async fn retire_disputed(conn: &mut PgConnection, ids: &[i64]) -> Result<(), PersistError> {
+    sqlx::query(
+        "UPDATE memory.lessons
+            SET retired_at = now(), retired_kind = 'outcome',
+                retired_reason = 'Project review withdrew this rule after a correction to its use. See the review for the cited verdict.'
+          WHERE id = ANY($1) AND retired_at IS NULL AND archived_at IS NULL",
+    )
+    .bind(ids)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 pub async fn give_only_for_prompts(
     conn: &mut PgConnection,
     ids: &[i64],
 ) -> Result<(), PersistError> {
     sqlx::query(
-        "UPDATE memory.lesson_routes SET prompt_only_at = now()
-          WHERE lesson_id = ANY($1) AND prompt_only_at IS NULL",
+        "INSERT INTO memory.lesson_routes AS r (lesson_id, project_id, route, revision, prompt_only_at)
+         SELECT l.id, l.project_id, 'injection', l.revision, now()
+           FROM memory.lessons l
+          WHERE l.id = ANY($1) AND l.project_id IS NOT NULL
+         ON CONFLICT (lesson_id) DO UPDATE SET prompt_only_at = EXCLUDED.prompt_only_at
+          WHERE r.prompt_only_at IS NULL",
     )
     .bind(ids)
     .execute(conn)

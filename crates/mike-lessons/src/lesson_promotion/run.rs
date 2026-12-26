@@ -168,6 +168,7 @@ fn result_json(summary: &Summary<'_>) -> Value {
         "exclude_skipped": summary.exclude_skipped,
         "retired": settled.retired,
         "retired_corrected_above_base": settled.harmful,
+        "corrected_above_base_unproven": settled.unproven,
         "held_retired": plan.held_retired,
         "skill_cap": summary.facts.cap,
         "capped_retired": settled.capped,

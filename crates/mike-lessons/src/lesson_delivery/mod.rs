@@ -13,12 +13,16 @@ pub mod prompt_context;
 pub mod proxied_prompt;
 #[cfg(test)]
 mod repeats_tests;
+mod said;
 pub mod select;
 #[cfg(test)]
 mod shared_withheld_tests;
 pub mod standing_file;
 pub mod supplied;
 pub mod supply_tally;
+pub mod worked_example;
+#[cfg(test)]
+mod worked_example_selection_tests;
 
 pub use supplied::remember_scores;
 

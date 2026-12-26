@@ -145,6 +145,32 @@ fn a_reviewed_skill_keeps_the_lessons_it_was_drafted_from() {
 }
 
 #[test]
+fn a_worked_example_follows_the_lessons_of_its_skill_and_does_not_keep_it_alone() {
+    let example = placed(1, "technique:check-the-receiver", Some("memory"), None);
+    let mut rows = vec![example];
+    rows.extend([2, 3].map(|id| placed(id, "deploy-and-restart", Some("memory"), None)));
+    let mut reviewed = draft(5, None, 3, "reviewed");
+    reviewed.lesson_ids = vec![1, 2, 3];
+    let sets = DraftSets::from_rows(vec![reviewed]);
+    let template = TopicCandidate {
+        project: "/work/proj".to_owned(),
+        folder: String::new(),
+        rows: Vec::new(),
+        roots: Vec::new(),
+    };
+    let kept = |rows: &[LessonRow]| {
+        let mut candidates = BTreeMap::new();
+        let project = project_uuid().to_string();
+        keep_reviewed(&project, rows, &sets, &mut candidates, &template);
+        candidates
+            .remove(&key("deploy-and-restart"))
+            .map(|candidate| candidate.rows.iter().map(|row| row.id).collect::<Vec<_>>())
+    };
+    assert_eq!(kept(&rows), Some(vec![2, 3, 1]));
+    assert_eq!(kept(&rows[..1]), None);
+}
+
+#[test]
 fn a_draft_of_another_project_is_not_kept_here() {
     let sets = DraftSets::from_rows(vec![draft(5, None, 2, "reviewed")]);
     let template = TopicCandidate {

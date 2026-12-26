@@ -46,6 +46,7 @@ fn ask(snapshot: &LessonSnapshot, content_only: bool) -> PromptLessons<'_> {
         session_id: "shared-withheld",
         project_id: Some(PROJECT),
         prompt: PROMPT,
+        now: worked_example::Now::default(),
         held: &[],
         held_versions: None,
         held_tags: &[],

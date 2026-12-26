@@ -6,6 +6,8 @@ SELECT a.id AS "lesson_a_id!", a.text AS "lesson_a_text!", a.created_at AS "less
   JOIN memory.lesson_stages sa ON sa.id = a.stage_id AND sa.code IN ('daily', 'long_term')
   JOIN memory.lesson_stages sb ON sb.id = b.stage_id AND sb.code IN ('daily', 'long_term')
  WHERE a.project_id = $1
+   AND a.source_id NOT IN (SELECT so.id FROM memory.lesson_sources so WHERE so.code = 'worked_example')
+   AND b.source_id NOT IN (SELECT so.id FROM memory.lesson_sources so WHERE so.code = 'worked_example')
    AND a.embedding IS NOT NULL AND b.embedding IS NOT NULL
    AND a.embedding_model = $3 AND b.embedding_model = $3
    AND a.audience_role IS NOT DISTINCT FROM b.audience_role

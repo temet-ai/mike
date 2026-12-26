@@ -5,6 +5,7 @@ use super::assessment::{Change, Decision, Key};
 use super::decide::{Decided, Rewording, TakenOut, entry, stays_in_rules_file};
 use super::evidence::Batch;
 use super::prompt::{Input, Request, SYSTEM, fingerprint};
+use super::withdraw::{not_withdrawn, still_said};
 use crate::store::persistence::lessons::shape_apply::{
     RewrittenRule, RuleEmbedding, ShapeRewrite, Terms, also_replaces, rewrite_on,
 };
@@ -103,6 +104,7 @@ impl Acceptance<'_> {
         );
         let reworded = self.reword(&mut tx, &mut decided, embedded).await?;
         self.take_out(&mut tx, &mut decided).await?;
+        self.withdraw(&mut tx, &mut decided).await?;
         let body = self.input.last.next(self.change(&decided, through));
         let read = read_items(self.input, &self.request.batch);
         let rubric: String = fingerprint(SYSTEM).chars().take(RUBRIC_CHARS).collect();
@@ -206,6 +208,53 @@ impl Acceptance<'_> {
         store::give_only_for_prompts(conn, &leaving).await
     }
 
+    async fn withdraw(
+        &self,
+        conn: &mut PgConnection,
+        decided: &mut Decided,
+    ) -> Result<(), PersistError> {
+        let wanted = std::mem::take(&mut decided.withdrawals);
+        if wanted.is_empty() {
+            return Ok(());
+        }
+        let ids: Vec<i64> = wanted
+            .iter()
+            .flat_map(|w| w.lessons().map(|lesson| lesson.id))
+            .collect();
+        store::lock_lessons(&mut *conn, &ids).await?;
+        let current = store::lessons(&mut *conn, &self.claim.work, &ids).await?;
+        let mut leaving = Vec::new();
+        for withdrawal in &wanted {
+            let allowed = withdrawal.still_allowed(&current).unwrap_or_else(|why| {
+                let refused = not_withdrawn(withdrawal.lesson.id, why);
+                decided.findings.push(refused);
+                Vec::new()
+            });
+            decided.entries.extend(withdrawal.entries(&allowed));
+            leaving.extend(allowed);
+        }
+        store::retire_disputed(&mut *conn, &leaving).await?;
+        let copies = store::copies(conn, &leaving).await?;
+        for lesson in &leaving {
+            let mut places: Vec<String> = copies
+                .iter()
+                .filter(|copy| copy.lesson_id == *lesson)
+                .map(|copy| copy.place.clone())
+                .collect();
+            let repeats = self.input.material.repeats_of(*lesson);
+            places.extend(
+                repeats
+                    .filter(|other| !leaving.contains(&other.id))
+                    .map(|other| format!("L{}", other.id)),
+            );
+            if !places.is_empty() {
+                decided.findings.push(still_said(*lesson, &places));
+            }
+        }
+        decided.withdrawn = leaving.len();
+        Ok(())
+    }
+
     async fn replace(
         &self,
         conn: &mut PgConnection,
@@ -281,15 +330,19 @@ impl Acceptance<'_> {
         let joined = of(Decision::Reword)
             .filter(|entry| entry.joined_with.is_some())
             .count();
-        let taken_out = of(Decision::Keep).filter(|entry| entry.prompt_only).count();
+        let prompt_only = of(Decision::Keep).filter(|entry| entry.prompt_only).count();
         format!(
-            "review {version} of {} verdicts, {} left: kept {}, watched {}, reworded {}, joined {}, taken out of the rules file {taken_out}, {} questions settled, {} opened, {} names dropped",
+            "review {version} of {} verdicts, {} left: kept {}, watched {}, reworded {}, joined {}, taken out of the rules file {}, withdrawn {}, {} questions settled, {} opened, {} names dropped",
             self.request.batch.verdicts,
             left_waiting(self.input, &self.request.batch),
-            of(Decision::Keep).count() - taken_out,
-            of(Decision::Watch).count(),
+            of(Decision::Keep).count() - prompt_only,
+            of(Decision::Watch)
+                .count()
+                .saturating_sub(decided.withdrawn),
             of(Decision::Reword).count() - joined,
             joined,
+            prompt_only,
+            decided.withdrawn,
             decided.settled.len(),
             decided.opened.len(),
             decided.dropped

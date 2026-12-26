@@ -2,8 +2,9 @@ use std::collections::HashSet;
 
 use crate::extract::request::TurnOrigin;
 use crate::lesson_cache::{Ask, SessionAudience};
-use crate::lesson_delivery::candidates::{CandidateAsk, ClientHeld, LeaveOut, candidates};
-use crate::lesson_delivery::supply_tally::{Outcome, SupplyTally};
+use crate::lesson_delivery::candidates::{CandidateAsk, ClientHeld, LeaveOut, Offers, candidates};
+use crate::lesson_delivery::supply_tally::Outcome;
+use crate::lesson_delivery::worked_example::Now;
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
 use crate::proxy::remote_control::inject::PushDeps;
 use crate::recall_injector::topic_line;
@@ -63,7 +64,8 @@ fn proxy_candidates<'a>(
     project_id: Option<i64>,
     recall_injector_enabled: bool,
     jev_earlier: bool,
-) -> (Vec<&'a InjectableLesson>, SupplyTally) {
+    now: Now<'a>,
+) -> Offers<'a> {
     candidates(&CandidateAsk {
         snapshot,
         session_id,
@@ -75,6 +77,7 @@ fn proxy_candidates<'a>(
             LeaveOut::Nothing
         },
         jev_earlier,
+        now,
     })
 }
 
@@ -111,35 +114,35 @@ pub async fn apply_session_lessons_counted(
     }
 
     let ask = super::session_lessons_query::conversation_ask(body_bytes, captured_prompts);
-    let query = ask.query;
+    let query = ask.query.as_str();
     if !matches!(turn_origin, TurnOrigin::Primary | TurnOrigin::PrimaryFirst) {
         return CountedLessons::skipped();
     }
     snapshot
         .relevance
-        .want_state(session_id, &query, &ask.newest_prompt);
-    if is_tool_loop && !snapshot.relevance.query_ready(session_id, &query) {
+        .want_state(session_id, query, &ask.newest_prompt);
+    if is_tool_loop && !snapshot.relevance.query_ready(session_id, query) {
         return CountedLessons::skipped();
     }
-    let (candidates, mut tally) = proxy_candidates(
+    let mut offers = proxy_candidates(
         snapshot,
         session_id,
         project_id,
         recall_injector_enabled,
         floor.is_some(),
+        ask.now(),
     );
-    let selection = snapshot.relevance.select_distinct(
-        &candidates,
+    let selection = offers.choose(
+        snapshot,
         Ask {
             session: session_id,
-            query: &query,
+            query,
             limit: cfg.max_lessons_to_inject,
             audience,
             topic_only: recall_injector_enabled.then(|| snapshot.topic_withheld.as_ref()),
         },
-        &snapshot.repeats,
     );
-    tally.ranked(&selection);
+    let mut tally = offers.tally;
     let selected = selection.chosen;
     let asked = selected.len();
     let context = Context {

@@ -3,26 +3,14 @@ use std::collections::HashMap;
 use super::*;
 use crate::project_review::assessment::{Assessment, Counts};
 use crate::project_review::carries::Carried;
-use crate::project_review::evidence::{Material, Verdict};
+use crate::project_review::evidence::Material;
+use crate::project_review::lesson::Author;
 use crate::project_review::prompt::{FindingAnswer, Review};
 use crate::project_review::questions::OpenQuestion;
-use crate::project_review::test_support::decision;
+use crate::project_review::test_support::{decision, dispute, generated, verdict};
 
 fn weak(id: i64) -> Lesson {
-    Lesson {
-        id,
-        revision: 1,
-        text: format!("Text of {id}."),
-        source: "judge".to_owned(),
-        active: true,
-        own: true,
-        counts: Counts::from([12, 0, 0, 0, 12]),
-        rewordings: 0,
-        in_rules_file: false,
-        reach: "any".to_owned(),
-        replaces: None,
-        last: None,
-    }
+    generated(id, Counts::from([12, 0, 0, 0, 12]))
 }
 
 fn input() -> Input {
@@ -37,17 +25,7 @@ fn input() -> Input {
         project: "p".to_owned(),
         last,
         material: Material {
-            verdicts: (1..=4)
-                .map(|id| Verdict {
-                    item_id: 100 + id,
-                    judged_at: chrono::DateTime::UNIX_EPOCH,
-                    lesson_id: id,
-                    label: "ignored".to_owned(),
-                    rationale: String::new(),
-                    revised: false,
-                    waiting: 4,
-                })
-                .collect(),
+            verdicts: (1..=4).map(|id| verdict(100 + id, id, "ignored")).collect(),
             lessons: (1..=5).map(|id| (id, weak(id))).collect::<HashMap<_, _>>(),
             repeats: vec![(4, 5)],
         },
@@ -235,6 +213,99 @@ fn a_join_with_a_lesson_whose_text_was_not_shown_is_watched_instead() -> anyhow:
     let entries: Vec<_> = decided.entries.iter().map(|e| (e.id, e.decision)).collect();
     let watched = |id| (id, Decision::Watch);
     assert_eq!(entries, [watched(1), watched(2), watched(3)]);
+    Ok(())
+}
+
+fn disputed_input() -> Input {
+    let mut input = input();
+    for (at, id) in [(0, 1), (3, 4)] {
+        input.material.verdicts[at] = dispute(100 + id, id);
+        if let Some(lesson) = input.material.lessons.get_mut(&id) {
+            lesson.disputed = 1;
+            lesson.counts.used = 9;
+        }
+    }
+    input
+}
+
+fn withdraw(id: i64, with: i64, evidence: &[i64]) -> LessonAnswer {
+    LessonAnswer {
+        with,
+        evidence: evidence.to_vec(),
+        ..decision(id, Decision::Withdraw)
+    }
+}
+
+fn decided_on(input: &Input, lessons: Vec<LessonAnswer>) -> anyhow::Result<Decided> {
+    let Review::Ask(request) = input.review() else {
+        anyhow::bail!("there was something to ask");
+    };
+    let answer = Answer {
+        lessons,
+        ..Answer::default()
+    };
+    Ok(decide(answer, input, &request))
+}
+
+#[test]
+fn a_disputed_lesson_is_withdrawn_with_the_one_that_states_the_same_rule() -> anyhow::Result<()> {
+    let mut input = disputed_input();
+    let copied = input.material.lessons[&4].text.clone();
+    if let Some(lesson) = input.material.lessons.get_mut(&5) {
+        lesson.text = copied;
+    }
+    let lessons = vec![
+        withdraw(1, 0, &[101]),
+        withdraw(4, 5, &[104]),
+        decision(5, Decision::Keep),
+    ];
+    let decided = decided_on(&input, lessons)?;
+    let withdrawn: Vec<Vec<i64>> = decided
+        .withdrawals
+        .iter()
+        .map(|w| w.lessons().map(|lesson| lesson.id).collect())
+        .collect();
+    assert_eq!(withdrawn, [vec![1], vec![4, 5]]);
+    assert!(decided.entries.is_empty() && decided.findings.is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_lesson_is_not_withdrawn_without_the_verdict_that_shows_it_wrong() -> anyhow::Result<()> {
+    let mut input = disputed_input();
+    input.material.verdicts[3].of_current_text = false;
+    let lessons = vec![
+        withdraw(1, 0, &[102]),
+        withdraw(2, 0, &[102]),
+        withdraw(4, 0, &[104]),
+    ];
+    let decided = decided_on(&input, lessons)?;
+    assert!(decided.withdrawals.is_empty());
+    let entries: Vec<_> = decided.entries.iter().map(|e| (e.id, e.decision)).collect();
+    let watched = |id| (id, Decision::Watch);
+    assert_eq!(entries, [watched(1), watched(2), watched(4)]);
+    let refused = |f: &&Finding| f.point.contains("should be withdrawn");
+    assert_eq!(decided.findings.iter().filter(refused).count(), 3);
+    Ok(())
+}
+
+#[test]
+fn a_correction_of_followed_advice_is_named_when_the_lesson_stays_in_use() -> anyhow::Result<()> {
+    let mut input = disputed_input();
+    if let Some(lesson) = input.material.lessons.get_mut(&4) {
+        lesson.author = Author::Person;
+    }
+    let lessons = (1..=4).map(|id| decision(id, Decision::Keep)).collect();
+    let decided = decided_on(&input, lessons)?;
+    let [kept, persons] = &decided.findings[..] else {
+        anyhow::bail!("not two findings: {:?}", decided.findings);
+    };
+    assert!(
+        kept.point
+            .starts_with("L1 stays in use although the operator corrected")
+    );
+    assert_eq!(kept.detail, "Verdict 101: words 101");
+    assert!(persons.point.starts_with("L4 ") && persons.point.ends_with("the operator wrote it"));
     Ok(())
 }
 

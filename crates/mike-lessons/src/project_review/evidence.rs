@@ -3,7 +3,8 @@ use std::fmt::Write as _;
 
 use chrono::{DateTime, Utc};
 
-use super::assessment::{Counts, Decision, FileRef, Key, LessonEntry, MAX_NEW};
+use super::assessment::{FileRef, Key, MAX_NEW};
+use super::lesson::Lesson;
 use super::text::{chars, ids, shortened};
 
 pub const MAX_VERDICTS: usize = 300;
@@ -13,9 +14,8 @@ const REPEAT_CHARS: usize = 600;
 const REPEATS: usize = 2;
 const RATIONALE_CHARS: usize = 300;
 const RATIONALES: usize = 3;
+const QUOTE_CHARS: usize = 200;
 const HASH_CHARS: usize = 8;
-const MIN_SESSIONS: i64 = 10;
-const MAX_REWORDINGS: i64 = 2;
 const LABELS: [&str; 5] = [
     "came_back",
     "corrected_anyway",
@@ -23,7 +23,6 @@ const LABELS: [&str; 5] = [
     "ignored",
     "not_applicable",
 ];
-const REOPENS: [&str; 2] = ["came_back", "corrected_anyway"];
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct Verdict {
@@ -32,6 +31,9 @@ pub struct Verdict {
     pub lesson_id: i64,
     pub label: String,
     pub rationale: String,
+    pub quote: String,
+    pub disputes: bool,
+    pub of_current_text: bool,
     pub revised: bool,
     pub waiting: i64,
 }
@@ -43,122 +45,9 @@ impl Verdict {
             item_id: self.item_id,
         }
     }
-}
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Replaced {
-    pub id: i64,
-    pub text: String,
-    pub counts: Option<Counts>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Lesson {
-    pub id: i64,
-    pub revision: i32,
-    pub text: String,
-    pub source: String,
-    pub active: bool,
-    pub own: bool,
-    pub counts: Counts,
-    pub rewordings: i64,
-    pub in_rules_file: bool,
-    pub reach: String,
-    pub replaces: Option<Replaced>,
-    pub last: Option<LessonEntry>,
-}
-
-impl Lesson {
-    fn fits_few_sessions(&self) -> Result<(), &'static str> {
-        if !self.active {
-            Err("it is no longer in use")
-        } else if !self.own {
-            Err("another project owns it")
-        } else if self.source == "operator" {
-            Err("the operator wrote it")
-        } else if self.counts.judged < MIN_SESSIONS {
-            Err("fewer than 10 sessions were judged")
-        } else if self.counts.used * 10 > self.counts.judged {
-            Err("more than 10% of its sessions used it")
-        } else {
-            Ok(())
-        }
-    }
-
-    pub fn may_be_reworded(&self) -> Result<(), &'static str> {
-        self.fits_few_sessions()?;
-        if self.in_rules_file {
-            Err("every session reads it in the rules file")
-        } else if self.rewordings >= MAX_REWORDINGS {
-            Err("reviews reworded it twice in a row already")
-        } else {
-            Ok(())
-        }
-    }
-
-    pub fn may_be_joined(&self) -> Result<(), &'static str> {
-        if !self.active {
-            Err("it is no longer in use")
-        } else if !self.own {
-            Err("another project owns it")
-        } else if self.source == "operator" {
-            Err("the operator wrote it")
-        } else if self.in_rules_file {
-            Err("every session reads it in the rules file")
-        } else {
-            Ok(())
-        }
-    }
-
-    pub fn may_join(&self, other: &Self) -> Result<(), String> {
-        for lesson in [self, other] {
-            lesson
-                .may_be_joined()
-                .map_err(|why| format!("L{}: {why}", lesson.id))?;
-        }
-        if self.reach == other.reach {
-            Ok(())
-        } else {
-            Err("they are given to different sessions".to_owned())
-        }
-    }
-
-    pub fn may_leave_rules_file(&self) -> Result<(), &'static str> {
-        if self.in_rules_file {
-            self.fits_few_sessions()
-        } else {
-            Err("it is no longer in the rules file")
-        }
-    }
-
-    fn allowed(&self) -> String {
-        if self.in_rules_file {
-            let read = "every session reads it in the rules file";
-            return self.may_leave_rules_file().map_or_else(
-                |why| format!("{read}, and it may not be taken out: {why}"),
-                |()| format!("{read}; reword takes it out"),
-            );
-        }
-        self.may_be_reworded().map_or_else(
-            |why| format!("may not be reworded: {why}"),
-            |()| "may be reworded".to_owned(),
-        )
-    }
-
-    fn settled(&self, verdicts: &[&Verdict]) -> bool {
-        if !self.active {
-            return true;
-        }
-        let Some(last) = self
-            .last
-            .as_ref()
-            .filter(|last| last.decision == Decision::Keep)
-        else {
-            return false;
-        };
-        last.revision == self.revision
-            && self.counts.judged < 2 * last.counts.judged.max(1)
-            && !verdicts.iter().any(|v| REOPENS.contains(&v.label.as_str()))
+    pub fn disputes_current_text(&self) -> bool {
+        self.disputes && self.of_current_text
     }
 }
 
@@ -206,6 +95,13 @@ impl Material {
             })
             .filter_map(|other| self.lessons.get(other))
             .filter(|other| other.active)
+    }
+
+    pub fn newest_dispute(&self, batch: &Batch, lesson: i64) -> Option<&Verdict> {
+        self.verdicts[..batch.verdicts]
+            .iter()
+            .filter(|v| v.lesson_id == lesson && v.disputes_current_text())
+            .max_by_key(|v| v.key())
     }
 
     pub fn waiting(&self) -> usize {
@@ -268,14 +164,18 @@ fn grouped(verdicts: &[&Verdict]) -> String {
             groups.push(format!("{label} {}", ids(&of_label)));
         }
     }
-    let revised: Vec<i64> = verdicts
-        .iter()
-        .filter(|v| v.revised)
-        .map(|v| v.item_id)
-        .collect();
-    if !revised.is_empty() {
-        groups.push(format!("judged again {}", ids(&revised)));
-    }
+    let mut mark = |name: &str, wanted: fn(&Verdict) -> bool| {
+        let marked: Vec<i64> = verdicts
+            .iter()
+            .filter(|v| wanted(v))
+            .map(|v| v.item_id)
+            .collect();
+        if !marked.is_empty() {
+            groups.push(format!("{name} {}", ids(&marked)));
+        }
+    };
+    mark("judged again", |v| v.revised);
+    mark("on an earlier text", |v| !v.of_current_text);
     groups.join("; ")
 }
 
@@ -312,8 +212,9 @@ fn lesson_block(lesson: &Lesson, verdicts: &[&Verdict]) -> String {
     );
     let _ = writeln!(
         out,
-        "14 days, by session: {}; {}",
+        "14 days, by session: {}; followed and then corrected on it {}; {}",
         lesson.counts,
+        lesson.disputed,
         lesson.allowed()
     );
     if let Some(old) = &lesson.replaces {
@@ -331,10 +232,11 @@ fn lesson_block(lesson: &Lesson, verdicts: &[&Verdict]) -> String {
     for verdict in telling(verdicts) {
         let _ = writeln!(
             out,
-            "- {} {}: {}",
+            "- {} {}: {}{}",
             verdict.item_id,
             verdict.label,
-            shortened(&verdict.rationale, RATIONALE_CHARS)
+            shortened(&verdict.rationale, RATIONALE_CHARS),
+            quoted(verdict)
         );
     }
     out
@@ -350,8 +252,24 @@ fn telling<'a>(verdicts: &[&'a Verdict]) -> Vec<&'a Verdict> {
         let rank = LABELS.iter().position(|label| *label == v.label);
         (rank.unwrap_or(LABELS.len()), std::cmp::Reverse(v.key()))
     });
+    let disputed = chosen.first().is_some_and(|v| v.disputes);
+    let hidden_use = chosen
+        .iter()
+        .position(|v| v.label == "used")
+        .filter(|at| disputed && *at >= RATIONALES);
+    if let Some(at) = hidden_use {
+        chosen.swap(RATIONALES - 1, at);
+    }
     chosen.truncate(RATIONALES);
     chosen
+}
+
+fn quoted(verdict: &Verdict) -> String {
+    if verdict.disputes && !verdict.quote.trim().is_empty() {
+        format!(" Quote: {}", shortened(&verdict.quote, QUOTE_CHARS))
+    } else {
+        String::new()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]

@@ -5,6 +5,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 
 use crate::store::persistence::PersistHandle;
 
+pub(crate) mod discovery;
 mod exposures;
 mod fetch;
 mod findings;
@@ -13,6 +14,7 @@ mod promotion;
 mod queries;
 mod render;
 mod render_activity;
+mod render_discoveries;
 mod render_quality;
 mod report;
 mod rows;
@@ -26,6 +28,8 @@ mod findings_tests;
 mod output_tests;
 #[cfg(test)]
 mod promotion_tests;
+#[cfg(test)]
+mod render_discoveries_tests;
 #[cfg(test)]
 mod render_tests;
 #[cfg(test)]
@@ -51,6 +55,19 @@ pub struct AuditSummary {
     pub report: PathBuf,
     pub findings: usize,
     pub reuse_candidates: usize,
+    pub discoveries: usize,
+}
+
+async fn add_discoveries(
+    handle: &PersistHandle,
+    window: &Window,
+    report: &mut Report,
+) -> Result<()> {
+    let mut survey = discovery::survey(handle.pool(), window).await?;
+    report.discoveries = std::mem::take(&mut survey.discoveries);
+    report.discovery_survey = survey;
+    report.overtaken_advice = discovery::overtaken(handle.pool(), window).await?;
+    Ok(())
 }
 
 pub async fn run(handle: &PersistHandle, request: &AuditRequest) -> Result<AuditSummary> {
@@ -78,6 +95,14 @@ pub async fn run(handle: &PersistHandle, request: &AuditRequest) -> Result<Audit
         ));
     }
     report.exposures = exposures::recorded(handle, &window).await?;
+    if let Err(error) = add_discoveries(handle, &window, &mut report).await {
+        tracing::warn!(error = %format!("{error:#}"), "learning audit discovery failed");
+        report.findings.push(Finding::new(
+            "discovery_failed",
+            "global",
+            Some(serde_json::json!({ "error": format!("{error:#}") })),
+        ));
+    }
     report.previous_window = previous.map(|earlier| earlier.against(&report.totals));
     report.reuse_events = tool_reuse::events_in(&request.tool_reuse_dir, &window)?;
     let rendered = render::render(&report, &promotion);
@@ -87,5 +112,6 @@ pub async fn run(handle: &PersistHandle, request: &AuditRequest) -> Result<Audit
         report: written,
         findings: report.findings.len(),
         reuse_candidates: report.opportunities.len(),
+        discoveries: report.discoveries.len(),
     })
 }

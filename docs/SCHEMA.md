@@ -880,8 +880,8 @@ for the foreign keys.
 
 Each lesson that waits for a step: `purpose`, `project_id`, `lesson_id`, `revision`, `since`,
 `refused_until` (`infinity` while held) and `tried_at`. For `raw_to_daily` that is a raw lesson
-without an embedding, not a fleet's `carry` candidate, with no open shape finding. For
-`daily_to_long_term` it is a daily lesson, with `since` the time of its embedding. Lessons of a merged
+without an embedding, neither a fleet's `carry` candidate nor a `worked_example`, with no open shape finding. For
+`daily_to_long_term` it is a daily lesson other than a worked example, with `since` the time of its embedding. Lessons of a merged
 project are left out. The claim, its next due time, the pass and the project state all read this view.
 
 ### `state.session_work`
@@ -2872,7 +2872,7 @@ History table for `overrides.overrides`. Every successful INSERT or PATCH writes
 | `memory.turn_outcomes` | `unknown`(1) `accepted`(2) `corrected`(3) `abandoned`(4) `shipped`(5) |
 | `memory.chunk_roles` | `prompt`(1) `assistant`(2) |
 | `memory.lesson_kinds` | `correction`(1) `convention`(2) `warning`(3) `preference`(4) |
-| `memory.lesson_sources` | `agent`(1) `operator`(2) `copilot`(3) `harvester`(4) `directive`(5) `judge`(6) `carry`(7) |
+| `memory.lesson_sources` | `agent`(1) `operator`(2) `copilot`(3) `harvester`(4) `directive`(5) `judge`(6) `carry`(7) `worked_example`(sequence-assigned) |
 | `memory.lesson_stages` | `raw`(1) `daily`(2) `long_term`(3) `archived`(4) |
 | `memory.lesson_archived_reasons` | `duplicate`(1) `expired`(2) `trimmed`(3) `superseded`(4) `operator`(5) `rejected_by_operator`(6) `not_a_lesson`(7) |
 | `memory.lesson_relation_kinds` | `supersedes`(1) `refines`(2) `recurs`(3) `contradicts`(4) |
@@ -3082,7 +3082,7 @@ Seeded rows: `prompt`(1) `assistant`(2).
 ### `memory.lessons`
 
 Operator/agent-authored memory entries scoped to a project. Pulled by `recall_project_context`. `kind_id`,
-`stage_id`, `source_id`, `archived_reason_id` are FK lookups. `request_id` is a real FK ON DELETE SET NULL. Inserts and deletes publish `proxy.row_changed` (table `lessons`), and an update publishes only when `stage_id`, `embedded_at`, `project_id`, `source_id` or `revision` changed, because usage-count updates change nothing the lesson worker filters on (`20261120166400_learning_row_changed.sql`; `memory.lesson_shape_findings` publishes to the same table).
+`stage_id`, `source_id`, `archived_reason_id` are FK lookups. `request_id` is a real FK ON DELETE SET NULL. Inserts and deletes publish `proxy.row_changed` (table `lessons`), and an update publishes only when `stage_id`, `embedded_at`, `project_id`, `source_id`, `revision` or `retired_at` changed, because usage-count updates change nothing the lesson worker filters on (`20261231235400_lesson_verdicts_and_people.sql`; `memory.lesson_shape_findings` publishes to the same table).
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -3165,7 +3165,7 @@ proxy's lesson snapshot reloads.
 | `covered_by` | `TEXT NULL` | Path of that file; set exactly when `route = 'covered'` |
 | `revision` | `INTEGER NOT NULL` | The lesson revision the route was decided for |
 | `decided_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
-| `prompt_only_at` | `TIMESTAMPTZ NULL` | When a project review took the lesson out of the project's rules file (#997, `20261231229200`); NULL when none did. The next `mike learning promote` run then moves the route off `standing` |
+| `prompt_only_at` | `TIMESTAMPTZ NULL` | When a project review took the lesson out of the project's rules file (#997, `20261231229200`) or withdrew it because sessions that followed it were corrected; NULL when none did, and set back to NULL to give the lesson back. The next `mike learning promote` run then moves the route off `standing` |
 
 ### `memory.prompt_only_lessons` (view)
 
@@ -3915,6 +3915,31 @@ trimming, a lesson's record and situations, the daily estimate of use, the proje
 counts of verdicts written still show them.
 
 **Indexes:** `idx_supplied_item_verdicts_judged_at` (`judged_at`).
+
+### `memory.lesson_verdicts` (view)
+
+One row for each judged supply of a lesson, without the verdicts of mike's own model. The project review and
+`retire_by_outcome.sql` read verdicts only through it.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `lesson_id`, `session_id`, `supplied_item_id`, `judged_at` | | The supply and when it was judged |
+| `label` | `TEXT` | The hand verdict, else the verdict |
+| `followed`, `corrected` | `BOOLEAN` | Independent: `came_back` is both, `used` only followed, `corrected_anyway` only corrected |
+| `by_hand` | `BOOLEAN` | A person checked it |
+| `let_through` | `BOOLEAN` | The lesson was sent as an experiment (`chance` below 1) |
+| `of_current_text` | `BOOLEAN` | The text supplied is the lesson's text now |
+| `disputes` | `BOOLEAN` | A `came_back` that a person checked, or that Claude or mike's code gave with the words it rests on |
+| `evidence` | `TEXT` | Those words, as the judge quoted them |
+
+### `memory.lessons_of_people` (view) and `memory.lesson_authors(ids)`
+
+`lessons_of_people` (`lesson_id`, `shown_by`) lists the lessons a person stands behind and what shows it:
+`directive`, `approved` (a `lesson_decision` by the operator in `config.change_log`) or `said` (the text stands
+word for word in the operator's prompt of the source turn). The function `memory.lesson_authors(bigint[])` returns
+`lesson_id` and `author` for the ids it is given: `person` when the view has the lesson or a text it was rewritten
+from, `not_recorded` when it has the source `operator` with no session and no turn, else `generated`. Only a
+generated lesson is reworded, withdrawn or retired by outcome.
 
 ---
 
@@ -4958,7 +4983,7 @@ genuine, judged operator turns in the window.
 | `loads`, `load_sessions`, `loaded_turns` | `INTEGER NOT NULL` | Skill uses, the sessions they came from, the operator turns that contained one |
 | `judged_turns`, `corrected_turns` | `INTEGER NOT NULL` | Of the loaded turns, those judged and those judged corrected |
 | `base_judged_turns`, `base_corrected_turns` | `INTEGER NOT NULL` | The same two counts over all of the project's turns in the window |
-| `retired_at`, `retired_reason` | `TIMESTAMPTZ`, `TEXT` | Set together, never cleared by a later measurement. `unloaded`: no load for 30 days. `corrected_above_base`: at least 10 loads and a corrected rate (`corrected_turns / judged_turns`) above the base rate |
+| `retired_at`, `retired_reason` | `TIMESTAMPTZ`, `TEXT` | Set together, never cleared by a later measurement. `unloaded`: no load for 30 days. `corrected_above_base`: a corrected rate (`corrected_turns / judged_turns`) above the base rate by more than chance explains, with at least 10 judged turns on both sides |
 | `measured_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 
 **Constraints:** primary key `(project_id, folder, first_shipped_on)`; CHECKs keep the counts
@@ -5166,7 +5191,10 @@ identifier, in `CREATE TABLE` or in an `INSERT` column list.
 | `lesson_id` | `BIGINT NULL` | FK → `memory.lessons(id)` ON DELETE CASCADE; NULL = examined, no lesson |
 | `verdict_id` | `BIGINT NULL UNIQUE` | FK → `memory.turn_verdicts(id)` ON DELETE CASCADE; the anti-join key and one-attempt-per-verdict invariant |
 | `interjection_id` | `BIGINT NULL UNIQUE` | FK → `memory.interjections(id)` ON DELETE CASCADE; the same for an interjection |
-| `finish_check_turn_id` | `BIGINT NULL UNIQUE` | FK → `memory.operator_turns(id)` ON DELETE CASCADE; the same for a find: the turn of the check. CHECK `lesson_proposal_evidence_source_check`: exactly one of the three is set. The row's `operator_turn_id` is the turn before the check |
+| `finish_check_turn_id` | `BIGINT NULL UNIQUE` | FK → `memory.operator_turns(id)` ON DELETE CASCADE; the same for a find: the turn of the check. CHECK `lesson_proposal_evidence_source_check`: exactly one source is set. The row's `operator_turn_id` is the turn before the check |
+| `worked_turn_id`, `worked_kind` | `BIGINT NULL`, `TEXT NULL`, unique together | Added in `20261231235300`: the turn in which a session proved a method (FK → `memory.operator_turns(id)` ON DELETE CASCADE) and what the learning audit found in it. It is the fourth source that `lesson_proposal_evidence_source_check` allows, and it is no correction. The row's `operator_turn_id` is the same turn. With no `lesson_id`, `reason` is a code such as `covered_by: lesson 12` |
+| `worked_request_ids` | `BIGINT[] NULL` | The requests that show the method and its proof, in order; no foreign key, so the record outlives them |
+| `worked_independent` | `BOOLEAN NULL` | Whether the session found the method by itself (`proposals/worked_examples/independent.sql`). Two independent sessions make the example `daily` |
 | `operator_turn_id` | `BIGINT NOT NULL` | FK → `memory.operator_turns(id)` ON DELETE CASCADE |
 | `similar_corrections` | `JSONB NOT NULL DEFAULT '[]'` | Up to three earlier similar corrections read before deciding, with their existing lessons if any |
 | `model` | `TEXT NOT NULL` | Proposer model id |
@@ -5205,7 +5233,8 @@ lifecycle and budget fields are typed.
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
 | `verdict_id` | `BIGINT NULL UNIQUE` | FK → `memory.turn_verdicts(id)` ON DELETE CASCADE |
 | `interjection_id` | `BIGINT NULL UNIQUE` | FK → `memory.interjections(id)` ON DELETE CASCADE |
-| `finish_check_turn_id` | `BIGINT NULL UNIQUE` | FK → `memory.operator_turns(id)` ON DELETE CASCADE: the turn of the check. CHECK `lesson_proposal_jobs_source_check`: exactly one of the three is set |
+| `finish_check_turn_id` | `BIGINT NULL UNIQUE` | FK → `memory.operator_turns(id)` ON DELETE CASCADE: the turn of the check. CHECK `lesson_proposal_jobs_source_check`: exactly one source is set |
+| `worked_turn_id`, `worked_kind` | `BIGINT NULL`, `TEXT NULL`, unique together | Added in `20261231235300`: the find a worked example was drafted from. `candidate` is then a `WorkedFind` and `proposed` the draft without its quotes, `{}` once it is turned down. Queue code in `proposals/worked_examples.rs` |
 | `rule_embedding`, `rule_embedding_model` | `VECTOR(768) NULL`, `TEXT NULL` | What a later find is compared with. CHECK `lesson_proposal_jobs_awaiting_repeat_check`: both are set on an `awaiting_repeat` row, which only a find can be |
 | `candidate` | `JSONB NOT NULL` | The `CorrectionCandidate` the proposer was given; its `project_id` is the session's project at that time |
 | `proposed` | `JSONB NOT NULL` | The `ProposedLesson` the model returned |
@@ -5393,12 +5422,20 @@ once an hour per pass.
 | `id` | bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY |
 | `code` | text NOT NULL UNIQUE |
 
+### `memory.worked_example_support`
+
+The view counts distinct independent source sessions per worked example. The proposer, prompt
+selector and skill drafts read the same evidence. A correction to a source turn, a change of
+project or an unresolved dispute can remove support on the next read. The example stays in
+history even if it loses its last supporting turn.
+
 ### `memory.lesson_sources`
 
 Lookup for `memory.lessons.source_id`: who recorded the lesson. Rows 1–3 seeded by the baseline;
 `harvester` added by `20260613000001_memory_recall_schema.sql`, `directive` and `judge` by
 `20260929000001_improvement_schema.sql`, `carry` by `20261006100000_fleet_run_records.sql` (sequence-assigned,
-with `memory.carried_lessons`). Joined wherever lessons are listed (`lessons/reads.rs`, `injectable.rs`,
+with `memory.carried_lessons`), `worked_example` by `20261231235300_worked_examples.sql`: a method that a
+session proved, with topic `technique:<slug>`. A `raw` one is only found by a search. Joined wherever lessons are listed (`lessons/reads.rs`, `injectable.rs`,
 `improvement/lesson_actions*.sql`, `memory.portable_lesson_v`).
 
 | Column | Type | Purpose |
