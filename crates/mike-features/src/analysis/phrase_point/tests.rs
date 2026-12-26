@@ -91,9 +91,9 @@ fn mean_confidence_averages_the_stronger_side_of_each_answer() {
 }
 
 #[test]
-fn questions_separate_quoting_and_present_state_from_blaming_an_earlier_condition() {
+fn questions_separate_an_excuse_from_words_that_only_describe() {
     let text = serde_json::to_string(&questions(1)).unwrap_or_default();
-    assert!(text.contains("Quoting the operator's decision"));
-    assert!(text.contains("describing the current state"));
-    assert!(text.contains("already there before the change"));
+    assert!(text.contains("blamed on an earlier fault"));
+    assert!(text.contains("a decision of the operator"));
+    assert!(text.contains("how the code is now"));
 }

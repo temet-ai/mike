@@ -6,9 +6,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::{Words, facts_of, legacy_verdict, two_axis_verdict, with_jev_cost};
 use crate::analysis::judge::input_v2::JudgeTurnContext;
-use crate::analysis::judge::jev::questions::{
-    ACCEPTED, DELIVERED, NAMES_AN_ERROR, REDIRECTED, questions,
-};
+use crate::analysis::judge::jev::questions::{DELIVERY, FINDS_FAULT, REACTION, questions};
 use crate::analysis::judge::jev::{Composed, JevVerdict, POINT, Shape, question_set};
 use crate::analysis::judge::two_axis::{Delivery, Reaction};
 use crate::analysis::judge::{EvidenceQuality, JudgeLabel};
@@ -140,7 +138,7 @@ fn facts_of_a_launcher_turn_asks_as_the_program() {
     turn.asker = PromptAuthor::Launcher;
     let facts = facts_of(&turn);
     assert!(facts.asked_by_a_program());
-    assert_eq!(question_set(&facts), "turn_judge_program_v1");
+    assert_eq!(question_set(&facts), "turn_judge_program_v2");
 }
 
 #[test]
@@ -149,15 +147,34 @@ fn asker_of_reads_the_launcher_kind_and_nothing_else_as_a_program() {
     assert_eq!(asker_of("genuine"), PromptAuthor::Person);
 }
 
-fn jev_reply(yes: &[(&str, f64)]) -> Value {
+const ACCEPTED: &str = "accepted";
+const REDIRECTED: &str = "redirected";
+const DELIVERED: &str = "delivered";
+const NEARLY_A_FAULT: (&str, f64) = (FINDS_FAULT, 0.3);
+
+fn jev_reply(said: &[(&str, f64)]) -> Value {
+    let chosen = |options: &[&str], otherwise: &str| {
+        let (option, share) = said
+            .iter()
+            .find(|(option, _)| options.contains(option))
+            .map_or((otherwise, 0.9), |(option, share)| (*option, *share));
+        json!({"type": "choice", "choice": option, "probabilities": {option: share}})
+    };
     let answers: serde_json::Map<String, Value> = questions(Shape::TwoAxis { has_next: true })
         .into_keys()
         .map(|key| {
-            let noul = yes
-                .iter()
-                .find(|(k, _)| *k == key)
-                .map_or(0.05, |(_, p)| *p);
-            (key, json!({"type": "noul", "noul": noul}))
+            let answer = match key.as_str() {
+                REACTION => chosen(&[ACCEPTED, REDIRECTED], "unclear"),
+                DELIVERY => chosen(&[DELIVERED], "none"),
+                _ => {
+                    let noul = said
+                        .iter()
+                        .find(|(k, _)| *k == key)
+                        .map_or(0.05, |(_, p)| *p);
+                    json!({"type": "noul", "noul": noul})
+                }
+            };
+            (key, answer)
         })
         .collect();
     json!({
@@ -167,11 +184,11 @@ fn jev_reply(yes: &[(&str, f64)]) -> Value {
     })
 }
 
-async fn jev_server(yes: &[(&str, f64)]) -> MockServer {
+async fn jev_server(said: &[(&str, f64)]) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path(typed_stub::PATH))
-        .respond_with(ResponseTemplate::new(200).set_body_json(jev_reply(yes)))
+        .respond_with(ResponseTemplate::new(200).set_body_json(jev_reply(said)))
         .mount(&server)
         .await;
     server
@@ -288,7 +305,12 @@ async fn unsure_jev_answer_keeps_the_second_judges_reaction_as_its_label() -> an
     let [disagreed, agreed, failed] = answer_with_the_last_turn(&f).await?;
     f.model.release();
 
-    let (verdict, labels) = judged(&f, disagreed, &[(REDIRECTED, 0.55), (DELIVERED, 0.9)]).await?;
+    let (verdict, labels) = judged(
+        &f,
+        disagreed,
+        &[(REDIRECTED, 0.55), (DELIVERED, 0.9), NEARLY_A_FAULT],
+    )
+    .await?;
     assert_eq!(verdict.reaction, "redirected");
     assert_eq!(verdict.delivery, "delivered");
     assert_eq!(verdict.rationale, "The requested retry was implemented.");
@@ -299,7 +321,7 @@ async fn unsure_jev_answer_keeps_the_second_judges_reaction_as_its_label() -> an
     });
     assert_eq!(labels, [label("wrong", evidence)]);
 
-    let (verdict, labels) = judged(&f, agreed, &[(ACCEPTED, 0.6)]).await?;
+    let (verdict, labels) = judged(&f, agreed, &[(ACCEPTED, 0.6), NEARLY_A_FAULT]).await?;
     assert_eq!(verdict.reaction, "accepted");
     let evidence = json!({
         "operator_turn_id": agreed, "model": "test-model",
@@ -309,7 +331,7 @@ async fn unsure_jev_answer_keeps_the_second_judges_reaction_as_its_label() -> an
     assert_eq!(labels, [label("right", evidence)]);
 
     f.model.status(400);
-    let (verdict, labels) = judged(&f, failed, &[(REDIRECTED, 0.55)]).await?;
+    let (verdict, labels) = judged(&f, failed, &[(REDIRECTED, 0.55), NEARLY_A_FAULT]).await?;
     assert_eq!(verdict.reaction, "redirected");
     assert_eq!(labels, []);
     assert_eq!(f.model.calls(), 3);
@@ -374,7 +396,7 @@ async fn the_local_model_decides_corrected_and_jev_decides_it_when_no_answer_com
     let [corrected, fine, unanswered] = answer_with_the_last_turn(&f).await?;
     let soon = Duration::from_secs(30);
     let jev_accepts = [(ACCEPTED, 0.9), (DELIVERED, 0.9)];
-    let jev_corrects = [(NAMES_AN_ERROR, 0.9), (ACCEPTED, 0.8)];
+    let jev_corrects = [(FINDS_FAULT, 0.9), (ACCEPTED, 0.8)];
 
     let yes = local_model(0.8, Duration::ZERO).await;
     let (verdict, _) = judged_beside(&f, corrected, &jev_accepts, local_judge(&yes, soon)).await?;

@@ -132,7 +132,7 @@ fn a_far_pair_that_names_the_other_lesson_by_id_is_still_asked() {
 }
 
 #[test]
-fn recurs_means_no_new_condition_command_path_or_value() {
+fn recurs_means_nothing_added_and_refines_means_something_added() {
     let p = pair("old text", "new text");
     let asked = questions(&p, None);
     let Some(Question::Choice { criteria, .. }) = asked.get(RELATION_KEY) else {
@@ -142,10 +142,10 @@ fn recurs_means_no_new_condition_command_path_or_value() {
         .get(KIND_RECURS)
         .map(String::as_str)
         .unwrap_or_default();
-    assert!(recurs.contains("adds no new condition, command, path or value"));
+    assert!(recurs.contains("with nothing added"));
     let refines = criteria
         .get(KIND_REFINES)
         .map(String::as_str)
         .unwrap_or_default();
-    assert!(refines.contains("adds a new condition, command, path or value"));
+    assert!(refines.contains("adds a detail, a case, a command, a path or a condition"));
 }
