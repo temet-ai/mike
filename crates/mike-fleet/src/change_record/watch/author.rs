@@ -4,10 +4,8 @@ use std::collections::BTreeSet;
 use chrono::{DateTime, Duration, Utc};
 use serde_json::json;
 
-use super::author_jev::{Facts, has_evidence, resolve};
 use super::git::Git;
 use crate::change_record::{ChangeKind, ShellRun, ToolCallNaming};
-use crate::llm::decisions::point::Decider;
 use crate::store::persistence::change_record::EditCall;
 use crate::store::persistence::{PersistError, PersistHandle};
 
@@ -54,6 +52,12 @@ impl Authorship {
             Authorship::Edit { .. } => ChangeKind::Edit,
             _ => ChangeKind::ShellChange,
         }
+    }
+
+    pub fn unanswered(&self) -> serde_json::Value {
+        let mut detail = self.detail();
+        detail["author"] = json!("unanswered");
+        detail
     }
 
     pub fn detail(&self) -> serde_json::Value {
@@ -275,12 +279,12 @@ pub struct FileChange<'a> {
     pub shell: Window,
 }
 
-pub async fn of_file_change_with(
+pub async fn of_file_change(
     persist: &PersistHandle,
     git: &Git,
     change: &FileChange<'_>,
-    decider: Option<&Decider>,
-) -> Result<Authorship, PersistError> {
+    runs: &[ShellRun],
+) -> Result<(Authorship, Vec<EditCall>), PersistError> {
     let late = Duration::milliseconds(LATE_ROW_MS);
     let calls = persist
         .fleet()
@@ -290,40 +294,8 @@ pub async fn of_file_change_with(
             change.edit.to + late,
         )
         .await?;
-    let runs = persist
-        .fleet()
-        .shell_commands_running(git.root(), change.shell.from, change.shell.to)
-        .await?;
-    let who = named_from(persist, git, (&calls, &runs), change).await?;
-    Ok(judge_unknown(who, decider, git, (&calls, &runs), change).await)
-}
-
-async fn judge_unknown(
-    who: Authorship,
-    decider: Option<&Decider>,
-    git: &Git,
-    (calls, runs): (&[EditCall], &[ShellRun]),
-    change: &FileChange<'_>,
-) -> Authorship {
-    let (Some(decider), Authorship::Unknown { candidates }) = (decider, &who) else {
-        return who;
-    };
-    if candidates.len() < 2 {
-        return who;
-    }
-    let mut facts = Facts {
-        path: change.relative_path,
-        calls,
-        runs,
-        after: None,
-        changed: change.edit.span(change.shell),
-    };
-    if !has_evidence(candidates, &facts) {
-        return who;
-    }
-    let after = blob_text(git, change.after_sha).await;
-    facts.after = after.as_deref();
-    resolve(decider, candidates, &facts).await.unwrap_or(who)
+    let who = named_from(persist, git, (&calls, runs), change).await?;
+    Ok((who, calls))
 }
 
 async fn named_from(
@@ -360,7 +332,7 @@ async fn named_from(
     }
 }
 
-async fn blob_text(git: &Git, sha: Option<&str>) -> Option<String> {
+pub async fn blob_text(git: &Git, sha: Option<&str>) -> Option<String> {
     let sha = sha?;
     match git.run(&["cat-file", "blob", sha]).await {
         Ok(raw) => Some(String::from_utf8_lossy(&raw).into_owned()),

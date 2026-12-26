@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH marked AS (\n    UPDATE workspace.change_events\n       SET session_id = NULL,\n           kind = $2,\n           detail = detail || $3::jsonb\n     WHERE id = $1\n    RETURNING id\n)\nINSERT INTO workspace.change_author_questions\n       (change_event_id, machine_uuid, edits_from, shells_from, changed_at, ask_after)\nSELECT id, $4, $5, $6, $7, $8\n  FROM marked\nON CONFLICT (change_event_id) DO UPDATE\n   SET ask_after = excluded.ask_after,\n       settled_at = NULL\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Jsonb",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c76a34e0d1232e663d7e7ddaa07481c995c75c63939f087a4184c8d4679cef7f"
+}

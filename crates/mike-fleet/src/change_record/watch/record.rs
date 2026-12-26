@@ -1,15 +1,12 @@
-use crate::store::persistence::fleet_repo::FleetPersist as _;
 use chrono::{DateTime, Duration, Utc};
 use serde_json::json;
 
-use super::author::{self, FileChange, Window};
-use super::author_jev;
-use super::author_ref::{self, Moved};
+use super::author::Window;
+use super::author_ref::Moved;
 use super::git::Git;
 use super::refs::{self, RefMove};
 use super::tree::FileDelta;
 use crate::change_record::{ChangeKind, NewChangeEvent};
-use crate::store::persistence::{PersistError, PersistHandle};
 
 #[derive(Debug, Clone)]
 pub struct Checkout {
@@ -32,36 +29,71 @@ impl Source {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Windows {
+    pub edits_from: DateTime<Utc>,
+    pub shells_from: DateTime<Utc>,
+    pub changed_at: DateTime<Utc>,
+}
+
+impl Windows {
+    pub fn of_files(at: DateTime<Utc>, looked_back: Duration, edit_window: Duration) -> Self {
+        Self {
+            edits_from: at - edit_window - looked_back,
+            shells_from: at - looked_back,
+            changed_at: at,
+        }
+    }
+
+    pub fn of_refs(at: DateTime<Utc>, looked_back: Duration) -> Self {
+        Self::of_files(at, looked_back, Duration::zero())
+    }
+
+    pub fn edits(&self) -> Window {
+        Window {
+            from: self.edits_from,
+            to: self.changed_at,
+        }
+    }
+
+    pub fn shells(&self) -> Window {
+        Window {
+            from: self.shells_from,
+            to: self.changed_at,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
-pub enum Unnamed {
+pub struct Unnamed {
+    pub id: i64,
+    pub change: Changed,
+}
+
+#[derive(Debug, Clone)]
+pub enum Changed {
     File {
-        id: i64,
         path: String,
         before_sha: Option<String>,
         after_sha: Option<String>,
-        edit: Window,
-        shell: Window,
-        retried: bool,
     },
     Ref {
-        id: i64,
         kind: ChangeKind,
         seat: Option<uuid::Uuid>,
         moved: Moved,
-        shell: Window,
     },
+}
+
+#[derive(Debug, Clone)]
+pub struct Burst {
+    pub windows: Windows,
+    pub changes: Vec<Unnamed>,
 }
 
 #[derive(Debug, Clone)]
 pub struct RefFacts {
     pub seat: Option<uuid::Uuid>,
     pub moved: Moved,
-}
-
-impl Unnamed {
-    pub fn is_retry(&self) -> bool {
-        matches!(self, Unnamed::File { retried: true, .. })
-    }
 }
 
 pub fn file_events(
@@ -89,29 +121,16 @@ pub fn file_events(
         .collect()
 }
 
-pub fn file_unnamed(
-    ids: &[i64],
-    deltas: &[FileDelta],
-    at: DateTime<Utc>,
-    looked_back: Duration,
-    edit_window: Duration,
-) -> Vec<Unnamed> {
+pub fn file_unnamed(ids: &[i64], deltas: &[FileDelta]) -> Vec<Unnamed> {
     ids.iter()
         .zip(deltas)
-        .map(|(id, d)| Unnamed::File {
+        .map(|(id, d)| Unnamed {
             id: *id,
-            path: d.path.clone(),
-            before_sha: d.before_sha.clone(),
-            after_sha: d.after_sha.clone(),
-            edit: Window {
-                from: at - edit_window - looked_back,
-                to: at,
+            change: Changed::File {
+                path: d.path.clone(),
+                before_sha: d.before_sha.clone(),
+                after_sha: d.after_sha.clone(),
             },
-            shell: Window {
-                from: at - looked_back,
-                to: at,
-            },
-            retried: false,
         })
         .collect()
 }
@@ -210,109 +229,17 @@ async fn push_event(
     Ok((event, seat))
 }
 
-pub fn ref_unnamed(
-    ids: &[i64],
-    events: &[NewChangeEvent],
-    facts: &[RefFacts],
-    at: DateTime<Utc>,
-    looked_back: Duration,
-) -> Vec<Unnamed> {
-    let shell = Window {
-        from: at - looked_back,
-        to: at,
-    };
+pub fn ref_unnamed(ids: &[i64], events: &[NewChangeEvent], facts: &[RefFacts]) -> Vec<Unnamed> {
     ids.iter()
         .zip(events)
         .zip(facts)
-        .map(|((id, event), facts)| Unnamed::Ref {
+        .map(|((id, event), facts)| Unnamed {
             id: *id,
-            kind: event.kind,
-            seat: facts.seat,
-            moved: facts.moved.clone(),
-            shell,
+            change: Changed::Ref {
+                kind: event.kind,
+                seat: facts.seat,
+                moved: facts.moved.clone(),
+            },
         })
         .collect()
-}
-
-pub async fn name(
-    persist: &PersistHandle,
-    git: &Git,
-    item: &Unnamed,
-) -> Result<Option<Unnamed>, PersistError> {
-    let mut again = None;
-    let (id, kind, who) = match item {
-        Unnamed::File {
-            id,
-            path,
-            before_sha,
-            after_sha,
-            edit,
-            shell,
-            retried,
-        } => {
-            let absolute = git.absolute(path).to_string_lossy().into_owned();
-            let change = FileChange {
-                absolute_path: &absolute,
-                relative_path: path,
-                before_sha: before_sha.as_deref(),
-                after_sha: after_sha.as_deref(),
-                edit: *edit,
-                shell: *shell,
-            };
-            let decider = crate::llm::decisions::ambient::decider(author_jev::POINT);
-            let who = author::of_file_change_with(persist, git, &change, decider.as_ref()).await?;
-            let settled = matches!(
-                who,
-                author::Authorship::Edit { .. }
-                    | author::Authorship::Shell {
-                        named_by: Some(_),
-                        ..
-                    }
-            );
-            if !*retried && !settled {
-                again = Some(Unnamed::File {
-                    id: *id,
-                    path: path.clone(),
-                    before_sha: before_sha.clone(),
-                    after_sha: after_sha.clone(),
-                    edit: *edit,
-                    shell: *shell,
-                    retried: true,
-                });
-            }
-            (*id, who.file_kind(), who)
-        }
-        Unnamed::Ref {
-            id,
-            kind,
-            seat,
-            moved,
-            shell,
-        } => (
-            *id,
-            *kind,
-            seat_or_shell(persist, git, *seat, moved, *shell).await?,
-        ),
-    };
-    persist
-        .fleet()
-        .update_change_author(id, who.session(), kind, &who.detail())
-        .await?;
-    Ok(again)
-}
-
-async fn seat_or_shell(
-    persist: &PersistHandle,
-    git: &Git,
-    seat: Option<uuid::Uuid>,
-    moved: &Moved,
-    shell: Window,
-) -> Result<author::Authorship, PersistError> {
-    match author::of_seat(persist, seat).await? {
-        Some(seat) => Ok(seat),
-        None => {
-            let decider = crate::llm::decisions::ambient::decider(author_jev::POINT);
-            author_ref::of_ref_move(persist, git, moved, shell, decider.as_ref()).await
-        }
-    }
 }

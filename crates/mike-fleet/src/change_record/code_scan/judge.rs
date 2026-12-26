@@ -30,6 +30,7 @@ pub enum Judged {
     Accepted,
     Refused(&'static str),
     Unanswered,
+    NotAsked,
 }
 
 pub fn questions() -> BTreeMap<String, Question> {
@@ -103,14 +104,14 @@ pub async fn judge(decider: &Decider, group: &[GroupFinding], reason: &str) -> J
             "none",
             json!({"keep": false, "score": asked.noul(SPECIFIC)}),
         ),
-        Judged::Unanswered => ("none", json!({"score": 1.0})),
+        Judged::Unanswered | Judged::NotAsked => ("none", json!({"score": 1.0})),
     };
     let applied = if decider.applies() { applied } else { "none" };
     decider.mark(&asked, asked.composed(verdict), applied).await;
     if decider.applies() {
         judged
     } else {
-        Judged::Unanswered
+        Judged::NotAsked
     }
 }
 

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH named AS (\n    UPDATE workspace.change_events\n       SET session_id = $2,\n           kind = $3,\n           detail = (detail - 'candidates') || $4::jsonb\n     WHERE id = $1\n    RETURNING id\n)\nUPDATE workspace.change_author_questions q\n   SET settled_at = $5\n  FROM named\n WHERE q.change_event_id = named.id\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Jsonb",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b6960e28fa87c3af7491af20035bb2bf2af793283f6d34ded5f35cb62a846a83"
+}

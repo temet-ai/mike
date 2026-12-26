@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use chrono::{DateTime, Utc};
 use mike_base::code_notes::{CodeNote, CodeNotes};
 
 use crate::store::persistence::PersistHandle;
@@ -16,6 +17,8 @@ pub struct Poster {
     notes: Arc<CodeNotes>,
     cursor: i64,
     posted: HashSet<i64>,
+    posted_late: HashSet<i64>,
+    named_late: Option<u64>,
     stale: bool,
     last_delivery: Option<Instant>,
 }
@@ -26,6 +29,8 @@ impl Poster {
             notes,
             cursor: 0,
             posted: HashSet::new(),
+            posted_late: HashSet::new(),
+            named_late: None,
             stale: true,
             last_delivery: Instant::now().checked_sub(REPLY_WAIT),
         }
@@ -61,10 +66,7 @@ impl Poster {
         if roots.is_empty() || !self.stale {
             return;
         }
-        let severities: Vec<String> = DELIVERED_SEVERITIES
-            .iter()
-            .map(|s| (*s).to_string())
-            .collect();
+        let severities = delivered_severities();
         let ready = persist
             .fleet()
             .code_findings_ready_to_post(roots, self.cursor, &severities)
@@ -97,6 +99,36 @@ impl Poster {
         };
         let cursor = self.cursor;
         self.posted.retain(|id| *id > cursor);
+    }
+
+    pub async fn post_named_late(&mut self, persist: &PersistHandle, now: DateTime<Utc>) {
+        let named = persist.fleet().authors_named_late();
+        let (Some(machine), true) = (persist.host_machine(), self.named_late != Some(named)) else {
+            return;
+        };
+        match persist
+            .fleet()
+            .code_findings_named_late(machine, &delivered_severities(), now)
+            .await
+        {
+            Ok(rows) => {
+                self.named_late = Some(named);
+                self.hand_over_late(rows);
+            }
+            Err(err) => {
+                tracing::warn!(error = %err, "code findings: findings whose author was named late could not be read");
+            }
+        }
+    }
+
+    pub fn hand_over_late(&mut self, rows: Vec<ReadyFinding>) {
+        let ready: HashSet<i64> = rows.iter().map(|row| row.id).collect();
+        self.posted_late.retain(|id| ready.contains(id));
+        for row in rows {
+            if !self.posted.contains(&row.id) && self.posted_late.insert(row.id) {
+                self.notes.post(row.session, vec![note(row)]);
+            }
+        }
     }
 
     pub async fn remind(&self, persist: &PersistHandle, roots: &[String]) -> bool {
@@ -155,6 +187,13 @@ impl Poster {
             }
         }
     }
+}
+
+fn delivered_severities() -> Vec<String> {
+    DELIVERED_SEVERITIES
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect()
 }
 
 fn note(row: ReadyFinding) -> CodeNote {

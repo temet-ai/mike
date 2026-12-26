@@ -292,6 +292,27 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
         .await
     }
 
+    pub async fn code_findings_named_late(
+        self,
+        machine: Uuid,
+        severities: &[String],
+        now: DateTime<Utc>,
+    ) -> Result<Vec<ReadyFinding>, PersistError> {
+        crate::metrics::time_db("code_findings_named_late", async move {
+            let rows = sqlx::query_file_as!(
+                ReadyFinding,
+                "src/store/persistence/change_record/code_scan/named_late.sql",
+                machine,
+                severities,
+                now,
+            )
+            .fetch_all(&self.pool)
+            .await?;
+            Ok(rows)
+        })
+        .await
+    }
+
     pub async fn code_findings_ready_to_post(
         self,
         checkouts: &[String],

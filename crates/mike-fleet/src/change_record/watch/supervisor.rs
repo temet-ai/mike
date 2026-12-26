@@ -6,9 +6,10 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use tokio_util::sync::CancellationToken;
 
+use super::asker::Asker;
 use super::shell_folders::ShellFolders;
 use super::working::{WAKES, Working, expiry, worked_within};
-use super::{Checkout, Git, Running, WatchConfig, key, start};
+use super::{Checkout, Git, Running, WatchConfig, ambient, key, start};
 use crate::base_state::BaseState;
 use crate::change_feed::ChangeFeed;
 use crate::change_record::WorkingCheckout;
@@ -36,6 +37,10 @@ pub fn spawn_change_record_watcher(state: &BaseState) {
     let toggles = state.in_force.clone();
     let feed = state.change_feed.clone();
     let shutdown = state.shutdown();
+    let asker = Asker::new(persist.clone(), ambient());
+    state
+        .tracker
+        .spawn(asker.run(toggles.clone(), shutdown.clone()));
     state.tracker.spawn(async move {
         Supervisor::new(persist, feed, WatchConfig::default())
             .supervise(toggles, shutdown)

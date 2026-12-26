@@ -12,6 +12,7 @@ mod tests;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use chrono::Utc;
 use mike_code::RuleSet;
 use tokio_util::sync::CancellationToken;
 
@@ -111,12 +112,13 @@ impl Worker {
         for root in &roots {
             scanned |= self.scan_checkout(root).await;
         }
+        self.poster.record_delivered(&self.persist).await;
         if current.code_findings {
             self.poster.post(&self.persist, &roots).await;
+            self.poster.post_named_late(&self.persist, Utc::now()).await;
         } else {
             self.poster.mark_stale();
         }
-        self.poster.record_delivered(&self.persist).await;
         self.settle(&roots).await;
         Some(scanned)
     }

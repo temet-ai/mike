@@ -1,5 +1,5 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::git::{Git, GitError};
 use super::notifications::{Notifier, Places, QUEUE, Signal};
-use super::record::{self, Checkout, Source, Unnamed};
+use super::record::{self, Burst as Changes, Checkout, Source, Windows};
 use super::refs::RefState;
 use super::tree::{FileDelta, KnownTree};
 use super::{WatchConfig, WatchStats};
@@ -23,12 +23,12 @@ pub struct Watch {
     config: WatchConfig,
     stats: Arc<WatchStats>,
     feed: broadcast::Sender<Vec<FileDelta>>,
+    names: mpsc::UnboundedSender<Changes>,
     tree: KnownTree,
     refs: RefState,
     notifier: Option<Notifier>,
     rx: mpsc::Receiver<Signal>,
     overflow: Arc<AtomicBool>,
-    pending: VecDeque<(Instant, Vec<Unnamed>)>,
     last_full: Instant,
 }
 
@@ -50,6 +50,12 @@ pub async fn torn_down(root: &str, deltas: &[FileDelta], wait: std::time::Durati
     !present()
 }
 
+pub struct Outputs {
+    pub stats: Arc<WatchStats>,
+    pub feed: broadcast::Sender<Vec<FileDelta>>,
+    pub names: mpsc::UnboundedSender<Changes>,
+}
+
 struct Burst {
     at: DateTime<Utc>,
     paths: BTreeSet<String>,
@@ -62,9 +68,9 @@ impl Watch {
         persist: PersistHandle,
         checkout: Checkout,
         config: WatchConfig,
-        stats: Arc<WatchStats>,
-        feed: broadcast::Sender<Vec<FileDelta>>,
+        out: Outputs,
     ) -> Result<Self, GitError> {
+        let Outputs { stats, feed, names } = out;
         let git = Git::new(checkout.root.clone());
         let tree = KnownTree::baseline(&git).await?;
         let refs = RefState::baseline(&git).await?;
@@ -91,12 +97,12 @@ impl Watch {
             config,
             stats,
             feed,
+            names,
             tree,
             refs,
             notifier,
             rx,
             overflow,
-            pending: VecDeque::new(),
             last_full: Instant::now(),
         })
     }
@@ -112,7 +118,6 @@ impl Watch {
         self.catch_up().await;
         self.stats.ready.store(true, Ordering::Release);
         loop {
-            let due = self.pending.front().map(|(due, _)| *due);
             tokio::select! {
                 () = token.cancelled() => break,
                 signal = self.rx.recv(), if self.notifier.is_some() => match signal {
@@ -130,7 +135,6 @@ impl Watch {
                     self.stats.backstop_polls.fetch_add(1, Ordering::AcqRel);
                     self.full_pass(every).await;
                 }
-                () = sleep_until(due) => self.name_due().await,
             }
         }
     }
@@ -247,8 +251,10 @@ impl Watch {
             return;
         };
         let back = chrono::Duration::from_std(looked_back).unwrap_or_default();
-        let items = record::ref_unnamed(&ids, &events, &facts, at, back);
-        self.schedule(items);
+        self.name_later(Changes {
+            windows: Windows::of_refs(at, back),
+            changes: record::ref_unnamed(&ids, &events, &facts),
+        });
     }
 
     async fn record_files(
@@ -265,8 +271,10 @@ impl Watch {
         if let Some(ids) = self.insert(&events).await {
             let back = chrono::Duration::from_std(looked_back).unwrap_or_default();
             let edit = chrono::Duration::from_std(self.config.edit_window).unwrap_or_default();
-            let items = record::file_unnamed(&ids, &deltas, at, back, edit);
-            self.schedule(items);
+            self.name_later(Changes {
+                windows: Windows::of_files(at, back, edit),
+                changes: record::file_unnamed(&ids, &deltas),
+            });
         }
         if self.feed.receiver_count() > 0 && self.feed.send(deltas).is_err() {
             tracing::debug!(root = %self.checkout.root, "change record: the fleet feed closed");
@@ -288,47 +296,9 @@ impl Watch {
         }
     }
 
-    fn schedule(&mut self, items: Vec<Unnamed>) {
-        if !items.is_empty() {
-            self.pending
-                .push_back((Instant::now() + self.config.author_delay, items));
-            self.pending.make_contiguous().sort_by_key(|(due, _)| *due);
-        }
-    }
-
-    fn schedule_again(&mut self, items: Vec<Unnamed>) {
-        if !items.is_empty() {
-            self.pending
-                .push_back((Instant::now() + self.config.author_delay * 6, items));
-            self.pending.make_contiguous().sort_by_key(|(due, _)| *due);
-        }
-    }
-
-    async fn name_due(&mut self) {
-        let now = Instant::now();
-        while self.pending.front().is_some_and(|(due, _)| *due <= now) {
-            let Some((_, items)) = self.pending.pop_front() else {
-                break;
-            };
-            if self.stats.retries_held.load(Ordering::Acquire)
-                && items.iter().any(Unnamed::is_retry)
-            {
-                self.schedule(items);
-                continue;
-            }
-            let mut again = Vec::new();
-            for item in &items {
-                match record::name(&self.persist, &self.git, item).await {
-                    Ok(retry) => again.extend(retry),
-                    Err(err) => {
-                        tracing::warn!(root = %self.checkout.root, error = %err, "change record: an author could not be named");
-                    }
-                }
-            }
-            self.schedule_again(again);
-            self.stats
-                .authors_named
-                .fetch_add(items.len() as u64, Ordering::AcqRel);
+    fn name_later(&self, changes: Changes) {
+        if self.names.send(changes).is_err() {
+            tracing::warn!(root = %self.checkout.root, "change record: the naming task has ended, so these changes stay without an author");
         }
     }
 
@@ -349,12 +319,5 @@ fn start_notifier(
             tracing::warn!(root = %places.root.display(), error = %err, "change record: file notifications could not start; polling instead");
             None
         }
-    }
-}
-
-async fn sleep_until(due: Option<Instant>) {
-    match due {
-        Some(due) => tokio::time::sleep_until(due).await,
-        None => std::future::pending().await,
     }
 }
