@@ -40,6 +40,7 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
         self,
         session_db_id: i64,
         wake_opening: &str,
+        delivered_before: DateTime<Utc>,
     ) -> Result<Option<UnreadMail>, PersistError> {
         crate::metrics::time_db("fleet_seat_unread_mail", async move {
             Ok(sqlx::query_file_as!(
@@ -47,6 +48,7 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
                 "src/store/persistence/fleet/seat_commands_sql/unread.sql",
                 session_db_id,
                 wake_opening,
+                delivered_before,
             )
             .fetch_optional(&self.pool)
             .await?)

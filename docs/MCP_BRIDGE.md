@@ -444,7 +444,9 @@ one moment during the start, which is what the room check compares with the free
 `machine` (what the machine check would refuse: a role or contract file that does not exist, no
 room in the terminal, a push that cannot work), computed on each call and not stored. `get_fleet`
 reads one fleet by id or slug: `state`, the whole `definition`, `missing`, `ready`, `at_ready`
-until it starts, run id and timestamps. How mike runs a started fleet is in
+until it starts, run id and timestamps. For a running fleet it also carries `waits`: what each seat
+waits for through `wait_for`, until when, and the last verdict on a condition in plain words with its
+reason. View `seat` gives the caller's own waits under `you`. How mike runs a started fleet is in
 [`LAUNCH_DOMAIN.md`](LAUNCH_DOMAIN.md#5-fleets).
 
 - **The definition.** `goal`, `ask`, `repo`, `branch`, `rules`, `shared_files`;

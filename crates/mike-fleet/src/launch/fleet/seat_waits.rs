@@ -41,7 +41,20 @@ fn waits_for(kind: &str, spec: &Value, seats: &Seats) -> String {
         "words" => format!("{}: {}", session(), text("text")),
         other => other.to_owned(),
     };
-    head_chars(&said, TEXT_CHARS).to_owned()
+    shortened(&on_one_line(&said))
+}
+
+fn on_one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn shortened(text: &str) -> String {
+    let head = head_chars(text, TEXT_CHARS);
+    if head.len() == text.len() {
+        text.to_owned()
+    } else {
+        format!("{}…", head.trim_end())
+    }
 }
 
 pub fn wait(row: WaitRow, seats: &Seats) -> SeatWait {
@@ -50,7 +63,7 @@ pub fn wait(row: WaitRow, seats: &Seats) -> SeatWait {
         .zip(row.last_verdict_at)
         .map(|(answer, at)| LastVerdict {
             answer,
-            reason: row.last_verdict_reason.unwrap_or_default(),
+            reason: on_one_line(&row.last_verdict_reason.unwrap_or_default()),
             at,
         });
     SeatWait {

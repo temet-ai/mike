@@ -123,3 +123,40 @@ fn git_calls_after_popd_run_in_the_folder_pushd_left() {
         ]
     );
 }
+
+#[test]
+fn git_calls_a_cd_in_parentheses_ends_with_them() {
+    for (command, folder) in [
+        ("cd /wt; (cd sub; ls); cd -; git commit", "/w/a"),
+        ("(cd /other && git fetch) ; git commit", "/w/a"),
+        ("X=$(cd /other && pwd); git commit", "/w/a"),
+        ("case $x in a) ls ;; esac; git commit", "/w/a"),
+    ] {
+        let calls = git_calls(command, Some("/w/a"));
+        assert_eq!(calls.last(), Some(&assumed(folder, "commit")), "{command}");
+    }
+}
+
+#[test]
+fn git_calls_a_cd_in_a_loop_or_a_condition_counts() {
+    let last = |command: &str| git_calls(command, Some("/w/a")).pop();
+    let unknown = Some(GitCall {
+        dir: Dir::Unknown,
+        subcommand: "commit".to_owned(),
+    });
+    for command in [
+        "cd /wt; for d in a b; do cd $d; ls; cd -; done; git commit",
+        "cd /wt; if true; then ls; fi; git commit",
+        "if cd /wt; then git commit; fi",
+        "{ cd /wt; ls; }; git commit",
+    ] {
+        assert_eq!(last(command), Some(said("/wt", "commit")), "{command}");
+    }
+    for command in [
+        "if [ -d /wt ]; then cd /wt; fi; git commit",
+        "for d in /x /y; do cd $d; done; git commit",
+        "if [ -d /wt ]; then cd /wt; fi; cd -; git commit",
+    ] {
+        assert_eq!(last(command), unknown, "{command}");
+    }
+}
