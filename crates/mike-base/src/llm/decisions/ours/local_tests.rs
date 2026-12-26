@@ -115,10 +115,10 @@ async fn every_question_is_answered_from_the_likely_tokens_and_recorded_with_who
     assert_eq!(call.outcome, "ok");
     assert_eq!(call.served_model.as_deref(), Some("local/small-1"));
     assert_eq!(call.provider.as_deref(), Some("local"));
-    assert_eq!(
-        call.usage,
-        Some(json!({"input_tokens": 80, "output_tokens": 2}))
-    );
+    let usage = call.usage.unwrap_or_default();
+    assert_eq!(usage["input_tokens"], json!(80));
+    assert_eq!(usage["output_tokens"], json!(2));
+    assert_eq!(usage["parts_ms"]["requests"], json!(2));
 }
 
 #[tokio::test]
@@ -377,8 +377,7 @@ async fn questions_about_a_prompts_lessons_go_out_in_one_request() {
         yes("lesson_7") > 0.5 && yes("lesson_8") < 0.5,
         "{answers:?}"
     );
-    assert_eq!(
-        call.usage,
-        Some(json!({"input_tokens": 500, "output_tokens": 2}))
-    );
+    let usage = call.usage.unwrap_or_default();
+    assert_eq!(usage["input_tokens"], json!(500));
+    assert_eq!(usage["parts_ms"]["requests"], json!(1));
 }

@@ -7,6 +7,7 @@ use serde_json::{Map, Value, json};
 use tokio::sync::{Semaphore, SemaphorePermit};
 
 use super::fit;
+use super::parts::Parts;
 use super::prompt::{self, Asks};
 use super::routes::{Corrections, Lane};
 use super::together::{self, Together};
@@ -76,15 +77,22 @@ impl LocalModel {
     ) -> Answered {
         let body = serde_json::to_value(request).unwrap_or(Value::Null);
         let started = Instant::now();
-        let asked = match self.turn_in(lane, within).await {
+        let parts = Parts::default();
+        let turn = self.turn_in(lane, within).await;
+        parts.waited(started.elapsed());
+        let asked = match turn {
             Ok(_turn) => {
-                tokio::time::timeout(within, self.every_question(point, request, lane)).await
+                let answers = self.every_question(point, request, lane, &parts);
+                tokio::time::timeout(within, answers).await
             }
             Err(busy) => Ok(Err(busy)),
         };
-        let latency_ms = i32::try_from(started.elapsed().as_millis()).ok();
+        let took = started.elapsed();
+        let latency_ms = i32::try_from(took.as_millis()).ok();
         let (outcome, result) = match asked {
-            Ok(Ok(read)) => return self.answered(body, read, latency_ms),
+            Ok(Ok(read)) => {
+                return self.answered(body, read, latency_ms, &parts.adding_up_to(took));
+            }
             Ok(Err(error)) => (outcome_of(&error), error),
             Err(_) => ("timeout", LlmError::Timeout),
         };
@@ -93,6 +101,7 @@ impl LocalModel {
             error: Some(result.to_string()),
             served_model: Some(self.recorded_as.clone()),
             provider: Some(PROVIDER.to_owned()),
+            usage: Some(json!({ "parts_ms": parts.adding_up_to(took) })),
             latency_ms,
             ..CallResult::default()
         };
@@ -122,6 +131,7 @@ impl LocalModel {
         point: &str,
         request: &DecisionRequest,
         lane: Lane,
+        parts: &Parts,
     ) -> Result<BTreeMap<String, Read>, LlmError> {
         if !self.may_leave && !is_loopback_url(&self.url) {
             return Err(LlmError::Transport(
@@ -132,7 +142,7 @@ impl LocalModel {
         if let Some(together) =
             Together::of(point, request).filter(|asked| asked.measured_in(&self.corrections))
         {
-            match self.all_at_once(&together, lane).await {
+            match self.all_at_once(&together, lane, parts).await {
                 Err(LlmError::Schema(why)) => {
                     tracing::warn!(%why, point, "decisions: the questions are asked one by one");
                 }
@@ -140,7 +150,10 @@ impl LocalModel {
             }
         }
         for (at, chars) in fit::CHARS.iter().enumerate() {
-            match self.questions_within(point, request, lane, *chars).await {
+            match self
+                .questions_within((point, *chars), request, lane, parts)
+                .await
+            {
                 Err(error) if too_long(&error) && at + 1 < fit::CHARS.len() => {}
                 done => return done,
             }
@@ -152,9 +165,10 @@ impl LocalModel {
         &self,
         together: &Together,
         lane: Lane,
+        parts: &Parts,
     ) -> Result<BTreeMap<String, Read>, LlmError> {
         let reply = self
-            .post(&together.request(&self.served_as, lane.slot()))
+            .post(&together.request(&self.served_as, lane.slot()), parts)
             .await?;
         let mut tokens = tokens_read(&reply);
         let read = together.read(&reply)?;
@@ -183,10 +197,10 @@ impl LocalModel {
 
     async fn questions_within(
         &self,
-        point: &str,
+        (point, chars): (&str, usize),
         request: &DecisionRequest,
         lane: Lane,
-        chars: usize,
+        parts: &Parts,
     ) -> Result<BTreeMap<String, Read>, LlmError> {
         let asked: Vec<(&String, Vec<Question>)> = request
             .questions
@@ -202,7 +216,7 @@ impl LocalModel {
         let mut read = BTreeMap::new();
         for (key, rounds) in asked {
             let answer = self
-                .one_question((point, key), &state, rounds, lane)
+                .one_question((point, key), &state, rounds, (lane, parts))
                 .await?;
             read.insert(key.clone(), answer);
         }
@@ -214,13 +228,13 @@ impl LocalModel {
         named: (&str, &str),
         state: &str,
         mut rounds: Vec<Question>,
-        lane: Lane,
+        by: (Lane, &Parts),
     ) -> Result<Read, LlmError> {
         if rounds.len() > 1 {
             let mut winners = BTreeMap::new();
             let mut asks = String::new();
             for round in rounds {
-                let won = self.put(named, state, &round, lane).await?;
+                let won = self.put(named, state, &round, by).await?;
                 if let (
                     Question::Choice {
                         instructions,
@@ -249,7 +263,7 @@ impl LocalModel {
             }];
         }
         match rounds.pop() {
-            Some(last) => self.put(named, state, &last, lane).await,
+            Some(last) => self.put(named, state, &last, by).await,
             None => Err(schema_error("a question without a round".to_owned())),
         }
     }
@@ -259,16 +273,24 @@ impl LocalModel {
         named: (&str, &str),
         state: &str,
         question: &Question,
-        lane: Lane,
+        (lane, parts): (Lane, &Parts),
     ) -> Result<Read, LlmError> {
         let (user, asks) = prompt::user(state, question)?;
         let reply = self
-            .post(&prompt::request(&self.served_as, lane.slot(), &user))
+            .post(&prompt::request(&self.served_as, lane.slot(), &user), parts)
             .await?;
         read_reply(&self.corrections, named, asks, &reply)
     }
 
-    async fn post(&self, request: &Value) -> Result<Value, LlmError> {
+    async fn post(&self, request: &Value, parts: &Parts) -> Result<Value, LlmError> {
+        let asked = Instant::now();
+        parts.asking();
+        let reply = self.reply_to(request).await;
+        parts.asked(asked.elapsed(), reply.as_ref().unwrap_or(&Value::Null));
+        reply
+    }
+
+    async fn reply_to(&self, request: &Value) -> Result<Value, LlmError> {
         let http = HTTP
             .as_ref()
             .ok_or_else(|| LlmError::Transport("no HTTP client".to_owned()))?;
@@ -313,6 +335,7 @@ impl LocalModel {
         body: Value,
         read: BTreeMap<String, Read>,
         latency_ms: Option<i32>,
+        parts_ms: &Value,
     ) -> Answered {
         let tokens = read.values().map(|r| r.tokens).sum();
         let raw: Map<String, Value> = read
@@ -327,7 +350,11 @@ impl LocalModel {
             answers: serde_json::to_value(&answers).ok(),
             served_model: Some(self.recorded_as.clone()),
             provider: Some(PROVIDER.to_owned()),
-            usage: Some(json!({ "input_tokens": tokens, "output_tokens": answers.len() })),
+            usage: Some(json!({
+                "input_tokens": tokens,
+                "output_tokens": answers.len(),
+                "parts_ms": parts_ms,
+            })),
             cost_usd: Some(0.0),
             latency_ms,
             http_status: Some(200),
