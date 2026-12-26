@@ -5,6 +5,7 @@ use chrono::{DateTime, Duration, Utc};
 use serde_json::json;
 
 use super::git::Git;
+use crate::change_record::placed::Placed;
 use crate::change_record::{ChangeKind, ShellRun, ToolCallNaming};
 use crate::store::persistence::change_record::EditCall;
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -277,7 +278,7 @@ pub struct FileChange<'a> {
     pub after_sha: Option<&'a str>,
     pub edit: Window,
     pub shell: Window,
-    pub owners_as_then: bool,
+    pub placed: &'a Placed,
 }
 
 pub async fn of_file_change(
@@ -309,7 +310,9 @@ async fn named_from(
         return Ok(who);
     }
     let paths = (git.root(), change.relative_path, change.absolute_path);
-    if let Some(who) = super::author_named::named_shell(persist, paths, change.shell, runs).await? {
+    if let Some(who) =
+        super::author_named::named_shell(persist, paths, change.shell, runs, change.placed).await?
+    {
         return Ok(who);
     }
     let naming: Vec<ToolCallNaming> = calls
@@ -318,7 +321,7 @@ async fn named_from(
         .map(EditCall::naming)
         .collect();
     match decide(&naming, runs) {
-        Authorship::Unknown { candidates } if change.owners_as_then => {
+        Authorship::Unknown { candidates } if !change.placed.late => {
             let owner =
                 super::author_named::owner_among(persist, &candidates, change.relative_path)
                     .await?;

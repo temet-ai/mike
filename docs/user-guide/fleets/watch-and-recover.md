@@ -81,7 +81,8 @@ hand:
 |---|---|
 | A worker sends nothing within 90 seconds of being opened | Closes it and opens it again, up to twice; then shows it under NEEDS YOU |
 | A worker's process has ended | Records it closed and opens a new worker for the task |
-| A worker has unread mail and has been silent for 5 minutes | Wakes it over Remote Control; if it is still silent 2 minutes later, replaces it |
+| A worker has unread mail and has been silent for 5 minutes | Sends it a message that gives it a turn. When mike woke it over Remote Control and it is still silent 2 minutes later, mike replaces it |
+| A worker is silent, its own background command has ended or has run for over an hour, and its task still has something open | Sends it a message that names the command and what is open |
 | A check runs past its time limit | Stops it and queues it again once; a second time, it counts as a failure for the task |
 | The reference session passes 600,000 tokens of context | Opens a new reference session to take over |
 | A session will not close when the fleet stops | Tries three times, then records it closed and shows it under NEEDS YOU |

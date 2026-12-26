@@ -1,11 +1,14 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use std::collections::BTreeSet;
 
+use serde::{Deserialize, Serialize};
+
 use super::author::{Authorship, Window, from_shell_runs};
 use super::git::Git;
 use super::git_calls::{Dir, git_calls};
 use super::record::Marked;
 use crate::change_record::ShellRun;
+use crate::change_record::placed::Placed;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const MOVES_HEAD: &[&str] = &[
@@ -29,7 +32,7 @@ pub enum Moved {
     Remote { tip: String },
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Worktree {
     pub path: String,
     pub head: Option<String>,
@@ -168,15 +171,12 @@ pub fn pick(runs: &[ShellRun], moved: &Moved, worktrees: &[Worktree]) -> Pick {
         })
 }
 
-pub async fn worktrees(git: &Git) -> Vec<Worktree> {
+pub async fn worktrees(git: &Git) -> Option<Vec<Worktree>> {
     match git.run(&["worktree", "list", "--porcelain"]).await {
-        Ok(raw) => parse_worktrees(&String::from_utf8_lossy(&raw)),
+        Ok(raw) => Some(parse_worktrees(&String::from_utf8_lossy(&raw))),
         Err(err) => {
             tracing::warn!(root = %git.root(), error = %err, "change record: the worktrees could not be listed");
-            vec![Worktree {
-                path: git.root().to_owned(),
-                ..Worktree::default()
-            }]
+            None
         }
     }
 }
@@ -186,16 +186,17 @@ async fn runs_around(
     root: &str,
     home: Option<&str>,
     shell: Window,
+    placed: &Placed,
 ) -> Result<Vec<ShellRun>, PersistError> {
     let mut runs = persist
         .fleet()
-        .shell_commands_running(root, shell.from, shell.to)
+        .shell_commands_running(root, shell.from, shell.to, placed)
         .await?;
     if let Some(home) = home.filter(|home| *home != root) {
         let seen: BTreeSet<i64> = runs.iter().map(|run| run.tool_use_id).collect();
         let more = persist
             .fleet()
-            .shell_commands_running(home, shell.from, shell.to)
+            .shell_commands_running(home, shell.from, shell.to, placed)
             .await?;
         runs.extend(
             more.into_iter()
@@ -217,13 +218,14 @@ pub async fn of_marked_move(
     root: &str,
     marked: &Marked,
     shell: Window,
+    placed: &Placed,
 ) -> Result<RefLook, PersistError> {
     let home = marked.ref_home.clone();
     Ok(RefLook {
         who: Authorship::Unknown {
             candidates: marked.candidates.clone(),
         },
-        runs: runs_around(persist, root, home.as_deref(), shell).await?,
+        runs: runs_around(persist, root, home.as_deref(), shell, placed).await?,
         ran_git: true,
         home,
     })
@@ -231,14 +233,24 @@ pub async fn of_marked_move(
 
 pub async fn of_ref_move(
     persist: &PersistHandle,
-    git: &Git,
-    moved: &Moved,
+    root: &str,
+    (moved, worktrees): (&Moved, Option<&[Worktree]>),
     shell: Window,
+    placed: &Placed,
 ) -> Result<RefLook, PersistError> {
-    let worktrees = worktrees(git).await;
-    let home = home(moved, &worktrees);
-    let runs = runs_around(persist, git.root(), home, shell).await?;
-    let (who, ran_git) = match pick(&runs, moved, &worktrees) {
+    let Some(worktrees) = worktrees else {
+        return Ok(RefLook {
+            who: Authorship::Unknown {
+                candidates: Vec::new(),
+            },
+            runs: Vec::new(),
+            ran_git: false,
+            home: None,
+        });
+    };
+    let home = home(moved, worktrees);
+    let runs = runs_around(persist, root, home, shell, placed).await?;
+    let (who, ran_git) = match pick(&runs, moved, worktrees) {
         Pick::Ran(who) => (who, true),
         Pick::Tied(candidates) => (Authorship::Unknown { candidates }, true),
         Pick::NoGit => (from_shell_runs(&runs), false),

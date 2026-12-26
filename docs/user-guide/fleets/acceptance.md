@@ -37,6 +37,11 @@ nothing unestablished.
 A compile alone is not proof that something works, so `exercised` asks for the command that ran
 the changed behaviour.
 
+mike gives the judge the end of what the newest run of that command printed. A run in the
+background counts once it has ended. While it is still running, or when the file it printed to is
+gone, the report's `warnings` say so and the judge is told the same. Let the command finish before
+you report, or cite a finished `fleet_check` as `receipt <id>`.
+
 ### Task and slice defaults on newer builds
 
 Post-alpha.5 source `02cc1b15`, including [PR #438](https://github.com/temet-ai/mike/pull/438),

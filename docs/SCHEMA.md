@@ -6999,7 +6999,7 @@ unaffected. `kind` has a CHECK on the ten values below.
 | `task` | `TEXT NULL` | The fleet task, for a seat of a fleet |
 | `paths` | `TEXT[] NOT NULL` | The files the event concerns, relative to the checkout |
 | `subject` | `TEXT NOT NULL` | One line: a commit subject, a note title, the first line of a mail |
-| `detail` | `JSONB NOT NULL` | Per-kind payload: the tool_use id of an edit, the candidates when no author could be named, a note's or message's id. `author` is `pending` until the first look, and `unanswered` while a row of `change_author_questions` is open. `naming` is there until the looks by code are done, with how far back they look |
+| `detail` | `JSONB NOT NULL` | Per-kind payload: the tool_use id of an edit, the candidates when no author could be named, a note's or message's id. `author` is `pending` until the first look, and `unanswered` while a row of `change_author_questions` is open. `naming` is there until the looks by code are done: how far back they look, the machine that recorded the event, the sessions by folder, and a ref move's worktrees. An open question keeps the sessions by folder in `folders` |
 | `before_sha` / `after_sha` | `TEXT NULL` | Git blob ids of a file's content before and after a change; the content itself is in the repository's object store |
 
 **Indexes:**

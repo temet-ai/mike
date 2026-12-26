@@ -22,6 +22,8 @@ pub struct AuthorQuestion {
     pub seat: Option<Uuid>,
     pub candidates: Option<serde_json::Value>,
     pub ref_home: Option<String>,
+    pub folders: Option<serde_json::Value>,
+    pub worktrees: Option<serde_json::Value>,
     pub edits_from: DateTime<Utc>,
     pub shells_from: DateTime<Utc>,
     pub changed_at: DateTime<Utc>,
@@ -87,6 +89,7 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
     pub async fn unfinished_changes(
         self,
         checkout: &str,
+        machine: Option<Uuid>,
         edit_window_ms: i64,
         now: DateTime<Utc>,
     ) -> Result<Vec<AuthorQuestion>, PersistError> {
@@ -97,6 +100,7 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
                 checkout,
                 edit_window_ms,
                 now,
+                machine,
             )
             .fetch_all(&self.pool)
             .await?;

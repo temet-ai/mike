@@ -9,6 +9,8 @@ SELECT q.change_event_id,
        NULL::uuid AS seat,
        e.detail->'candidates' AS candidates,
        q.ref_home,
+       e.detail->'folders' AS folders,
+       NULL::jsonb AS worktrees,
        q.edits_from,
        q.shells_from,
        q.changed_at
