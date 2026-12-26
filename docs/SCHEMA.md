@@ -3738,14 +3738,17 @@ markers in the client's body (mod or tether) and the cards the proxy stage added
 `memory.keeper_supplies` row of the session with that `block_hash`. Proxy topics come from the stage's
 injected list; mod and tether topics are read from the body by `recall_injector::client_topics::topics_of`.
 Client lessons and topics are read only where a client puts them (`client_text.rs`: a line of its own in a
-system message, or in a reminder in a user message), never from a tool result.
-A client-added lesson or topic is in every later request of the context, so it is recorded once per
-session, route and item in each context: a row is skipped when one exists since the context the request
-was sent in began (the newest `state.session_contexts` row whose `began_at` is not after the request's
-`created_at`, #1001; a compaction request is stored after the next context has begun). For a lesson
-supplied again after its hold (#737) it is skipped when there are as many rows as there were supplies.
-A request that starts a context or continues a thread records every client item it carries. A client
-card has at most one row per supply in `memory.keeper_supplies`.
+system message, or in a reminder in a user message), never from a tool result, and only in the messages
+the request adds (`lesson_delivery/new_messages.rs`): those after its last answer, or all of them on a
+continued thread. What stands before the last answer is history, which a session started as a copy of
+another one has from its first request (#1048). A client lesson that mike did not choose for the session
+records nothing either. A client lesson or topic gets no second row from another request of the same
+operator turn, and else none when one exists since the context the request was sent in began (the newest
+`state.session_contexts` row whose `began_at` is not after the request's `created_at`, #1001; a compaction
+request is stored after the next context has begun). For a lesson supplied again after its hold (#737) it
+is skipped when there are as many rows as there were supplies. In another turn, a request that starts a
+context or continues a thread records every client item it adds. A client card has at most one row per
+supply in `memory.keeper_supplies`. `20261231230500` removed the rows that #1048 describes.
 A proxy-added item is recorded on the request it was added to, and no write adds a second row for its
 own request. Read by `GET /api/supplied-items` (MCP `list_supplied_items`) and
 `/figures`, by the supply-verdict pass, which judges a card once per (operator turn, session,

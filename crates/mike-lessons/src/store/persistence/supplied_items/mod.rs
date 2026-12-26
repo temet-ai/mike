@@ -23,6 +23,10 @@ mod compaction_tests;
 #[cfg(test)]
 mod context_tests;
 #[cfg(test)]
+mod copied_history_tests;
+#[cfg(test)]
+mod copied_supplies_migration_tests;
+#[cfg(test)]
 mod quoted_supplies_tests;
 #[cfg(test)]
 mod repeat_tests;
