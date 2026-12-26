@@ -136,7 +136,8 @@ fields and events. Parsing supplies model, usage and status projections; a parse
 cannot remove bytes from capture. Interrupted streams retain the bytes received and
 are marked incomplete. Original and forwarded request documents share a reference
 while forwarding is unchanged. Injection records a separate sent document with unchanged
-chunks referenced from the original. Both complete documents are persisted before forwarding.
+chunks referenced from the original. A request that carries mail has both complete documents persisted
+before forwarding; any other injected request has them persisted when the exchange ends.
 An accepted request gets a durable mailbox delivery link before response relay; explicit
 acknowledgement alone marks mail read. Failed receipt writes retain staging for recovery.
 
@@ -201,6 +202,38 @@ app is a person's; `codex_exec`, an SDK or an app-server client is a program's, 
 launcher's. The first prompt of a session that `mike spawn`, a fleet or temet-work started is the
 launcher's as well. The session's `kind` follows from the same facts (`interactive`, `print`,
 `stage`, `fleet_seat`); `codex` is the kind of a session about which nothing but its runtime is known.
+
+## Lessons
+
+A typed or launched prompt is asked for at the shared path a client with the tether mod uses
+(`api::lesson_delivery::for_prompt`), before the request goes on. So the same lessons are eligible, the
+decision model answers the same questions (`lesson_supply`), the same share is let through, and
+nothing the session holds is given again. The answer also holds the project's memory topics and the
+work thread's card, and the topics the last answer asked for with `<mem:recall …/>`. The wait ends
+after three seconds, as in tether; the prompt then goes on without lessons.
+
+Codex sends its own history with every request, and that history never holds what mike added.
+`responses_capture/lessons.rs` therefore keeps the text under the id of the prompt's item (memo kind
+`codex_context`) and puts it behind that item in every later request. The bytes and the place stay
+the same, so the provider's prompt cache still matches.
+
+When a prompt with lessons is gone from the history, after a compaction or a step back, mike records
+a new context for the session (`state.session_context_reports`, reporter `proxy`). Its lessons can
+then be given again.
+
+The row of the prompt gets `memory.supplied_items` and `memory.lesson_injections`, so the
+`supply_verdict` pass judges whether a lesson helped.
+
+An answer that ends a turn is read for `<mem:update …>` tags, as Claude's is. The phrase analyzers
+run on every answer, and `diagnostic_phrase` drops what they matched by mistake.
+
+What does not apply to Codex:
+
+- `weasel_after` judges an answer that mike cut while it streamed. mike never cuts or rewrites a
+  Codex answer.
+- `blocked_dialog` reads a Claude Code dialog in a terminal pane.
+- The lessons for a subagent, which mike adds to the first request of a Claude Code agent. A Codex
+  subagent is a thread of its own, and mike opens no turn for it.
 
 ## Observed wire behaviour (codex-cli 0.167.1, `codex exec`, local stub upstream)
 

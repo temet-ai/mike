@@ -14,3 +14,5 @@ minimumReleaseAgeExclude:
 # below the 7.1.1 fix.
 overrides:
   cross-spawn: '>=7.1.1 <8'
+  # GHSA-fchq-xxfc-3c5m, through @modelcontextprotocol/sdk.
+  hono: '>=4.13.26 <5'

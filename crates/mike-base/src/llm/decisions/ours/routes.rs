@@ -111,24 +111,25 @@ impl Correction {
 
 type ByQuestion = BTreeMap<String, BTreeMap<String, Correction>>;
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct Corrections(ByQuestion);
 
-static BUILT_IN: LazyLock<Corrections> =
-    LazyLock::new(|| Corrections::read(include_str!("corrections.json")).unwrap_or_default());
+static BUILT_IN: LazyLock<BTreeMap<String, Corrections>> =
+    LazyLock::new(|| serde_json::from_str(include_str!("corrections.json")).unwrap_or_default());
 
 impl Corrections {
     pub fn read(text: &str) -> Result<Self, serde_json::Error> {
         serde_json::from_str(text).map(Self)
     }
 
-    pub fn of_setting(text: &str) -> Self {
+    pub fn of_setting(text: &str, model: &str) -> Self {
+        let built_in = || BUILT_IN.get(model).cloned().unwrap_or_default();
         if text.trim() == BUILT_IN_CORRECTIONS {
-            return BUILT_IN.clone();
+            return built_in();
         }
         Self::read(text).unwrap_or_else(|error| {
             tracing::error!(%error, "decisions: local_answers.corrections cannot be read; the built-in ones count");
-            BUILT_IN.clone()
+            built_in()
         })
     }
 
@@ -170,6 +171,8 @@ impl Corrections {
 mod tests {
     use super::*;
 
+    const QWEN: &str = "qwen3-4b-decisions-2";
+
     #[test]
     fn every_point_named_here_is_a_registered_point() {
         for point in [WAITED, SOON].concat() {
@@ -202,12 +205,19 @@ mod tests {
 
     #[test]
     fn corrections_given_in_the_setting_replace_the_built_in_ones() -> serde_json::Result<()> {
-        let given = Corrections::of_setting(r#"{"p": {"about_*": {"a": 3.0, "b": 1.0}}}"#);
+        let given = Corrections::of_setting(r#"{"p": {"about_*": {"a": 3.0, "b": 1.0}}}"#, QWEN);
         assert!(given.yes("p", "about_7", 0.5) > 0.9);
         assert!((given.yes("p", "else", 0.5) - 0.5).abs() < 1e-9);
-        let built_in = Corrections::read(include_str!("corrections.json"))?;
-        assert_eq!(Corrections::of_setting(BUILT_IN_CORRECTIONS), built_in);
-        assert_eq!(Corrections::of_setting("{not json"), built_in);
+        let built_in = &BUILT_IN[QWEN];
+        assert_eq!(
+            &Corrections::of_setting(BUILT_IN_CORRECTIONS, QWEN),
+            built_in
+        );
+        assert_eq!(&Corrections::of_setting("{not json", QWEN), built_in);
+        assert_eq!(
+            Corrections::of_setting(BUILT_IN_CORRECTIONS, "a-model-nobody-measured"),
+            Corrections::default()
+        );
         Ok(())
     }
 
@@ -244,8 +254,9 @@ mod tests {
 
     #[test]
     fn corrections_file_reads_and_names_known_points_only() -> serde_json::Result<()> {
-        let read = Corrections::read(include_str!("corrections.json"))?;
-        for (point, questions) in &read.0 {
+        let read: BTreeMap<String, Corrections> =
+            serde_json::from_str(include_str!("corrections.json"))?;
+        for (point, questions) in read.values().flat_map(|of_model| &of_model.0) {
             assert!(
                 crate::settings::meta_decisions::is_registered(point),
                 "{point}"

@@ -24,6 +24,7 @@ use crate::reminders::supply_floor::let_through::Share;
 use crate::reminders::supply_floor::rows::{ForPrompt, keep_for_prompt};
 use crate::reminders::supply_floor::{self, Candidate, Context};
 use crate::state::AppState;
+use crate::state::lesson_hooks::PromptAsk;
 use crate::state_store;
 use mike_base::session_state::{ContextRow, current};
 
@@ -50,15 +51,31 @@ fn wants_card() -> bool {
     true
 }
 
+impl ForPromptRequest {
+    pub(crate) fn of_proxied_session(ask: &PromptAsk<'_>) -> Self {
+        Self {
+            session: ask.session.to_string(),
+            project: ask.cwd.to_owned(),
+            prompt: ask.prompt.to_owned(),
+            held: ask.held.clone(),
+            held_versions: None,
+            _refresh: false,
+            cwd: Some(ask.cwd.to_owned()),
+            card: true,
+            project_id: None,
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct ForPromptResponse {
     arm: &'static str,
-    lessons: Vec<DeliveredLesson>,
-    topic_catalog: Option<String>,
+    pub(crate) lessons: Vec<DeliveredLesson>,
+    pub(crate) topic_catalog: Option<String>,
     memory_grammar: Option<&'static str>,
-    memory_topics: Vec<String>,
-    memory_keeper: Option<String>,
-    memory_keeper_hash: Option<String>,
+    pub(crate) memory_topics: Vec<String>,
+    pub(crate) memory_keeper: Option<String>,
+    pub(crate) memory_keeper_hash: Option<String>,
 }
 
 struct Lessons {
@@ -70,33 +87,41 @@ struct Lessons {
 
 pub async fn post_for_prompt(
     State(state): State<AppState>,
-    Json(mut request): Json<ForPromptRequest>,
+    Json(request): Json<ForPromptRequest>,
 ) -> Result<Json<ForPromptResponse>, StatusCode> {
     let Ok(session) = Uuid::parse_str(&request.session) else {
         return Err(StatusCode::BAD_REQUEST);
     };
+    Ok(Json(for_prompt(&state, session, request).await))
+}
+
+pub(crate) async fn for_prompt(
+    state: &AppState,
+    session: Uuid,
+    mut request: ForPromptRequest,
+) -> ForPromptResponse {
     let cwd = request.cwd.as_deref().unwrap_or(&request.project);
-    let lookup = delivers(&state)
-        .then(|| copied_history::look_up(&state, session))
+    let lookup = delivers(state)
+        .then(|| copied_history::look_up(state, session))
         .flatten();
     let (context, earlier, (primed, place), (), audience, ()) = tokio::join!(
         PromptContext::load(state.persist(), session),
         earlier_turns(state.persist(), &state.embedding_service, session),
-        crate::extract::signals::prime_request(&state, &request.session),
-        refresh_current_context(&state, session),
+        crate::extract::signals::prime_request(state, &request.session),
+        refresh_current_context(state, session),
         audience::of_session(state.persist(), &request.session, Some(cwd)),
         copied_history::wait_for(lookup),
     );
     request.project_id = place.map(|place| place.project_id);
     supply_hold::asked(&request.session, AskedBy::ForPrompt, &request.prompt);
     let lessons = if primed.known() {
-        let query = match_text(&state, &context, &request, earlier.as_deref()).await;
-        chosen(&state, &request, (&query, context), audience).await
+        let query = match_text(state, &context, &request, earlier.as_deref()).await;
+        chosen(state, &request, (&query, context), audience).await
     } else {
         withheld(&request.session)
     };
     spawn_record_supply(
-        &state,
+        state,
         &request.session,
         CLIENT_ROUTE,
         lessons.outcome.clone(),
@@ -105,19 +130,19 @@ pub async fn post_for_prompt(
         let snapshot = state.lesson_cache.load();
         let confirms = request.held_versions.is_some();
         record_given(
-            &state,
+            state,
             &snapshot,
             (&request.session, confirms),
             &lessons.lessons,
         );
     }
     let card = if request.card {
-        card(&state, session, &request).await
+        card(state, session, &request).await
     } else {
         None
     };
     let topics = lessons.memory_topics;
-    Ok(Json(ForPromptResponse {
+    ForPromptResponse {
         arm: lessons.arm,
         lessons: lessons.lessons,
         topic_catalog: topics
@@ -127,7 +152,7 @@ pub async fn post_for_prompt(
         memory_topics: topics.unwrap_or_default(),
         memory_keeper_hash: card.as_ref().map(|block| block.hash.clone()),
         memory_keeper: card.map(|block| block.text),
-    }))
+    }
 }
 
 fn delivers(state: &AppState) -> bool {

@@ -50,6 +50,8 @@ fn a_first_request_gives_the_prompt_without_codex_own_context() -> anyhow::Resul
             effort: Some("high".into()),
             opens_thread: true,
             prompt: Some("what is in this folder?".into()),
+            prompt_item: Some("msg_1".into()),
+            last_answer: None,
             tool_outputs: Vec::new(),
         }
     );
@@ -105,6 +107,7 @@ fn a_prompt_whose_answer_was_interrupted_stays_with_its_own_turn() -> anyhow::Re
         user(TURN, &["no, wait"]),
     ])?;
     assert_eq!(read.prompt.as_deref(), Some("no, wait"));
+    assert_eq!(read.last_answer.as_deref(), Some("Done."));
     assert!(!read.opens_thread);
     Ok(())
 }
