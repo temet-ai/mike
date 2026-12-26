@@ -516,6 +516,7 @@ and a parity test.
 | `sessions.kind_rule_rank(rule text) → integer` | IMMUTABLE. 13 for `launch_seat` down to 1 for `none`; `ask_kit_cwd` and `stage_cwd` share 10; the three probe rules share 7; `codex` and `flow` share 2, so any rule that says who uses a session outranks its runtime; NULL for an unknown rule |
 | `sessions.kind_rule_supersedes(new text, old text) → boolean` | IMMUTABLE. True when `old` is NULL, `new` ranks higher, or `old = 'probe'` and `new = 'probe_rejected'` |
 | `sessions.is_driven_by_a_program(launcher text, cwd text) → boolean` | IMMUTABLE (migration `20261231234500`, #1088). True for the launchers `mike_job`, `ask_kit` and `other_program`, and for a scratch folder that Claude Code makes for itself. The second judge draws no decision of such a session, and `decisions.labels` leaves out its labels of the points that read the operator's words |
+| `sessions.a_program_drives(session_id bigint) → boolean` | STABLE. The same for a stored session; false for NULL or an unknown id. `decisions.labels` and the second judge's sample read it |
 | `sessions.launcher_rule_rank(rule text) → integer` | IMMUTABLE (`20261231211300`). 9 for `header` down to 1 for `none`; NULL for an unknown rule |
 | `sessions.launcher_rule_supersedes(new text, old text) → boolean` | IMMUTABLE. True when `old` is NULL or `new` ranks higher |
 | `sessions.session_class_of(kind text) → text` | IMMUTABLE. The old `memory.turn_facts.session_class` code: `interactive`, `stage`, `unknown` → `operator`; `print`, `ask_kit`, `wright_engineer`, `codex`, `agy` → `synthetic`; the other four to themselves; NULL → NULL |
@@ -5584,7 +5585,8 @@ the table above describes the historical matching only.
 
 Migration `20261231212000_launcher_prompt_kind.sql` adds `launcher-prompt`, a prompt written by the program that
 runs the session, and `20261231212001` adds rule `session`, for a prompt decided by how the session started
-(a print run's user-agent, or the first prompt of a session a program launched).
+(a print run's user-agent, or the first prompt of a session a program launched). `20261231234500` adds rule
+`person`: a person said that the operator typed the prompt, and no rule files it otherwise (#1088).
 
 ### `prompt_kinds.classifications`
 

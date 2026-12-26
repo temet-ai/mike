@@ -1,14 +1,11 @@
 -- Files turns ($1) as a program's and removes what was concluded from them as if the operator had
 -- typed them: interjections, asks, verdicts, open promises and directives, and search rows. Decisions
 -- and their labels are never deleted; the view decisions.labels leaves out those that say nothing about
--- the operator.
+-- the operator. The caller projects the outcome of the turns again.
 WITH turns AS (
     UPDATE memory.operator_turns t
-       SET opened_by = 'launcher', live_verdict_id = NULL, reaction = NULL, delivery = NULL,
-           rationale = NULL, unmet_ask = NULL, evidence_quality = NULL,
-           outcome_id = unknown.id, outcome_source = 'no_verdict'
-      FROM (SELECT id FROM memory.turn_outcomes WHERE code = 'unknown') unknown
-     WHERE t.id = ANY($1::bigint[]) AND t.opened_by = 'operator'
+       SET opened_by = 'launcher'
+     WHERE t.id = ANY($1::bigint[]) AND t.opened_by IN ('operator', 'launcher')
  RETURNING t.id, t.start_request_id
 ), facts AS (
     UPDATE memory.turn_facts f

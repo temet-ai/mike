@@ -12,6 +12,15 @@ $$;
 COMMENT ON FUNCTION sessions.is_driven_by_a_program(text, text) IS
     'Whether a program types every prompt of a session with this launcher and folder. Decisions about what the operator said and did are not scored there, and none is drawn for a second answer.';
 
+CREATE OR REPLACE FUNCTION sessions.a_program_drives(session_id bigint)
+RETURNS boolean LANGUAGE sql STABLE PARALLEL SAFE AS $$
+    SELECT EXISTS (SELECT 1 FROM sessions.sessions s
+                    WHERE s.id = $1 AND sessions.is_driven_by_a_program(s.launcher, s.cwd))
+$$;
+
+COMMENT ON FUNCTION sessions.a_program_drives(bigint) IS
+    'sessions.is_driven_by_a_program for a stored session; false when there is none.';
+
 -- The points that read the operator's words say nothing about him in such a session, so their labels
 -- there count in no score. Labels of other points, such as whether a lesson fitted, stay.
 CREATE OR REPLACE VIEW decisions.labels AS
@@ -36,6 +45,9 @@ SELECT o.record_id, r.point, r.created_at AS decided_at, o.label = 'right' AS is
                     WHERE gone.point = r.point AND gone.label_source = o.label_source)
    AND NOT (r.point IN ('turn_judge', 'correction_classifier', 'session_judge', 'directive',
                         'prod_detect')
-            AND EXISTS (SELECT 1 FROM sessions.sessions s
-                         WHERE s.id = r.session_id
-                           AND sessions.is_driven_by_a_program(s.launcher, s.cwd)));
+            AND sessions.a_program_drives(r.session_id));
+
+-- rule 'person': a person said that the operator typed this prompt, so no rule may file it otherwise.
+ALTER TABLE prompt_kinds.classifications DROP CONSTRAINT IF EXISTS classifications_rule_check;
+ALTER TABLE prompt_kinds.classifications ADD CONSTRAINT classifications_rule_check
+    CHECK (rule IN ('a', 'c', 'envelope', 'session', 'person')) NOT VALID;

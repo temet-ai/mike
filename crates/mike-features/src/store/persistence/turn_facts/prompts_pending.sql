@@ -27,7 +27,7 @@ SELECT r.id AS request_id, r.session_id, r.human_prompt, r.last_user_message,
               SELECT l.prompt_present
                 FROM launch.launches l
                WHERE l.session_uuid = s.session_uuid
-                 AND l.created_at <= r.created_at
+                 AND l.created_at <= r.created_at + interval '1 minute'
                ORDER BY l.created_at, l.id
                LIMIT 1
          ) la ON TRUE
@@ -41,4 +41,5 @@ SELECT r.id AS request_id, r.session_id, r.human_prompt, r.last_user_message,
   ) opening ON TRUE
  WHERE r.session_id = ANY($1)
    AND (c.id IS NULL OR c.classifier_version IS DISTINCT FROM $2)
+   AND c.rule IS DISTINCT FROM 'person'
  ORDER BY r.id

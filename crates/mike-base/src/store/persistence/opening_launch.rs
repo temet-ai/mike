@@ -58,6 +58,7 @@ async fn read_opening_launch(
                    WHERE l.session_uuid = s.session_uuid
                      AND l.created_at <= coalesce((SELECT r.created_at FROM requests.requests r
                                                     WHERE r.id = $2), now())
+                                         + interval '1 minute'
                    ORDER BY l.created_at, l.id
                    LIMIT 1
              ) la ON TRUE

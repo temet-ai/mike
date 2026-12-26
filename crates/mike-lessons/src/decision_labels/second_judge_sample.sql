@@ -17,9 +17,7 @@ SELECT r.id AS "id!", r.state AS "state!", r.questions AS "questions!", r.answer
           AND c.question_refusals = 0
           AND c.answers IS NOT NULL
           AND c.id <> ALL ($5::bigint[])
-          AND NOT EXISTS (SELECT 1 FROM sessions.sessions s
-                           WHERE s.id = c.session_id
-                             AND sessions.is_driven_by_a_program(s.launcher, s.cwd))
+          AND NOT sessions.a_program_drives(c.session_id)
           AND NOT EXISTS (SELECT 1 FROM decisions.outcomes o
                            WHERE o.record_id = c.id AND o.label_source = $2)
         ORDER BY random()

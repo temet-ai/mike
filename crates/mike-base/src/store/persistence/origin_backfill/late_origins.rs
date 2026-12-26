@@ -2,11 +2,21 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
+use super::super::operator_turns::projection::{
+    ProjectionMode, ProjectionParams, project_turn_outcomes_on,
+};
 use super::super::{PersistError, PersistHandle};
 use super::typed_prompts::Window;
 use crate::session_state::kind::is_claude_scratch;
 use crate::session_state::origin::drives_the_process;
 use crate::wire::genuine::SessionPromptFacts;
+
+const WITHOUT_A_VERDICT: ProjectionParams = ProjectionParams {
+    live_bundle_id: 0,
+    confidence_threshold: 0.0,
+    mode: ProjectionMode::ResetWithoutVerdict,
+    session_judge_live_bundle_id: 0,
+};
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 struct OperatorTurn {
@@ -96,12 +106,16 @@ impl PersistHandle {
         }
         let ids: Vec<i64> = turns.iter().map(|turn| turn.turn_id).collect();
         crate::metrics::time_db("take_back_program_turns", async move {
-            Ok(sqlx::query_file_scalar!(
+            let mut tx = self.pool().begin().await?;
+            let filed = sqlx::query_file_scalar!(
                 "src/store/persistence/origin_backfill/take_back.sql",
                 &ids,
             )
-            .fetch_all(self.pool())
-            .await?)
+            .fetch_all(&mut *tx)
+            .await?;
+            project_turn_outcomes_on(&mut tx, &filed, &WITHOUT_A_VERDICT).await?;
+            tx.commit().await?;
+            Ok(filed)
         })
         .await
     }

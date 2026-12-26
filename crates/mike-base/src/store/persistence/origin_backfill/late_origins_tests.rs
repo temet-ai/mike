@@ -117,6 +117,14 @@ async fn an_origin_that_becomes_known_late_takes_back_what_was_concluded() -> an
         handle.record_request(prompt, HeldPolicy::WriteNow).await?;
     }
     conclude(&handle).await?;
+    sqlx::query(
+        "INSERT INTO prompt_kinds.classifications (request_id, session_id, kind_id)
+         SELECT t.start_request_id, t.session_id, k.id
+           FROM memory.operator_turns t, prompt_kinds.kinds k WHERE k.code = 'operator'
+         ON CONFLICT (request_id) DO NOTHING",
+    )
+    .execute(handle.pool())
+    .await?;
     let window = (
         Utc::now() - Duration::days(2),
         Utc::now() + Duration::hours(1),
@@ -146,6 +154,13 @@ async fn an_origin_that_becomes_known_late_takes_back_what_was_concluded() -> an
     let given_back = handle.file_as_a_persons_turns(&[late[0].turn_id]).await?;
     assert_eq!(given_back, [late[0].turn_id]);
     assert_eq!(counts(&handle, program).await?[0], 1);
+    let kept = handle.operator_turns_a_program_typed(window, &[]).await?;
+    assert!(kept.is_empty(), "a person's word stands: {kept:?}");
+    let filed = [late[1].turn_id];
+    let named = handle
+        .operator_turns_a_program_typed(window, &filed)
+        .await?;
+    assert_eq!(named.len(), 1, "a filed turn can still be named");
     db.cleanup().await
 }
 
