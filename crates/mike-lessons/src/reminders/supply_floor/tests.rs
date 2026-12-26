@@ -15,6 +15,7 @@ fn lesson(id: i64, text: &str) -> Candidate<'_> {
         kind: "correction",
         text,
         situational: false,
+        topic_line: false,
     }
 }
 

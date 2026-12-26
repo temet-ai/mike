@@ -46,6 +46,10 @@ pub fn context_of(session: &str) -> i64 {
     current::current(session).map_or(0, |row| row.id)
 }
 
+pub fn of_topic(lesson_id: i64) -> i64 {
+    -lesson_id
+}
+
 fn subkey(context: i64, lesson_id: i64) -> String {
     format!("{context}:{lesson_id}")
 }

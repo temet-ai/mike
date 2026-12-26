@@ -26,6 +26,7 @@ fn lessons() -> Vec<Candidate<'static>> {
         kind: "correction",
         text,
         situational: false,
+        topic_line: false,
     })
     .collect()
 }

@@ -8,13 +8,14 @@ use crate::store::persistence::lessons::{ChangeMark, InjectableLessonRow};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 pub use crate::lesson_cache::snapshot::{
-    InjectableLesson, LessonAudience, LessonCache, LessonRoute, LessonSnapshot,
+    InjectableLesson, LessonAudience, LessonCache, LessonRoute, LessonSnapshot, Repeats,
 };
 
 pub struct LessonSet {
     pub fingerprint: ChangeMark,
     pub by_project: HashMap<i64, Vec<InjectableLesson>>,
     pub by_agent: HashMap<i64, Vec<InjectableLesson>>,
+    pub repeats: Repeats,
 }
 
 pub async fn load_changed_lessons(
@@ -26,11 +27,13 @@ pub async fn load_changed_lessons(
         return Ok(None);
     }
     let rows = persist.lessons().list_project_injectable_lessons().await?;
+    let repeats = persist.lessons().lessons_that_repeat_another().await?;
     let (by_project, by_agent) = group_injectable(rows);
     Ok(Some(LessonSet {
         fingerprint,
         by_project,
         by_agent,
+        repeats,
     }))
 }
 

@@ -9,6 +9,7 @@ fn entry(id: i64, decision: Decision) -> LessonEntry {
         counts: [1_234, 1_100, 100, 30, 4].into(),
         evidence: vec![],
         replacement: None,
+        joined_with: None,
         note: None,
         prompt_only: false,
     }

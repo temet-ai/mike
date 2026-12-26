@@ -5,7 +5,6 @@ use super::*;
 use crate::extract::request::TurnOrigin;
 use crate::lesson_cache::{LessonAudience, SessionAudience};
 use crate::lesson_worker::{InjectableLesson, LessonRoute, LessonSnapshot};
-use crate::recall_injector::topic_line::names_of;
 use crate::reminders::session_lessons::{SessionLessonsRequest, apply_session_lessons_counted};
 use crate::reminders::test_support::noop_push_deps;
 use crate::reminders::{RemindersConfig, RemindersOutcome};
@@ -218,13 +217,17 @@ fn shared_lesson_covered_by_a_rule_takes_no_catalog_slot() {
         ("build and merge order", Some("build-order"), true),
     ]);
 
-    let topics = catalog_for_prompt(
-        &snapshot,
-        "shared-withheld",
-        Some(PROJECT),
-        "merge the release build",
-        SessionAudience::Operator,
-    );
+    let topics = topics_for_prompt(PromptTopics {
+        snapshot: &snapshot,
+        session: "shared-withheld",
+        project_id: Some(PROJECT),
+        prompt: "merge the release build",
+        limit: MOST_TOPICS,
+        beside_lessons: true,
+        audience: SessionAudience::Operator,
+    });
+    let mut names: Vec<_> = topics.into_iter().map(|line| line.topic).collect();
+    names.sort_unstable();
 
-    assert_eq!(names_of(&topics), ["build-order", "merging", "releases"]);
+    assert_eq!(names, ["build-order", "merging", "releases"]);
 }

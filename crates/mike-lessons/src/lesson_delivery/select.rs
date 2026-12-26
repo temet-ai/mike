@@ -1,14 +1,15 @@
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
-use super::candidates::{CandidateAsk, ClientHeld, LeaveOut, candidates};
+use super::candidates::{CandidateAsk, ClientHeld, LeaveOut, candidates, newer_present};
 use super::held::{HeldTag, held_lesson_tags, is_held};
 use super::supply_tally::SupplyTally;
 use crate::lesson_cache::supply_hold::{self, Standing};
 use crate::lesson_cache::{Ask, SessionAudience};
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
 use crate::recall_injector::topic_line;
+use crate::reminders::supply_floor::topic_is_held;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct DeliveredLesson {
@@ -131,7 +132,7 @@ pub fn select_counted(request: PromptLessons<'_>) -> PromptSelection {
         jev_earlier: true,
     };
     let (candidates, mut tally) = candidates(&ask);
-    let selection = request.snapshot.relevance.select_counted(
+    let selection = request.snapshot.relevance.select_distinct(
         &candidates,
         Ask {
             session: request.session_id,
@@ -140,6 +141,7 @@ pub fn select_counted(request: PromptLessons<'_>) -> PromptSelection {
             audience: request.audience,
             topic_only: None,
         },
+        &request.snapshot.repeats,
     );
     tally.ranked(&selection);
     let lessons: Vec<DeliveredLesson> = selection
@@ -171,40 +173,85 @@ pub fn known_topics(snapshot: &LessonSnapshot, project_id: Option<i64>) -> BTree
         .collect()
 }
 
-pub fn catalog_for_prompt(
-    snapshot: &LessonSnapshot,
-    session: &str,
-    project_id: Option<i64>,
-    prompt: &str,
-    audience: SessionAudience,
-) -> Vec<String> {
+pub const MOST_TOPICS: usize = 3;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TopicLine {
+    pub topic: String,
+    pub entry: String,
+    pub lesson_id: i64,
+    pub kind: String,
+    pub text: String,
+    pub situational: bool,
+}
+
+impl TopicLine {
+    fn of(topic: &str, lesson: &InjectableLesson) -> Self {
+        Self {
+            topic: topic.to_owned(),
+            entry: topic_line::entry(topic, lesson),
+            lesson_id: lesson.id,
+            kind: lesson.kind.clone(),
+            text: lesson.text.clone(),
+            situational: lesson.situational,
+        }
+    }
+}
+
+pub struct PromptTopics<'a> {
+    pub snapshot: &'a LessonSnapshot,
+    pub session: &'a str,
+    pub project_id: Option<i64>,
+    pub prompt: &'a str,
+    pub limit: usize,
+    pub beside_lessons: bool,
+    pub audience: SessionAudience,
+}
+
+pub fn topics_for_prompt(request: PromptTopics<'_>) -> Vec<TopicLine> {
+    let PromptTopics {
+        snapshot,
+        session,
+        project_id,
+        prompt,
+        limit,
+        beside_lessons,
+        audience,
+    } = request;
     let holdings = snapshot.relevance.holdings();
+    let supplies = supply_hold::supplies(session);
+    let present = newer_present(snapshot, (session, project_id), |lesson| {
+        snapshot.relevance.standing(&supplies, lesson) == Standing::Held
+    });
     let candidates: Vec<_> = project_pool(snapshot, project_id)
         .filter(|lesson| snapshot.withholds_content(lesson))
         .filter(|lesson| !lesson.recorded_by(session))
+        .filter(|lesson| beside_lessons || !lesson.situational)
+        .filter(|lesson| !topic_is_held(session, lesson.id))
+        .filter(|lesson| !snapshot.repeats_one_of(lesson.id, &present))
         .filter(|lesson| {
-            lesson
-                .topic
-                .as_deref()
-                .is_none_or(|topic| !holdings.holds_topic(session, topic))
+            lesson.topic.as_deref().is_none_or(|topic| {
+                audience.admits_topic(topic) && !holdings.holds_topic(session, topic)
+            })
         })
         .collect();
-    let selected = snapshot.relevance.select(
+    let selected = snapshot.relevance.select_distinct(
         &candidates,
         Ask {
             session,
             query: prompt,
-            limit: 3,
+            limit,
             audience,
             topic_only: Some(&snapshot.topic_withheld),
         },
+        &snapshot.repeats,
     );
-    let mut best = BTreeMap::new();
-    for lesson in selected {
-        if let Some(topic) = lesson.topic.as_deref() {
-            best.entry(topic)
-                .or_insert_with(|| topic_line::entry(topic, lesson));
-        }
-    }
-    best.into_values().collect()
+    let mut named = HashSet::new();
+    selected
+        .chosen
+        .into_iter()
+        .filter_map(|lesson| Some((lesson.topic.as_deref()?, lesson)))
+        .filter(|(topic, _)| named.insert(*topic))
+        .map(|(topic, lesson)| TopicLine::of(topic, lesson))
+        .collect()
 }

@@ -26,6 +26,7 @@ fn kept(id: i64) -> LessonEntry {
         counts: [12, 1, 0, 0, 11].into(),
         evidence: vec![3],
         replacement: None,
+        joined_with: None,
         note: None,
         prompt_only: false,
     }

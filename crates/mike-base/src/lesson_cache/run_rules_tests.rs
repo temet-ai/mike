@@ -74,3 +74,20 @@ fn a_file_name_does_not_name_a_step() {
     }
     assert!(DeliveryStep::Deploy.is_named_in("Merge it, then deploy."));
 }
+
+#[test]
+fn a_seat_gets_no_topic_named_after_a_step_its_run_forbids() {
+    let seat = SessionAudience::FleetSeat {
+        ruled: vec![DeliveryStep::Deploy, DeliveryStep::PullRequest],
+    };
+    for (topic, admitted) in [
+        ("deploy", false),
+        ("mac-deploys", false),
+        ("pull-requests", false),
+        ("mike-db-tests", true),
+        ("merging", true),
+    ] {
+        assert_eq!(seat.admits_topic(topic), admitted, "{topic}");
+        assert!(SessionAudience::Operator.admits_topic(topic));
+    }
+}

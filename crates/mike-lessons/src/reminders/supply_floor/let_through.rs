@@ -5,15 +5,29 @@ use super::compose::Supply;
 use crate::lesson_situation::COMES_UP_AT;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Share(f64);
+pub struct Share {
+    chance: f64,
+    any_situation: bool,
+}
 
 impl Share {
     pub fn percent(percent: i64) -> Self {
-        Self(percent.clamp(0, 100) as f64 / 100.0)
+        Self {
+            chance: percent.clamp(0, 100) as f64 / 100.0,
+            any_situation: false,
+        }
+    }
+
+    #[must_use]
+    pub fn in_any_situation(self) -> Self {
+        Self {
+            any_situation: true,
+            ..self
+        }
     }
 
     pub fn chance(self) -> f64 {
-        self.0
+        self.chance
     }
 
     pub fn picks(
@@ -25,9 +39,12 @@ impl Share {
         lessons
             .iter()
             .filter(|lesson| supply.hold.contains(&lesson.id))
-            .filter(|lesson| !lesson.situational || came_up(supply, lesson.id))
+            .filter(|lesson| !lesson.topic_line)
+            .filter(|lesson| {
+                self.any_situation || !lesson.situational || came_up(supply, lesson.id)
+            })
             .map(|lesson| lesson.id)
-            .filter(|id| draw(session, context_id, *id) < self.0)
+            .filter(|id| draw(session, context_id, *id) < self.chance)
             .collect()
     }
 }

@@ -122,6 +122,7 @@ impl Supply {
             kind: &self.kind,
             text: &self.item_text,
             situational: true,
+            topic_line: false,
         }
     }
 

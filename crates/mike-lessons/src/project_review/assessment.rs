@@ -26,6 +26,7 @@ pub enum Decision {
     Keep,
     Watch,
     Reword,
+    Join,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,6 +82,8 @@ pub struct LessonEntry {
     pub evidence: Vec<i64>,
     #[serde(rename = "to", default, skip_serializing_if = "Option::is_none")]
     pub replacement: Option<i64>,
+    #[serde(rename = "with", default, skip_serializing_if = "Option::is_none")]
+    pub joined_with: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -278,8 +281,12 @@ fn entry_line(entry: &LessonEntry) -> String {
     let decided = match (entry.decision, entry.replacement) {
         (Decision::Keep, _) => "kept".to_owned(),
         (Decision::Watch, _) => "watched".to_owned(),
-        (Decision::Reword, Some(to)) => format!("reworded as {to}"),
+        (Decision::Reword, Some(to)) => entry.joined_with.map_or_else(
+            || format!("reworded as {to}"),
+            |other| format!("joined with L{other} as {to}"),
+        ),
         (Decision::Reword, None) => "reworded".to_owned(),
+        (Decision::Join, _) => "joined".to_owned(),
     };
     let [judged, used, corrected, ignored, other] = entry.counts.into();
     let note = entry

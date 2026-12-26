@@ -237,6 +237,24 @@ pub async fn rewrite_on(
     Ok(Some(ids))
 }
 
+pub async fn also_replaces(
+    conn: &mut PgConnection,
+    replacement: i64,
+    replaced: &ShapeRewrite<'_>,
+    terms: &Terms<'_>,
+) -> Result<(), PersistError> {
+    record_replacements(&mut *conn, &[replacement], replaced, terms).await?;
+    move_evidence(&mut *conn, replaced.lesson_id, Some(replacement)).await?;
+    if !archive_lesson(&mut *conn, replaced.lesson_id, "superseded").await? {
+        return Err(PersistError::DataInvariant(format!(
+            "lesson {} was archived while it was being joined",
+            replaced.lesson_id
+        )));
+    }
+    resolve_finding(conn, replaced.lesson_id, "rewritten", Some(replacement)).await?;
+    Ok(())
+}
+
 impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
     pub async fn rewrite_lesson_into_rules(
         self,

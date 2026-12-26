@@ -188,3 +188,103 @@ async fn rules_file_lesson_is_taken_out_and_not_reworded() -> anyhow::Result<()>
     );
     w.finish().await
 }
+
+#[tokio::test]
+async fn two_repeating_lessons_are_joined_into_one_that_replaces_both() -> anyhow::Result<()> {
+    let mut w = World::new().await?;
+    let project = w.project("/review/join").await?;
+    let first = w.lesson(project, "Build indexes concurrently.").await?;
+    let second = w.lesson(project, "An index is built concurrently.").await?;
+    sqlx::query(
+        "INSERT INTO memory.lesson_relations
+             (from_lesson_id, to_lesson_id, kind_id, method_id, status_id, detector_version,
+              evidence_json)
+         SELECT $2, $1, k.id, m.id, s.id, 'test', '{\"jev_probability\": 0.95}'
+           FROM memory.lesson_relation_kinds k, memory.lesson_relation_methods m,
+                memory.lesson_relation_statuses s
+          WHERE k.code = 'refines' AND m.code = 'adjudicated' AND s.code = 'proposed'",
+    )
+    .bind(first)
+    .bind(second)
+    .execute(w.persist.pool())
+    .await?;
+    let (_server, embedding) = embedding_service_returning(unit_vec(0)).await;
+    w.embedding = embedding;
+    w.judged((project, first), "ignored", 21, 900).await?;
+    w.local.next(move |user| {
+        let mut answer = decide_all(user, Decision::Join);
+        for lesson in &mut answer.lessons {
+            lesson.with = second;
+            lesson.text = NEW_TEXT.to_owned();
+        }
+        Ok(answer)
+    });
+    let accepted = w.accepted(project).await?;
+    assert!(
+        w.local
+            .last()
+            .contains(&format!("States the same rule as L{second}"))
+    );
+    let [(from_first, new), (from_second, also)] = accepted.reworded[..] else {
+        anyhow::bail!("not two replaced lessons: {:?}", accepted.reworded);
+    };
+    assert_eq!((from_first, from_second, also), (first, second, new));
+    assert_eq!(
+        unattended_texts(&w, project).await,
+        [(new, NEW_TEXT.to_owned())]
+    );
+    let saved = w.saved(project).await?;
+    let replaced: Vec<_> = saved
+        .lessons
+        .iter()
+        .map(|entry| {
+            (
+                entry.id,
+                entry.decision,
+                entry.joined_with,
+                entry.replacement,
+            )
+        })
+        .collect();
+    let joined = |old, with| (old, Decision::Reword, Some(with), Some(new));
+    assert_eq!(replaced, [joined(first, second), joined(second, first)]);
+
+    w.judged((project, new), "not_applicable", 21, 700).await?;
+    w.accepted(project).await?;
+    assert!(
+        !w.local.last().contains("twice in a row"),
+        "a join counts as one rewording"
+    );
+    w.finish().await
+}
+
+#[tokio::test]
+async fn a_lesson_every_project_gets_is_not_joined_with_one_of_this_project() -> anyhow::Result<()>
+{
+    let w = World::new().await?;
+    let project = w.project("/review/reach").await?;
+    let own = w.lesson(project, "Build indexes concurrently.").await?;
+    let shared = w.lesson(project, "An index is built concurrently.").await?;
+    sqlx::query("UPDATE memory.lessons SET topic = 'shared:indexes' WHERE id = $1")
+        .bind(shared)
+        .execute(w.persist.pool())
+        .await?;
+    w.judged_each((project, &[own, shared]), "ignored", 21, 900)
+        .await?;
+    w.local.next(move |user| {
+        let mut answer = decide_all(user, Decision::Join);
+        answer.lessons[0].with = shared;
+        answer.lessons[0].text = NEW_TEXT.to_owned();
+        Ok(answer)
+    });
+    let accepted = w.accepted(project).await?;
+    assert!(accepted.reworded.is_empty(), "{:?}", accepted.reworded);
+    let saved = w.saved(project).await?;
+    assert!(
+        saved
+            .findings
+            .iter()
+            .any(|f| f.point.contains("given to different sessions"))
+    );
+    w.finish().await
+}

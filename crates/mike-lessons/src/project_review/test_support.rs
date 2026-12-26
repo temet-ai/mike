@@ -119,6 +119,7 @@ pub fn decision(lesson: i64, decision: Decision) -> LessonAnswer {
         evidence: Vec::new(),
         reason: "as seen".to_owned(),
         text: String::new(),
+        with: 0,
         question: String::new(),
         waits_for: String::new(),
     }
