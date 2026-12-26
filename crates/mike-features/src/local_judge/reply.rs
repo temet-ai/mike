@@ -1,6 +1,9 @@
 use serde_json::Value;
 
+use crate::analysis::judge::jev::POINT;
+use crate::api::decisions_moves::CORRECTED;
 use crate::llm::decisions::local_answers::LocalAnswer;
+use crate::llm::decisions::ours::routes::Corrections;
 
 const YES_FROM: f64 = 0.5;
 
@@ -32,10 +35,11 @@ pub fn model(body: &str) -> Option<String> {
     (!name.trim().is_empty()).then(|| name.to_owned())
 }
 
-pub fn answer(body: &str) -> LocalAnswer {
+pub fn answer(body: &str, corrections: &Corrections) -> LocalAnswer {
     let probability = serde_json::from_str(body)
         .ok()
-        .and_then(|reply: Value| probability_of_yes(&reply));
+        .and_then(|reply: Value| probability_of_yes(&reply))
+        .map(|raw| corrections.yes(POINT, CORRECTED, raw));
     match probability {
         Some(probability) => LocalAnswer::Said {
             yes: probability >= YES_FROM,
@@ -62,7 +66,7 @@ mod tests {
     }
 
     fn said(tokens: &[(&str, f64)]) -> Option<(bool, f64)> {
-        match answer(&reply(tokens)) {
+        match answer(&reply(tokens), &Corrections::default()) {
             LocalAnswer::Said { yes, probability } => {
                 Some((yes, (probability * 1000.0).round() / 1000.0))
             }
@@ -86,13 +90,25 @@ mod tests {
     }
 
     #[test]
+    fn answer_is_read_with_the_models_own_correction() -> serde_json::Result<()> {
+        let corrections =
+            Corrections::read(r#"{"turn_judge": {"corrected": {"a": -2.0, "b": 1.0}}}"#)?;
+        let said = answer(&reply(&[("yes", 0.7), ("no", 0.3)]), &corrections);
+        assert!(
+            matches!(said, LocalAnswer::Said { yes: false, probability } if probability < 0.3),
+            "{said:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn answer_without_a_yes_or_no_keeps_the_reply_as_the_error() {
         for body in [
             reply(&[("maybe", 0.9)]),
             json!({"choices": []}).to_string(),
             "<html>".to_owned(),
         ] {
-            let LocalAnswer::Unusable { error } = answer(&body) else {
+            let LocalAnswer::Unusable { error } = answer(&body, &Corrections::default()) else {
                 panic!("{body} gives no answer");
             };
             assert!(error.ends_with(&body), "{error}");

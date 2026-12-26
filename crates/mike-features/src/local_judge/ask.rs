@@ -8,6 +8,7 @@ use super::settings::LocalAnswerSettings;
 use super::{prompt, reply};
 use crate::analysis::embeddings::egress::{ALLOW_REMOTE_SETTING, is_loopback_url};
 use crate::llm::decisions::local_answers::LocalAnswer;
+use crate::llm::decisions::ours::routes::Corrections;
 use crate::mike_state::InForce;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
@@ -87,7 +88,10 @@ pub async fn ask(
             runs,
             set: settings.model.clone(),
         }),
-        _ => Ok(reply::answer(&body)),
+        _ => Ok(reply::answer(
+            &body,
+            &Corrections::of_setting(&settings.corrections),
+        )),
     }
 }
 
