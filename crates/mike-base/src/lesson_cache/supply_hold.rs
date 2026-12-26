@@ -15,7 +15,9 @@ mod copied;
 #[path = "supply_hold_tests.rs"]
 mod supply_hold_tests;
 
-pub use copied::{History, history_is_read, history_of, note_history, start_from};
+pub use copied::{
+    History, first_request_is_read, history_is_read, history_of, note_history, start_from,
+};
 
 pub const K_TURNS: u32 = 10;
 pub const FADE_DEPTH: f64 = 0.5;
@@ -107,6 +109,8 @@ struct Ledger {
     items: BTreeMap<String, Supplied>,
     #[serde(default)]
     history_read: bool,
+    #[serde(default)]
+    first_request_read: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

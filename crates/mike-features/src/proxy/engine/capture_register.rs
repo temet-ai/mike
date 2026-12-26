@@ -94,6 +94,7 @@ fn bind_and_supply(state: &AppState, args: SupplyArgs<'_>) {
         project_id,
         held,
     } = args;
+    let own_lane = held.is_some();
     let bound = held
         .map(|held| held.bind(state, request_id))
         .unwrap_or_default();
@@ -107,6 +108,7 @@ fn bind_and_supply(state: &AppState, args: SupplyArgs<'_>) {
             proxy_topics: &injected.topics,
             proxy_cards: &injected.cards,
             project_id,
+            own_lane,
             starts_context: bound.starts_context,
             continues: bound.continues,
         },

@@ -124,6 +124,7 @@ impl Capture {
                 proxy_topics: &[],
                 proxy_cards: &[],
                 project_id: Some(PROJECT),
+                own_lane: true,
                 starts_context: placement.starts_context,
                 continues: placement.continues,
             },

@@ -76,18 +76,20 @@ pub async fn post_for_prompt(
         return Err(StatusCode::BAD_REQUEST);
     };
     let cwd = request.cwd.as_deref().unwrap_or(&request.project);
-    let (context, earlier, (primed, place), (), audience, history) = tokio::join!(
+    let lookup = delivers(&state)
+        .then(|| copied_history::look_up(&state, session))
+        .flatten();
+    let (context, earlier, (primed, place), (), audience, ()) = tokio::join!(
         PromptContext::load(state.persist(), session),
         earlier_turns(state.persist(), &state.embedding_service, session),
         crate::extract::signals::prime_request(&state, &request.session),
         refresh_current_context(&state, session),
         audience::of_session(state.persist(), &request.session, Some(cwd)),
-        copied_history::read(state.persist(), session),
+        copied_history::wait_for(lookup),
     );
-    let known = primed.known() && copied_history::begin(&request.session, history);
     request.project_id = place.map(|place| place.project_id);
     supply_hold::asked(&request.session, AskedBy::ForPrompt, &request.prompt);
-    let lessons = if known {
+    let lessons = if primed.known() {
         let query = match_text(&state, &context, &request, earlier.as_deref()).await;
         chosen(&state, &request, (&query, context), audience).await
     } else {
@@ -99,7 +101,7 @@ pub async fn post_for_prompt(
         CLIENT_ROUTE,
         lessons.outcome.clone(),
     );
-    if known && lessons.arm == CLIENT_ROUTE {
+    if primed.known() && lessons.arm == CLIENT_ROUTE {
         let snapshot = state.lesson_cache.load();
         let confirms = request.held_versions.is_some();
         record_given(
@@ -126,6 +128,14 @@ pub async fn post_for_prompt(
         memory_keeper_hash: card.as_ref().map(|block| block.hash.clone()),
         memory_keeper: card.map(|block| block.text),
     }))
+}
+
+fn delivers(state: &AppState) -> bool {
+    let settings = state.in_force.settings();
+    let reminders = settings
+        .features
+        .get::<crate::features_settings::RemindersOverlay>();
+    state.in_force.toggles().mod_lesson_delivery && reminders.inject_lessons
 }
 
 async fn chosen(
@@ -240,7 +250,7 @@ fn lessons(
         .settings()
         .features
         .get::<crate::features_settings::RemindersOverlay>();
-    if !toggles.mod_lesson_delivery || !settings.inject_lessons {
+    if !delivers(state) {
         return Lessons {
             arm: "off",
             lessons: Vec::new(),

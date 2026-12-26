@@ -151,6 +151,7 @@ fn compacted_copy_frees_its_copied_lines_and_does_not_take_them_again() -> anyho
     let copy = copy_of(&parent)?;
     context(&copy, ContextCause::Compacted);
     assert_eq!(standing(&copy), Standing::Fresh, "reported by the client");
+    assert!(!supplies(&copy).only_copied(SENT.0));
     forget_lessons(&copy);
     assert!(history_is_read(&copy));
     start_from(&copy, history_of(&parent, Utc::now()).unwrap_or_default());
@@ -169,13 +170,19 @@ fn line_seen_in_the_first_requests_history_is_held_for_k_prompts() {
 #[test]
 fn line_of_a_lesson_the_session_was_given_changes_nothing() {
     let session = parent_given(LessonNews::Supplied(None));
-    for prompt in 1..=K_TURNS + 1 {
-        next_prompt(&session, prompt);
-        note_history(&session, &[SENT]);
-    }
-    assert_eq!(standing(&session), FADED);
+    note_history(&session, &[SENT]);
     assert_eq!(supplies(&session).lesson_supplies(SENT.0), Some(1));
-    assert_eq!(supplies(&session).without_a_line(&[SENT.0, 2]), [2]);
+    held_for_k_prompts(&session);
+}
+
+#[test]
+fn only_the_first_request_can_tell_what_was_copied() {
+    let session = session();
+    assert!(!first_request_is_read(&session));
+    note_history(&session, &[]);
+    assert!(first_request_is_read(&session));
+    note_history(&session, &[SENT]);
+    assert_eq!(standing(&session), Standing::Fresh);
 }
 
 #[test]

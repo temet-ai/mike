@@ -142,7 +142,9 @@ pub fn spawn_supply_records(state: &AppState, capture: SupplyCapture<'_>) {
         return;
     };
     let snapshot = state.lesson_cache.load();
-    copied_history::note_lines(state, &snapshot, capture.session_id, capture.original);
+    if capture.own_lane {
+        copied_history::note_first_request(state, &snapshot, capture.session_id, capture.original);
+    }
     let known = super::select::known_topics(&snapshot, capture.project_id);
     let mut evidence = read_evidence(
         capture.session_id,
@@ -158,10 +160,10 @@ pub fn spawn_supply_records(state: &AppState, capture: SupplyCapture<'_>) {
         .into_iter()
         .map(|topic| topic.topic)
         .collect();
-    snapshot
-        .relevance
-        .holdings()
-        .hold_topics(capture.session_id, &in_the_body);
+    if capture.own_lane {
+        let holdings = snapshot.relevance.holdings();
+        holdings.hold_topics(capture.session_id, &in_the_body);
+    }
     spawn_standing_seen(
         state,
         persist,

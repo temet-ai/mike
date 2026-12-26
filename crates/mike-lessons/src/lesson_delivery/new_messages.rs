@@ -19,27 +19,33 @@ struct Conversation<'a> {
 }
 
 pub fn new_messages(body: &[u8]) -> Cow<'_, [u8]> {
+    answered(body).map_or(Cow::Borrowed(body), |(messages, answer)| {
+        Cow::Owned(body_of(&messages[answer + 1..]))
+    })
+}
+
+pub fn earlier_messages(body: &[u8]) -> Option<Vec<u8>> {
+    answered(body).map(|(messages, answer)| body_of(&messages[..answer]))
+}
+
+fn answered(body: &[u8]) -> Option<(Vec<&RawValue>, usize)> {
     let has_a_line = LINE_MARKERS
         .iter()
         .any(|marker| find(body, marker.as_bytes()).is_some());
     if !has_a_line || ThreadLink::from_body(body).is_some_and(|link| link.continues()) {
-        return Cow::Borrowed(body);
+        return None;
     }
-    let Ok(conversation) = serde_json::from_slice::<Conversation<'_>>(body) else {
-        return Cow::Borrowed(body);
-    };
-    let Some(answered) = conversation
+    let conversation = serde_json::from_slice::<Conversation<'_>>(body).ok()?;
+    let answer = conversation
         .messages
         .iter()
-        .rposition(|message| role_of(message) == Some("assistant"))
-    else {
-        return Cow::Borrowed(body);
-    };
-    let new: Vec<&str> = conversation.messages[answered + 1..]
-        .iter()
-        .map(|message| message.get())
-        .collect();
-    Cow::Owned(format!(r#"{{"messages":[{}]}}"#, new.join(",")).into_bytes())
+        .rposition(|message| role_of(message) == Some("assistant"))?;
+    Some((conversation.messages, answer))
+}
+
+fn body_of(messages: &[&RawValue]) -> Vec<u8> {
+    let messages: Vec<&str> = messages.iter().map(|message| message.get()).collect();
+    format!(r#"{{"messages":[{}]}}"#, messages.join(",")).into_bytes()
 }
 
 #[cfg(test)]

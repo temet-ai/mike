@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::time::Duration;
+use std::sync::Arc;
 
 use bytes::Bytes;
 use chrono::Utc;
@@ -8,16 +8,15 @@ use uuid::Uuid;
 
 use super::supply_calls_tests::{PROJECT_ID, ask, interactive, route_on};
 use crate::api::test_support::BlockedModel;
-use crate::lesson_cache::supply_hold::K_TURNS;
+use crate::lesson_cache::supply_hold::{self, K_TURNS};
 use crate::lesson_cache::{InjectableLesson, LessonAudience, LessonRoute, LessonSnapshot};
-use crate::lesson_delivery::copied_history;
+use crate::lesson_delivery::LESSONS_HEADING;
 use crate::lesson_delivery::origin::TETHER_LESSON_PREFIX;
 use crate::lesson_delivery::supplied::{SupplyCapture, spawn_supply_records};
 use crate::llm::OpenRouterClient;
 use crate::reminders::supply_floor;
 use crate::reminders::supply_floor::rows_tests::reply;
 use crate::state::AppState;
-use crate::state_store::REQUEST_PRIME_BUDGET;
 use crate::store::models::RequestId;
 use crate::store::persistence::supplied_items::tests::Fixture;
 
@@ -56,7 +55,10 @@ fn snapshot(ids: &[i64]) -> LessonSnapshot {
 
 impl World {
     async fn boot() -> anyhow::Result<Self> {
-        let f = Fixture::shared().await?;
+        Self::on(Fixture::shared().await?).await
+    }
+
+    async fn on(f: Fixture) -> anyhow::Result<Self> {
         let third: i64 = sqlx::query_scalar(
             "INSERT INTO memory.lessons (project_id, kind_id, text, stage_id)
              SELECT project_id, kind_id, $2, stage_id FROM memory.lessons WHERE id = $1
@@ -116,7 +118,7 @@ impl World {
         Ok(())
     }
 
-    fn first_request(&self, messages: &[Value]) {
+    fn sends(&self, own_lane: bool, messages: &[Value]) {
         let session = self.f.session.to_string();
         let body = json!({"thread": {"type": "create"}, "messages": messages});
         spawn_supply_records(
@@ -131,6 +133,7 @@ impl World {
                 proxy_topics: &[],
                 proxy_cards: &[],
                 project_id: None,
+                own_lane,
                 starts_context: false,
                 continues: false,
             },
@@ -155,12 +158,16 @@ fn said(role: &str, text: &str) -> Value {
     json!({"role": role, "content": [{"type": "text", "text": text}]})
 }
 
-fn lines(lessons: &[i64]) -> Value {
-    let lines: Vec<String> = lessons
-        .iter()
-        .map(|id| format!("{TETHER_LESSON_PREFIX}[lesson:{id}] [correction]: a rule"))
-        .collect();
-    said("system", &lines.join("\n\n"))
+impl World {
+    fn lines(&self, lessons: &[i64]) -> Value {
+        let texts: HashMap<i64, &str> = self.lessons.into_iter().zip(TEXTS).collect();
+        let lines: Vec<String> = lessons.iter().map(|id| line(*id, texts[id])).collect();
+        said("system", &lines.join("\n\n"))
+    }
+}
+
+fn line(lesson: i64, text: &str) -> String {
+    format!("{TETHER_LESSON_PREFIX}[lesson:{lesson}] [correction]: {text}")
 }
 
 #[tokio::test]
@@ -226,12 +233,15 @@ async fn fork_records_only_the_lesson_mike_sent_it() -> anyhow::Result<()> {
     let parent = w.parent_with_two_lessons().await?;
     w.launched_as_a_fork_of(parent).await?;
     assert_eq!(w.asks(w.f.session, MATCHES_ALL).await?, [w.lessons[2]]);
-    w.first_request(&[
-        said("user", "the parent's prompt, interrupted"),
-        lines(&w.copied()),
-        said("user", MATCHES_ALL),
-        lines(&[w.lessons[2]]),
-    ]);
+    w.sends(
+        true,
+        &[
+            said("user", "the parent's prompt, interrupted"),
+            w.lines(&w.copied()),
+            said("user", MATCHES_ALL),
+            w.lines(&[w.lessons[2]]),
+        ],
+    );
     assert_eq!(w.recorded().await?, [w.lessons[2]]);
     Ok(())
 }
@@ -239,12 +249,15 @@ async fn fork_records_only_the_lesson_mike_sent_it() -> anyhow::Result<()> {
 #[tokio::test]
 async fn fork_mike_did_not_launch_holds_the_lines_of_its_first_request() -> anyhow::Result<()> {
     let w = World::boot().await?;
-    w.first_request(&[
-        said("user", "load the context"),
-        lines(&w.copied()),
-        said("assistant", "READY"),
-        said("user", "your task"),
-    ]);
+    w.sends(
+        true,
+        &[
+            said("user", "load the context"),
+            w.lines(&w.copied()),
+            said("assistant", "READY"),
+            said("user", "your task"),
+        ],
+    );
     assert_eq!(w.asks(w.f.session, MATCHES_ALL).await?, [w.lessons[2]]);
     assert!(w.recorded().await?.is_empty());
     Ok(())
@@ -270,12 +283,15 @@ async fn first_request_that_arrives_while_lessons_are_chosen_takes_its_lines_out
 
     let arrives = async {
         model.started().await;
-        w.first_request(&[
-            said("user", "load the context"),
-            lines(&w.copied()),
-            said("assistant", "READY"),
-            said("user", MATCHES_ALL),
-        ]);
+        w.sends(
+            true,
+            &[
+                said("user", "load the context"),
+                w.lines(&w.copied()),
+                said("assistant", "READY"),
+                said("user", MATCHES_ALL),
+            ],
+        );
         model.release();
     };
     let (given, ()) = tokio::join!(w.asks(w.f.session, MATCHES_ALL), arrives);
@@ -285,19 +301,101 @@ async fn first_request_that_arrives_while_lessons_are_chosen_takes_its_lines_out
 }
 
 #[tokio::test]
-async fn copied_history_that_does_not_load_ends_within_the_routes_read_limit() -> anyhow::Result<()>
-{
-    let f = Fixture::shared().await?;
-    let persist = f._db.persist().await?;
-    let mut taken = Vec::new();
-    for _ in 0..persist.pool().options().get_max_connections() {
-        taken.push(persist.pool().acquire().await?);
+async fn lessons_do_not_wait_for_a_slow_lookup_and_the_next_prompt_has_it() -> anyhow::Result<()> {
+    let w = World::on(Fixture::boot().await?).await?;
+    let parent = w.parent_with_two_lessons().await?;
+    w.launched_as_a_fork_of(parent).await?;
+    let fork = w.f.session.to_string();
+    let mut slow = w.f.handle.pool().begin().await?;
+    sqlx::query("LOCK TABLE launch.launches IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *slow)
+        .await?;
+    assert_eq!(
+        w.asks(w.f.session, "quote paths").await?,
+        [w.lessons[2]],
+        "the lookup is not back, and the prompt has its lesson"
+    );
+    assert!(!supply_hold::history_is_read(&fork));
+    slow.rollback().await?;
+    w.state.tracker.close();
+    w.state.tracker.wait().await;
+    assert!(supply_hold::history_is_read(&fork));
+    assert!(w.asks(w.f.session, MATCHES_TWO).await?.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn parent_is_not_looked_up_while_lesson_delivery_is_off() -> anyhow::Result<()> {
+    let w = World::boot().await?;
+    let mut toggles = (*w.state.in_force.toggles()).clone();
+    toggles.mod_lesson_delivery = false;
+    w.state.in_force.set_toggles(toggles);
+    assert!(w.asks(w.f.session, MATCHES_ALL).await?.is_empty());
+    w.state.tracker.close();
+    w.state.tracker.wait().await;
+    assert!(!supply_hold::history_is_read(&w.f.session.to_string()));
+    Ok(())
+}
+
+#[tokio::test]
+async fn lessons_given_at_the_first_prompt_after_a_compaction_are_recorded() -> anyhow::Result<()> {
+    let w = World::boot().await?;
+    let session = w.f.session;
+    assert_eq!(w.asks(session, MATCHES_TWO).await?, w.copied());
+    supply_hold::forget_lessons(&session.to_string());
+    w.sends(
+        true,
+        &[
+            said("user", "This session is being continued from a summary."),
+            said("user", MATCHES_TWO),
+            w.lines(&w.copied()),
+        ],
+    );
+    assert_eq!(
+        w.recorded().await?,
+        w.copied(),
+        "the new summary cleared the hold after the route gave them"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn forked_subagent_does_not_fill_the_hold_of_its_main_session() -> anyhow::Result<()> {
+    let w = World::boot().await?;
+    w.sends(
+        false,
+        &[
+            said("user", "load the context"),
+            w.lines(&w.copied()),
+            said("assistant", "READY"),
+            said("user", "the subagent's task"),
+        ],
+    );
+    assert_eq!(w.asks(w.f.session, MATCHES_ALL).await?, w.lessons);
+    Ok(())
+}
+
+#[tokio::test]
+async fn lesson_changed_since_it_was_copied_goes_out() -> anyhow::Result<()> {
+    let w = World::boot().await?;
+    let [by_mod, by_tether, unchanged] = w.lessons;
+    let mut changed = snapshot(&w.lessons);
+    for lesson in changed.by_project.values_mut().flatten() {
+        lesson.revision = if lesson.id == unchanged { 1 } else { 2 };
     }
-    tokio::time::pause();
-    let started = tokio::time::Instant::now();
-    let read = copied_history::read(Some(&persist), f.session).await;
-    assert!(started.elapsed() <= REQUEST_PRIME_BUDGET + Duration::from_millis(1));
-    assert!(read.is_none(), "not known is not the same as none");
-    assert!(!copied_history::begin(&f.session.to_string(), read));
+    w.state.lesson_cache.store(Arc::new(changed));
+    let mod_lines = format!("{LESSONS_HEADING}\n[lesson:{by_mod} rev:1] [correction] make fmt");
+    w.sends(
+        true,
+        &[
+            said("user", "load the context"),
+            said("system", &mod_lines),
+            said("system", &line(by_tether, "name the toggle")),
+            w.lines(&[unchanged]),
+            said("assistant", "READY"),
+            said("user", MATCHES_ALL),
+        ],
+    );
+    assert_eq!(w.asks(w.f.session, MATCHES_ALL).await?, [by_mod, by_tether]);
     Ok(())
 }

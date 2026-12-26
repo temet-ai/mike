@@ -11,6 +11,10 @@ pub fn history_is_read(session: &str) -> bool {
     matches!(LEDGERS.get(session, LEDGER), Read::Known(Some(ledger)) if ledger.history_read)
 }
 
+pub fn first_request_is_read(session: &str) -> bool {
+    matches!(LEDGERS.get(session, LEDGER), Read::Known(Some(ledger)) if ledger.first_request_read)
+}
+
 pub fn history_of(parent: &str, copied_at: DateTime<Utc>) -> Option<History> {
     let Read::Known(ledger) = LEDGERS.get(parent, LEDGER) else {
         return None;
@@ -33,12 +37,11 @@ pub fn start_from(session: &str, history: History) {
 }
 
 pub fn note_history(session: &str, lessons: &[(i64, i32)]) {
-    if lessons.is_empty() {
-        return;
-    }
     change(session, |ledger| {
+        if std::mem::replace(&mut ledger.first_request_read, true) {
+            return false;
+        }
         let before_this_prompt = ledger.turn.saturating_sub(1);
-        let mut changed = false;
         for (id, revision) in lessons {
             if ledger.has_a_line_of(session, *id) {
                 continue;
@@ -46,18 +49,16 @@ pub fn note_history(session: &str, lessons: &[(i64, i32)]) {
             let copied =
                 Supplied::copied(Mark::revision(*revision), Utc::now(), before_this_prompt);
             ledger.items.insert(Item::Lesson(*id).key(), copied);
-            changed = true;
         }
-        changed
+        true
     });
 }
 
 impl Ledger {
     fn start_from(&mut self, history: History) -> bool {
-        if self.history_read {
+        if std::mem::replace(&mut self.history_read, true) {
             return false;
         }
-        self.history_read = true;
         for (key, copied) in history.0 {
             self.items.entry(key).or_insert(copied);
         }
@@ -91,20 +92,11 @@ impl Supplied {
 }
 
 impl Supplies<'_> {
-    pub fn without_a_line(&self, lessons: &[i64]) -> Vec<i64> {
-        let Read::Known(Some(ledger)) = &self.ledger else {
-            return lessons.to_vec();
-        };
-        lessons
-            .iter()
-            .copied()
-            .filter(|id| !ledger.has_a_line_of(self.session, *id))
-            .collect()
-    }
-
     pub fn only_copied(&self, lesson_id: i64) -> bool {
         matches!(&self.ledger, Read::Known(Some(ledger))
-            if ledger.items.get(&Item::Lesson(lesson_id).key()).is_some_and(|supplied| supplied.copied))
+        if ledger.items.get(&Item::Lesson(lesson_id).key()).is_some_and(|supplied| {
+            supplied.copied && in_current_context(self.session, supplied.at)
+        }))
     }
 }
 
