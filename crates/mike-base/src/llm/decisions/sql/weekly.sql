@@ -2,11 +2,15 @@
 -- in each rate: by the operator's label if there is one, else by the best writer's newest. A label drawn
 -- from a verdict of mike's own model counts in no rate, only in `writers`. The answerer is Jev for every
 -- model of Jev's, else the model that was asked. Of the labels that say nothing about the point as a
--- whole, only those of the turns the judge was unsure about are shown.
+-- whole, only those of the turns the judge was unsure about are shown. The labels of a session that a
+-- program drives count nowhere (#1088).
 WITH calls AS (
     SELECT r.id, r.point, date_trunc('week', r.created_at)::date AS week, r.latency_ms,
            CASE WHEN r.model_requested LIKE '%typesafe/%' THEN 'jev' ELSE r.model_requested END
-               AS answerer
+               AS answerer,
+           EXISTS (SELECT 1 FROM sessions.sessions s
+                    WHERE s.id = r.session_id
+                      AND sessions.is_driven_by_a_program(s.launcher, s.cwd)) AS driven
       FROM decisions.records r
      WHERE r.created_at >= $1 AND r.mode IN ('on', 'shadow')
 ),
@@ -23,7 +27,7 @@ labels AS (
                               ORDER BY l.writer_rank, l.labelled_at DESC, l.label_source) AS place
       FROM decisions.labels l
       JOIN calls c ON c.id = l.record_id
-     WHERE l.whole_point OR l.label_source = 'sonnet_rejudge'
+     WHERE NOT c.driven AND (l.whole_point OR l.label_source = 'sonnet_rejudge')
 ),
 rated AS (
     SELECT point, answerer, week,

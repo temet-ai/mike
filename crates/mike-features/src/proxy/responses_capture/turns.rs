@@ -349,6 +349,7 @@ async fn classify(
             author,
             has_agent_id: false,
             user_agent: crate::store::persistence::opening_launch::user_agent(request),
+            driven: crate::store::persistence::opening_launch::driven_by_a_program(request),
         },
     )
     .await;

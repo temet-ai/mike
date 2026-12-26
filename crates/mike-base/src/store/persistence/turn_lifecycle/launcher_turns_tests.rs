@@ -204,3 +204,38 @@ async fn launcher_turn_for_a_spawned_session_needs_a_brief() -> anyhow::Result<(
     assert_eq!(opened, turns(&[(696_501, "operator")]));
     db.cleanup().await
 }
+
+#[tokio::test]
+async fn every_prompt_of_a_job_is_the_programs_until_a_person_resumes_the_session()
+-> anyhow::Result<()> {
+    let Some(db) = test_support::acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = db.persist().await?;
+    for (launcher, first_id) in [("mike_job", 1088_100), ("nightly-script", 1088_200)] {
+        let job = Session::new(&handle, TYPED_INTO).launched_by(launcher);
+        let by_the_job = job
+            .opened_by(&[
+                first(first_id, "Which folder is this?"),
+                later(first_id + 1, "are we actually doing issues for mike?"),
+                later(first_id + 2, "stop it"),
+                mid_turn(first_id + 3, "no, use the other branch"),
+            ])
+            .await?;
+        let launched = |nth: u64| (first_id.cast_signed() + nth.cast_signed(), "launcher");
+        assert_eq!(by_the_job, turns(&[0, 1, 2, 3].map(launched)), "{launcher}");
+
+        let resumed = Session {
+            origin: None,
+            ..job
+        };
+        let after = resumed
+            .opened_by(&[later(first_id + 4, "why did it stop?")])
+            .await?;
+        assert_eq!(
+            after.last(),
+            Some(&(first_id.cast_signed() + 4, "operator".to_owned()))
+        );
+    }
+    db.cleanup().await
+}

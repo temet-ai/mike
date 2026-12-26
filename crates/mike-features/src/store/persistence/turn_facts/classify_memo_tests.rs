@@ -141,6 +141,7 @@ async fn capture_without_classification_write_makes_session_queried_again() -> a
             author: "operator",
             has_agent_id: false,
             user_agent: None,
+            driven: false,
         },
     )
     .await;

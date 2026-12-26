@@ -30,6 +30,7 @@ async fn record_prompt_kind_classification_is_noop_for_non_operator_turn_opener(
             author: "operator",
             has_agent_id: false,
             user_agent: None,
+            driven: false,
         },
     )
     .await;
@@ -50,6 +51,7 @@ async fn record_prompt_kind_classification_is_noop_when_persist_is_unwired() {
             author: "operator",
             has_agent_id: false,
             user_agent: None,
+            driven: false,
         },
     )
     .await;

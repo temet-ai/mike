@@ -31,6 +31,8 @@ struct BackfillSummary {
     turns_marked_agent: u64,
     closed_by_agent_turns: u64,
     typed_prompts: TypedPromptSummary,
+    program_turns: BTreeMap<String, u64>,
+    program_turns_taken_back: u64,
     per_day: BTreeMap<String, DaySummary>,
 }
 
@@ -128,6 +130,22 @@ pub(super) async fn origin_backfill(args: OriginBackfillArgs, cli: CliOverrides)
     })
     .await
     .context("origin-backfill: could not repair the prompts stored as a subagent's")?;
+    let program_turns = ph
+        .operator_turns_a_program_typed(window, &args.program_turns)
+        .await?;
+    append_jsonl(
+        &mut create(&args.out.join("program-turns.jsonl"))?,
+        &program_turns,
+    )?;
+    for turn in &program_turns {
+        let evidence = serde_json::to_value(turn.evidence)?;
+        let evidence = evidence.as_str().unwrap_or_default().to_owned();
+        *summary.program_turns.entry(evidence).or_default() += 1;
+    }
+    if args.execute {
+        let taken_back = ph.take_back_program_turns(&program_turns).await?;
+        summary.program_turns_taken_back = taken_back.len() as u64;
+    }
     let closed = ph.origin_backfill_closed_by_agent(window).await?;
     summary.closed_by_agent_turns = closed.len() as u64;
     append_jsonl(
@@ -155,6 +173,10 @@ fn print_summary(summary: &BackfillSummary) {
         summary.requests_relaned,
         summary.turns_marked_agent,
         summary.closed_by_agent_turns
+    );
+    println!(
+        "typed by a program and filed as the operator's: {:?}; taken back: {}",
+        summary.program_turns, summary.program_turns_taken_back
     );
     let typed = &summary.typed_prompts;
     println!(

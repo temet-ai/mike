@@ -17,11 +17,15 @@ pub struct SweepPass {
     pub kind_statements: usize,
     pub launchers_filled: u64,
     pub launcher_statements: usize,
+    pub turns_taken_back: u64,
 }
 
 impl SweepPass {
     pub fn changed(&self) -> bool {
-        self.lapsed > 0 || self.kinds_filled > 0 || self.launchers_filled > 0
+        self.lapsed > 0
+            || self.kinds_filled > 0
+            || self.launchers_filled > 0
+            || self.turns_taken_back > 0
     }
 }
 
@@ -70,6 +74,8 @@ impl KindWrites {
     }
 }
 
+const LATE_ORIGIN_DAYS: i64 = 2;
+
 pub fn lapse_cutoff(now: DateTime<Utc>) -> DateTime<Utc> {
     now - Duration::hours(LAPSED_AFTER_HOURS)
 }
@@ -79,6 +85,11 @@ impl PersistHandle {
         let (lapsed, lapse_statements) = self.end_lapsed_sessions().await?;
         let (kinds_filled, kind_statements) = self.fill_pending_kinds().await?;
         let (launchers_filled, launcher_statements) = self.fill_pending_launchers().await?;
+        let now = Utc::now();
+        let late = self
+            .operator_turns_a_program_typed((now - Duration::days(LATE_ORIGIN_DAYS), now), &[])
+            .await?;
+        let turns_taken_back = self.take_back_program_turns(&late).await?.len() as u64;
         Ok(SweepPass {
             lapsed,
             lapse_statements,
@@ -86,6 +97,7 @@ impl PersistHandle {
             kind_statements,
             launchers_filled,
             launcher_statements,
+            turns_taken_back,
         })
     }
 

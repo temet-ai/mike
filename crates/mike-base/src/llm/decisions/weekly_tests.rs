@@ -219,3 +219,28 @@ async fn a_source_that_can_only_say_one_thing_stays_out_of_the_points_rate() -> 
     assert_eq!(store.decision_point_counts(since).await?[0].labelled, 3);
     env.finish().await
 }
+
+#[tokio::test]
+async fn labels_of_a_session_a_program_drives_count_in_no_score() -> anyhow::Result<()> {
+    let Some(env) = Env::boot(0).await? else {
+        return Ok(());
+    };
+    let store = crate::llm::decisions::store(&env.handle);
+    let mut asked = NewRecord::new("turn_judge", "sent");
+    asked.session_id = Some(env.session_id);
+    let record = env.record(asked).await?;
+    label(&env, record, "right", "claude").await?;
+    let since = Utc::now() - chrono::Duration::days(1);
+    let checked = async || -> anyhow::Result<(usize, i64)> {
+        let labelled = store.labelled_decisions(since).await?.len();
+        let weekly = store.weekly_answers(&weeks_until(Utc::now())).await?;
+        Ok((labelled, weekly.iter().map(|week| week.labelled).sum()))
+    };
+    assert_eq!(checked().await?, (1, 1));
+    sqlx::query("UPDATE sessions.sessions SET launcher = 'mike_job' WHERE id = $1")
+        .bind(env.session_id)
+        .execute(env.handle.pool())
+        .await?;
+    assert_eq!(checked().await?, (0, 0));
+    env.finish().await
+}
