@@ -43,18 +43,14 @@ fn conversation(record: &ExchangeRecord) -> Option<Uuid> {
 }
 
 pub(super) async fn record(state: &ResponsesState, record: &ExchangeRecord, finished: &Finished) {
-    let (Some(persist), Some(session)) = (&state.persist, conversation(record)) else {
-        return;
-    };
     if finished.status == ExchangeStatus::Refused {
         return;
     }
-    let exchange = match read(record).await {
-        Ok(exchange) => exchange,
-        Err(error) => {
-            tracing::warn!(error, capture = %record.spool.id, "Codex exchange adds no turn: its body was not readable");
-            return;
-        }
+    let (Some(persist), Some(session)) = (&state.persist, conversation(record)) else {
+        return;
+    };
+    let Some(exchange) = read(record).await else {
+        return;
     };
     let turn = turn_of(persist, session, record, &exchange.input).await;
     let id = match persist.reserve_request_id().await {
@@ -62,15 +58,29 @@ pub(super) async fn record(state: &ResponsesState, record: &ExchangeRecord, fini
         Err(_) => RequestId::fallback(),
     };
     let request = request_row(id, session, record, finished, &exchange, &turn);
+    write(state, persist, &request).await;
+    classify(persist, session, &request, &turn).await;
+}
+
+async fn write(state: &ResponsesState, persist: &PersistHandle, request: &InterceptedRequest) {
     if let Some(host) = &state.host {
         RequestStore::record_finished(&host.store, request.clone()).await;
     } else {
         capture_retry::record(persist.clone(), request.clone(), HeldPolicy::WriteNow).await;
     }
-    classify(persist, session, &request, &turn).await;
 }
 
-async fn read(record: &ExchangeRecord) -> Result<Exchange, String> {
+async fn read(record: &ExchangeRecord) -> Option<Exchange> {
+    match read_files(record).await {
+        Ok(exchange) => Some(exchange),
+        Err(error) => {
+            tracing::warn!(error, capture = %record.spool.id, "Codex exchange adds no turn: its body was not readable");
+            None
+        }
+    }
+}
+
+async fn read_files(record: &ExchangeRecord) -> Result<Exchange, String> {
     let request = super::injection::decoded_request(record).await?;
     let response = record.response_body.path.clone();
     let turn = record.correlation.provider_turn_id.clone();
