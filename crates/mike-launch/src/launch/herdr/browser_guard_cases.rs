@@ -1,39 +1,12 @@
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 use serde_json::json;
 
 use super::*;
 use crate::launch::stepped_clock::step_clock_between_children;
+use crate::launch::test_programs;
 
 const WAIT_STEP: Duration = Duration::from_secs(1);
-
-const BACKEND: &str = r#"#!/bin/sh
-base=${0%/*}
-key="$1 $2"
-printf '%s\n' "$key" >> "$base/calls"
-mode=$(/bin/cat "$base/mode")
-case "$key" in
-    'pane process-info')
-        count=$(/bin/cat "$base/probes")
-        printf '%s' "$((count + 1))" > "$base/probes"
-        foreground=100
-        if [ "$mode" = busy ] || { [ "$mode" = delayed-prompt ] && [ "$count" -lt 2 ]; }; then foreground=200; fi
-        printf '{"result":{"process_info":{"shell_pid":100,"foreground_process_group_id":%s}}}' "$foreground"
-        ;;
-    'pane run')
-        case "$mode" in
-            missing) ;;
-            mismatch) destination=${4##* > }; /bin/sh -c "printf mismatch > $destination" ;;
-            delayed) (/bin/sleep 0.03; /bin/sh -c "$4") >/dev/null 2>&1 & ;;
-            uncertain) /bin/sh -c "$4"; printf 'uncertain' >&2; exit 1 ;;
-            *) /bin/sh -c "$4" || exit 1 ;;
-        esac
-        printf '{"result":{}}'
-        ;;
-    *) printf 'unexpected fixture call' >&2; exit 1 ;;
-esac
-"#;
 
 struct Fixture {
     root: tempfile::TempDir,
@@ -45,8 +18,7 @@ impl Fixture {
     fn new(mode: &str) -> anyhow::Result<Self> {
         let root = tempfile::tempdir()?;
         let binary = root.path().join("fixture-herdr");
-        std::fs::write(&binary, BACKEND)?;
-        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700))?;
+        test_programs::link("guarded-herdr", &binary)?;
         std::fs::write(root.path().join("mode"), mode)?;
         std::fs::write(root.path().join("probes"), "0")?;
         let directory = root.path().join("guard's directory");

@@ -61,9 +61,26 @@ pub async fn refresh_lesson_cache_inner(persist: &PersistHandle, cache: &LessonC
         return false;
     }
     let next = rebuild(&previous, refreshed);
+    next.relevance
+        .forget_history_of(&reworded(&previous, &next))
+        .await;
     log_snapshot_refreshed(next.project_count());
     cache.store(Arc::new(next));
     true
+}
+
+fn reworded(previous: &LessonSnapshot, next: &LessonSnapshot) -> Vec<i64> {
+    let lessons = previous.by_project.values().flatten();
+    let before: HashMap<i64, i32> = lessons.map(|lesson| (lesson.id, lesson.revision)).collect();
+    let lessons = next.by_project.values().flatten();
+    lessons
+        .filter(|lesson| {
+            before
+                .get(&lesson.id)
+                .is_some_and(|revision| *revision != lesson.revision)
+        })
+        .map(|lesson| lesson.id)
+        .collect()
 }
 
 fn rebuild(previous: &LessonSnapshot, refreshed: Refreshed) -> LessonSnapshot {
@@ -148,4 +165,26 @@ fn log_refresh_alias_map_failed(e: &PersistError) {
 
 fn log_snapshot_refreshed(project_count: usize) {
     tracing::debug!(project_count, "lesson_worker: injection snapshot refreshed");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lesson_with_other_words_is_reworded_and_a_new_or_unchanged_one_is_not() {
+        let lessons = |texts: &[&str]| {
+            let pairs = texts
+                .iter()
+                .map(|text| ("correction".to_owned(), (*text).to_owned()));
+            LessonSnapshot::from_pairs([(1, pairs.collect())])
+        };
+        let before = lessons(&["run make fmt", "name the toggle"]);
+        let mut after = lessons(&["run make fmt", "name the toggle", "quote paths"]);
+        assert_eq!(reworded(&before, &after), Vec::<i64>::new());
+        for lesson in after.by_project.values_mut().flatten() {
+            lesson.revision += i32::from(lesson.id != 1);
+        }
+        assert_eq!(reworded(&before, &after), [2]);
+    }
 }

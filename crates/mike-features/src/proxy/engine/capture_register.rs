@@ -1,3 +1,4 @@
+use crate::llm::decisions::asked_for;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use serde_json::Value;
 
@@ -364,6 +365,7 @@ async fn finish_capture_and_register(args: CaptureFinishArgs<'_>) -> CaptureFini
         human_prompt_for_classification,
     } = args;
 
+    link_steps(state, session_id, request_id, &body_tool_results);
     let attach_outcome = capture::insert_and_attach_tool_results(
         &state.store,
         intercepted,
@@ -424,7 +426,48 @@ async fn mint_capture_id(
     let capture_request =
         capture::insert_stub_and_mint_id(&state.store, intercepted, is_new_session).await;
     bind_code_notes(state, pipeline_request, capture_request);
+    link_decisions(state, intercepted, pipeline_request, capture_request);
     capture_request
+}
+
+fn link_decisions(
+    state: &AppState,
+    intercepted: &InterceptedRequest,
+    pipeline_request: RequestId,
+    capture_request: RequestId,
+) {
+    let Some(persist) = &state.persist else {
+        return;
+    };
+    asked_for::request_captured(persist, pipeline_request, capture_request);
+    let own_lane = matches!(
+        intercepted.turn_origin.as_str(),
+        "primary" | "primary_first"
+    ) && intercepted.claude_code_agent_id.is_none();
+    if own_lane && !intercepted.human_prompt.is_empty() {
+        asked_for::prompt_captured(
+            persist,
+            &intercepted.session_id,
+            &[&intercepted.last_user_message, &intercepted.human_prompt],
+            capture_request,
+        );
+    }
+}
+
+fn link_steps(
+    state: &AppState,
+    session_id: &str,
+    capture_request: RequestId,
+    results: &[ToolResult],
+) {
+    let Some(persist) = state.persist.as_ref().filter(|_| !results.is_empty()) else {
+        return;
+    };
+    let tool_uses: Vec<&str> = results
+        .iter()
+        .map(|result| result.tool_use_id.as_str())
+        .collect();
+    asked_for::results_captured(persist, session_id, &tool_uses, capture_request);
 }
 
 fn bind_code_notes(state: &AppState, pipeline_request: RequestId, capture_request: RequestId) {

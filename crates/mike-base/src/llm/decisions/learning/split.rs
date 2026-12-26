@@ -1,0 +1,160 @@
+use std::collections::BTreeSet;
+
+use chrono::{DateTime, Duration, Utc};
+use serde::Serialize;
+
+use super::case::{Case, groups_in};
+use super::policy::Policy;
+
+const WEEK_DAYS: i64 = 7;
+const MOST_WEEKS: i64 = 4;
+const SHORT_HISTORY_DAYS: i64 = 21;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Windows {
+    pub from: DateTime<Utc>,
+    pub calibration_from: DateTime<Utc>,
+    pub test_from: DateTime<Utc>,
+    pub to: DateTime<Utc>,
+    pub whole_weeks: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct LeftOut {
+    pub label_known_too_late: usize,
+    pub group_in_a_later_part: usize,
+}
+
+#[derive(Debug, Clone)]
+pub struct Split<'a> {
+    pub windows: Windows,
+    pub train: Vec<&'a Case>,
+    pub calibration: Vec<&'a Case>,
+    pub test: Vec<&'a Case>,
+    pub reserved: Vec<&'a Case>,
+    pub left_out: LeftOut,
+}
+
+pub(super) struct Minimum {
+    rows: usize,
+    groups: usize,
+}
+
+impl Minimum {
+    pub(super) fn calibration(policy: &Policy) -> Self {
+        Self {
+            rows: policy.class_examples(),
+            groups: policy.test_groups().div_ceil(2),
+        }
+    }
+
+    pub(super) fn missing(&self, rows: usize, groups: usize) -> usize {
+        self.rows
+            .saturating_sub(rows)
+            .max(self.groups.saturating_sub(groups))
+    }
+}
+
+fn start_with_enough<'a>(
+    newest_first: impl Iterator<Item = &'a Case>,
+    to: DateTime<Utc>,
+    span: Duration,
+    minimum: Minimum,
+) -> DateTime<Utc> {
+    if span < Duration::days(SHORT_HISTORY_DAYS) {
+        return to - span / 4;
+    }
+    let oldest = to - Duration::days(MOST_WEEKS * WEEK_DAYS);
+    let mut cases = newest_first
+        .take_while(|case| case.decided_at >= oldest)
+        .filter(|case| case.whole_point)
+        .peekable();
+    let mut groups = BTreeSet::new();
+    let mut rows = 0;
+    let mut best = to - Duration::days(WEEK_DAYS);
+    let mut support = (0, 0);
+    for weeks in 1..=MOST_WEEKS {
+        let from = to - Duration::days(weeks * WEEK_DAYS);
+        while let Some(case) = cases.next_if(|case| case.decided_at >= from) {
+            groups.insert(case.group);
+            rows += 1;
+        }
+        if minimum.missing(rows, groups.len()) == 0 {
+            return from;
+        }
+        let seen = (groups.len().min(minimum.groups), rows.min(minimum.rows));
+        if seen > support {
+            support = seen;
+            best = from;
+        }
+    }
+    best
+}
+
+pub fn split<'a>(cases: &'a [Case], policy: &Policy) -> Option<Split<'a>> {
+    let (reserved, open): (Vec<&Case>, Vec<&Case>) = cases.iter().partition(|case| case.reserved);
+    let (first, last) = (open.first()?.decided_at, open.last()?.decided_at);
+    let span = last - first;
+    let test_from = start_with_enough(
+        open.iter().rev().copied(),
+        last,
+        span,
+        Minimum {
+            rows: 0,
+            groups: policy.test_groups(),
+        },
+    );
+    let at = open.partition_point(|case| case.decided_at < test_from);
+    let (earlier, test) = open.split_at(at);
+    let mut held_out = groups_in(test);
+    let available = earlier
+        .iter()
+        .rev()
+        .copied()
+        .filter(|case| case.known_at <= test_from && !held_out.contains(&case.group));
+    let calibration_from =
+        start_with_enough(available, test_from, span, Minimum::calibration(policy));
+    let at = earlier.partition_point(|case| case.decided_at < calibration_from);
+    let (train, candidates) = earlier.split_at(at);
+    let mut left_out = LeftOut::default();
+    let calibration = placed(candidates, &held_out, test_from, &mut left_out);
+    held_out.extend(candidates.iter().map(|case| case.group));
+    let train = placed(train, &held_out, calibration_from, &mut left_out);
+    Some(Split {
+        windows: Windows {
+            from: first,
+            calibration_from,
+            test_from,
+            to: last,
+            whole_weeks: span >= Duration::days(SHORT_HISTORY_DAYS),
+        },
+        train,
+        calibration,
+        test: test.to_vec(),
+        reserved,
+        left_out,
+    })
+}
+
+fn placed<'a>(
+    earlier: &[&'a Case],
+    held_out: &BTreeSet<usize>,
+    cutoff: DateTime<Utc>,
+    left_out: &mut LeftOut,
+) -> Vec<&'a Case> {
+    let mut eligible = Vec::with_capacity(earlier.len());
+    for &case in earlier {
+        if held_out.contains(&case.group) {
+            left_out.group_in_a_later_part += 1;
+        } else if case.known_at > cutoff {
+            left_out.label_known_too_late += 1;
+        } else {
+            eligible.push(case);
+        }
+    }
+    eligible
+}
+
+#[cfg(test)]
+#[path = "split_tests.rs"]
+mod tests;

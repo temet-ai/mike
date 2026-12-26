@@ -160,6 +160,7 @@ async fn unmet_asks(pool: &PgPool, thread_ids: &[i64]) -> Result<Vec<CardAsk>, s
                              JOIN sessions.sessions se ON se.session_uuid = ts.session_uuid
                              JOIN memory.turn_verdicts v
                                ON v.session_id = se.id AND v.mode = 'live' AND v.created_at > b.since
+                              AND NOT EXISTS (SELECT 1 FROM memory.left_out_verdicts_v x WHERE x.id = v.id)
                             ORDER BY b.thread_id, v.operator_turn_id, v.created_at DESC, v.id DESC
                           ) latest
                     WHERE btrim(latest.unmet_ask) <> ''

@@ -1,6 +1,7 @@
 pub mod holdout;
 pub mod holdout_resplit;
 pub mod import;
+mod left_out;
 pub mod read;
 pub mod write;
 pub mod write_follow;
@@ -52,4 +53,17 @@ pub struct EvalLabelListRow {
     pub split_reason: Option<String>,
     pub is_current: bool,
     pub subject_present: bool,
+    pub words_are_left_out: bool,
+}
+
+impl EvalLabelListRow {
+    fn into_visible_fields(self) -> Self {
+        if !self.words_are_left_out {
+            return self;
+        }
+        Self {
+            label: self.label.without_words(),
+            ..self
+        }
+    }
 }

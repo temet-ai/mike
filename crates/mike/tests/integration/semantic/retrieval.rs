@@ -86,6 +86,12 @@ async fn found(f: &Fixture, scene: &Scene, audience: Audience) -> anyhow::Result
 }
 
 async fn live_verdict(f: &Fixture, turn: i64) -> anyhow::Result<()> {
+    let message = sqlx::query_scalar(
+        "SELECT next_genuine_request_id FROM memory.turn_facts WHERE operator_turn_id = $1",
+    )
+    .bind(turn)
+    .fetch_one(f.handle.pool())
+    .await?;
     let id = f
         .handle
         .eval()
@@ -110,9 +116,11 @@ async fn live_verdict(f: &Fixture, turn: i64) -> anyhow::Result<()> {
                 unmet_ask: "",
                 evidence_quality: "asserted",
             },
-            next_genuine_request_id: None,
+            next_genuine_request_id: message,
             as_of: Utc::now(),
             input_text: "x",
+            facts: None,
+            attempts: Vec::new(),
             usage: VerdictCallUsage::default(),
         })
         .await?;
@@ -160,17 +168,31 @@ async fn retrieval_never_returns_holdout_turn_or_its_predecessor() -> anyhow::Re
     let (s, _) = scene(&f).await?;
     label(&f, s.predecessor, "gold").await?;
     assert!(found(&f, &s, Audience::Judge).await?);
-    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
-        "DELETE FROM eval.labels WHERE operator_turn_id = {turn};
-         UPDATE eval.turn_splits SET split = 'holdout' WHERE operator_turn_id = {turn};
-         INSERT INTO eval.labels (subject_kind, subject_id, operator_turn_id, session_id, session_uuid,
-                                  axis, label, tier, method, split, source)
+    sqlx::query("UPDATE eval.labels SET method = 'operator_click' WHERE operator_turn_id = $1")
+        .bind(s.predecessor)
+        .execute(f.handle.pool())
+        .await?;
+    assert!(
+        !found(&f, &s, Audience::Judge).await?,
+        "a click on the review page qualifies nothing"
+    );
+    sqlx::query("DELETE FROM eval.labels WHERE operator_turn_id = $1")
+        .bind(s.predecessor)
+        .execute(f.handle.pool())
+        .await?;
+    sqlx::query("UPDATE eval.turn_splits SET split = 'holdout' WHERE operator_turn_id = $1")
+        .bind(s.predecessor)
+        .execute(f.handle.pool())
+        .await?;
+    sqlx::query(
+        "INSERT INTO eval.labels (subject_kind, subject_id, operator_turn_id, session_id, session_uuid,
+                                  axis, label, tier, method, split, source, provenance)
          SELECT 'turn', t.id, t.id, t.session_id, s.session_uuid, 'reaction', 'corrected', 'gold',
-                'operator_click', 'holdout', 'test'
+                'operator_confirmed_relay', 'holdout', 'test', jsonb_build_object('quote_turn_id', t.id)
            FROM memory.operator_turns t JOIN sessions.sessions s ON s.id = t.session_id
-          WHERE t.id = {turn};",
-        turn = s.predecessor
-    )))
+          WHERE t.id = $1",
+    )
+    .bind(s.predecessor)
     .execute(f.handle.pool())
     .await?;
     assert!(!found(&f, &s, Audience::Judge).await?);

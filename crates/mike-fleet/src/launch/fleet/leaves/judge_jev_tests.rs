@@ -3,9 +3,7 @@ use std::collections::BTreeMap;
 use serde_json::json;
 
 use super::*;
-use crate::launch::fleet::decisions::test_support::{
-    DecisionsFixture, jev_decider, noul_body, stub_jev,
-};
+use crate::launch::fleet::decisions::test_support::{jev_decider, noul_body, shared_db, stub_jev};
 use crate::launch::fleet::floor::{FailCode, Outcome};
 use crate::launch::fleet::leaves::ReportFacts;
 use crate::llm::decisions::Answer;
@@ -15,7 +13,7 @@ fn criterion(id: &str) -> CriterionText {
     CriterionText {
         id: id.to_owned(),
         text: format!("{id} holds"),
-        check: "make test".to_owned(),
+        check: "The tests of the parser pass.".to_owned(),
     }
 }
 
@@ -43,6 +41,15 @@ fn input(exit: Option<i32>, unestablished: &[&str]) -> JudgeInput {
         task_brief: String::new(),
         shared_with: Vec::new(),
         earlier_verdicts: Vec::new(),
+        proofs: Vec::new(),
+        exercised: None,
+    }
+}
+
+fn of_note() -> DecisionSubject {
+    DecisionSubject {
+        message_uuid: Some(uuid::Uuid::new_v4()),
+        ..DecisionSubject::default()
     }
 }
 
@@ -52,8 +59,8 @@ fn answers(c1: f64, c2: f64) -> Asked {
         confidence: None,
     };
     Asked::answered(BTreeMap::from([
-        ("criterion_C1".to_owned(), noul(c1)),
-        ("criterion_C2".to_owned(), noul(c2)),
+        ("criterion_1".to_owned(), noul(c1)),
+        ("criterion_2".to_owned(), noul(c2)),
     ]))
 }
 
@@ -95,7 +102,7 @@ fn compose_a_pass_with_unestablished_claims_or_a_red_exercise_asks_for_a_check()
 
 fn with(met: (f64, f64), extra: &[(&str, f64)]) -> Asked {
     let mut answers = BTreeMap::new();
-    let all = [("criterion_C1", met.0), ("criterion_C2", met.1)];
+    let all = [("criterion_1", met.0), ("criterion_2", met.1)];
     for (key, p) in all.iter().chain(extra) {
         answers.insert(
             (*key).to_owned(),
@@ -110,10 +117,7 @@ fn with(met: (f64, f64), extra: &[(&str, f64)]) -> Asked {
 
 #[test]
 fn compose_a_lean_met_by_the_criterions_own_green_check_passes() {
-    let asked = with(
-        (0.9, 0.6),
-        &[("runs_check_C1", 0.9), ("runs_check_C2", 0.9)],
-    );
+    let asked = with((0.9, 0.6), &[("runs_check_1", 0.9), ("runs_check_2", 0.9)]);
     assert_eq!(
         compose(&asked, &input(Some(0), &[])),
         Composed::Pass { weakest: 0.6 }
@@ -122,16 +126,13 @@ fn compose_a_lean_met_by_the_criterions_own_green_check_passes() {
 
 #[test]
 fn compose_a_lean_met_by_another_command_asks_for_a_check() {
-    let asked = with(
-        (0.9, 0.6),
-        &[("runs_check_C1", 0.9), ("runs_check_C2", 0.2)],
-    );
+    let asked = with((0.9, 0.6), &[("runs_check_1", 0.9), ("runs_check_2", 0.2)]);
     assert_eq!(compose(&asked, &input(Some(0), &[])), Composed::Check);
 }
 
 #[test]
 fn compose_a_caveat_no_criterion_needs_still_passes() {
-    let asked = with((0.9, 0.9), &[("caveat_C1", 0.1), ("caveat_C2", 0.2)]);
+    let asked = with((0.9, 0.9), &[("caveat_1", 0.1), ("caveat_2", 0.2)]);
     assert_eq!(
         compose(&asked, &input(Some(0), &["an estimate the check allows"])),
         Composed::Pass { weakest: 0.9 }
@@ -140,7 +141,7 @@ fn compose_a_caveat_no_criterion_needs_still_passes() {
 
 #[test]
 fn compose_a_caveat_a_criterion_needs_asks_for_a_check() {
-    let asked = with((0.9, 0.9), &[("caveat_C1", 0.1), ("caveat_C2", 0.8)]);
+    let asked = with((0.9, 0.9), &[("caveat_1", 0.1), ("caveat_2", 0.8)]);
     assert_eq!(
         compose(&asked, &input(Some(0), &["C2 not seen live"])),
         Composed::Check
@@ -150,10 +151,10 @@ fn compose_a_caveat_a_criterion_needs_asks_for_a_check() {
 #[test]
 fn questions_ask_about_caveats_only_when_the_report_lists_some() {
     let plain = questions(&[criterion("C1")], &input(Some(0), &[]).report);
-    assert!(plain.contains_key("runs_check_C1"));
-    assert!(!plain.contains_key("caveat_C1"));
+    assert!(plain.contains_key("runs_check_1"));
+    assert!(!plain.contains_key("caveat_1"));
     let caveated = questions(&[criterion("C1")], &input(Some(0), &["x"]).report);
-    assert!(caveated.contains_key("caveat_C1"));
+    assert!(caveated.contains_key("caveat_1"));
 }
 
 #[test]
@@ -228,64 +229,61 @@ fn state_never_shows_jev_its_own_earlier_answers_the_round_or_the_floor_sha() {
 #[test]
 fn the_question_asks_for_this_tasks_part_of_a_criterion() {
     let asked = questions(&[criterion("C1")], &input(Some(0), &[]).report);
-    let text = serde_json::to_string(&asked["criterion_C1"]).unwrap_or_default();
+    let text = serde_json::to_string(&asked["criterion_1"]).unwrap_or_default();
     assert!(text.contains("this task's part of criterion C1"), "{text}");
 }
 
 #[tokio::test]
 async fn jev_judge_on_answers_that_show_every_criterion_passes() -> anyhow::Result<()> {
-    let Some(fx) = DecisionsFixture::boot(json!({})).await? else {
+    let Some(handle) = shared_db().await? else {
         return Ok(());
     };
     let server = stub_jev(
         200,
         noul_body(&[
-            ("criterion_C1", 0.9),
-            ("criterion_C2", 0.85),
-            ("runs_check_C1", 0.9),
-            ("runs_check_C2", 0.9),
+            ("criterion_1", 0.9),
+            ("criterion_2", 0.85),
+            ("runs_check_1", 0.9),
+            ("runs_check_2", 0.9),
         ]),
     )
     .await;
-    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On);
-    let judged = jev_judge(&decider, &input(Some(0), &[]), uuid::Uuid::new_v4()).await;
+    let decider = jev_decider(&server, &handle, POINT, DecisionMode::On);
+    let judged = jev_judge(&decider, &input(Some(0), &[]), of_note()).await;
     assert_eq!(judged.map(|j| j.answer.verdict), Some(JudgeVerdict::Pass));
-    fx.finish().await
+    Ok(())
 }
 
 #[tokio::test]
 async fn jev_judge_with_a_failing_client_leaves_the_judgement_to_the_model() -> anyhow::Result<()> {
-    let Some(fx) = DecisionsFixture::boot(json!({})).await? else {
+    let Some(handle) = shared_db().await? else {
         return Ok(());
     };
     let server = stub_jev(500, json!({})).await;
-    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On);
-    let note = uuid::Uuid::new_v4();
-    assert_eq!(jev_judge(&decider, &input(Some(0), &[]), note).await, None);
-    fx.finish().await
+    let decider = jev_decider(&server, &handle, POINT, DecisionMode::On);
+    let asked = jev_judge(&decider, &input(Some(0), &[]), of_note()).await;
+    assert_eq!(asked, None);
+    Ok(())
 }
 
 #[tokio::test]
 async fn jev_judge_below_the_floor_asks_nothing() -> anyhow::Result<()> {
-    let Some(fx) = DecisionsFixture::boot(json!({})).await? else {
+    let Some(handle) = shared_db().await? else {
         return Ok(());
     };
     let server = stub_jev(
         200,
-        noul_body(&[("criterion_C1", 0.9), ("criterion_C2", 0.9)]),
+        noul_body(&[("criterion_1", 0.9), ("criterion_2", 0.9)]),
     )
     .await;
-    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On);
+    let decider = jev_decider(&server, &handle, POINT, DecisionMode::On);
     let mut failed = input(Some(0), &[]);
     failed.floor = Outcome::Failed {
         sha: "abc123".to_owned(),
         code: FailCode::Check,
         line: "make test failed".to_owned(),
     };
-    assert_eq!(
-        jev_judge(&decider, &failed, uuid::Uuid::new_v4()).await,
-        None
-    );
+    assert_eq!(jev_judge(&decider, &failed, of_note()).await, None);
     assert!(
         server
             .received_requests()
@@ -293,7 +291,7 @@ async fn jev_judge_below_the_floor_asks_nothing() -> anyhow::Result<()> {
             .unwrap_or_default()
             .is_empty()
     );
-    fx.finish().await
+    Ok(())
 }
 
 fn receipt_row(
@@ -343,5 +341,118 @@ fn state_carries_the_cited_receipt_command_exit_and_output_tail() {
 fn met_question_tells_the_judge_to_weigh_a_cited_receipt() {
     let text = format!("{:?}", met_question(&criterion("C1")));
     assert!(text.contains("report.cited_receipts"));
-    assert_eq!(QUESTION_SET, "leaf_judge_v6");
+    assert_eq!(QUESTION_SET, "leaf_judge_v7");
+}
+
+fn named(id: &str) -> CriterionText {
+    CriterionText {
+        check: "make test".to_owned(),
+        ..criterion(id)
+    }
+}
+
+fn proof(criterion: &str, standing: Standing) -> proofs::Proof {
+    proofs::Proof {
+        criterion: criterion.to_owned(),
+        command: "make test".to_owned(),
+        standing,
+        receipt: Some(7),
+        exit_code: Some(i32::from(standing == Standing::Failed)),
+        finished_at: None,
+    }
+}
+
+#[test]
+fn a_command_that_is_the_named_check_is_settled_without_a_question() {
+    let report = input(Some(0), &[]).report;
+    let asked = questions(&[named("C1"), criterion("C2")], &report);
+    assert!(!asked.contains_key("runs_check_1"));
+    assert!(asked.contains_key("runs_check_2"));
+    let mut lean = input(Some(0), &[]);
+    lean.criteria = vec![named("C1"), named("C2")];
+    assert_eq!(
+        compose(&answers(0.9, 0.6), &lean),
+        Composed::Pass { weakest: 0.6 }
+    );
+}
+
+#[test]
+fn compose_never_passes_over_a_proof_that_is_not_green_on_the_commit() {
+    for standing in [Standing::Stale, Standing::NotRun, Standing::Running] {
+        let mut unproven = input(Some(0), &[]);
+        unproven.proofs = vec![proof("C1", Standing::Passed), proof("C2", standing)];
+        assert_eq!(
+            compose(&answers(0.9, 0.9), &unproven),
+            Composed::Check,
+            "{standing:?}"
+        );
+    }
+    let mut claimed = input(Some(0), &[]);
+    claimed.exercised = Some(Standing::Failed);
+    assert_eq!(compose(&answers(0.9, 0.9), &claimed), Composed::Check);
+}
+
+#[test]
+fn a_failed_check_of_a_criterion_refutes_the_report_without_a_model() {
+    let mut failing = input(Some(0), &[]);
+    assert_eq!(refuted(&failing), None);
+    failing.proofs = vec![proof("C2", Standing::Failed)];
+    let Some(answer) = refuted(&failing) else {
+        panic!("a failed check is an answer");
+    };
+    assert_eq!(answer.verdict, JudgeVerdict::Fail);
+    assert_eq!(answer.criteria, ["C2"]);
+    assert!(answer.needed.is_some_and(|n| n.contains("receipt 7")));
+}
+
+fn eleven_parts() -> CriterionText {
+    let parts: Vec<String> = (0..11).map(|n| format!("part {n}")).collect();
+    CriterionText {
+        text: format!("the page shows (parts: {})", parts.join("; ")),
+        ..criterion("C1")
+    }
+}
+
+fn clause_answers(missing: Option<usize>) -> Asked {
+    let noul = |noul| Answer::Noul {
+        noul,
+        confidence: None,
+    };
+    let clauses = (0..11).map(|n| {
+        let shown = if Some(n) == missing { 0.1 } else { 0.6 };
+        (format!("clause_1_{n}"), noul(shown))
+    });
+    let met = [("criterion_1".to_owned(), noul(0.95))];
+    Asked::answered(clauses.chain(met).collect())
+}
+
+#[test]
+fn a_ninth_part_that_nothing_shows_holds_the_pass_back() {
+    let mut long = input(Some(0), &[]);
+    long.criteria = vec![eleven_parts()];
+    assert!(questions(&long.criteria, &long.report).contains_key("clause_1_10"));
+    assert_eq!(
+        compose(&clause_answers(None), &long),
+        Composed::Pass { weakest: 0.95 }
+    );
+    assert_eq!(compose(&clause_answers(Some(8)), &long), Composed::Check);
+}
+
+#[test]
+fn every_question_is_asked_once_across_the_calls() {
+    let criteria = vec![eleven_parts(); 5];
+    let all = questions(&criteria, &input(Some(0), &["x"]).report);
+    let calls = in_calls(all.clone());
+    assert!(calls.len() > 1 && calls.iter().all(|c| c.len() <= QUESTIONS_PER_CALL));
+    let asked: BTreeMap<String, Question> = calls.into_iter().flatten().collect();
+    assert_eq!(asked, all);
+}
+
+#[test]
+fn an_answer_missing_from_a_later_call_is_no_verdict() {
+    let mut long = input(Some(0), &[]);
+    long.criteria = vec![eleven_parts()];
+    let first = clause_answers(None);
+    let failed = whole_or_failed(&[first, Asked::failed_with("timeout")], &long);
+    assert_eq!(compose(&failed, &long), Composed::Check);
 }

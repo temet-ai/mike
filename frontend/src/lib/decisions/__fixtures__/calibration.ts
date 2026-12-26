@@ -6,7 +6,7 @@ import type {
 	LessonHoldsWeek,
 	LocalAnswerWeek
 } from '$lib/api/decisions';
-import { POINTS, WEEKS, realScore, realWeekly } from './weekly';
+import { POINTS, WEEKS, realWeekly } from './weekly';
 
 /** Modes nobody has set: the capture database has every point on. */
 const MADE_UP_MODES: Record<string, string> = {
@@ -133,10 +133,33 @@ function rowOf([point, label, area]: (typeof POINTS)[number]): DecisionPointRow 
 		area,
 		mode: MADE_UP_MODES[point] ?? 'on',
 		mode_source: fleet ? 'fleet definition (decisions key, default on)' : 'setting',
-		score: realScore(point),
 		weekly: weeklyOf(point),
 		local_answers: point === 'turn_judge' ? madeUpLocalAnswers() : [],
 		moves: point === 'turn_judge' ? [MADE_UP_MOVE] : []
+	};
+}
+
+/** The same labels, told apart as the server does since the split: Claude's on one side, later events on the other. */
+function splitLabels(week: AnswererWeek): AnswererWeek {
+	const { claude = 0, operator = 0, git = 0, session = 0, code = 0 } = week.writers;
+	const events = operator + git + session + code;
+	const rightOf = (total: number) =>
+		week.checked === 0 ? 0 : Math.round((total * week.checked_right) / week.checked);
+	return {
+		...week,
+		claude: { right: rightOf(claude), total: claude },
+		events: { right: rightOf(events), total: events }
+	};
+}
+
+/** What a server that splits the weekly labels sends. */
+export function splitCalibrationFixture(layerOn = true): DecisionsCalibration {
+	const report = calibrationFixture(layerOn);
+	return {
+		...report,
+		points: report.points
+			.filter((row) => row.label !== null)
+			.map((row) => ({ ...row, weekly: row.weekly?.map(splitLabels) }))
 	};
 }
 
@@ -146,7 +169,6 @@ export function calibrationFixture(layerOn = true): DecisionsCalibration {
 			? { on: true, reason: null }
 			: { on: false, reason: 'off: the decisions toggle is off' },
 		window_days: 14,
-		last_loop_at: '2026-12-08T00:40:35Z',
 		weeks: WEEKS,
 		lesson_holds: MADE_UP_HOLDS,
 		points: POINTS.map(rowOf)

@@ -4,11 +4,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use chrono::{DateTime, TimeZone, Utc};
 
 use super::correction;
-use super::jev::{Jev, Reply};
+use super::jev::{Jev, Reply, Source};
 use super::turn_judge;
+use crate::analysis::exchange::Exchange;
+use crate::analysis::judge::evidence::TurnEvidence;
+use crate::analysis::judge::input_v2::{JudgeTurnContext, Stopped};
 use crate::llm::decisions::{Answer, DecisionRequest, Question};
 use crate::store::persistence::decisions_replay::{CorrectionItem, TurnJudgeItem};
-use crate::store::persistence::turn_verdicts::JudgeTurnContextRow;
+use crate::wire::genuine::PromptAuthor;
 
 pub(super) enum Mode {
     Answer(f64),
@@ -38,7 +41,7 @@ impl Jev for Stub {
         "stub-jev"
     }
 
-    async fn ask(&self, request: &DecisionRequest) -> Reply {
+    async fn ask(&self, _: Source, request: &DecisionRequest) -> Reply {
         self.calls.fetch_add(1, Ordering::SeqCst);
         match self.mode {
             Mode::Answer(noul) => answered(request, noul),
@@ -90,7 +93,12 @@ pub(super) fn correction_ready(id: i64, kind: &str, keyword: Option<&str>) -> co
             content: "that is not what I asked".to_owned(),
             created_at: at(),
         },
-        prior_turn: "Done, the parser is fixed.".to_owned(),
+        exchange: Exchange {
+            turn_id: id,
+            request: "fix the parser".to_owned(),
+            answer: Some("Done, the parser is fixed.".to_owned()),
+            ..Exchange::default()
+        },
     }
 }
 
@@ -108,28 +116,24 @@ pub(super) fn turn_judge_ready(outcome: &str, next: Option<&str>) -> turn_judge:
             live_legacy_label: None,
             live_confidence: Some(0.8),
         },
-        context: JudgeTurnContextRow {
-            turn_id: 5,
-            session_id: 1,
-            user_prompt: "fix the parser".to_owned(),
-            final_assistant_text: "Fixed it and ran the tests.".to_owned(),
-            tool_call_count: 4,
-            tool_error_count: 0,
-            closed_at: at(),
-            next_state: "resolved".to_owned(),
-            next_genuine_request_id: next.map(|_| 9),
-            next_genuine_text: next.map(str::to_owned),
-            next_genuine_at: None,
-            text_cut_at: 0,
-            prompt_kind: "genuine".to_owned(),
-            session_class: "work".to_owned(),
-            stop_reason: None,
-            aborted: false,
-            checks_count: 0,
-            checks_failed: 0,
-            checks_run: serde_json::Value::Null,
-            ended_on: "report".to_owned(),
-            files_changed: 1,
+        turn: turn_judge::ReadyTurn {
+            context: JudgeTurnContext {
+                turn_id: 5,
+                session_id: 1,
+                asker: PromptAuthor::Person,
+                user_prompt: "fix the parser".to_owned(),
+                final_answer: Some("Fixed it and ran the tests.".to_owned()),
+                missing_answer: None,
+                last_words: None,
+                tool_call_count: 4,
+                tool_error_count: 0,
+                next_genuine_request_id: next.map(|_| 9),
+                next_genuine_text: next.map(str::to_owned),
+                next_genuine_at: None,
+                closed_at: at(),
+                stopped: Stopped::default(),
+            },
+            evidence: TurnEvidence::default(),
         },
     }
 }

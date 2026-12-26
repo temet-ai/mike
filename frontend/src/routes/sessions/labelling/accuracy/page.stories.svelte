@@ -86,7 +86,7 @@
 		await expect(how).toHaveAttribute('aria-expanded', 'false');
 		await userEvent.click(how);
 		await expect(how).toHaveAttribute('aria-expanded', 'true');
-		await expect(canvasElement.textContent).toContain('not proof the judge is right');
+		await expect(canvasElement.textContent).toContain('not proof that the judge is right');
 
 		const cards = [...canvasElement.querySelectorAll('[data-run]')].map((el) =>
 			el.getAttribute('data-run')

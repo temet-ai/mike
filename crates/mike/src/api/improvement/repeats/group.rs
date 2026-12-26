@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 const LANES: usize = 8;
 const BLOCK: usize = 32;
+pub(super) const APART: f32 = -1.0;
 
 fn dot(a: &[f32], b: &[f32]) -> f32 {
     let (a_lanes, a_rest) = a.as_chunks::<LANES>();
@@ -73,12 +74,19 @@ pub(super) fn star_groups(sim: &[Vec<f32>], threshold: f32) -> Vec<Vec<usize>> {
         if !unassigned[seed] || degree[seed] == 0 {
             continue;
         }
-        let members: Vec<usize> = (0..n).filter(|&j| unassigned[j] && near(seed, j)).collect();
-        if members.is_empty() {
+        let mut near_seed: Vec<usize> =
+            (0..n).filter(|&j| unassigned[j] && near(seed, j)).collect();
+        near_seed.sort_by(|a, b| sim[seed][*b].total_cmp(&sim[seed][*a]).then(a.cmp(b)));
+        let mut group = vec![seed];
+        for member in near_seed {
+            if group.iter().all(|&taken| sim[taken][member] > APART) {
+                group.push(member);
+            }
+        }
+        if group.len() == 1 {
             continue;
         }
-        let mut group = vec![seed];
-        group.extend(members);
+        group[1..].sort_unstable();
         for &m in &group {
             unassigned[m] = false;
         }
@@ -176,6 +184,18 @@ mod tests {
         ];
         let groups = star_groups(&sim, 0.8);
         assert_eq!(groups, vec![vec![1, 0, 2]]);
+    }
+
+    #[test]
+    fn star_groups_never_hold_two_messages_known_to_differ() {
+        let mut sim = vec![vec![0.9; 4]; 4];
+        sim[1][2] = APART;
+        sim[2][1] = APART;
+        sim[0][2] = 0.95;
+        sim[2][0] = 0.95;
+        let groups = star_groups(&sim, 0.8);
+        assert_eq!(groups, vec![vec![0, 2, 3]]);
+        assert!(groups.iter().all(|g| !(g.contains(&1) && g.contains(&2))));
     }
 
     #[test]

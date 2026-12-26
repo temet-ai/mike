@@ -1,0 +1,253 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH notes AS MATERIALIZED (\n    SELECT n.id, n.note_uuid, n.session_id, n.title, n.body, n.status, n.created_at, n.updated_at,\n           seat.run_id, seat.seat, s.session_uuid,\n           NULLIF(f.definition #>> '{coordinator,session}', '') AS coordinator\n      FROM workspace.session_notes n\n      JOIN sessions.sessions s ON s.id = n.session_id\n      JOIN LATERAL (\n            SELECT l.run_id, l.seat\n              FROM launch.launches l\n             WHERE l.session_uuid = s.session_uuid AND l.run_id IS NOT NULL AND l.seat IS NOT NULL\n             ORDER BY l.id DESC\n             LIMIT 1\n           ) seat ON true\n      JOIN launch.fleets f ON f.run_id = seat.run_id\n     WHERE n.created_at >= $1\n       AND n.status = ANY ('{operator,answered,done,closed,decided}'::text[])\n       AND (n.status IN ('operator', 'answered') OR 'operator' = ANY (n.tags)\n            OR 'routed-to-coordinator' = ANY (n.tags))\n)\nSELECT n.note_uuid AS \"note_uuid!\",\n       n.session_id AS \"session_id!\",\n       n.run_id AS \"run_id!\",\n       n.seat AS \"seat!\",\n       n.title AS \"title!\",\n       n.body AS \"body!\",\n       n.created_at AS \"created_at!\",\n       (n.status <> 'operator') AS \"is_settled!\",\n       n.updated_at AS \"updated_at!\",\n       told.id AS \"told_id?\",\n       told.queued_at AS \"told_at?\",\n       told.body AS \"told_body?\",\n       linked.id AS \"linked_id?\",\n       linked.queued_at AS \"linked_at?\",\n       done.id AS \"delivered_id?\",\n       done.occurred_at AS \"delivered_at?\",\n       spoke.id AS \"turn_id?\",\n       spoke.created_at AS \"spoke_at?\",\n       r.state AS \"state?\",\n       r.question_set AS \"variant?\",\n       (r.answers -> 'needs_operator' ->> 'noul')::double precision AS \"answer?\"\n  FROM notes n\n  LEFT JOIN sessions.sessions c ON c.session_uuid::text = n.coordinator\n  LEFT JOIN LATERAL (\n        SELECT m.message_uuid AS id, m.queued_at, m.body\n          FROM mailbox.messages m\n         WHERE m.from_session_id = c.id\n           AND m.to_session_id = n.session_id\n           AND m.queued_at > n.created_at\n         ORDER BY m.queued_at\n         LIMIT 1\n       ) told ON true\n  LEFT JOIN LATERAL (\n        SELECT m.message_uuid AS id, m.queued_at\n          FROM mailbox.messages m\n         WHERE m.from_session_id = c.id\n           AND m.to_session_id = n.session_id\n           AND m.queued_at > n.created_at\n           AND strpos(m.body, 'question ' || left(replace(n.note_uuid::text, '-', ''), 8)) > 0\n         ORDER BY m.queued_at\n         LIMIT 1\n       ) linked ON true\n  LEFT JOIN LATERAL (\n        SELECT e.id, e.occurred_at\n          FROM launch.fleet_events e\n         WHERE e.session_uuid = n.session_uuid\n           AND e.run_id = n.run_id\n           AND e.kind IN ('report_filed', 'commit_landed')\n           AND e.occurred_at > COALESCE(linked.queued_at, told.queued_at)\n         ORDER BY e.occurred_at\n         LIMIT 1\n       ) done ON true\n  LEFT JOIN LATERAL (\n        SELECT t.id, t.created_at\n          FROM memory.operator_turns t\n         WHERE t.session_id = ANY (ARRAY[n.session_id, c.id])\n           AND t.opened_by = 'operator'\n           AND t.created_at > n.created_at\n         ORDER BY t.created_at\n         LIMIT 1\n       ) spoke ON true\n  LEFT JOIN LATERAL (\n        SELECT NULLIF(d.state, '{}'::jsonb) AS state, d.question_set, d.answers\n          FROM decisions.records d\n         WHERE d.point = 'needs_operator'\n           AND d.mode = 'on'\n           AND (d.message_uuid = n.note_uuid\n                OR (d.state ->> 'title' = n.title\n                    AND d.created_at BETWEEN n.created_at AND n.created_at + interval '5 minutes'))\n         ORDER BY d.id DESC\n         LIMIT 1\n       ) r ON true\n ORDER BY n.id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "note_uuid!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "workspace.session_notes",
+            "name": "note_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "session_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "workspace.session_notes",
+            "name": "session_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "run_id!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.launches",
+            "name": "run_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "seat!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.launches",
+            "name": "seat"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "title!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workspace.session_notes",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "body!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workspace.session_notes",
+            "name": "body"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "created_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "workspace.session_notes",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "is_settled!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "updated_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "workspace.session_notes",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "told_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mailbox.messages",
+            "name": "message_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "told_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mailbox.messages",
+            "name": "queued_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "told_body?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mailbox.messages",
+            "name": "body"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "linked_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mailbox.messages",
+            "name": "message_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "linked_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mailbox.messages",
+            "name": "queued_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "delivered_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "launch.fleet_events",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "delivered_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "launch.fleet_events",
+            "name": "occurred_at"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "turn_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "spoke_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "state?",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 19,
+        "name": "variant?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "decisions.records",
+            "name": "question_set"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "answer?",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      null
+    ]
+  },
+  "hash": "910ea146a1f4df0ddfcdfcaa5e21ca74249ca8349b23900380e103b9d7d4305b"
+}

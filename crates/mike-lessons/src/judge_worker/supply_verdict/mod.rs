@@ -12,21 +12,25 @@ mod deferred;
 mod evaluation;
 #[cfg(test)]
 mod fallback_tests;
+mod fit_trial;
 #[cfg(test)]
 mod held_tests;
 pub mod jev;
 #[cfg(test)]
 mod launcher_turn_tests;
+mod memory_words;
+pub mod numbers;
 pub mod prompt;
 #[cfg(test)]
 mod prompt_settings_tests;
+mod receipts;
 mod rejudge;
 #[cfg(test)]
 mod rejudge_tests;
 mod result;
 #[cfg(test)]
 mod retry_tests;
-mod situations;
+mod selection_fit;
 pub mod span_text;
 #[cfg(test)]
 mod span_text_tests;
@@ -39,7 +43,7 @@ mod thread_call;
 #[cfg(test)]
 mod thread_call_tests;
 mod topic_use;
-mod use_fit;
+pub mod traced;
 #[cfg(test)]
 mod window_tests;
 
@@ -48,17 +52,20 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 use tokio::time::{MissedTickBehavior, interval};
+use uuid::Uuid;
 
+use crate::decision_labels::LabelSettings;
 use crate::lesson_proposer::ProposerSettings;
 use crate::lessons_settings::meta_memory_loop::SUPPLY_VERDICT_PROMPT_KEY;
 use crate::llm::decisions::point::Decider;
 use crate::llm::{LlmCallContext, LlmError, LlmRole, OpenRouterClient};
 use crate::memory_workers::{SUPPLY_VERDICT, Skip};
+use crate::parts::PartSettings as _;
 use crate::session_state::actors::{self, Inputs, PEOPLE_AND_SEATS, Policy};
 use crate::settings::memory_prompts::text_from_rows;
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::supplied_items::{PendingSessions, PendingVerdict};
+use crate::store::persistence::supplied_items::{PendingSessions, PendingVerdict, SavedJudgment};
 use crate::worker_state::{Cadence, DueReason, Refusal, WorkerSpec, find_or_open};
 pub use evaluation::Purpose;
 use evaluation::{Judged, Write, judge_one};
@@ -148,6 +155,16 @@ pub trait SupplyJudge {
     fn decides_without_model(&self) -> bool {
         false
     }
+    fn attempt(&self) -> Option<Uuid> {
+        None
+    }
+    fn settled(
+        &self,
+        _item: &PendingVerdict,
+        _saved: &SavedJudgment,
+    ) -> impl Future<Output = ()> + Send {
+        async {}
+    }
     fn judge(
         &self,
         item: &PendingVerdict,
@@ -225,8 +242,8 @@ async fn finish(
     mut tick: Tick,
     (now, due): (DateTime<Utc>, DueReason),
 ) -> Tick {
-    situations::refresh(&state.embedding_service(), persist, &mut tick).await;
-    use_fit::refresh(persist, &mut tick, now).await;
+    let fits = LabelSettings::in_force(&state.in_force).fitted_models;
+    selection_fit::refresh(persist, &mut tick, (now, fits)).await;
     record(persist, &tick, due).await;
     tick
 }
@@ -375,12 +392,6 @@ async fn attach_standing(persist: &PersistHandle, now: DateTime<Utc>) {
     }
 }
 
-async fn mark_let_through(persist: &PersistHandle) {
-    if let Err(error) = persist.lessons().mark_let_through().await {
-        tracing::warn!(%error, "supply_verdict: lessons let through not marked");
-    }
-}
-
 async fn ready_items(
     persist: &PersistHandle,
     judge: &impl SupplyJudge,
@@ -427,9 +438,8 @@ pub async fn judge_batch(
 ) -> Pass {
     let mut pass = Pass::default();
     attach_standing(persist, now).await;
-    mark_let_through(persist).await;
     let ready = match ready_items(persist, judge, now).await {
-        Ok(items) => items,
+        Ok(items) => receipts::with_receipts(persist, items, now).await,
         Err(error) => {
             tracing::warn!(%error, "supply_verdict: could not list items to judge");
             pass.storage_failed(error.to_string());

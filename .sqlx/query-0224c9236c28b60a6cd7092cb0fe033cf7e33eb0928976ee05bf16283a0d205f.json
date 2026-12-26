@@ -1,0 +1,81 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.request_id AS \"request_id!\", e.seat AS \"seat!\", e.trigger AS \"trigger!\",\n                          left(q.human_prompt, 800) AS \"text!\",\n                          COALESCE(t.tools, '') AS \"tools!\",\n                          t.seconds AS \"seconds?\",\n                          EXISTS (SELECT 1 FROM launch.tree_checks c\n                                   WHERE split_part(c.run_id, '#', 1) = e.run_id\n                                     AND e.seat = ANY (c.askers)\n                                     AND c.started_at <= q.created_at\n                                     AND (c.finished_at IS NULL OR c.finished_at > q.created_at)\n                          ) AS \"own_check_running!\"\n                     FROM launch.request_efforts e\n                     JOIN requests.requests q ON q.id = e.request_id\n                     JOIN responses.responses p ON p.request_id = e.request_id\n                     LEFT JOIN LATERAL (\n                          SELECT string_agg(\n                                     u.tool_name || ': ' || left(COALESCE(u.input->>'command', u.input->>'file_path', u.input->>'pattern', ''), 120),\n                                     E'\\n' ORDER BY u.id) AS tools,\n                                 extract(epoch FROM max(r.created_at) - min(u.created_at))::bigint AS seconds\n                            FROM tools.uses u\n                            LEFT JOIN tools.results r ON r.tool_use_id = u.id\n                           WHERE u.request_id = e.request_id\n                     ) t ON true\n                    WHERE e.run_id = $1 AND e.label IS NULL\n                    ORDER BY e.request_id\n                    LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "request_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "launch.request_efforts",
+            "name": "request_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "seat!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.request_efforts",
+            "name": "seat"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "trigger!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.request_efforts",
+            "name": "trigger"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "text!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "tools!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "seconds?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "own_check_running!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "0224c9236c28b60a6cd7092cb0fe033cf7e33eb0928976ee05bf16283a0d205f"
+}

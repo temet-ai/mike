@@ -9,7 +9,8 @@ const SCORES_PER_SESSION: usize = 256;
 static SCORES: MemoView<f32> = MemoView::new(MemoKind::LessonScore);
 static CHOICES: MemoView<Choice> = MemoView::new(MemoKind::LessonChoice);
 
-pub(super) fn remember_chosen(session: &str, chosen: &[Placed<'_>]) {
+pub fn remember_chosen(session: &str, chosen: &[Placed<'_>]) {
+    super::assignment::chosen_again(session, chosen.iter().map(|placed| placed.lesson.id));
     for placed in chosen {
         CHOICES.put(session, &placed.lesson.id.to_string(), placed.choice, None);
     }
@@ -18,6 +19,12 @@ pub(super) fn remember_chosen(session: &str, chosen: &[Placed<'_>]) {
         .map(|placed| (placed.lesson, placed.relevance))
         .collect();
     remember_scores(session, &scored);
+}
+
+pub fn remember_choice(session: &str, lesson_id: i64, (score, choice): (f32, Choice)) {
+    super::assignment::chosen_again(session, [lesson_id]);
+    CHOICES.put(session, &lesson_id.to_string(), choice, None);
+    SCORES.put(session, &lesson_id.to_string(), score, None);
 }
 
 pub fn remember_scores(session: &str, chosen: &[(&InjectableLesson, f32)]) {
@@ -47,6 +54,7 @@ fn keep_highest(session: &str, chosen: &[(&InjectableLesson, f32)]) {
     for (lesson, _) in kept.into_iter().take(over) {
         SCORES.delete(session, &lesson);
         CHOICES.delete(session, &lesson);
+        super::assignment::chosen_again(session, lesson.parse::<i64>());
     }
 }
 

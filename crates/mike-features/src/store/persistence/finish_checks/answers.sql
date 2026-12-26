@@ -10,6 +10,7 @@ SELECT turn.id AS "turn_id!",
         WHERE q.operator_turn_id = turn.id
           AND o.code NOT LIKE '%sidecar'
           AND bt.code = 'text'
+          AND (b.phase IS NULL OR b.phase = 'final_answer')
           AND btrim(b.content) <> ''
         GROUP BY q.id
         ORDER BY q.id DESC

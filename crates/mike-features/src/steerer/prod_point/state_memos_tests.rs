@@ -90,7 +90,7 @@ async fn prod_point_without_an_answer_is_undecided_and_asked_again() -> anyhow::
     };
     let persist = db.persist().await?;
     let correction = "use uv, not pip";
-    assert!(prod_point::is_prod(correction));
+    assert!(!prod_point::is_prod(correction));
     let silent = stub(500, json!({})).await;
     let ask = async |decider: Option<&Decider>| {
         prod_point::detect(decider, correction, REPLY, DecisionSubject::default()).await
@@ -108,8 +108,8 @@ async fn prod_point_without_an_answer_is_undecided_and_asked_again() -> anyhow::
     );
 
     let shadow = decider_in(&silent, &persist, DecisionMode::Shadow);
-    assert_eq!(ask(Some(&shadow)).await, Nudge::Decided(true));
-    assert_eq!(ask(None).await, Nudge::Decided(true));
+    assert_eq!(ask(Some(&shadow)).await, Nudge::Decided(false));
+    assert_eq!(ask(None).await, Nudge::Decided(false));
 
     let answering = stub(200, only_nudge(0.05)).await;
     assert_eq!(

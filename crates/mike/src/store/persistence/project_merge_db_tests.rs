@@ -109,6 +109,16 @@ async fn merge_moves_rules_fleets_runs_and_topics() -> anyhow::Result<()> {
     .bind(main)
     .execute(handle.pool())
     .await?;
+    sqlx::query(
+        "INSERT INTO memory.topic_merges
+                (project_id, from_topic, to_topic, status, found_by, decided_by) VALUES
+           ($1, 'deploy steps', 'deploys', 'kept_apart', 'shared_words', 'operator'),
+           ($2, 'deploy steps', 'deploys', 'suggested', 'shared_words', 'mike')",
+    )
+    .bind(worktree)
+    .bind(main)
+    .execute(handle.pool())
+    .await?;
 
     handle
         .web()
@@ -146,6 +156,11 @@ async fn merge_moves_rules_fleets_runs_and_topics() -> anyhow::Result<()> {
             ("shared".to_string(), Some("from-source".to_string())),
         ]
     );
+    let apart: Vec<(i64, String)> =
+        sqlx::query_as("SELECT project_id, status FROM memory.topic_merges")
+            .fetch_all(handle.pool())
+            .await?;
+    assert_eq!(apart, [(main, "kept_apart".to_owned())]);
     let left = "SELECT count(*) FROM memory.recall_topics WHERE project_id = $1";
     assert_eq!(count(handle, left, worktree).await?, 0);
     assert!(matches!(

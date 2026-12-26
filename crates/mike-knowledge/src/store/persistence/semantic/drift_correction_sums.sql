@@ -8,14 +8,14 @@ WITH items AS (
        AND i.effective_at >= $2::timestamptz - interval '35 days' AND i.effective_at < $2::timestamptz
        AND f.prompt_kind = 'genuine' AND sessions.session_class_of(ks.kind) = 'operator'
        AND (EXISTS (
-               SELECT 1 FROM eval.labels_as_of($2) l
+               SELECT 1 FROM eval.counted_labels_as_of($2) l
                 WHERE l.subject_kind = 'turn' AND l.subject_id = pf.operator_turn_id
                   AND l.axis = 'reaction' AND l.label = 'corrected' AND l.split = 'dev'
                   AND l.tier IN ('gold', 'relayed', 'seed'))
             OR EXISTS (
-               SELECT 1 FROM memory.turn_verdicts v
-                WHERE v.operator_turn_id = pf.operator_turn_id AND v.mode = 'live'
-                  AND v.projected AND v.reaction = 'corrected' AND v.created_at <= $2))
+               SELECT 1 FROM memory.live_corrections_v v
+                WHERE v.operator_turn_id = pf.operator_turn_id
+                  AND v.projected AND v.created_at <= $2))
        AND NOT EXISTS (
            SELECT 1 FROM eval.turn_splits s
             WHERE s.split = 'holdout' AND s.operator_turn_id IN (i.operator_turn_id, pf.operator_turn_id))

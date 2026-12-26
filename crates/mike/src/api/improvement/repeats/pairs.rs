@@ -1,16 +1,14 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
 
 use super::compared::places_of_each_text;
-use crate::llm::decisions::Question;
-use crate::llm::decisions::point::{Asked, noul};
+use super::group::APART;
+use crate::llm::decisions::point::Asked;
+use crate::repeated_asks::{QUESTION_SET, is_same, question, question_key, state_of_texts};
 use crate::store::persistence::improvement::repeats::PushbackPrompt;
 use crate::store::persistence::improvement::repeats_kept::{AskedQuestion, PairAnswer};
 
-pub(super) const POINT: &str = "repeats_group";
-pub(super) const QUESTION_SET: &str = "repeats_group_v2";
-pub(super) const MIN_SAME: f64 = 0.8;
 const BAND_BELOW: f32 = 0.10;
 const BAND_ABOVE: f32 = 0.05;
 pub(super) const GROUP: usize = 5;
@@ -21,10 +19,6 @@ pub(super) struct Pair {
     pub i: usize,
     pub j: usize,
     pub cosine: f32,
-}
-
-fn question_key(n: usize) -> String {
-    format!("pair_{n}")
 }
 
 pub(super) fn borderline(sim: &[Vec<f32>], threshold: f32) -> Vec<Pair> {
@@ -50,33 +44,23 @@ pub(super) fn borderline(sim: &[Vec<f32>], threshold: f32) -> Vec<Pair> {
     pairs
 }
 
-fn question(n: usize) -> Question {
-    noul(
-        &format!("Is message B of pair {n} the same request as message A, restated?"),
-        "both messages ask for the same thing, in different words or after a first attempt failed",
-        "the messages ask for different things, even if they share a topic",
-    )
+pub(super) fn within_reach(cosine: f32, threshold: f32) -> bool {
+    cosine >= threshold - BAND_BELOW
 }
 
-pub(super) fn questions(count: usize) -> BTreeMap<String, Question> {
-    (0..count).map(|n| (question_key(n), question(n))).collect()
-}
-
-pub(super) fn asked_question() -> AskedQuestion {
+pub(super) fn asked_question(answered_by: &str) -> AskedQuestion {
     AskedQuestion {
         set: QUESTION_SET,
-        wording: json!(question(0)),
+        wording: json!({ "question": question(0), "answered_by": answered_by }),
     }
 }
 
 pub(super) fn state(group: &[(&PushbackPrompt, &PushbackPrompt)]) -> Value {
-    json!({
-        "pairs": group
-            .iter()
-            .enumerate()
-            .map(|(n, (a, b))| json!({ "pair": n, "message_a": a.asked, "message_b": b.asked }))
-            .collect::<Vec<_>>(),
-    })
+    let texts: Vec<(&str, &str)> = group
+        .iter()
+        .map(|(a, b)| (a.asked.as_str(), b.asked.as_str()))
+        .collect();
+    state_of_texts(&texts)
 }
 
 pub(super) fn compose(asked: &Asked, count: usize) -> Option<Vec<Option<f64>>> {
@@ -90,7 +74,7 @@ pub(super) fn applied_score(answers: &[Option<f64>]) -> f64 {
     let sure: Vec<f64> = answers
         .iter()
         .flatten()
-        .map(|p| if *p >= MIN_SAME { *p } else { 1.0 - *p })
+        .map(|p| if is_same(*p) { *p } else { 1.0 - *p })
         .collect();
     if sure.is_empty() {
         return 0.0;
@@ -136,12 +120,13 @@ impl Answers {
     }
 
     pub(super) fn write_into(&self, kept: &[PushbackPrompt], sim: &mut [Vec<f32>], threshold: f32) {
+        let told_apart = apart_in(sim);
         let (yes, no): (Vec<_>, Vec<_>) = self
             .at_their_places(kept)
             .into_iter()
-            .partition(|(.., same)| *same >= MIN_SAME);
+            .partition(|(.., same)| is_same(*same));
         set_all(sim, &yes, 1.0);
-        set_all(sim, &no, 0.0);
+        set_all(sim, &no, APART);
         let brought: Vec<(usize, usize)> = yes
             .iter()
             .flat_map(|&(i, j, _)| [(i, j), (j, i)])
@@ -151,7 +136,10 @@ impl Answers {
         for (i, j) in brought {
             set_both(sim, i, j, 1.0);
         }
-        set_all(sim, &no, 0.0);
+        set_all(sim, &no, APART);
+        for (i, j) in told_apart {
+            set_both(sim, i, j, APART);
+        }
     }
 
     fn at_their_places(&self, kept: &[PushbackPrompt]) -> Vec<(usize, usize, f64)> {
@@ -166,6 +154,19 @@ impl Answers {
             })
             .collect()
     }
+}
+
+fn apart_in(sim: &[Vec<f32>]) -> Vec<(usize, usize)> {
+    sim.iter()
+        .enumerate()
+        .flat_map(|(i, row)| {
+            row.iter()
+                .enumerate()
+                .skip(i + 1)
+                .filter(|(_, cosine)| **cosine <= APART)
+                .map(move |(j, _)| (i, j))
+        })
+        .collect()
 }
 
 fn grouped_with(row: &[f32], threshold: f32) -> impl Iterator<Item = usize> {

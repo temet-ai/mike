@@ -17,6 +17,10 @@ pub mod catalog;
 #[cfg(test)]
 #[path = "skill_eval_catalog_tests.rs"]
 pub mod catalog_tests;
+#[path = "skill_eval_live.rs"]
+pub mod live;
+#[path = "skill_eval_numbers.rs"]
+pub mod numbers;
 #[path = "skill_eval_store.rs"]
 mod outcome;
 #[path = "skill_eval_overlap.rs"]
@@ -37,6 +41,8 @@ pub mod review;
 #[cfg(test)]
 #[path = "skill_eval_review_tests.rs"]
 pub mod review_tests;
+#[path = "skill_eval_rounds.rs"]
+pub mod rounds;
 #[cfg(test)]
 #[path = "skill_eval_tests.rs"]
 mod tests;
@@ -97,6 +103,7 @@ pub struct EvalPassReport {
 }
 
 pub struct Material {
+    draft_id: i64,
     name: String,
     description: String,
     skill_md: String,
@@ -137,6 +144,7 @@ impl Material {
             return Err(EvalError::Invalid("trigger_queries is empty".to_owned()));
         }
         Ok(Self {
+            draft_id: draft.id,
             name: draft.folder.clone(),
             description: draft.description.clone(),
             skill_md: draft.skill_md.clone(),
@@ -218,10 +226,19 @@ async fn trigger_phase(
         .unwrap_or_else(|| material.description.clone());
     let entries = entries_for(progress, &material.name, &description);
     let project = workspace::text_of(progress);
+    let listed_in = progress.real_skills.as_ref();
+    let listed_in = listed_in.map_or(&[][..], |real| real.request_ids.as_slice());
+    let made_from = match jev {
+        Some(jev) => jev.made_from(material.draft_id, &entries, listed_in).await,
+        None => Ok(Vec::new()),
+    }
+    .map_err(|e| EvalError::Deferred(format!("drafts behind the skills: {e}")))?;
     let offer = trigger::Offer {
+        draft_id: Some(material.draft_id),
         name: &material.name,
         entries: &entries,
         project: &project,
+        made_from: &made_from,
     };
     let batches = progress::batch_ids(plan);
     let queries = &material.queries;
@@ -293,7 +310,7 @@ async fn work(
     progress: &mut Progress,
 ) -> Result<(), EvalError> {
     let prompts = calls.prompts;
-    let jev = pick::JevTrigger::new(calls.decisions);
+    let jev = pick::JevTrigger::open(calls.decisions).await;
     let reservation = llm.reserve(progress.worst_case_calls(material));
     let mut budget = reservation.granted();
     let client = llm.with_reservation(&reservation);

@@ -1,7 +1,8 @@
 SELECT e.id AS event_id, e.query AS query, e.kind_filter,
        e.used_references AS used_references, e.returned AS returned,
        t.user_prompt AS turn_prompt,
-       p.id AS project_id, p.project_uuid AS project_uuid
+       p.id AS project_id, p.project_uuid AS project_uuid,
+       e.session_id, e.request_id
   FROM memory.search_events e
   JOIN sessions.sessions s ON s.id = e.session_id
   JOIN projects.projects p ON p.id = s.project_id

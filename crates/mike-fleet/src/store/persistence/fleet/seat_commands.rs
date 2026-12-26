@@ -6,6 +6,7 @@ use crate::store::persistence::PersistError;
 pub struct SeatCommand {
     pub task_id: String,
     pub command: String,
+    pub is_agent: bool,
     pub launched_at: DateTime<Utc>,
     pub finished_at: Option<DateTime<Utc>>,
 }

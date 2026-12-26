@@ -10,7 +10,13 @@ the judge did not label.
 <script lang="ts">
 	import type { EvalVerdictDto } from '$lib/api/evalRuns';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
-	import { cardHeading, judgeInputSections, judgeMissedLast, notGradedReason } from './evalReview';
+	import {
+		cardHeading,
+		judgeInputSections,
+		judgeMissedLast,
+		notGradedReason,
+		WITHHELD
+	} from './evalReview';
 	import type { Axis, Holder, WhyItem } from './evalReview';
 	import { wordFor } from './labelControl';
 
@@ -121,7 +127,11 @@ the judge did not label.
 				{/if}
 				<div class="eac-field">
 					<span class="machine eac-k">Its reason</span>
-					<p class="eac-v">{verdict.rationale ? verdict.rationale : 'none given.'}</p>
+					<p class="eac-v">
+						{verdict.input_is_left_out && !verdict.rationale
+							? WITHHELD.verdict
+							: verdict.rationale || 'none given.'}
+					</p>
 				</div>
 				{#if stillWanted}
 					<div class="eac-field">
@@ -157,6 +167,11 @@ the judge did not label.
 							{/if}
 						</div>
 					{/if}
+				{:else if verdict.input_is_left_out}
+					<p class="eac-saw" data-testid="input-left-out">
+						What the judge saw is not shown: this turn or its reply is kept out of what mike learns
+						from.
+					</p>
 				{/if}
 			{/if}
 		{/if}

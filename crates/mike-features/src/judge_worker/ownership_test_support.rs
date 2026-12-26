@@ -14,7 +14,7 @@ use crate::store::persistence::PersistHandle;
 use crate::store::persistence::eval_rejudge::{NewRejudgeRun, RejudgeWindow};
 use crate::store::persistence::turn_facts::TurnFactsRow;
 use crate::store::test_support::{
-    TestDb, TestDbHandle, seed_project, seed_session_turns, seed_two_sessions,
+    TestDb, TestDbHandle, seed_final_answers, seed_project, seed_session_turns, seed_two_sessions,
 };
 
 use super::live_judge::{JudgeRun, LiveBundle, LiveJudge, judge_and_promote, load_live_bundle};
@@ -94,6 +94,7 @@ impl Fixture {
             backoff_max_secs: 600,
             jev: None,
             local: None,
+            reach: super::reach::Reach::Live,
         }
     }
 
@@ -111,7 +112,7 @@ impl Fixture {
 
     pub async fn history(&self, persist: &PersistHandle) -> usize {
         let shared = LiveJudgeShared::default();
-        super::rejudge::drain(&self.judge(persist, &shared), &mut breaker()).await
+        super::rejudge::drain(&self.judge(persist, &shared), &mut breaker(), true).await
     }
 
     pub async fn create_history(&self, cap: i32) -> anyhow::Result<i64> {
@@ -189,6 +190,7 @@ pub(crate) async fn seed_turns(persist: &PersistHandle, count: i64) -> anyhow::R
     }
     let mut ids: Vec<_> = turns.into_iter().map(|turn| turn.id).collect();
     ids.sort_unstable();
+    seed_final_answers(persist.pool(), &ids).await?;
     Ok(ids)
 }
 

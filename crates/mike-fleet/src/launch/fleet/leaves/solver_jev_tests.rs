@@ -4,7 +4,7 @@ use serde_json::json;
 
 use super::*;
 use crate::launch::fleet::decisions::test_support::{
-    DecisionsFixture, choice_body, jev_decider, stub_jev,
+    choice_body, jev_decider, shared_db, stub_jev,
 };
 use crate::launch::fleet::leaves::TaskTrail;
 use crate::launch::fleet::leaves::tests::Canned;
@@ -30,6 +30,13 @@ fn dossier() -> Dossier {
     }
 }
 
+fn of_its_own() -> Dossier {
+    Dossier {
+        problem_id: uuid::Uuid::new_v4().to_string(),
+        ..dossier()
+    }
+}
+
 fn picked(key: &str, p: f64) -> Asked {
     Asked::answered(BTreeMap::from([(
         ACTION.to_owned(),
@@ -45,15 +52,55 @@ fn others() -> Vec<&'static str> {
     DecisionKind::names()
 }
 
-#[test]
-fn questions_offer_every_decision_kind() {
-    let Some(Question::Choice { criteria, .. }) = questions().remove(ACTION) else {
-        panic!("a choice is asked");
-    };
-    assert_eq!(criteria.len(), DecisionKind::ALL.len());
-    for name in DecisionKind::names() {
-        assert!(criteria.contains_key(name), "{name}");
+fn offered(dossier: &Dossier) -> Vec<String> {
+    match questions(dossier).remove(ACTION) {
+        Some(Question::Choice { criteria, .. }) => criteria.into_keys().collect(),
+        _ => Vec::new(),
     }
+}
+
+#[test]
+fn questions_never_offer_a_waiver_a_ruling_or_a_setting() {
+    let offered = offered(&dossier());
+    for kind in PRIVILEGED {
+        assert!(!offered.contains(&kind.as_str().to_owned()), "{kind:?}");
+    }
+    for name in [
+        "escalate",
+        "instruct_seats",
+        "patch_definition",
+        NEEDS_AUTHORITY,
+    ] {
+        assert!(offered.contains(&name.to_owned()), "{name}");
+    }
+}
+
+#[test]
+fn questions_leave_out_what_was_tried_here_and_a_rerun_of_nothing() {
+    let mut again = dossier();
+    assert!(!offered(&again).contains(&"rerun_targeted".to_owned()));
+    again.tasks[0]
+        .recent
+        .push("10:00:00 check_finished {}".to_owned());
+    assert!(offered(&again).contains(&"rerun_targeted".to_owned()));
+    again.earlier_decisions = vec![
+        "floor_failed T1: patch_definition".to_owned(),
+        "floor_failed T1: escalate".to_owned(),
+        "stalled_seat T1: new_task".to_owned(),
+    ];
+    let offered = offered(&again);
+    assert!(!offered.contains(&"patch_definition".to_owned()));
+    assert!(offered.contains(&"new_task".to_owned()) && offered.contains(&"escalate".to_owned()));
+}
+
+#[test]
+fn compose_a_weak_guess_goes_to_the_solver_and_an_escalation_always_stands() {
+    assert_eq!(compose(&picked("new_task", 0.3)), None);
+    assert_eq!(compose(&picked(NEEDS_AUTHORITY, 0.9)), None);
+    assert_eq!(
+        compose(&picked("escalate", 0.3)),
+        Some((DecisionKind::Escalate, 0.3))
+    );
 }
 
 #[test]
@@ -88,45 +135,45 @@ fn picked_decision_names_what_it_read_so_the_ledger_accepts_it() {
 
 #[tokio::test]
 async fn solve_on_a_picked_action_records_it_without_asking_the_model() -> anyhow::Result<()> {
-    let Some(fx) = DecisionsFixture::boot(json!({})).await? else {
+    let Some(handle) = shared_db().await? else {
         return Ok(());
     };
     let server = stub_jev(200, choice_body(ACTION, "instruct_seats", &others())).await;
-    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On);
+    let decider = jev_decider(&server, &handle, POINT, DecisionMode::On);
     let model = Canned::new(Vec::new());
     let solver = JevSolver { model, decider };
-    let decision = solver.solve(&dossier()).await?;
+    let decision = solver.solve(&of_its_own()).await?;
     assert_eq!(decision.kind, DecisionKind::InstructSeats);
     assert_eq!(solver.model.calls(), 0);
-    fx.finish().await
+    Ok(())
 }
 
 #[tokio::test]
 async fn solve_on_escalate_asks_the_model_only_for_the_question() -> anyhow::Result<()> {
-    let Some(fx) = DecisionsFixture::boot(json!({})).await? else {
+    let Some(handle) = shared_db().await? else {
         return Ok(());
     };
     let server = stub_jev(200, choice_body(ACTION, "escalate", &others())).await;
-    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On);
+    let decider = jev_decider(&server, &handle, POINT, DecisionMode::On);
     let model = Canned::new(vec![json!({"question": "Which gate owns the parser?"})]);
     let solver = JevSolver { model, decider };
-    let decision = solver.solve(&dossier()).await?;
+    let decision = solver.solve(&of_its_own()).await?;
     assert_eq!(decision.kind, DecisionKind::Escalate);
     assert_eq!(
         decision.question.as_deref(),
         Some("Which gate owns the parser?")
     );
     assert_eq!(solver.model.calls(), 1);
-    fx.finish().await
+    Ok(())
 }
 
 #[tokio::test]
 async fn solve_with_a_failing_client_takes_the_models_decision() -> anyhow::Result<()> {
-    let Some(fx) = DecisionsFixture::boot(json!({})).await? else {
+    let Some(handle) = shared_db().await? else {
         return Ok(());
     };
     let server = stub_jev(500, json!({})).await;
-    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On);
+    let decider = jev_decider(&server, &handle, POINT, DecisionMode::On);
     let model = Canned::new(vec![json!({
         "decision": "record_fault",
         "reason": "the disk was full",
@@ -134,8 +181,8 @@ async fn solve_with_a_failing_client_takes_the_models_decision() -> anyhow::Resu
         "question": null
     })]);
     let solver = JevSolver { model, decider };
-    let decision = solver.solve(&dossier()).await?;
+    let decision = solver.solve(&of_its_own()).await?;
     assert_eq!(decision.kind, DecisionKind::RecordFault);
     assert_eq!(decision.reason, "the disk was full");
-    fx.finish().await
+    Ok(())
 }

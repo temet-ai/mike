@@ -1,17 +1,63 @@
 use serde_json::Value;
 
+use super::prompt::stored_text;
+use crate::llm::LlmError;
+use crate::llm::decisions::schema_error;
+
 pub const CHARS: [usize; 3] = [11_000, 7_500, 5_000];
 const ENOUGH: &[usize] = &[8_000, 5_000];
 const ENOUGH_FOR_A_REPORT: &[usize] = &[5_000, 3_500];
+const A_SESSION: &[usize] = &[28_000];
+const LEAVES_ROOM_FOR_ALL: usize = 16_000;
+
+pub fn chat_chars(point: &str) -> &'static [usize] {
+    match point {
+        "session_judge" => A_SESSION,
+        _ => &CHARS,
+    }
+}
+
+pub fn needs_the_room_of_a_call(state: &Value) -> bool {
+    stored_text(state).chars().count() > LEAVES_ROOM_FOR_ALL
+}
 
 pub fn sheet_chars(point: &str) -> &'static [usize] {
     match point {
+        "session_judge" => A_SESSION,
         "leaf_judge" => ENOUGH_FOR_A_REPORT,
         _ => ENOUGH,
     }
 }
+
+const WHOLE_OR_NOT_AT_ALL: &[&str] = &["session_judge", "turn_judge", "correction_classifier"];
 const SHORTEST: usize = 80;
 const CUT: &str = " […] ";
+
+fn is_read_whole(point: &str) -> bool {
+    WHOLE_OR_NOT_AT_ALL.contains(&point)
+}
+
+pub fn tries<'a>(point: &str, limits: &'a [usize]) -> &'a [usize] {
+    if is_read_whole(point) {
+        &limits[..limits.len().min(1)]
+    } else {
+        limits
+    }
+}
+
+pub fn does_not_fit() -> LlmError {
+    schema_error("the facts do not fit the model".to_owned())
+}
+
+pub fn refuse_to_cut(point: &str, state: &Value, chars: usize) -> Result<(), LlmError> {
+    let long = stored_text(state).chars().count();
+    if is_read_whole(point) && long > chars {
+        return Err(schema_error(format!(
+            "the facts have {long} characters, and the local model reads at most {chars} of them at {point}; nothing was sent"
+        )));
+    }
+    Ok(())
+}
 
 fn longest(value: &Value) -> usize {
     match value {
@@ -79,3 +125,7 @@ mod tests {
         assert_eq!(within(&value, 500, Value::to_string).chars().count(), 500);
     }
 }
+
+#[cfg(test)]
+#[path = "fit_tests.rs"]
+mod session_tests;

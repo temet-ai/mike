@@ -22,6 +22,7 @@ use crate::store::persistence::mailbox::MailboxMessageWithActivity;
 
 const MAIL_PREVIEW_BYTES: usize = 160;
 const MAIL_LISTED: usize = 3;
+const NEEDED_BYTES: usize = 400;
 const PENDING_CHECK_MINUTES: i64 = 30;
 const CHANGE_NOTICED_WITHIN: Duration = Duration::seconds(2);
 
@@ -45,7 +46,17 @@ pub struct LastCheck {
     pub finished_at: Option<DateTime<Utc>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReportStanding {
+    #[default]
+    NeverFiled,
+    AwaitsItsVerdict,
+    Passed,
+    Failed,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct StopFacts {
     pub seat: String,
     pub task: String,
@@ -57,12 +68,17 @@ pub struct StopFacts {
     pub check_running: bool,
     pub own_check_running: bool,
     pub own_command_running: Option<String>,
+    pub own_agent_running: Option<String>,
     pub done_when: Option<Value>,
     pub last_commit_sha: Option<String>,
     pub last_commit_at: Option<DateTime<Utc>>,
     pub last_report_at: Option<DateTime<Utc>>,
     pub report_filed_awaiting_verdict: bool,
     pub last_report_refusal: Option<String>,
+    pub must_report: bool,
+    pub report: ReportStanding,
+    pub still_needed: Option<String>,
+    pub earlier_pushes: i64,
 }
 
 impl StopFacts {
@@ -70,16 +86,23 @@ impl StopFacts {
         !self.uncommitted.is_empty() && !self.check_passed_after_change
     }
 
-    pub fn worked_since(&self, since: DateTime<Utc>) -> bool {
-        [
-            self.last_change_at,
-            self.last_commit_at,
-            self.last_report_at,
-            self.last_check.as_ref().and_then(|check| check.finished_at),
-        ]
-        .into_iter()
-        .flatten()
-        .any(|at| at > since)
+    pub fn undelivered(&self) -> Option<String> {
+        if !self.must_report {
+            return None;
+        }
+        match self.report {
+            ReportStanding::NeverFiled => {
+                Some(format!("no report for task {} is filed", self.task))
+            }
+            ReportStanding::Failed => Some(format!(
+                "the last report for task {} did not pass and none is filed since{}",
+                self.task,
+                self.still_needed
+                    .as_deref()
+                    .map_or_else(String::new, |needed| format!(", which needed: {needed}"))
+            )),
+            ReportStanding::AwaitsItsVerdict | ReportStanding::Passed => None,
+        }
     }
 
     pub fn state(&self, final_message: &str) -> Value {
@@ -94,6 +117,10 @@ impl StopFacts {
             "last_commit_at": self.last_commit_at,
             "a_report_is_filed_and_awaits_its_verdict": self.report_filed_awaiting_verdict,
             "last_report_refusal": self.last_report_refusal,
+            "the_task_needs_a_report": self.must_report,
+            "the_last_report": self.report,
+            "still_needed": self.still_needed,
+            "times_sent_back_since_it_last_delivered": self.earlier_pushes,
             "final_message": final_message,
         })
     }
@@ -122,6 +149,8 @@ pub struct TaskRecord {
     pub last_commit_at: Option<DateTime<Utc>>,
     pub last_report_at: Option<DateTime<Utc>>,
     pub report_awaiting_verdict: bool,
+    pub report: ReportStanding,
+    pub still_needed: Option<String>,
 }
 
 fn note_of(event: &FleetEvent) -> Option<&str> {
@@ -137,11 +166,9 @@ pub fn task_record(events: &[FleetEvent]) -> TaskRecord {
     };
     let commit = newest(EventKind::CommitLanded);
     let report = newest(EventKind::ReportFiled);
-    let judged = |note: &str| {
-        events
-            .iter()
-            .any(|event| event.kind == EventKind::VerdictRecorded && note_of(event) == Some(note))
-    };
+    let (standing, still_needed) = report.map_or((ReportStanding::NeverFiled, None), |report| {
+        standing_of(report, events)
+    });
     TaskRecord {
         last_commit_sha: commit
             .and_then(|event| event.payload.get("sha"))
@@ -149,8 +176,35 @@ pub fn task_record(events: &[FleetEvent]) -> TaskRecord {
             .map(str::to_owned),
         last_commit_at: commit.map(|event| event.occurred_at),
         last_report_at: report.map(|event| event.occurred_at),
-        report_awaiting_verdict: report
-            .is_some_and(|event| note_of(event).is_none_or(|note| !judged(note))),
+        report_awaiting_verdict: standing == ReportStanding::AwaitsItsVerdict,
+        report: standing,
+        still_needed,
+    }
+}
+
+fn standing_of(report: &FleetEvent, events: &[FleetEvent]) -> (ReportStanding, Option<String>) {
+    let Some(note) = note_of(report) else {
+        return (ReportStanding::AwaitsItsVerdict, None);
+    };
+    let verdicts: Vec<&FleetEvent> = events
+        .iter()
+        .filter(|event| event.kind == EventKind::VerdictRecorded && note_of(event) == Some(note))
+        .collect();
+    let failed = verdicts
+        .iter()
+        .find(|event| event.payload.get("passed").and_then(Value::as_bool) != Some(true));
+    match (verdicts.is_empty(), failed) {
+        (true, _) => (ReportStanding::AwaitsItsVerdict, None),
+        (false, None) => (ReportStanding::Passed, None),
+        (false, Some(event)) => {
+            let needed = event
+                .payload
+                .get("needed")
+                .and_then(Value::as_str)
+                .filter(|needed| !needed.trim().is_empty())
+                .map(|needed| text::head(needed, NEEDED_BYTES).to_owned());
+            (ReportStanding::Failed, needed)
+        }
     }
 }
 
@@ -299,6 +353,18 @@ async fn own_checks_of(
     }
 }
 
+async fn earlier_pushes(persist: &PersistHandle, session: Uuid, record: &TaskRecord) -> i64 {
+    let delivered = record.last_commit_at.max(record.last_report_at);
+    persist
+        .fleet()
+        .pushes_since(session, delivered)
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(session_id = %session, %error, "fleet stop check: the earlier times the seat was sent back could not be read");
+            0
+        })
+}
+
 async fn last_change(
     persist: &PersistHandle,
     run: &str,
@@ -343,7 +409,12 @@ pub async fn gather(
         .get(&task)
         .and_then(|t| t.done_when.as_ref())
         .and_then(|d| serde_json::to_value(d).ok());
+    let earlier_pushes = earlier_pushes(persist, session, &record).await;
     Some(StopFacts {
+        must_report: def.tasks.get(&task).is_some_and(|t| !t.criteria.is_empty()),
+        report: record.report,
+        still_needed: record.still_needed.clone(),
+        earlier_pushes,
         seat: who.seat,
         check_passed_after_change: own_passed || passed_after(runs_check.as_ref(), last_change_at),
         task,
@@ -354,6 +425,7 @@ pub async fn gather(
         check_running: is_running(run) || pending || own.waiting,
         own_check_running: own.waiting,
         own_command_running: None,
+        own_agent_running: None,
         done_when,
         last_commit_sha: record.last_commit_sha,
         last_commit_at: record.last_commit_at,

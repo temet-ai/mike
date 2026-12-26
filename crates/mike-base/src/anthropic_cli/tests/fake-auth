@@ -1,0 +1,38 @@
+#!/bin/sh
+dir=${0%/*}
+IFS= read -r mode < "$dir/mode" || exit 1
+case "$mode" in
+  logged-in|logged-out)
+    if [ "$1" = --version ]; then
+      echo '2.1.280 (Claude Code)'
+      exit 0
+    fi
+    if [ "$1" = auth ] && [ "$2" = status ]; then
+      if [ "$mode" = logged-in ]; then
+        printf '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","email":"dawid@example.com","orgId":"org-1","orgName":"Org","subscriptionType":"max"}\n'
+      else
+        printf '{"loggedIn":false}\n'
+      fi
+      exit 0
+    fi
+    ;;
+  accept|reject|hang)
+    [ "$1" = auth ] && [ "$2" = login ] || exit 1
+    if [ "$mode" = hang ]; then
+      echo "If the browser didn't open, visit: https://claude.com/oauth/authorize?code=hang"
+      exec sleep 30
+    fi
+    if [ "$mode" = accept ]; then
+      echo "Opening browser to sign in..."
+    fi
+    echo "If the browser didn't open, visit: https://claude.com/oauth/authorize?code=abc"
+    read -r pasted_code
+    [ "$mode" = accept ] && [ -n "$pasted_code" ] && exit 0
+    ;;
+  logout|logout-error)
+    [ "$1" = auth ] && [ "$2" = logout ] || exit 1
+    [ "$mode" = logout ] && exit 0
+    echo "not logged in" >&2
+    ;;
+esac
+exit 1

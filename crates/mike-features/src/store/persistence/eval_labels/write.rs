@@ -217,6 +217,7 @@ pub struct GoldWrite<'a> {
     pub holdout_percent: i64,
     pub context: &'a str,
     pub eval_run_id: Option<i64>,
+    pub review: Option<Value>,
 }
 
 pub struct NewRelayed<'a> {
@@ -246,6 +247,9 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
         });
         if let Some(run_id) = write.eval_run_id {
             provenance["eval_run_id"] = json!(run_id);
+        }
+        if let Some(review) = &write.review {
+            provenance["review"] = review.clone();
         }
         let rows: Vec<Value> = write
             .entries

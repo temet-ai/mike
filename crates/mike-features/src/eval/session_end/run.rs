@@ -6,8 +6,9 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::score::{EndItem, credited_rule, score_session_end_run};
-use crate::dossier::render::RENDERER_VERSION;
+use crate::dossier::render::session_judge;
 use crate::dossier::view::types::{AsOf, AsOfMode};
+use crate::eval::left_out::may_be_sent;
 use crate::judge_worker::session_end::config::SessionJudgeV3Config;
 use crate::judge_worker::session_end::live::verdict_row;
 use crate::judge_worker::session_end::run::{
@@ -127,6 +128,9 @@ async fn judge_item(
     req: &SessionEndRunRequest,
     item: &SessionEndLabelItem,
 ) -> ItemResult {
+    if !may_be_sent(persist, item.session_id).await {
+        return ItemResult::unjudged("skipped_unresolved");
+    }
     let llm = llm.with_call_context(
         LlmCallContext::for_session(Some(item.session_id), crate::eval::POLICY.actor)
             .with_turn(Some(item.end_turn_id)),
@@ -166,7 +170,7 @@ async fn create_run(
             purpose: &req.purpose,
             bundle_id: req.bundle_id,
             rubric_version: req.cfg.rubric_id,
-            input_builder_version: RENDERER_VERSION,
+            input_builder_version: session_judge::VERSION,
             slices: &[],
             model: &req.cfg.model,
             split: &req.split,
@@ -287,6 +291,10 @@ pub fn end_items_from_rows(
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "left_out_tests.rs"]
+mod left_out_tests;
 
 #[cfg(test)]
 mod tests {

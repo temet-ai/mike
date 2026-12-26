@@ -2,7 +2,7 @@ SELECT DISTINCT ON (l.subject_id)
        l.subject_id AS "end_turn_id!", t.session_id AS "session_id!", l.id AS "label_id!",
        l.label AS "label!", l.tier AS "tier!", t.closed_at,
        s.session_uuid::text AS "session_uuid!"
-  FROM eval.labels_as_of($1) l
+  FROM eval.counted_labels_as_of($1) l
   JOIN memory.operator_turns t ON t.id = l.subject_id
   JOIN sessions.sessions s ON s.id = t.session_id
  WHERE l.subject_kind = 'session_end'

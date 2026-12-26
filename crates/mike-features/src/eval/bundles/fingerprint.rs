@@ -1,7 +1,7 @@
 use crate::analysis::judge::build_judge_user_message;
-use crate::judge_worker::session_poll_digest::build_digest;
+use crate::judge_worker::session_poll::jev::exchanges::Exchange;
+use crate::judge_worker::session_poll_digest::whole_digest;
 use crate::store::persistence::JudgeCandidateRow;
-use crate::store::persistence::judge::JudgeDigestRow;
 
 use super::sha256_hex;
 
@@ -55,23 +55,21 @@ pub fn turn_judge_probe() -> String {
     probe_sha256(&outputs)
 }
 
-pub fn session_digest_turns() -> Vec<JudgeDigestRow> {
+pub fn session_exchanges() -> Vec<Exchange> {
     (0..40)
-        .map(|i| JudgeDigestRow {
-            request_id: 1_000 + i,
-            user_prompt: format!("step {i}: continue the migration"),
-            stop_response: Some(format!("Finished step {i}. ").repeat(20)),
+        .map(|i| Exchange {
+            opened_by: Some("operator".to_owned()),
+            prompt_kind: Some("genuine".to_owned()),
+            message: format!("step {i}: continue the migration"),
+            closed: true,
+            closing_reply: (i % 7 != 0).then(|| format!("Finished step {i}. ").repeat(20)),
+            missing: (i % 7 == 0).then(|| "still_working".to_owned()),
         })
         .collect()
 }
 
 pub fn session_judge_probe() -> String {
-    let turns = session_digest_turns();
-    let outputs = vec![
-        build_digest(&turns, 12, 400),
-        build_digest(&turns[..3], 12, 0),
-        build_digest(&[], 12, 400),
-    ];
+    let outputs = vec![whole_digest(&session_exchanges()), whole_digest(&[])];
     probe_sha256(&outputs)
 }
 

@@ -81,3 +81,16 @@ fn state_lists_the_typed_topics_and_the_catalog() {
     assert_eq!(value["catalog_topics"][1], "database-migrations");
     assert_eq!(value["session_text_before_the_request"], "text");
 }
+
+#[test]
+fn effects_answer_none_when_the_topic_was_held_back_and_nothing_when_unanswered() {
+    let asked = Asked::answered(BTreeMap::from([(
+        "typed_0".to_owned(),
+        choice_answer("deploying-the-proxy", 0.4),
+    )]));
+    let mapped = compose(&asked, &missing(), &catalog());
+    let found = effects(&asked, 7, &missing(), &mapped);
+    assert_eq!(found[0].action, NOTHING_DONE);
+    assert_eq!(found[0].effective, Some(json!(NONE_KEY)));
+    assert_eq!(found[1].effective, None);
+}

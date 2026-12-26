@@ -11,8 +11,11 @@ export interface TurnVerdict {
 	delivery: string | null;
 	legacy_label: string | null;
 	confidence: number;
-	rationale: string;
-	unmet_ask: string;
+	/** Null, as is `unmet_ask`, when `input_is_left_out`. */
+	rationale: string | null;
+	unmet_ask: string | null;
+	/** The turn or its reply is left out of what mike learns from: the judge's words are withheld. */
+	input_is_left_out?: boolean;
 	is_live_projection?: boolean;
 }
 

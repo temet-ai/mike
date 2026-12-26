@@ -161,7 +161,10 @@ fn record_lesson_tool() -> Tool {
                     "description": "One durable rule a future session can act on: the rule in the \
                                     imperative, then the trigger that makes it apply, then what to do. \
                                     Keep the evidence that makes it checkable (a command, a path, a \
-                                    limit) and drop the rest. No run narration, no date, no tally from \
+                                    limit) and drop the rest. Name a command or tool that keeps or breaks \
+                                    the rule in backticks: \"Run `make check`\", \"Never run `make deploy`\". \
+                                    mike reads it to see whether a later session followed the rule. \
+                                    No run narration, no date, no tally from \
                                     one run, no first person, and no \"this supersedes the earlier version\" prose \
                                     (pass `supersedes` instead). Stored verbatim. A text over 500 \
                                     characters (the `lessons.shape.max_chars` setting), opening with a \

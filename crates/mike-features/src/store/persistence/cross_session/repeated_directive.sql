@@ -17,11 +17,8 @@ WITH dirs AS (
        AND e.effective_at >= now() - make_interval(days => $1)
 ),
 corrected_requests AS MATERIALIZED (
-    SELECT DISTINCT f.next_genuine_request_id AS request_id
-      FROM memory.turn_verdicts v
-      JOIN memory.turn_facts f ON f.operator_turn_id = v.operator_turn_id
-     WHERE v.mode = 'live' AND v.reaction = 'corrected'
-       AND f.next_genuine_request_id IS NOT NULL
+    SELECT DISTINCT v.message_id AS request_id
+      FROM memory.live_corrections_v v
 ),
 correcting AS (
     SELECT d.entry_id

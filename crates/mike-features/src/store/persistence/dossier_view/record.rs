@@ -11,7 +11,6 @@ pub struct RecordTurnRow {
     pub prompt_kind: Option<String>,
     pub prompt: String,
     pub stop_text: Option<String>,
-    pub last_text: Option<String>,
     pub stop_reason: Option<String>,
     pub aborted: Option<bool>,
     pub interrupted: Option<bool>,
@@ -38,13 +37,6 @@ impl RecordTurnRow {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow)]
-pub struct RecapRow {
-    pub request_id: i64,
-    pub at: DateTime<Utc>,
-    pub text: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow)]
 pub struct SuppliedLessonRow {
     pub lesson_id: i64,
     pub text: String,
@@ -57,18 +49,16 @@ pub struct SuppliedLessonRow {
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct SessionRecord {
     pub turns: Vec<RecordTurnRow>,
-    pub recaps: Vec<RecapRow>,
     pub lessons: Vec<SuppliedLessonRow>,
 }
 
 impl SessionRecord {
     pub fn is_empty(&self) -> bool {
-        self.turns.is_empty() && self.recaps.is_empty() && self.lessons.is_empty()
+        self.turns.is_empty() && self.lessons.is_empty()
     }
 }
 
 const TURNS: &str = include_str!("record_turns.sql");
-const RECAPS: &str = include_str!("record_recaps.sql");
 const LESSONS: &str = include_str!("record_lessons.sql");
 
 impl crate::store::persistence::dossier_repo::DossierDb<'_> {
@@ -82,21 +72,13 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
                 .bind(session_db_id)
                 .bind(at)
                 .fetch_all(&self.pool);
-            let recaps = sqlx::query_as::<_, RecapRow>(RECAPS)
-                .bind(session_db_id)
-                .bind(at)
-                .fetch_all(&self.pool);
             let lessons = sqlx::query_as::<_, SuppliedLessonRow>(LESSONS)
                 .bind(session_db_id)
                 .bind(at)
                 .fetch_all(&self.pool);
-            let (turns, recaps, mut lessons) = tokio::try_join!(turns, recaps, lessons)?;
+            let (turns, mut lessons) = tokio::try_join!(turns, lessons)?;
             lessons.reverse();
-            Ok(SessionRecord {
-                turns,
-                recaps,
-                lessons,
-            })
+            Ok(SessionRecord { turns, lessons })
         })
         .await
     }

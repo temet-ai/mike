@@ -59,7 +59,7 @@ async fn facts_upsert_moves_the_queue_column_with_eligibility() -> anyhow::Resul
 }
 
 #[tokio::test]
-async fn a_matching_live_verdict_dequeues_and_a_changed_followup_keeps_it_judged()
+async fn a_live_verdict_settles_the_turn_until_another_message_is_linked_to_it()
 -> anyhow::Result<()> {
     let Some(f) = fixture().await? else {
         return Ok(());
@@ -87,12 +87,31 @@ async fn a_matching_live_verdict_dequeues_and_a_changed_followup_keeps_it_judged
     );
     assert!(f.handle.claim_live_candidates(claim(b)).await?.is_empty());
 
-    facts_with_next(&f, turn, 3).await?;
+    facts_with_next(&f, turn, 2).await?;
     assert!(
         queued_at(&f, turn).await?.is_none(),
-        "a turn is judged once: a new follow-up does not requeue it"
+        "the same link leaves the turn judged"
     );
-    assert!(f.handle.claim_live_candidates(claim(b)).await?.is_empty());
+    facts_with_next(&f, turn, 3).await?;
+    assert!(
+        queued_at(&f, turn).await?.is_some(),
+        "another message changes what is judged"
+    );
+    assert_eq!(f.handle.claim_live_candidates(claim(b)).await?, [turn]);
+    let mut again = verdict(turn, VerdictMode::Live, b, ("corrected", "partial"), 0.9);
+    again.next_genuine_request_id = Some(3);
+    f.handle
+        .eval()
+        .insert_live_verdict_and_promote(again, &params(b, ProjectionMode::Apply))
+        .await?;
+    for link in [3, 2] {
+        facts_with_next(&f, turn, link).await?;
+        f.handle.reconcile_judge_queue(b).await?;
+        assert!(
+            queued_at(&f, turn).await?.is_none(),
+            "message {link} has its verdict already"
+        );
+    }
     Ok(())
 }
 

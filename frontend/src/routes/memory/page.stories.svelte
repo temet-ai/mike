@@ -13,6 +13,7 @@
 	import type { MemoryPageData } from './+page';
 	import type { ConsolidationAction, ConsolidationRun } from '$lib/api/memoryDecisions';
 	import type { LessonDto } from '$lib/types';
+	import type { TopicMerge } from '$lib/api/lessonFiling';
 	import type { LessonOutcomeSummary, LessonRelation } from '$lib/api/memoryFeedback';
 	import type { FleetProjectSummary } from '$lib/fleet/types';
 	import { DECISIONS_PER_PAGE, RELATIONS_PER_PAGE } from '$lib/components/memory/listPages';
@@ -308,6 +309,25 @@
 		}
 	];
 
+	const TOPIC_MERGES: TopicMerge[] = [
+		{
+			id: 3,
+			project_id: 3,
+			from_topic: 'tide-table',
+			to_topic: 'tide-tables',
+			status: 'suggested',
+			found_by: 'shared_words',
+			probability: 0.82,
+			lessons: 0,
+			decided_by: 'mike',
+			created_at: '2026-07-28T09:00:00Z',
+			decided_at: '2026-07-28T09:00:00Z',
+			project_path: '/Users/dev/temet-proxy',
+			from_lessons: 2,
+			to_lessons: 5
+		}
+	];
+
 	function buildData(): MemoryPageData {
 		return {
 			runs: RUNS,
@@ -326,6 +346,8 @@
 				offset: 0
 			},
 			relationsLoadError: null,
+			topicMerges: TOPIC_MERGES,
+			topicMergesLoadError: null,
 			lessonOutcomes: OUTCOMES_ALL,
 			lessonOutcomesLoadError: null,
 			projects: PROJECTS_ALL,
@@ -335,6 +357,7 @@
 	}
 
 	const SECTIONS = [
+		'Topics that may be the same',
 		`Relationships · ${RELATIONS_ALL.length}`,
 		`Outcomes · ${OUTCOMES_ALL.length}`,
 		'Possible new failure patterns',
@@ -496,13 +519,16 @@
 
 		const intro = canvasElement.querySelector('[data-slot="page-intro-lede"]')!;
 		await expect(intro.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-			"What consolidation has done to your project's lessons — every promotion, archive, and restore, with the evidence behind it."
+			"What consolidation has done to your project's lessons — every promotion, archive, and restore, with the evidence behind it. Answers you give here are carried out and kept as feedback."
 		);
 		await expect(within(intro as HTMLElement).getByRole('button')).toHaveAccessibleName(
 			/what is lesson/i
 		);
 		await expect(lineOf(intro, 'every')).toBe(lineOf(intro, 'lessons'));
 
+		await expect(
+			canvas.getByRole('button', { name: /^tide-table and tide-tables/ })
+		).toHaveAttribute('aria-expanded', 'false');
 		const headings = canvas.getAllByRole('heading', { level: 2 });
 		await expect(headings.map((h) => h.textContent?.trim())).toEqual(SECTIONS);
 		const headingStyles = headings.map((h) => {
@@ -518,8 +544,10 @@
 			DECISIONS_PER_PAGE
 		);
 
-		await expect(await canvas.findByText('From — lesson #71')).toBeInTheDocument();
-		await expect(canvas.getByText('To — lesson #42')).toBeInTheDocument();
+		await expect(
+			await canvas.findByRole('heading', { name: 'Lesson 71 replaces lesson 42' })
+		).toBeInTheDocument();
+		await expect(canvas.getByText('Lesson 42 · 17 Jun')).toBeInTheDocument();
 		await expect(
 			canvas.getAllByText(RELATIONS_ALL[0]!.from_lesson_text).length
 		).toBeGreaterThanOrEqual(2);
@@ -533,6 +561,15 @@
 		await expect(canvas.getAllByRole('button', { name: /^confirm$/i }).length).toBe(
 			confirmButtons.length - 1
 		);
+		await expect(
+			canvas.getByText('Confirmed. Sessions no longer get lesson 42.', { selector: 'article p' })
+		).toBeInTheDocument();
+		await userEvent.click(canvas.getByRole('button', { name: 'says the same again' }));
+		await expect(
+			await canvas.findByText(/^Rejected, because lesson 30 says the same as lesson 12\./, {
+				selector: 'article p'
+			})
+		).toBeInTheDocument();
 
 		const relationIds = () =>
 			[...canvasElement.querySelectorAll('[data-relation-id]')].map((card) =>

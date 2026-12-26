@@ -1,16 +1,21 @@
 use anyhow::Result;
 use chrono::{DateTime, Utc};
-use serde_json::json;
+use futures::future::join_all;
+use serde_json::{Value, json};
 
+use super::jev::Source;
 use super::labelled::{self, Labelled};
 use super::point::{Judged, Prepared, ReplayPoint};
 use crate::judge_worker::session_poll::jev::compose::compose;
 use crate::judge_worker::session_poll::jev::questions::{OUTCOME, POINT, QUESTION_SET, questions};
+use crate::judge_worker::session_poll::jev::state::state;
+use crate::judge_worker::session_poll::jev::whole_session;
 use crate::llm::decisions::point::Asked;
 use crate::store::persistence::PersistHandle;
 
 pub(super) struct Ready {
     pub record: Labelled,
+    pub state: Value,
     pub expected: String,
 }
 
@@ -25,13 +30,23 @@ fn stored_outcome(record: &Labelled) -> Option<&str> {
         .as_str()
 }
 
-fn ready(record: Labelled) -> Option<Ready> {
+async fn session_then(persist: &PersistHandle, record: &Labelled) -> Option<Value> {
+    let session = record.session_id?;
+    let whole = whole_session(persist, session, record.created_at).await?;
+    (!whole.exchanges.is_empty()).then(|| state(&whole.exchanges, whole.ledger.as_ref()))
+}
+
+fn ready(record: Labelled, state: Option<Value>) -> Option<Ready> {
     let expected = if record.right() {
         stored_outcome(&record)?.to_owned()
     } else {
         record.expected_for(OUTCOME)?.as_str()?.to_owned()
     };
-    Some(Ready { record, expected })
+    Some(Ready {
+        record,
+        state: state?,
+        expected,
+    })
 }
 
 pub(super) async fn load(
@@ -41,7 +56,12 @@ pub(super) async fn load(
 ) -> Result<(Vec<Ready>, usize)> {
     let records = labelled::load(persist, POINT, since, limit).await?;
     let total = records.len();
-    let out: Vec<Ready> = records.into_iter().filter_map(ready).collect();
+    let states = join_all(records.iter().map(|record| session_then(persist, record))).await;
+    let out: Vec<Ready> = records
+        .into_iter()
+        .zip(states)
+        .filter_map(|(record, state)| ready(record, state))
+        .collect();
     let skipped = total - out.len();
     Ok((out, skipped))
 }
@@ -51,6 +71,10 @@ impl ReplayPoint for Session {
     const POINT: &'static str = POINT;
     const QUESTION_SET: &'static str = QUESTION_SET;
     const OUTCOME_SOURCE: &'static str = labelled::SOURCE;
+
+    fn source(item: &Ready) -> Source {
+        Source::Record(item.record.record_id)
+    }
 
     fn item_id(item: &Ready) -> String {
         item.record.record_id.to_string()
@@ -66,7 +90,7 @@ impl ReplayPoint for Session {
 
     fn prepare(item: &Ready) -> Prepared {
         Prepared {
-            state: item.record.state.clone(),
+            state: item.state.clone(),
             questions: questions(),
         }
     }

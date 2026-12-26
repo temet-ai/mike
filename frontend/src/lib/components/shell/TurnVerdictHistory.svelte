@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { getTurnVerdicts, type TurnVerdictsPage } from '$lib/api/turnVerdicts';
+	import { WITHHELD } from '$lib/components/eval/evalReview';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import { formatClockLabel } from '$lib/time';
 
@@ -58,6 +59,9 @@
 							{Math.round(verdict.confidence * 100)}%
 						</span>
 					</div>
+					{#if verdict.input_is_left_out && !verdict.rationale}
+						<p class="m-0 text-label text-[var(--text-2)]">{WITHHELD.verdict}</p>
+					{/if}
 					{#if verdict.rationale}
 						<p class="m-0 whitespace-pre-wrap text-label text-[var(--text-2)]">
 							{verdict.rationale}

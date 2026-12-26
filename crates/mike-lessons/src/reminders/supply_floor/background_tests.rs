@@ -16,7 +16,6 @@ async fn deferred_fallback(mode: DecisionMode, status: u16, body: Value) -> anyh
     let session = rows_tests::ready_session(&persist).await?;
     let context = Context {
         session: &session,
-        request_id: 1,
         text: "editing the parser",
         defer: true,
         ..Context::default()
@@ -120,7 +119,6 @@ async fn situation_answer_counts_only_for_its_prompt() -> anyhow::Result<()> {
     }];
     let asking = |text| Context {
         session: &session,
-        request_id: 1,
         text,
         defer: true,
         situations: true,
@@ -163,7 +161,6 @@ async fn a_pending_question_about_a_topic_does_not_push_out_one_about_a_lesson()
     };
     let context = Context {
         session: &session,
-        request_id: 1,
         text: "start the release",
         defer: true,
         ..Context::default()

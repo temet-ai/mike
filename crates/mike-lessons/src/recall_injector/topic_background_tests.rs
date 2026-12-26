@@ -67,7 +67,7 @@ impl Fixture {
                 enabled: true,
                 max_lessons_per_topic: 5,
             },
-            Some((env, &self.session.to_string(), "preparing a release", None)),
+            Some((env, &self.session.to_string(), "preparing a release")),
         )
         .await
     }

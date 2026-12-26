@@ -1,6 +1,7 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 mod as_it_was;
 pub mod authors;
+mod brought;
 pub mod drill;
 pub mod feed;
 pub mod idle;
@@ -19,7 +20,7 @@ mod unanswered;
 pub mod wakes;
 
 use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
@@ -28,6 +29,12 @@ use super::{Checkout, Git, Running, WatchConfig, start};
 use crate::change_record::{ChangeEvent, ChangeKind, ChangeQuery};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db, seed_project};
+
+const AUTHOR: &str = "[user]\n\temail = t@example.com\n\tname = t\n";
+const READY_WITHIN: Duration = Duration::from_secs(10);
+const RECORDED_WITHIN: Duration = Duration::from_secs(15);
+const FLAG_EVERY: Duration = Duration::from_millis(5);
+const RECORD_EVERY: Duration = Duration::from_millis(20);
 
 pub struct Repo {
     _dir: TempDir,
@@ -63,8 +70,9 @@ pub async fn repo() -> anyhow::Result<Repo> {
         git,
     };
     repo.git(&["init", "-q", "-b", "main"]).await?;
-    repo.git(&["config", "user.email", "t@example.com"]).await?;
-    repo.git(&["config", "user.name", "t"]).await?;
+    let config = repo.git.absolute(".git/config");
+    let own = std::fs::read_to_string(&config)?;
+    std::fs::write(&config, format!("{own}{AUTHOR}"))?;
     repo.write(".gitignore", "target/\nnode_modules/\n")?;
     repo.write("src/a.txt", "one")?;
     repo.git(&["add", "."]).await?;
@@ -129,7 +137,8 @@ pub async fn watching_root(db: &Db, root: &str, config: WatchConfig) -> anyhow::
         config,
         CancellationToken::new(),
     );
-    for _ in 0..200 {
+    let began = Instant::now();
+    while began.elapsed() < READY_WITHIN {
         if running.stats.ready.load(Ordering::Acquire) {
             return Ok(running);
         }
@@ -137,7 +146,7 @@ pub async fn watching_root(db: &Db, root: &str, config: WatchConfig) -> anyhow::
             !running.handle.is_finished(),
             "the watcher of {root} ended before it was ready"
         );
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tokio::time::sleep(FLAG_EVERY).await;
     }
     anyhow::bail!("the watcher of {root} was not ready within 10 s")
 }
@@ -159,13 +168,14 @@ pub async fn wait_for<F>(
 where
     F: Fn(&[ChangeEvent]) -> bool,
 {
+    let began = Instant::now();
     let mut seen = Vec::new();
-    for _ in 0..300 {
+    while began.elapsed() < RECORDED_WITHIN {
         seen = events(db, root).await?;
         if done(&seen) {
             return Ok(seen);
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tokio::time::sleep(RECORD_EVERY).await;
     }
     let shown: Vec<(ChangeKind, Vec<String>, serde_json::Value)> = seen
         .iter()

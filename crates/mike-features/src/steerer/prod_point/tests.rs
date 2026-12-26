@@ -7,6 +7,7 @@ use super::compose::compose;
 use super::questions::{ONLY_NUDGE, questions};
 use super::{is_prod, reply_tail, state};
 use crate::llm::decisions::point::Asked;
+use crate::llm::decisions::remembered::Answerer;
 use crate::llm::decisions::{Answer, Question};
 
 fn answered(p: f64) -> Asked {
@@ -67,16 +68,20 @@ fn state_fact_is_the_last_300_characters_of_the_previous_reply() {
 
 #[test]
 fn cache_key_differs_by_reply_tail_and_ignores_message_padding() {
-    let a = NudgeCache::key("yes", Some("A or B?"));
-    assert_ne!(a, NudgeCache::key("yes", Some("Shall I continue?")));
-    assert_ne!(a, NudgeCache::key("yes", None));
-    assert_eq!(a, NudgeCache::key("  yes\n", Some("A or B?")));
+    let by = Answerer::for_tests("m");
+    let a = NudgeCache::key(&by, "yes", Some("A or B?"));
+    let fitted = Answerer::for_tests("m+fit");
+    assert_ne!(a, NudgeCache::key(&fitted, "yes", Some("A or B?")));
+    assert_ne!(a, NudgeCache::key(&by, "yes", Some("Shall I continue?")));
+    assert_ne!(a, NudgeCache::key(&by, "yes", None));
+    assert_eq!(a, NudgeCache::key(&by, "  yes\n", Some("A or B?")));
 }
 
 #[test]
 fn cache_gives_the_second_asker_the_first_answer_until_it_expires() {
     let cache = NudgeCache::new(Duration::from_secs(60), 10);
-    let key = NudgeCache::key("yes", Some("Continue?"));
+    let by = Answerer::for_tests("m");
+    let key = NudgeCache::key(&by, "yes", Some("Continue?"));
     let start = Instant::now();
     assert_eq!(cache.get(key, start), None);
     cache.put(key, true, start);
@@ -102,8 +107,8 @@ fn cache_stays_within_its_bound() {
 }
 
 #[test]
-fn compose_short_message_with_content_is_not_a_prod_even_though_the_regex_says_so() {
-    assert!(is_prod("no, use the other"));
+fn compose_short_message_with_content_is_not_a_prod() {
+    assert!(!is_prod("no, use the other"));
     let Some(verdict) = compose(&answered(0.1)) else {
         panic!("an answered question must compose");
     };
@@ -127,11 +132,23 @@ fn compose_failed_call_gives_the_off_path_result() {
 }
 
 #[test]
-fn is_prod_matches_short_messages_and_the_prod_list() {
+fn is_prod_matches_the_prod_list_and_no_other_short_message() {
     for message in ["continue", "?", "status?", "any update?"] {
         assert!(is_prod(message), "{message}");
+    }
+    for message in ["no don't", "fix that", "wrong", "remove the models", "2"] {
+        assert!(!is_prod(message), "{message}");
     }
     assert!(!is_prod(
         "no, the retry is wrong because it swallows the timeout error entirely"
     ));
+}
+
+#[test]
+fn used_names_the_turn_and_what_was_done_with_it() {
+    let kept = super::used(5, false, "lesson_proposal:9".to_owned());
+    assert_eq!(kept.destination, "turn:5/keep");
+    assert_eq!(kept.receipt.as_deref(), Some("lesson_proposal:9"));
+    let dropped = super::used(5, true, "lesson_proposal:9".to_owned());
+    assert_eq!(dropped.destination, "turn:5/leave_out");
 }

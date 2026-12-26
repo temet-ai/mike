@@ -37,7 +37,8 @@ async fn settled_verdict_new_evidence_is_reconsidered_once() -> anyhow::Result<(
     assert_eq!(judge_batch(&f.handle, &judge, now).await.judged, 1);
     assert_eq!(judge_batch(&f.handle, &judge, now).await.judged, 0);
     sqlx::query(
-        "UPDATE memory.operator_turns SET reaction = 'corrected' WHERE start_request_id = $1",
+        "UPDATE memory.operator_turns SET reaction = 'corrected', user_prompt = 'And the other one'
+          WHERE start_request_id = $1",
     )
     .bind(f.requests[0])
     .execute(f.handle.pool())

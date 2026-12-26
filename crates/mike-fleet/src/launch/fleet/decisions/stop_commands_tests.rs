@@ -13,6 +13,7 @@ fn launched(id: &str, at: DateTime<Utc>) -> SeatCommand {
     SeatCommand {
         task_id: id.to_owned(),
         command: format!("run {id}"),
+        is_agent: false,
         launched_at: at,
         finished_at: None,
     }
@@ -103,4 +104,88 @@ fn an_uncaptured_launch_counts_as_running_for_its_first_minute() {
     assert_eq!(waited(within, &[]).as_deref(), Some("a"));
     assert_eq!(waited(within, &[launched("a", first)]), None);
     assert_eq!(waited(first + Duration::seconds(60), &[]), None);
+}
+
+fn agent(id: &str, at: DateTime<Utc>) -> SeatCommand {
+    SeatCommand {
+        is_agent: true,
+        ..launched(id, at)
+    }
+}
+
+fn listed(id: &str) -> [BackgroundAgent; 1] {
+    [BackgroundAgent {
+        id: id.to_owned(),
+        description: String::new(),
+    }]
+}
+
+#[test]
+fn awaited_agent_an_agent_of_the_seat_is_waited_for_one_hour_from_its_launch() {
+    let first = Utc::now();
+    let later = |minutes| first + Duration::minutes(minutes);
+    let known = [agent("a1", first)];
+    let waits = |at| awaited_agent(&listed("a1"), &known, (None, at)).is_some();
+    assert!(waits(first) && waits(later(59)));
+    assert!(!waits(later(60)));
+}
+
+#[test]
+fn awaited_agent_needs_claude_code_and_the_capture_to_agree_that_it_runs() {
+    let now = Utc::now();
+    let waits = |listed: &[BackgroundAgent], known: &[SeatCommand]| {
+        awaited_agent(listed, known, (None, now)).is_some()
+    };
+    let known = [agent("a1", now)];
+    assert!(waits(&listed("a1"), &known));
+    assert!(!waits(&[], &known), "Claude Code no longer lists it");
+    assert!(!waits(&listed("a1"), &[]), "this seat did not start it");
+    let ended = [SeatCommand {
+        finished_at: Some(now),
+        ..agent("a1", now)
+    }];
+    assert!(!waits(&listed("a1"), &ended));
+    assert!(!waits(&listed("a1"), &[launched("a1", now)]), "a command");
+}
+
+#[test]
+fn awaited_agent_is_known_by_its_description_when_its_id_is_not() {
+    let now = Utc::now();
+    let known = [agent("a1", now)];
+    let by = |description: &str| {
+        let listed = [BackgroundAgent {
+            id: "other".to_owned(),
+            description: description.to_owned(),
+        }];
+        awaited_agent(&listed, &known, (None, now)).is_some()
+    };
+    assert!(by("run a1"));
+    assert!(!by("run a2") && !by(""));
+}
+
+#[test]
+fn awaited_agent_one_from_before_the_last_report_belongs_to_earlier_work() {
+    let now = Utc::now();
+    let reported = now - Duration::minutes(10);
+    let waits = |at| {
+        let known = [agent("a1", at)];
+        awaited_agent(&listed("a1"), &known, (Some(reported), now)).is_some()
+    };
+    assert!(!waits(reported - Duration::minutes(1)));
+    assert!(waits(reported + Duration::minutes(1)));
+}
+
+#[test]
+fn awaited_an_agent_is_never_taken_for_a_command() {
+    let now = Utc::now();
+    assert_eq!(awaited_id(&["a"], &[agent("a", now)], now), None);
+}
+
+#[test]
+fn overdue_an_agent_without_an_end_is_past_its_hour_like_a_command() {
+    let first = Utc::now();
+    let known = [agent("a1", first)];
+    let at = |minutes| overdue(&known, first, first + Duration::minutes(minutes));
+    assert_eq!(at(59), None);
+    assert_eq!(at(60), Some(Overdue::PastItsHour(&known[0])));
 }

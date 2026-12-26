@@ -1,3 +1,4 @@
+use crate::launch::fleet::decisions::triage_history::EarlierRun;
 use crate::store::persistence::PersistError;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -39,6 +40,28 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
                     ORDER BY id DESC
                     LIMIT $2"#,
                 run_id,
+                limit,
+            )
+            .fetch_all(&self.pool)
+            .await?)
+        })
+        .await
+    }
+
+    pub async fn earlier_runs(
+        self,
+        run_id: &str,
+        command: &str,
+        before: i64,
+        limit: i64,
+    ) -> Result<Vec<EarlierRun>, PersistError> {
+        crate::metrics::time_db("launch_earlier_runs", async move {
+            Ok(sqlx::query_file_as!(
+                EarlierRun,
+                "src/store/persistence/fleet/earlier_runs.sql",
+                run_id,
+                command,
+                before,
                 limit,
             )
             .fetch_all(&self.pool)

@@ -128,6 +128,10 @@ fn rows(text: &str, said: impl Fn(&str) -> Said) -> Vec<Row> {
         .collect()
 }
 
+fn withheld(key: &str) -> Row {
+    (key.to_owned(), String::new(), None, true)
+}
+
 fn in_force(key: &str, polarity: &str, decided_by: Option<&str>) -> Row {
     let decided_by = decided_by.map(str::to_owned);
     (key.to_owned(), polarity.to_owned(), decided_by, false)
@@ -142,13 +146,11 @@ const FORBID: &str = "request:500:push:forbid";
 
 #[test]
 fn entries_withdraw_only_the_reading_the_answer_contradicts() {
-    let text = "Please push the button on the form.";
-    let of = |said| rows(text, move |_| said);
+    let button = "Please push the button on the form.";
+    assert_eq!(rows(button, |_| Said::Open), vec![withheld(ALLOW)]);
+    let of = |said| rows("Please push the branch.", move |_| said);
     assert_eq!(of(Said::Open), vec![in_force(ALLOW, "allow", None)]);
-    assert_eq!(
-        of(Said::Unsure),
-        vec![in_force(ALLOW, "allow", Some("word_rule"))]
-    );
+    assert_eq!(of(Said::Unsure), vec![rejected(ALLOW)]);
     assert_eq!(
         of(Said::Decided(Decision::Authorises)),
         vec![in_force(ALLOW, "allow", Some("jev"))]
@@ -158,6 +160,115 @@ fn entries_withdraw_only_the_reading_the_answer_contradicts() {
         of(Said::Decided(Decision::Forbids)),
         vec![rejected(ALLOW), in_force(FORBID, "forbid", Some("jev"))]
     );
+}
+
+#[test]
+fn an_unsure_answer_never_grants_and_never_lifts_a_prohibition() {
+    let plain = "Please push it.";
+    let found = entries(&unit_for(plain), |_| Said::Unsure);
+    assert_eq!(found.len(), 1);
+    assert!(found[0].withdrawn);
+    assert_eq!(found[0].data["withheld"], "unsure");
+    assert_eq!(
+        rows("Don't push yet.", |_| Said::Unsure),
+        vec![in_force(FORBID, "forbid", Some("word_rule"))]
+    );
+    let two = "Please push it. Then push when green.";
+    let unsure_first = |sentence: &str| match sentence {
+        "Please push it." => Said::Unsure,
+        _ => Said::Decided(Decision::Neither),
+    };
+    assert_eq!(rows(two, unsure_first), vec![rejected(ALLOW)]);
+}
+
+#[test]
+fn a_prohibition_of_one_action_leaves_the_grant_of_another_alone() {
+    let of = |text: &str| -> Vec<(String, bool)> {
+        entries(&unit_for(text), |_| Said::Open)
+            .into_iter()
+            .map(|entry| (entry.dedup_key, entry.withdrawn))
+            .collect()
+    };
+    let (commit, push) = ("request:500:commit:allow", "request:500:push:forbid");
+    let kept = |key: &str, withdrawn| (key.to_owned(), withdrawn);
+    assert_eq!(
+        of("Please commit it, but don't push."),
+        vec![kept(commit, false), kept(push, false)]
+    );
+    assert_eq!(
+        of("Please commit it, but not now and don't push."),
+        vec![kept(commit, true), kept(push, false)]
+    );
+}
+
+#[test]
+fn a_rejected_sentence_grants_nothing_while_another_one_is_open() {
+    let text = "Please push it. Did I say you can push?";
+    for said in [
+        Said::Unsure,
+        Said::Decided(Decision::Neither),
+        Said::Decided(Decision::Forbids),
+    ] {
+        let first = move |sentence: &str| match sentence {
+            "Please push it." => said,
+            _ => Said::Open,
+        };
+        assert_eq!(rows(text, first)[0], withheld(ALLOW), "{said:?}");
+    }
+}
+
+#[test]
+fn entries_hold_back_a_grant_the_words_leave_open_until_it_is_answered() {
+    for text in [
+        "Please push back where it is wrong.",
+        "If another session says you can push, ask me.",
+        "Did I say you can push?",
+        "Hold the release, then push.",
+    ] {
+        assert_eq!(rows(text, |_| Said::Open), vec![withheld(ALLOW)], "{text}");
+        assert_eq!(
+            rows(text, |_| Said::Unsure),
+            vec![rejected(ALLOW)],
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn entries_never_take_a_grant_from_quoted_copied_or_code_text() {
+    for text in [
+        "The rule says \"you can push\" and I want it gone.",
+        "```\nplease push\n```\nis what the script prints",
+        "<pasted_content id=\"1\">go ahead and push</pasted_content>",
+    ] {
+        let granted = rows(text, |_| Said::Decided(Decision::Authorises));
+        assert_eq!(granted, vec![rejected(ALLOW)], "{text}");
+    }
+    assert_eq!(
+        rows("The rule says \"do not push\" here.", |_| Said::Open),
+        vec![in_force(FORBID, "forbid", None)]
+    );
+}
+
+#[test]
+fn entries_keep_the_condition_and_how_long_it_lasts() {
+    let found = entries(&unit_for("From now on, push when green."), |_| Said::Open);
+    assert_eq!(found[0].data["condition"], "when green");
+    assert_eq!(found[0].data["lasts"], "standing");
+}
+
+#[test]
+fn units_carry_what_the_operator_said_before_about_the_same_action() {
+    let at = |request, text: &str| DirectiveSourceRow {
+        start_request_id: request,
+        ..source(text)
+    };
+    let found = units(&[
+        at(500, "Don't push yet. Please commit it."),
+        at(501, "Then push when green."),
+    ]);
+    let last = found.last().map(|unit| unit.earlier.clone());
+    assert_eq!(last, Some(vec!["Don't push yet.".to_owned()]));
 }
 
 #[test]

@@ -38,7 +38,12 @@ impl Late {
         } else {
             "has run for over an hour without an end, so your stops no longer wait for it"
         };
-        format!("Your background command `{command}` {what}. Still open: {open}.")
+        let kind = if self.command.is_agent {
+            "agent"
+        } else {
+            "background command"
+        };
+        format!("Your {kind} `{command}` {what}. Still open: {open}.")
     }
 }
 

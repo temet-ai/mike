@@ -46,6 +46,7 @@ impl ContextBlock {
     }
 }
 
+const FINDINGS_STAGE: &str = "reminders";
 const CONTEXT_BUDGET: Duration = Duration::from_millis(200);
 const FINDINGS_READY_BUDGET: Duration = Duration::from_millis(50);
 
@@ -78,7 +79,7 @@ struct Gathered {
     role: Option<SeatRole>,
     briefing: Option<(Briefing, Vec<RosterEntryDto>)>,
     tail: Option<Option<Vec<String>>>,
-    findings: Option<String>,
+    findings: Option<(u64, String)>,
 }
 
 async fn load_held(state: AppState, session_id: String) -> Option<bool> {
@@ -152,7 +153,7 @@ async fn gather(
         tail: tail.flatten(),
         findings: findings
             .flatten()
-            .and_then(|(_, findings)| build_reminder_text(&findings)),
+            .and_then(|(source, findings)| Some((source, build_reminder_text(&findings)?))),
     }
 }
 
@@ -199,13 +200,20 @@ pub async fn prompt_context_within(
             text: tail_reminder_text(&lines),
         }));
     }
-    if let Some(text) = gathered.findings {
+    let source = gathered.findings.as_ref().map(|(source, _)| *source);
+    if let Some((_, text)) = gathered.findings {
         blocks.push(ContextBlock {
-            stage: "reminders",
+            stage: FINDINGS_STAGE,
             text,
         });
     }
-    not_held(session_id, blocks)
+    let sent = not_held(session_id, blocks);
+    if let Some(source) = source
+        && sent.iter().any(|block| block.stage == FINDINGS_STAGE)
+    {
+        super::note_findings_delivered(state, source, None);
+    }
+    sent
 }
 
 fn not_held(session_id: &str, mut blocks: Vec<ContextBlock>) -> Vec<ContextBlock> {

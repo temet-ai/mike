@@ -17,12 +17,20 @@ pub async fn refresh(
         return Ok(false);
     }
     let rows = persist.launch().open_thread_cards().await?;
-    cache.store(Arc::new(build(generation, rows)));
+    let closed = persist.launch().closed_thread_slugs().await?;
+    cache.store(Arc::new(build(generation, rows, closed)));
     Ok(true)
 }
 
-pub fn build(generation: i64, rows: Vec<OpenCardRow>) -> KeeperSnapshot {
+pub fn build(
+    generation: i64,
+    rows: Vec<OpenCardRow>,
+    closed: Vec<(i64, String)>,
+) -> KeeperSnapshot {
     let mut projects: HashMap<i64, ProjectThreads> = HashMap::new();
+    for (project_id, slug) in closed {
+        projects.entry(project_id).or_default().closed.push(slug);
+    }
     for row in rows {
         projects
             .entry(row.project_id)

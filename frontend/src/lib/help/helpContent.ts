@@ -599,8 +599,8 @@ export const HELP_CONTENT: Record<string, HelpEntry> = {
 	'outcome-shipped': {
 		slug: 'outcome-shipped',
 		term: 'shipped',
-		short: 'Accepted, plus a delivery the assistant confirmed: commit, push, PR, deploy.',
-		long: 'Like accepted, and the turn additionally shows a concrete delivery the assistant explicitly confirmed happened: a git commit, a pushed branch, a PR created or merged, a deploy, or a published release.'
+		short: "Accepted, plus a delivery that the turn's own calls prove: commit, push, PR, deploy.",
+		long: "Like accepted, and the turn's own tool calls prove a delivery: a git commit, a pushed branch, a PR created or merged, a deploy, or a published release. When only the answer says so, the turn does not count as shipped. Turns judged before this rule keep the outcome they got then."
 	},
 	'outcome-abandoned': {
 		slug: 'outcome-abandoned',

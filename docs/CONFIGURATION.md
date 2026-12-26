@@ -640,6 +640,7 @@ Five settings in the "Turn judge" group on `/settings/workers`, all read on the 
 | `turn_judge.live_bundle_id` | `0` | 0- | The gated `eval.bundles` id whose configuration writes every turn's label. `0` keeps the r3 judge. Setting it is the promotion; `config.change_log` records it |
 | `turn_judge.immediate` | `false` | bool | Judge a turn a few seconds after the operator's next genuine message. Shares eligibility and database ownership with the sweep and history worker; changes when turn text leaves the machine |
 | `turn_judge.immediate_delay_ms` | `1500` | 0-30000 | Wait after a close before building the turn's facts and judging it |
+| `turn_judge.catch_up` | `true` | bool | Once a day, judge older turns that lost their verdict or never had one, a few at a time and with mike's own model only. Off pauses a catch-up that is going. `turn_judge.rejudge_daily_call_cap` is its daily limit; `mike eval rejudge --cancel` ends a run |
 | `turn_judge.live_window_days` | `7` | 1-60 | The sweep judges turns closed in this window; older turns belong to the history re-judge |
 | `turn_judge.rejudge_daily_call_cap` | `300` | 1-5000 | Daily turn-history admission limit; `mike eval rejudge --daily-cap` overrides it for a run. Accounting is based on persisted verdict rows, as described below |
 

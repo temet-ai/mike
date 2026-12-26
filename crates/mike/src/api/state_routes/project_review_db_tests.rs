@@ -264,7 +264,7 @@ fn assert_shown(review: &Value, lesson: i64) {
         ("/verdicts_waiting", json!(3)),
         ("/decisions/0/lesson_id", json!(lesson)),
         ("/decisions/0/decision", json!("keep")),
-        ("/decisions/0/sessions_in_14_days/judged", json!(12)),
+        ("/decisions/0/judged_sessions/judged", json!(12)),
         ("/findings/2/detail", json!("THIRD in full")),
         ("/questions/0/last_asked_in_version", json!(2)),
         ("/questions/1/last_asked_at", Value::Null),

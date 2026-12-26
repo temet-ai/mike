@@ -47,6 +47,14 @@ pub(super) fn fingerprint(input: &str) -> String {
     hex::encode(Sha256::digest(input.as_bytes()))
 }
 
+fn evidence_seen(item: &PendingVerdict, user: &str) -> String {
+    let shown = format!("{user}\n{}", super::jev::state(item));
+    match &item.receipt {
+        Some(receipt) => format!("{shown}\n{}", receipt.evidence),
+        None => shown,
+    }
+}
+
 fn storage_failed(step: &str, error: &PersistError) -> String {
     tracing::warn!(%error, step, "supply_verdict: a verdict could not be stored");
     format!("{step}: {error}")
@@ -66,7 +74,7 @@ pub(super) async fn judge_one(
         Purpose::History
     };
     let input = JudgmentInput {
-        fingerprint: fingerprint(&format!("{}\n{}", user, super::jev::state(item))),
+        fingerprint: fingerprint(&evidence_seen(item, &user)),
         rubric: judge.rubric(),
         purpose: purpose.name(),
     };
@@ -79,9 +87,11 @@ pub(super) async fn judge_one(
         return Ok(Judged::Skipped);
     };
     let mut memo = claim.memo.clone();
-    let known = super::thread_call::judgment(item)
+    let by_code = super::thread_call::judgment(item)
         .or_else(|| super::topic_use::judgment(item))
-        .or_else(|| claim.replay.clone());
+        .or_else(|| item.receipt.clone());
+    let replayed = by_code.is_none() && claim.replay.is_some();
+    let known = by_code.or_else(|| claim.replay.clone());
     let answer = match &known {
         Some(saved) => Ok(Judgment::Label(super::prompt::Answer {
             verdict: saved.verdict.clone(),
@@ -90,6 +100,12 @@ pub(super) async fn judge_one(
         })),
         None => judge.judge(item, &user, purpose).await,
     };
+    if let Some(saved) = &known {
+        judge.settled(item, saved).await;
+    }
+    if !replayed {
+        memo.attempt = judge.attempt();
+    }
     let (outcome, answer) = match answer {
         Ok(Judgment::Label(answer)) if valid(&answer) => {
             memo.settled("settled");

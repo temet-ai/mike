@@ -130,6 +130,11 @@ pub async fn run_entries_step_with(
         .dossier()
         .settle_directives(&directives.entries)
         .await?;
+    let moved = persist
+        .dossier()
+        .follow_the_author_of_directives(Some(session_ids), i64::MAX)
+        .await?;
+    report.closes_written += u64::try_from(moved.len()).unwrap_or(u64::MAX);
     report.closes_written += persist.dossier().supersede_directives(session_ids).await?;
     let promise_sources = persist.dossier().load_promise_sources(session_ids).await?;
     if !promise_sources.is_empty() {

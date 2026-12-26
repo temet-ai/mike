@@ -1,6 +1,9 @@
 pub mod lookups;
+pub mod numbers;
 pub mod record;
 pub mod shown;
+pub mod sources;
+pub mod used_order;
 pub mod worker;
 
 #[cfg(test)]

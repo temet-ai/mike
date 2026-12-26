@@ -10,7 +10,7 @@ use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::launch::{NewLaunch, NewRun};
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use crate::store::persistence::test_support::{
-    TestDbHandle, acquire_ephemeral_db, seed_fleet_running,
+    TestDb, TestDbHandle, acquire_ephemeral_db, seed_fleet_running,
 };
 
 pub struct DecisionsFixture {
@@ -50,6 +50,14 @@ fn definition(extra: &Value, coordinator: Uuid) -> Value {
     });
     merge(&mut base, extra);
     base
+}
+
+pub async fn shared_db() -> anyhow::Result<Option<PersistHandle>> {
+    let Some(factory) = TestDb::bootstrap().await? else {
+        eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
+        return Ok(None);
+    };
+    Ok(Some(factory.acquire().await?.persist().await?))
 }
 
 impl DecisionsFixture {

@@ -2,7 +2,7 @@ use mike::store::persistence::cross_session::ProposerParams;
 use mike::store::persistence::dossier_repo::DossierPersist as _;
 use mike::store::persistence::eval_repo::EvalPersist as _;
 use mike::store::persistence::steerer_repo::SteererPersist as _;
-use mike::store::persistence::turn_verdicts::VerdictMode;
+use mike::store::persistence::turn_verdicts::{TurnVerdictInsert, VerdictMode};
 
 use crate::judge_quality::promotion_support::{bundle, verdict};
 use crate::turn_facts::{
@@ -42,15 +42,13 @@ async fn directive(
         row.next_genuine_request_id = Some(request);
         f.handle.dossier().upsert_turn_facts(&[row]).await?;
         let b = bundle(f).await?;
+        let corrected = ("corrected", "partial");
         f.handle
             .eval()
-            .insert_turn_verdict(verdict(
-                prev,
-                VerdictMode::Live,
-                b,
-                ("corrected", "partial"),
-                0.9,
-            ))
+            .insert_turn_verdict(TurnVerdictInsert {
+                next_genuine_request_id: Some(request),
+                ..verdict(prev, VerdictMode::Live, b, corrected, 0.9)
+            })
             .await?;
     }
     insert_request_in(

@@ -5,7 +5,8 @@ use uuid::Uuid;
 
 use crate::api::rerank_search::harness::Harness;
 use crate::store::persistence::test_support::{
-    NARRATED_ANSWER, NARRATED_TEXT, narrate_turn, seed_project, seed_session_turns,
+    NARRATED_ANSWER, NARRATED_TEXT, narrate_turn, seed_final_answers, seed_project,
+    seed_session_turns,
 };
 
 struct Seeded {
@@ -188,6 +189,7 @@ async fn recall_similar_turns_gives_the_closing_answer_beside_the_whole_text() -
     let harness = Harness::boot().await?;
     let seeded = seed(&harness).await?;
     narrate_turn(harness.handle.pool(), seeded.newest).await?;
+    seed_final_answers(harness.handle.pool(), &[seeded.middle]).await?;
 
     let (status, answer) = harness
         .post(

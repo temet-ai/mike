@@ -48,6 +48,7 @@ fn pick(slug: &str) -> Pick {
 fn render_one_wraps_the_card_unchanged_after_the_marker() {
     let threads = ProjectThreads {
         threads: vec![entry("alpha", "g")],
+        closed: Vec::new(),
     };
     let Some(block) = render(&threads, &Resolution::One(pick("alpha")), fresh()) else {
         panic!("expected a block");
@@ -68,6 +69,7 @@ fn render_several_falls_back_to_title_and_clips_long_goals() {
     let long_goal = "word ".repeat(60);
     let threads = ProjectThreads {
         threads: vec![entry("alpha", ""), entry("beta", &long_goal)],
+        closed: Vec::new(),
     };
     let Some(block) = render(
         &threads,
@@ -94,6 +96,7 @@ fn render_several_falls_back_to_title_and_clips_long_goals() {
 fn render_none_and_unknown_slug_give_no_block() {
     let threads = ProjectThreads {
         threads: vec![entry("alpha", "g")],
+        closed: Vec::new(),
     };
     assert!(render(&threads, &Resolution::None, fresh()).is_none());
     assert!(render(&threads, &Resolution::One(pick("ghost")), fresh()).is_none());
@@ -103,6 +106,7 @@ fn render_none_and_unknown_slug_give_no_block() {
 fn render_checkpoint_older_than_a_day_uses_stale_text() {
     let threads = ProjectThreads {
         threads: vec![entry("alpha", "g")],
+        closed: Vec::new(),
     };
     let later = DateTime::<Utc>::UNIX_EPOCH + chrono::Duration::hours(25);
     let Some(stale) = render(&threads, &Resolution::One(pick("alpha")), later) else {

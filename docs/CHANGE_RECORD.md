@@ -85,13 +85,21 @@ a change feed it asks every 30 seconds.
   failing that the one session that had a shell command running; failing that nobody, with the
   candidates listed in the event's detail. Naming runs in a task of its own (`watch/naming.rs`),
   so the watcher goes on recording while it works.
+- **What git brought in.** A merge, pull, rebase, checkout or reset writes files that nobody edited
+  there, and the watcher can see them minutes later. So before it looks at commands, the naming
+  task reads the checkout's reflog for the 15 minutes before the change (`watch/author_git.rs`).
+  When one of those moves brought exactly this version of the file, the author is the session
+  whose command ran git in this checkout at that second, or nobody when a script outside any
+  session did. The event's detail has the commit in `brought_by`, and no model is asked.
+- **What the command wrote.** When several sessions had a command running, the lines the change
+  added are looked for in their commands (`watch/author_text.rs`). The session whose command
+  holds at least half of them, and at least twice as many as any other's, is the author. The
+  detail then says `proven_by: command_text`.
 - **When code cannot tell.** With the `change_author` decision point on, a change that two or more
   sessions could have made is stored with the author `unanswered` and a row in
   `workspace.change_author_questions`, which holds the change's own time window. One task for each
   mike (`watch/asker.rs`) looks at these rows every 15 seconds, from 30 seconds after the change:
-  it tries by code once more, then asks the decision model. Files of one burst with the same
-  candidates go in one call, four files at most, because a call has three seconds; when such a
-  call gets no answer, its files are asked about one at a time. Only a session with an edit or a
+  it tries by code once more, then asks the decision model, about one file at a time. Only a session with an edit or a
   command that overlaps the change is a candidate, and nothing is asked when none of those calls
   names the file or the checkout. An answer settles the change for good, also when it is "none of
   them". Without an answer the row stays, over a restart too, and is asked about again with the
@@ -115,17 +123,23 @@ a change feed it asks every 30 seconds.
   with the commit's paths, and a moved remote ref is one `push` event. Linked worktrees share
   their refs with the main checkout, so every watched checkout of the repository records the
   move, and each names the same author (`watch/author_ref.rs`). The author comes from the
-  commit's `Fleet-Seat` trailer. Failing that, it is the session whose running shell command ran
+  commit's `Fleet-Seat` trailer. For a push it is then the session whose git output reports the
+  pushed commit (`d08fa2c..abc1234  main -> main`), with `proven_by: push_output` in the detail;
+  because that output can come later, a push without it is looked at a second time, unless the push
+  is more than 30 minutes old and no output can count any more. A session that
+  only fetched the ref is never named. Failing that, it is the session whose running shell command ran
   a git command that moves that kind of ref (`commit`, `rebase`, `merge`, `pull`, `cherry-pick`,
-  `reset` and the like for a branch; `push`, `fetch`, `pull` for a remote ref). The folder git
+  `reset` and the like for a branch; `push` for a remote ref). The folder git
   ran in is read from the command's `cd` and `git -C` (`watch/git_calls.rs`), else the session's
   folder. A command that ran git in the worktree holding the branch, or the worktree whose `HEAD`
   is the pushed commit, comes first. A command that said it ran git in another worktree, or
-  outside the repository, is not counted. The event's detail names the tool call
+  outside the repository, is not counted. A remote ref also moves when a session fetches what
+  somebody else pushed. So when another session ran `fetch`, `pull` or `remote` from an equally
+  likely place, a push without such output has no author. The event's detail names the tool call
   (`named_by_tool_use_id`). When several sessions ran such a git command from equally likely
-  places, the decision model is asked as for files, and the event waits for its answer in the
-  same way. When no command ran one (a script that commits), the older rule applies: the one
-  session with a shell running, or the one whose command names the checkout.
+  places, the author stays unknown and they are listed as candidates. When no command ran one, a
+  commit goes to the one session with a shell running, or the one whose command names the
+  checkout, and a push has no author.
 - **The backstop.** Notifications can be missed. Every 30 seconds the watcher compares one
   `git status --porcelain=v2 -z` with what it knows and records the difference. When
   notifications cannot start at all, it makes the same comparison every 2 seconds.

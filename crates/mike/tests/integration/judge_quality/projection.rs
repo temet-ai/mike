@@ -127,7 +127,7 @@ async fn projection_gold_label_wins_and_combines_axes() -> anyhow::Result<()> {
         .await?;
     let p = projected(&f, turn).await?;
     assert_eq!(p.outcome, "corrected");
-    assert_eq!(p.outcome_source.as_deref(), Some("operator"));
+    assert_eq!(p.outcome_source.as_deref(), Some("review"));
     assert_eq!(p.reaction.as_deref(), Some("corrected"));
     assert_eq!(
         p.delivery.as_deref(),

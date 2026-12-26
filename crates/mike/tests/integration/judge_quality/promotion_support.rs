@@ -69,6 +69,8 @@ pub(crate) fn verdict(
         next_genuine_request_id: None,
         as_of: Utc::now(),
         input_text: "OPERATOR REQUEST",
+        facts: None,
+        attempts: Vec::new(),
         usage: VerdictCallUsage::default(),
     }
 }

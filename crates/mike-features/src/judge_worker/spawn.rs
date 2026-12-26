@@ -8,9 +8,11 @@ use crate::circuit_breaker::CircuitBreaker;
 use crate::feature_toggles::live_gate::wait_until_on_recorded;
 use crate::llm::OpenRouterClient;
 use crate::mike_state::InForce;
+use crate::parts::PartSettings as _;
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
 
+use super::catch_up::CatchUpSettings;
 use super::live_shared::LiveJudgeShared;
 use super::live_tick::{LiveTick, run_history};
 
@@ -243,6 +245,7 @@ async fn run_one_tick(
             judge_cfg: ctx.judge_cfg,
             decisions_on: ctx.toggles.toggles().decisions,
             local: crate::local_judge::LocalJudge::deciding(ctx.settings),
+            catch_up: CatchUpSettings::in_force(ctx.settings).on,
         };
         return run_history(tick, breaker).await.defer;
     }

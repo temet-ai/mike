@@ -29,6 +29,11 @@ pub struct OpenCardRow {
 
 struct ThreadCards;
 
+const CLOSED_THREAD_SLUGS: &str = "SELECT project_id, slug
+  FROM work.threads
+ WHERE status NOT IN ('active', 'implementing', 'review', 'in-progress')
+ ORDER BY project_id, slug";
+
 impl crate::store::persistence::launch_repo::LaunchDb<'_> {
     pub async fn thread_cards_generation(self) -> Result<i64, WorkThreadError> {
         self.kept_generation::<ThreadCards, _, _, _>(|| self.read_thread_cards_generation())
@@ -47,6 +52,15 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         })
         .await?;
         Ok(generation)
+    }
+
+    pub async fn closed_thread_slugs(self) -> Result<Vec<(i64, String)>, WorkThreadError> {
+        Ok(crate::metrics::time_db("closed_thread_slugs", async move {
+            sqlx::query_as::<_, (i64, String)>(CLOSED_THREAD_SLUGS)
+                .fetch_all(self.pool())
+                .await
+        })
+        .await?)
     }
 
     pub async fn open_thread_cards(self) -> Result<Vec<OpenCardRow>, WorkThreadError> {

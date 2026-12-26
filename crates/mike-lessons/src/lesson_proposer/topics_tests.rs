@@ -3,6 +3,7 @@ use super::*;
 fn lesson(id: i64, text: &str) -> UntopicedLesson {
     UntopicedLesson {
         id,
+        revision: 1,
         project_id: 7,
         text: text.to_owned(),
     }

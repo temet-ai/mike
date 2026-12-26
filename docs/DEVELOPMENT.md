@@ -138,6 +138,10 @@ changes affect their coverage.
 
 The [Rust test rules](../.claude/rules/rust-database-reliability.md#tests) cover fixture
 reuse, pure versus integration coverage, controlled clocks and waiting for complete state.
+A test that needs a fake program links a committed one into its own folder instead of writing it:
+macOS checks each new program on its first run, which took 0.14 s on an idle machine and 0.4 to
+0.8 s on a busy one, against 4 ms for a link to a program it knows. `test_programs::link` in
+`mike-launch` does this for `herdr`, `tmux` and the terminal programs.
 Examples are `proxy-forward/src/health_tests.rs` for timer boundaries,
 `mike-features/src/judge_worker/ownership_tests.rs` for virtual time around real I/O,
 and `mike-base/src/store/placement_held_tests.rs` for waiting for both committed rows

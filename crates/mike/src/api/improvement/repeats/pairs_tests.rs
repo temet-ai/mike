@@ -1,9 +1,12 @@
+use std::collections::BTreeMap;
+
 use chrono::{TimeZone, Utc};
 use uuid::Uuid;
 
 use super::super::group::star_groups;
 use super::*;
 use crate::llm::decisions::Answer;
+use crate::repeated_asks::{MIN_SAME, questions};
 
 fn prompt(turn_id: i64, text: &str) -> PushbackPrompt {
     PushbackPrompt {
@@ -17,6 +20,7 @@ fn prompt(turn_id: i64, text: &str) -> PushbackPrompt {
         embedding: vec![1.0, 0.0],
         kind: None,
         said_before: None,
+        answers_turn: None,
         asked: text.to_owned(),
     }
 }
@@ -150,8 +154,8 @@ fn write_into_marks_every_pair_of_the_two_texts_and_leaves_the_others() {
     .write_into(&said, &mut sim, 0.9);
 
     let row = |i: usize| sim[i].clone();
-    assert_eq!(row(1), [1.0, 0.85, 1.0, 0.0]);
-    assert_eq!(row(3), [0.85, 0.0, 0.85, 0.85]);
+    assert_eq!(row(1), [1.0, 0.85, 1.0, APART]);
+    assert_eq!(row(3), [0.85, APART, 0.85, 0.85]);
 }
 
 #[test]
@@ -177,7 +181,7 @@ fn write_into_a_yes_brings_the_messages_grouped_with_either_and_leaves_a_no() {
     ])
     .write_into(&said, &mut sim, 0.84);
 
-    assert_eq!(sim[0], [0.3, 0.9, 1.0, 1.0, 0.0]);
+    assert_eq!(sim[0], [0.3, 0.9, 1.0, 1.0, APART]);
     assert_eq!(sim[2], [1.0, 1.0, 0.3, 0.9, 0.9]);
     assert_eq!(sim[1][3], 0.3);
 }
@@ -198,6 +202,32 @@ fn write_into_a_no_brings_nobody_along_however_near_the_two_are() {
     .write_into(&said, &mut sim, 0.84);
 
     assert_eq!(star_groups(&sim, 0.84), [[0, 2]]);
+}
+
+#[test]
+fn write_into_a_yes_does_not_join_messages_a_rule_told_apart() {
+    let said = [
+        prompt(1, "review #249"),
+        prompt(2, "review it"),
+        prompt(3, "review #250"),
+    ];
+    let mut sim = vec![vec![0.3; 3]; 3];
+    set_both(&mut sim, 0, 2, APART);
+    Answers::of(vec![
+        kept_answer("review #249", "review it", 0.9),
+        kept_answer("review #250", "review it", 0.9),
+        kept_answer("review #249", "review #250", 0.9),
+    ])
+    .write_into(&said, &mut sim, 0.84);
+
+    assert_eq!(sim[0][2], APART);
+    assert_eq!(star_groups(&sim, 0.84), [[1, 0]]);
+}
+
+#[test]
+fn an_answer_is_kept_for_the_model_that_gave_it() {
+    assert_eq!(asked_question("local/a"), asked_question("local/a"));
+    assert_ne!(asked_question("local/a"), asked_question("local/b"));
 }
 
 #[test]

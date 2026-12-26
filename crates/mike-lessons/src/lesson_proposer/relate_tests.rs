@@ -23,6 +23,7 @@ fn context() -> NewLessonContext {
         source: crate::store::persistence::lessons::proposals::ProposalSource::Verdict(77),
         source_turn_id: 5,
         max_chars: 500,
+        attempt_id: None,
     }
 }
 
@@ -47,6 +48,7 @@ fn answer(decisions: &[(i64, Relation)], replacement: &str) -> RelateAnswer {
             .collect(),
         replacement: replacement.to_owned(),
         placement: Some(memory_placement()),
+        attempt_id: None,
     }
 }
 

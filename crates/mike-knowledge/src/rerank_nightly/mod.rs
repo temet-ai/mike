@@ -16,6 +16,7 @@ pub mod records;
 pub mod run_now;
 pub mod search_decide;
 pub mod tune;
+pub mod used_results;
 
 pub use part::{NightSettings, PAIRS, ROLE, WORKER, part};
 pub use records::Records;

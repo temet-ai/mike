@@ -60,6 +60,7 @@
 		labelOn,
 		labellingWho,
 		labellingWhy,
+		lastSaid,
 		latestReview,
 		loadErrorWords,
 		neighbour,
@@ -185,7 +186,7 @@
 		shown
 			? citedSpan(quote, [
 					{ key: 'reply', text: shown.detail.context?.next_genuine_text ?? null },
-					{ key: 'last', text: knownFacts?.stop_response ?? null },
+					{ key: 'last', text: lastSaid(shown.detail.context) },
 					{ key: 'prompt', text: shown.detail.context?.user_prompt ?? null }
 				])
 			: null
@@ -245,7 +246,7 @@
 	);
 	const judgeSaw = $derived(
 		judgeSawLastMessage(
-			knownFacts?.stop_response,
+			shown?.detail.context?.final_answer,
 			typeof item?.verdict?.input_text === 'string' ? item.verdict.input_text : null
 		)
 	);
@@ -294,7 +295,8 @@
 							axis,
 							vocabulary: data.vocabulary,
 							quoteShown: cited !== null && cited.span === row.evidence?.trim(),
-							shippedDisputed: shipped
+							shippedDisputed: shipped,
+							leftOut: shown.detail.labels.words_are_left_out === true
 						})
 					: []
 		};
@@ -711,7 +713,7 @@
 			{#if data.run}
 				<p class="jd-lede jd-lead" data-testid="intro-count">
 					The judge's answer and the turn's label differ on {disputedCount ?? total} turns in this accuracy
-					run. One of them is wrong.
+					run. At least one of them is wrong.
 				</p>
 				<p class="jd-lede">
 					For each turn: read what happened, then click the correct label. With one question shown,
@@ -720,9 +722,9 @@
 					the next one opens only once both rows have an answer.
 				</p>
 				<p class="jd-lede">
-					Your answer becomes the turn's label. It counts in every accuracy run that includes the
-					turn, so a turn you review here shows as reviewed there too, and later accuracy runs are
-					scored against it.
+					Your answer is saved as an unverified review, because mike cannot tell who clicks here. It
+					is shown on the turn in place of the judge's answer, unless you answered a blind check
+					about the turn. It does not count in accuracy runs, and mike learns nothing from it.
 				</p>
 				<LabelDefinitions vocabulary={data.vocabulary} />
 			{/if}
@@ -835,7 +837,7 @@
 							</ul>
 						</Popover.Content>
 					</Popover.Root>
-					<Tooltip text="Every turn in this list and the label you chose">
+					<Tooltip text="Every turn in this list and the label chosen for it">
 						{#snippet child({ props })}
 							<Button {...props} variant="ghost" onclick={() => (sheetOpen = true)}>
 								<List aria-hidden="true" />All turns
@@ -1316,6 +1318,8 @@
 		top: var(--space-4);
 		max-block-size: calc(100dvh - var(--jd-panel-h, 0px) - 2 * var(--space-4));
 		overflow-y: auto;
+		scrollbar-width: thin;
+		scrollbar-color: var(--border-strong) transparent;
 		min-width: 0;
 	}
 	.jd-answers {

@@ -8,7 +8,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use super::model::{Model, Script};
-use super::scene::{Scene, author, by, command, two_sessions, waiting};
+use super::scene::{Scene, author, command, two_sessions, waiting};
 use super::{events, quick, stop, wait_for};
 use crate::change_record::ChangeKind;
 use crate::change_record::placed::Placed;
@@ -17,6 +17,7 @@ use crate::change_record::watch::author_ref::{Moved, worktrees};
 use crate::change_record::watch::naming::Namer;
 use crate::change_record::watch::record::{Burst, Changed, Moment, Unnamed, Windows};
 use crate::change_record::watch::{Checkout, Decide, Git, WatchStats, start_with};
+use crate::store::persistence::change_record::author_questions::NewAuthorQuestion;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 
 fn nobody() -> Decide {
@@ -85,7 +86,7 @@ async fn changes_a_stopped_mike_left_pending_are_named_when_the_checkout_is_watc
         |all| all.iter().all(|e| e.detail["author"] != "pending"),
     )
     .await?;
-    assert_eq!(author(&all[0]), ("shell".to_owned(), Some(editor)));
+    assert_eq!(author(&all[0]), by_shell(editor));
     assert!(all[0].detail.get("naming").is_none());
     assert_eq!(author(&all[1]), unknown(), "a finished look stays finished");
     stop(running, db).await
@@ -128,7 +129,6 @@ async fn a_burst_whose_query_failed_is_looked_at_again() -> anyhow::Result<()> {
                 before_sha: None,
                 after_sha: None,
             },
-            marked: None,
             owner: None,
         }],
     })?;
@@ -175,7 +175,6 @@ async fn push_seen_in(scene: &Scene, root: &str, tip: &str, decide: Decide) -> a
         changes: vec![Unnamed {
             id: ids[0],
             change,
-            marked: None,
             owner: None,
         }],
     };
@@ -193,56 +192,95 @@ async fn commit(git: &Git) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[tokio::test]
-async fn a_push_that_waited_is_not_named_by_the_worktrees_of_today() -> anyhow::Result<()> {
-    let Some(scene) = two_sessions(3).await? else {
-        return Ok(());
-    };
+fn by_shell(session: i64) -> (String, Option<i64>) {
+    ("shell".to_owned(), Some(session))
+}
+
+async fn side_worktree(scene: &Scene) -> anyhow::Result<String> {
     let tree = format!("{}/.claude/worktrees/side", scene.repo.root);
     scene
         .repo
         .git(&["worktree", "add", "-q", "-b", "side", &tree])
         .await?;
-    let pull = format!("cd {tree} && git pull -q");
+    Ok(tree)
+}
+
+#[tokio::test]
+async fn a_push_an_earlier_mike_left_waiting_is_not_named_by_the_worktrees_of_today()
+-> anyhow::Result<()> {
+    let Some(scene) = two_sessions(3).await? else {
+        return Ok(());
+    };
+    side_worktree(&scene).await?;
     command(&scene.db, scene.editor, "git push -q origin main", scene.at).await?;
-    command(&scene.db, scene.other, &pull, scene.at).await?;
+    let tip = head(&scene.repo.git).await?;
+    let detail = json!({"author": "pending", "ref": "origin/main", "new": tip});
+    let push = scene.event(ChangeKind::Push, "src/a.txt", detail);
+    let fleet = scene.db.persist.fleet();
+    let ids = fleet.insert_change_events(&[push]).await?;
+    let left = json!({"author": "unanswered", "candidates": [scene.editor, scene.other]});
+    fleet
+        .mark_change_unanswered(&NewAuthorQuestion {
+            change_event_id: ids[0],
+            kind: ChangeKind::Push,
+            detail: &left,
+            machine: scene.db.persist.host_machine().unwrap_or_default(),
+            edits_from: scene.at - Span::seconds(2),
+            shells_from: scene.at - Span::seconds(2),
+            changed_at: scene.at,
+            ask_after: scene.at,
+        })
+        .await?;
+    assert_eq!(scene.authors().await?, [waiting()]);
+    commit(&scene.repo.git).await?;
+    let model = Model::with(Script::picking(scene.editor)).await;
+    let mut asker = Asker::new(scene.db.persist.clone(), model.decide(&scene.db.persist)?);
+    asker.pass(Utc::now()).await?;
+    assert_eq!(
+        scene.authors().await?,
+        [unknown()],
+        "only the side holds it now"
+    );
+    assert!(model.asked().await?.is_empty());
+    scene.finish().await
+}
+
+#[tokio::test]
+async fn a_push_seen_in_another_worktree_is_by_the_command_where_the_tip_was() -> anyhow::Result<()>
+{
+    let Some(scene) = two_sessions(3).await? else {
+        return Ok(());
+    };
+    let tree = side_worktree(&scene).await?;
+    commit(&scene.repo.git).await?;
+    command(&scene.db, scene.other, "git push -q origin main", scene.at).await?;
     let model = Model::with(Script::picking(scene.editor)).await;
     let decide = model.decide(&scene.db.persist)?;
     let tip = head(&scene.repo.git).await?;
-    push_seen_in(&scene, &scene.repo.root, &tip, decide.clone()).await?;
-    assert_eq!(scene.authors().await?, [waiting()], "both hold the tip");
-    commit(&scene.repo.git).await?;
-    let mut asker = Asker::new(scene.db.persist.clone(), decide);
-    asker.pass(Utc::now()).await?;
-    let all = events(&scene.db, &scene.repo.root).await?;
-    assert_eq!(author(&all[0]), by(scene.editor));
+    push_seen_in(&scene, &tree, &tip, decide).await?;
+    let all = events(&scene.db, &tree).await?;
+    assert_eq!(author(&all[0]), by_shell(scene.other));
     assert_eq!(all[0].kind, ChangeKind::Push);
     scene.finish().await
 }
 
 #[tokio::test]
-async fn a_push_that_waited_still_counts_the_commands_of_the_worktree_that_held_it()
+async fn a_push_that_two_sessions_could_have_made_has_no_author_and_no_question()
 -> anyhow::Result<()> {
     let Some(scene) = two_sessions(3).await? else {
         return Ok(());
     };
-    let tree = format!("{}/.claude/worktrees/side", scene.repo.root);
-    scene
-        .repo
-        .git(&["worktree", "add", "-q", "-b", "side", &tree])
-        .await?;
-    commit(&scene.repo.git).await?;
     for one in [scene.editor, scene.other] {
         command(&scene.db, one, "git push -q origin main", scene.at).await?;
     }
     let model = Model::with(Script::picking(scene.other)).await;
     let decide = model.decide(&scene.db.persist)?;
     let tip = head(&scene.repo.git).await?;
-    push_seen_in(&scene, &tree, &tip, decide.clone()).await?;
-    commit(&scene.repo.git).await?;
+    push_seen_in(&scene, &scene.repo.root, &tip, decide.clone()).await?;
+    assert_eq!(scene.authors().await?, [unknown()]);
     let mut asker = Asker::new(scene.db.persist.clone(), decide);
     asker.pass(Utc::now()).await?;
-    let all = events(&scene.db, &tree).await?;
-    assert_eq!(author(&all[0]), by(scene.other));
+    assert_eq!(scene.authors().await?, [unknown()]);
+    assert!(model.asked().await?.is_empty());
     scene.finish().await
 }

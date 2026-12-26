@@ -84,6 +84,26 @@
 				body: { decision: 'decline' }
 			})
 		);
+		await waitFor(() =>
+			expect(canvas.getByRole('status')).toHaveTextContent('Lesson 1303: Declined.')
+		);
+
+		await userEvent.click(
+			within(
+				canvasElement.querySelectorAll<HTMLElement>('[data-slot="proposal-row"]')[2]!
+			).getByRole('button', { name: 'not for this file' })
+		);
+		await waitFor(() =>
+			expect(decision).toEqual({
+				url: '/api/proposals/1320/decision',
+				body: { decision: 'decline', reason: 'wrong_home' }
+			})
+		);
+		await waitFor(() =>
+			expect(canvas.getByRole('status')).toHaveTextContent(
+				'Lesson 1320: Declined because it is not for this file.'
+			)
+		);
 	}}
 />
 

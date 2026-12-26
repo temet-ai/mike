@@ -5,6 +5,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
+use crate::api::labels_kept::labels_are_kept;
 use crate::state::AppState;
 use crate::store::persistence::steering_evaluations::{EvaluationFilter, EvaluationListRow};
 
@@ -125,6 +126,9 @@ pub async fn label_evaluation(
     let Some(persist) = state.persist() else {
         return unavailable();
     };
+    if let Err(why) = labels_are_kept(persist) {
+        return error(StatusCode::SERVICE_UNAVAILABLE, why.to_owned());
+    }
     let holdout = match crate::eval::labels::holdout_percent(persist).await {
         Ok(h) => h,
         Err(e) => return persistence_error(&e),

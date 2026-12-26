@@ -1,7 +1,7 @@
 <!--
 @component
-The latest labelling accuracy of the configuration in use: how often the judge gave the right label
-on each question in its newest finished accuracy run, how many turns still differ and wait for
+The latest labelling accuracy of the configuration in use: how often the judge agreed with
+the label on each question in its newest finished accuracy run, how many turns still differ and wait for
 review, and a way to review them. The run is named by what it is and linked to its page. With no
 such run it says so and how to start one.
 -->
@@ -101,9 +101,9 @@ such run it says so and how to start one.
 			{:else if left}
 				<div class="jap-decide">
 					<p class="jap-text" data-testid="differ">
-						The judge's answer and the label differ on {differWords}. You have reviewed {left.reviewed}
-						of {left.total}. Your answer becomes the turn's label, so a turn you review counts as
-						reviewed in every accuracy run that includes it.
+						The judge's answer and the label differ on {differWords}. {left.reviewed}
+						of {left.total} are reviewed. A review is shown on the turn in place of the judge's answer.
+						It does not count in accuracy runs, because mike cannot tell who made it.
 					</p>
 					{#if left.total > left.reviewed}
 						<Button

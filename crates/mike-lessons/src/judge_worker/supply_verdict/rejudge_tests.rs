@@ -1,3 +1,4 @@
+use crate::lesson_cache::assignment::SentBy;
 use crate::llm::decisions::typed_stub;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 
@@ -62,6 +63,8 @@ async fn three_judged_items(f: &Fixture) -> anyhow::Result<[i64; 3]> {
             score: None,
             choice: None,
             supplies: None,
+            sent_by: SentBy::NoDecision,
+            as_sent: None,
         })
         .collect();
     for request in [f.requests[0], f.requests[1]] {
@@ -245,7 +248,7 @@ async fn supply_verdict_rejudge_waits_while_jev_is_not_deciding() -> anyhow::Res
 
 #[tokio::test]
 async fn the_rubric_stays_the_one_stored_verdicts_were_judged_under() -> anyhow::Result<()> {
-    let f = Fixture::boot().await?;
+    let f = Fixture::shared().await?;
     let overlay = crate::settings::SettingsOverlay::default();
     let decider =
         crate::llm::decisions::point::Decider::for_point(&f.handle, true, &overlay, jev::POINT)
@@ -258,5 +261,5 @@ async fn the_rubric_stays_the_one_stored_verdicts_were_judged_under() -> anyhow:
         jev::JevJudge::new(&inner, decider).rubric(),
         "47d7c14f13de292c89eef7db74e4ef3c86d1a59c7e518306bd6abc0483c84f28"
     );
-    f._db.cleanup().await
+    Ok(())
 }

@@ -8,7 +8,12 @@ async fn reject_archives_with_the_operator_reason() -> anyhow::Result<()> {
     let lesson_id = create_test_lesson(&fx, "task-specific, not a rule").await?;
     fx.handle
         .lessons()
-        .reject_lesson_candidate(lesson_id, "not_a_correction", Some("one-off typo"))
+        .reject_lesson_candidate(
+            lesson_id,
+            "not_a_correction",
+            Some("one-off typo"),
+            "operator",
+        )
         .await?;
     let (stage, reason): (String, Option<String>) = sqlx::query_as(
         "SELECT ls.code, ar.code FROM memory.lessons l

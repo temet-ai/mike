@@ -3,21 +3,30 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
+use super::pick_examples::ask_key;
+use super::pick_named::{Named, named};
+use super::pick_numbers::{of_any, of_the_choice, ties};
+use super::pick_outcome::Outcome;
 use super::resolve::{Pick, Resolution, ResolveInput, ThreadFacts, ranked_candidates};
 use super::resolve_text::typed_text;
+use super::snapshot::ProjectThreads;
 use crate::llm::decisions::env::{DecisionEnv, head_chars, tail_chars};
+use crate::llm::decisions::learning::replay::Composer;
+use crate::llm::decisions::likeness::with_numbers;
 use crate::llm::decisions::operator_text::typed_by_operator;
 use crate::llm::decisions::point::{Asked, Decider, choice, noul};
-use crate::llm::decisions::{Question, record::DecisionSubject};
+use crate::llm::decisions::trace::{ByRule, ItemTrace, LeftOut, NotAsked, SourceRef, Trace};
+use crate::llm::decisions::{Answer, Question, record::DecisionSubject};
 
 pub const POINT: &str = "thread_pick";
 pub const QUESTION_SET: &str = "thread_pick_v3";
 pub const NONE_KEY: &str = "none";
 pub const MIN_PICK: f64 = 0.5;
 pub const ABOUT_AT: f64 = 0.7;
-const QUESTION: &str = "thread";
-const ABOUT: &str = "about_a_candidate_thread";
+pub const QUESTION: &str = "thread";
+pub const ABOUT: &str = "about_a_candidate_thread";
 const MAX_CANDIDATES: usize = 6;
+const MOST_LEFT_OUT: usize = 10;
 const PROMPT_CHARS: usize = 600;
 const TURN_CHARS: usize = 300;
 const LABEL_CHARS: usize = 160;
@@ -30,10 +39,10 @@ pub struct Picked {
     pub applied: &'static str,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Default)]
 pub struct Decided {
-    pub resolution: Resolution,
-    pub record_id: Option<i64>,
+    pub resolution: Option<Resolution>,
+    pub outcome: Option<Outcome>,
 }
 
 fn label(thread: Option<&ThreadFacts>, slug: &str) -> String {
@@ -122,7 +131,7 @@ pub fn compose(asked: &Asked, candidates: &[Pick]) -> Option<Picked> {
         return None;
     }
     let about = asked.noul(ABOUT)?;
-    if about < ABOUT_AT {
+    if !is_about(about) {
         return Some(Picked {
             resolution: Resolution::None,
             score: 1.0 - about,
@@ -152,49 +161,238 @@ pub fn compose(asked: &Asked, candidates: &[Pick]) -> Option<Picked> {
     })
 }
 
-async fn ask(decider: &Decider, input: &ResolveInput<'_>, message: &str) -> Option<Decided> {
-    let candidates = ranked_candidates(input, MAX_CANDIDATES);
-    if candidates.is_empty() {
-        return None;
-    }
-    let asked = decider
-        .ask(
-            QUESTION_SET,
-            state(input, message, &candidates),
-            questions(&candidates, input.threads),
-            DecisionSubject::default(),
-            json!({ "min_pick": MIN_PICK, "max_candidates": MAX_CANDIDATES }),
-        )
-        .await;
-    let picked = compose(&asked, &candidates);
-    let applied = picked.as_ref().map_or("none", |p| p.applied);
-    let score = picked.as_ref().map_or(0.0, |p| p.score);
-    decider
-        .mark(&asked, asked.composed(json!({ "score": score })), applied)
-        .await;
-    let picked = picked.filter(|_| decider.applies())?;
-    Some(Decided {
-        resolution: picked.resolution,
-        record_id: asked.record_id,
+fn offered_in(state: &Value) -> Vec<Pick> {
+    state["candidate_threads"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|card| card["slug"].as_str())
+        .map(|slug| Pick {
+            slug: slug.to_owned(),
+            score: 0.0,
+            signals: Vec::new(),
+        })
+        .collect()
+}
+
+pub fn effective_thread(answers: &BTreeMap<String, Answer>, ask: &Value) -> Option<String> {
+    let candidates = offered_in(&ask["state"]);
+    let picked = compose(&Asked::answered(answers.clone()), &candidates)?;
+    Some(match picked.resolution {
+        Resolution::One(pick) => pick.slug,
+        Resolution::Several(_) | Resolution::None => NONE_KEY.to_owned(),
     })
+}
+
+pub fn effective_about(answers: &BTreeMap<String, Answer>, _: &Value) -> Option<String> {
+    let about = answers.get(ABOUT).and_then(Answer::noul)?;
+    Some(is_about(about).to_string())
+}
+
+pub fn is_about(probability: f64) -> bool {
+    probability >= ABOUT_AT
+}
+
+pub fn composers() -> Vec<Composer> {
+    vec![
+        Composer {
+            point: POINT,
+            axis: QUESTION,
+            version: 1,
+            effective: effective_thread,
+        },
+        Composer {
+            point: POINT,
+            axis: ABOUT,
+            version: 1,
+            effective: effective_about,
+        },
+    ]
+}
+
+fn threads_shown(project: &ProjectThreads, candidates: &[Pick]) -> Vec<SourceRef> {
+    candidates
+        .iter()
+        .filter_map(|pick| project.entry(&pick.slug))
+        .map(|entry| SourceRef {
+            kind: "thread",
+            id: entry.thread_id.to_string(),
+            revision: None,
+            happened_at: None,
+            available_at: None,
+        })
+        .collect()
+}
+
+struct Choosing<'a, 'i> {
+    decider: &'a Decider,
+    project: &'a ProjectThreads,
+    input: &'a ResolveInput<'i>,
+    message: &'a str,
+}
+
+impl Choosing<'_, '_> {
+    fn facts(&self, candidates: &[Pick]) -> Value {
+        let facts = state(self.input, self.message, candidates);
+        let ties = ties(candidates);
+        let numbers = vec![
+            (QUESTION.to_owned(), of_the_choice(&facts, &ties)),
+            (ABOUT.to_owned(), of_any(&facts, &ties)),
+        ];
+        with_numbers(facts, numbers)
+    }
+
+    fn subject(&self, facts: &Value, shown: &[Pick], left_out: &[Pick]) -> DecisionSubject {
+        let session = self.input.session.session_uuid;
+        let left_out = left_out
+            .iter()
+            .take(MOST_LEFT_OUT)
+            .map(|pick| LeftOut {
+                question_key: QUESTION.to_owned(),
+                item: ItemTrace::of(format!("{}/{}", ask_key(session, facts), pick.slug)),
+                by: "after_the_first_six",
+                score: Some(pick.score),
+            })
+            .collect();
+        DecisionSubject {
+            session_id: self.decider.persist().id_cache.session(&session),
+            trace: Trace {
+                subject_key: Some(ask_key(session, facts)),
+                trigger: Some("prompt"),
+                known_until: Some(self.input.now),
+                feature_version: Some("thread_numbers_1".to_owned()),
+                left_out,
+                sources: threads_shown(self.project, shown),
+                ..Trace::default()
+            },
+            ..DecisionSubject::default()
+        }
+    }
+
+    fn by_rule(&self, resolution: Resolution, rule: &'static str) -> Decided {
+        let candidates = match &resolution {
+            Resolution::One(pick) => vec![pick.clone()],
+            Resolution::Several(_) | Resolution::None => {
+                ranked_candidates(self.input, MAX_CANDIDATES)
+            }
+        };
+        let right = match &resolution {
+            Resolution::One(pick) => pick.slug.clone(),
+            Resolution::Several(_) | Resolution::None => NONE_KEY.to_owned(),
+        };
+        let facts = self.facts(&candidates);
+        let about = if right == NONE_KEY { 0.0 } else { 1.0 };
+        let asked = self.decider.settled_by_rule(
+            QUESTION_SET,
+            &facts,
+            &questions(&candidates, self.input.threads),
+            &self.subject(&facts, &candidates, &[]),
+            ByRule {
+                rule,
+                answers: BTreeMap::from([
+                    (
+                        QUESTION.to_owned(),
+                        Answer::Choice {
+                            probabilities: BTreeMap::from([(right.clone(), 1.0)]),
+                            choice: right,
+                            confidence: Some(1.0),
+                        },
+                    ),
+                    (
+                        ABOUT.to_owned(),
+                        Answer::Noul {
+                            noul: about,
+                            confidence: Some(1.0),
+                        },
+                    ),
+                ]),
+            },
+        );
+        let picked = Picked {
+            applied: if about > 0.0 { "chosen" } else { "skipped" },
+            resolution,
+            score: 1.0,
+        };
+        self.decided(asked, Some(picked))
+    }
+
+    async fn by_asking(&self) -> Option<Decided> {
+        let ranked = ranked_candidates(self.input, usize::MAX);
+        let (candidates, left_out) = ranked.split_at(ranked.len().min(MAX_CANDIDATES));
+        let facts = self.facts(candidates);
+        let subject = self.subject(&facts, candidates, left_out);
+        if candidates.is_empty() {
+            let why = NotAsked::NoCandidates("no open thread has anything to do with the session");
+            self.decider.not_asked(QUESTION_SET, &facts, &subject, why);
+            return None;
+        }
+        let asked = self
+            .decider
+            .ask(
+                QUESTION_SET,
+                facts,
+                questions(candidates, self.input.threads),
+                subject,
+                json!({ "min_pick": MIN_PICK, "max_candidates": MAX_CANDIDATES }),
+            )
+            .await;
+        let picked = compose(&asked, candidates);
+        Some(self.decided(asked, picked))
+    }
+
+    fn decided(&self, asked: Asked, picked: Option<Picked>) -> Decided {
+        let composed = asked.composed(json!({ "score": picked.as_ref().map_or(0.0, |p| p.score) }));
+        let applied = picked.as_ref().map_or("none", |p| p.applied);
+        Decided {
+            resolution: picked
+                .filter(|_| self.decider.applies())
+                .map(|picked| picked.resolution),
+            outcome: Some(Outcome {
+                decider: self.decider.clone(),
+                asked,
+                composed,
+                applied,
+            }),
+        }
+    }
+}
+
+pub fn by_name(
+    input: &ResolveInput<'_>,
+    closed: &[String],
+    message: &str,
+) -> Option<(Resolution, &'static str)> {
+    match named(message, input.threads, closed) {
+        Named::Open(slug) => ranked_candidates(input, usize::MAX)
+            .into_iter()
+            .find(|pick| pick.slug == slug)
+            .map(|pick| (Resolution::One(pick), "open_thread_named")),
+        Named::Closed(_) => Some((Resolution::None, "closed_thread_named")),
+        Named::Unclear => None,
+    }
 }
 
 pub async fn decide(
     env: Option<&DecisionEnv>,
     input: &ResolveInput<'_>,
-    today: Resolution,
+    project: &ProjectThreads,
 ) -> Decided {
-    let off = Decided {
-        resolution: today,
-        record_id: None,
-    };
     let Some(decider) = env.and_then(|e| e.decider(POINT)).map(Decider::inline) else {
-        return off;
+        return Decided::default();
     };
     let Some(message) = input.prompt.and_then(typed_text) else {
-        return off;
+        return Decided::default();
     };
-    ask(&decider, input, &message).await.unwrap_or(off)
+    let choosing = Choosing {
+        decider: &decider,
+        project,
+        input,
+        message: &message,
+    };
+    match by_name(input, &project.closed, &message) {
+        Some((resolution, rule)) => choosing.by_rule(resolution, rule),
+        None => choosing.by_asking().await.unwrap_or_default(),
+    }
 }
 
 #[cfg(test)]

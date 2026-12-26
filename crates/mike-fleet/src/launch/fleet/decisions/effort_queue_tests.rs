@@ -9,6 +9,7 @@ fn steps(ids: impl IntoIterator<Item = i64>) -> Vec<Unlabelled> {
             text: String::new(),
             tools: String::new(),
             response: String::new(),
+            ..Unlabelled::default()
         })
         .collect()
 }

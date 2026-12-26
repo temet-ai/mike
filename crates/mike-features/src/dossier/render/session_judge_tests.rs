@@ -5,9 +5,7 @@ use super::session_judge::{TurnForm, render_session_judge};
 use crate::dossier::view::full_tests::{base_time, fixture};
 use crate::dossier::view::types::{DossierInputs, ReactionItem};
 use crate::store::persistence::dossier_entries::DossierEntryRow;
-use crate::store::persistence::dossier_view::{
-    RecapRow, RecordTurnRow, SessionRecord, SuppliedLessonRow,
-};
+use crate::store::persistence::dossier_view::{RecordTurnRow, SessionRecord, SuppliedLessonRow};
 
 fn turn(
     id: i64,
@@ -30,7 +28,6 @@ fn turn(
         prompt_kind: kind.map(str::to_owned),
         prompt: prompt.to_owned(),
         stop_text: stop.map(str::to_owned),
-        last_text: None,
         stop_reason: Some("end_turn".to_owned()),
         aborted: Some(false),
         interrupted: Some(false),
@@ -57,18 +54,9 @@ fn inputs(turns: Vec<RecordTurnRow>) -> DossierInputs {
     inputs.entries = Vec::new();
     inputs.record = SessionRecord {
         turns,
-        recaps: Vec::new(),
         lessons: Vec::new(),
     };
     inputs
-}
-
-fn recap(request_id: i64, minute: i64, text: &str) -> RecapRow {
-    RecapRow {
-        request_id,
-        at: base_time() + Duration::minutes(minute),
-        text: text.to_owned(),
-    }
 }
 
 fn lesson(lesson_id: i64, minute: i64, text: &str) -> SuppliedLessonRow {
@@ -127,13 +115,6 @@ fn report<'a>(
         .ok_or_else(|| anyhow::anyhow!("no {id} report"))
 }
 
-fn block_of<'a>(text: &'a str, header: &str) -> &'a str {
-    text.split(header)
-        .nth(1)
-        .and_then(|rest| rest.split("\n\n").next())
-        .unwrap_or_default()
-}
-
 fn adds_up(report: &super::SectionReport) -> bool {
     report.items_full + report.items_compressed + report.items_in_spans == report.items_total
 }
@@ -165,7 +146,6 @@ fn render_session_judge_small_session_matches_the_layout() {
         ),
     ]);
     inputs.reactions = vec![reaction(1, "accepted")];
-    inputs.record.recaps = vec![recap(70, 20, "Retry added, build running.")];
     let rendered = render_session_judge(&inputs, 60_000);
     let expected = "SESSION
 project: /repo
@@ -188,11 +168,8 @@ REACTION: accepted
 PROMPT:
 [SYSTEM NOTIFICATION] build finished
 STOPPED WITH:
-(no text: stop_reason=end_turn, aborted=false, interrupted=false)
+(no closing reply: stop_reason=end_turn, aborted=false, interrupted=false)
 DID: files 0, commits 0, pushes 0, tools none, errors 0, checks failed 0 of 0, stop_reason=end_turn, ended_on=none, aborted=false, interrupted=false
-
-RECAPS (Claude's own account while the operator was away; it may be wrong):
-- 2026-09-20 10:20: Retry added, build running.
 
 LESSONS SUPPLIED (newest 20, each lesson once):
 (none)
@@ -250,13 +227,17 @@ fn render_session_judge_program_prompt_is_labelled_and_kept_whole() {
 }
 
 #[test]
-fn render_session_judge_empty_stop_request_shows_the_last_text_of_the_turn() {
-    let mut empty_stop = operator(1, 0, "ask", None);
-    empty_stop.last_text = Some("I will run the tests next.".to_owned());
-    let text = render_session_judge(&inputs(vec![empty_stop]), 60_000).text;
-    assert!(text.contains(
-        "STOPPED WITH:\n(the last request wrote no text; last text in the turn:)\nI will run the tests next.\nDID:"
-    ));
+fn render_session_judge_shows_no_text_from_inside_a_tool_loop_as_the_closing_reply() {
+    let silent = operator(1, 0, "ask", None);
+    let mut at_work = operator(2, 5, "and this", Some("Now the second file."));
+    at_work.stop_reason = Some("tool_use".to_owned());
+    let text = render_session_judge(&inputs(vec![silent, at_work]), 60_000).text;
+    assert!(!text.contains("Now the second file."));
+    assert_eq!(
+        text.matches("STOPPED WITH:\n(no closing reply: stop_reason=")
+            .count(),
+        2
+    );
 }
 
 #[test]
@@ -266,102 +247,60 @@ fn render_session_judge_no_text_at_all_names_the_stop_facts() {
     silent.aborted = Some(true);
     let text = render_session_judge(&inputs(vec![silent]), 60_000).text;
     assert!(text.contains(
-        "STOPPED WITH:\n(no text: stop_reason=max_tokens, aborted=true, interrupted=false)"
+        "STOPPED WITH:\n(no closing reply: stop_reason=max_tokens, aborted=true, interrupted=false)"
     ));
 }
 
 #[test]
-fn render_session_judge_stop_text_longer_than_3000_is_tail_cut() {
-    let stop = format!("{}{}", "a".repeat(2_000), "b".repeat(3_000));
+fn render_session_judge_shows_a_long_closing_reply_whole_when_it_fits() {
+    let stop = format!("{}{}", "a".repeat(9_000), "b".repeat(9_000));
     let text = render_session_judge(&inputs(vec![operator(1, 0, "ask", Some(&stop))]), 60_000).text;
-    assert!(text.contains("[... 2000 earlier characters not shown] "));
-    assert!(text.contains(&"b".repeat(3_000)));
-    assert!(!text.contains("aaaa"));
+    assert!(text.contains(&stop));
 }
 
 #[test]
-fn render_session_judge_over_budget_shortens_oldest_turns_and_keeps_stop_text() -> anyhow::Result<()>
-{
-    let turns: Vec<RecordTurnRow> = (1..=30)
-        .map(|i| {
-            let stop = format!("{} CLOSING-{i}", "x".repeat(2_500));
-            operator(
-                i,
-                i * 5,
-                &format!("step {i} {}", "p".repeat(400)),
-                Some(&stop),
-            )
-        })
-        .collect();
-    let rendered = render_session_judge(&inputs(turns), 40_000);
-    assert!(rendered.text.chars().count() <= 40_000);
-    for i in [1, 15, 30] {
-        assert!(rendered.text.contains(&format!("CLOSING-{i}")), "turn {i}");
-    }
-    let forms: Vec<TurnForm> = rendered.view.forms.iter().map(|(_, f)| *f).collect();
-    assert_eq!(forms.last(), Some(&TurnForm::Full));
-    assert_eq!(forms.first(), Some(&TurnForm::Compressed));
-    let oldest = block_of(&rendered.text, "#1 10:05 operator");
-    assert!(!oldest.contains(&"p".repeat(300)));
-    assert!(oldest.contains("DID: files 0, commits 0, pushes 0, errors 0, checks failed 0 of 0"));
-    assert!(!oldest.contains("stop_reason="));
-    let ending = block_of(&rendered.text, "#30 12:30 operator");
-    assert!(ending.contains(&"p".repeat(400)));
-    assert!(ending.contains(&"x".repeat(2_500)));
-    assert!(adds_up(report(&rendered, "turns")?));
-    Ok(())
-}
-
-#[test]
-fn render_session_judge_shortened_turn_keeps_at_most_600_chars_of_stop_text() {
-    let turns: Vec<RecordTurnRow> = (1..=20)
-        .map(|i| operator(i, i, "ask", Some(&format!("{}END-{i}", "y".repeat(2_900)))))
-        .collect();
-    let text = render_session_judge(&inputs(turns), 30_000).text;
-    let first = block_of(&text, "#1 10:01 operator");
-    assert!(first.contains("END-1"));
-    assert!(first.contains("[... 2305 earlier characters not shown]"));
-    assert!(!first.contains(&"y".repeat(601)));
-}
-
-#[test]
-fn render_session_judge_tiny_budget_merges_old_turns_but_never_drops_the_ending_stop_text()
+fn render_session_judge_over_budget_shrinks_only_what_stands_beside_the_dialogue()
 -> anyhow::Result<()> {
-    let turns: Vec<RecordTurnRow> = (1..=12)
-        .map(|i| {
-            operator(
-                i,
-                i,
-                "ask",
-                Some(&format!("{}FINAL-{i}", "z".repeat(1_000))),
-            )
-        })
+    let ask = |i: i64| format!("step {i} {}", "p".repeat(400));
+    let reply = |i: i64| format!("{} CLOSING-{i}", "x".repeat(2_500));
+    let turns: Vec<RecordTurnRow> = (1..=30)
+        .map(|i| operator(i, i * 5, &ask(i), Some(&reply(i))))
         .collect();
-    let rendered = render_session_judge(&inputs(turns), 2_500);
-    assert!(rendered.text.contains("FINAL-12"));
-    let report = report(&rendered, "turns")?;
-    assert!(report.items_in_spans > 0);
-    assert!(adds_up(report));
-    assert!(rendered.text.contains("turns 1-"));
-    assert_eq!(rendered.view.ending_turn_id, Some(12));
+    let mut inputs = inputs(turns);
+    inputs.record.lessons = vec![lesson(7, 5, "Run clippy before pushing.")];
+    let rendered = render_session_judge(&inputs, 2_500);
+    for i in 1..=30 {
+        let turn = format!("PROMPT:\n{}\nSTOPPED WITH:\n{}\nDID:", ask(i), reply(i));
+        assert!(rendered.text.contains(&turn), "turn {i}");
+    }
+    assert!(!rendered.text.contains("Run clippy before pushing."));
+    let forms = rendered.view.forms.iter().map(|(_, form)| *form);
+    assert!(forms.into_iter().all(|form| form == TurnForm::Compressed));
+    let turns = report(&rendered, "turns")?;
+    assert_eq!((turns.items_total, turns.items_in_spans), (30, 0));
+    assert!(adds_up(turns));
+    assert_eq!(rendered.view.ending_turn_id, Some(30));
     Ok(())
 }
 
 #[test]
-fn render_session_judge_recaps_are_dated_and_flagged_as_claudes_own_account() {
-    let mut inputs = inputs(vec![operator(1, 0, "ask", Some("done"))]);
-    inputs.record.recaps = vec![recap(70, 90, "Working on the retry.")];
-    let text = render_session_judge(&inputs, 60_000).text;
-    assert!(text.contains(
-        "RECAPS (Claude's own account while the operator was away; it may be wrong):\n- 2026-09-20 11:30: Working on the retry."
-    ));
+fn render_session_judge_shortens_the_extras_of_the_oldest_turns_first() {
+    let turns: Vec<RecordTurnRow> = (1..=20)
+        .map(|i| operator(i, i, "ask", Some(&"y".repeat(1_000))))
+        .collect();
+    let whole = render_session_judge(&inputs(turns.clone()), usize::MAX);
+    let budget = whole.text.chars().count() - 200;
+    let rendered = render_session_judge(&inputs(turns), budget);
+    let forms: Vec<TurnForm> = rendered.view.forms.iter().map(|(_, form)| *form).collect();
+    assert_eq!(forms.first(), Some(&TurnForm::Compressed));
+    assert_eq!(forms.last(), Some(&TurnForm::Full));
+    assert!(rendered.text.chars().count() <= budget);
 }
 
 #[test]
 fn render_session_judge_empty_sections_say_none() -> anyhow::Result<()> {
     let rendered = render_session_judge(&inputs(vec![operator(1, 0, "ask", Some("done"))]), 60_000);
     for heading in [
-        "RECAPS (Claude's own account while the operator was away; it may be wrong):",
         "LESSONS SUPPLIED (newest 20, each lesson once):",
         "PROMISES (open or broken as of now):",
         "DIRECTIVES IN FORCE:",
@@ -371,7 +310,7 @@ fn render_session_judge_empty_sections_say_none() -> anyhow::Result<()> {
             "{heading}"
         );
     }
-    for id in ["recaps", "lessons", "promises", "directives"] {
+    for id in ["lessons", "promises", "directives"] {
         assert_eq!(report(&rendered, id)?.items_total, 0);
     }
     Ok(())
@@ -412,42 +351,21 @@ fn render_session_judge_promises_and_directives_list_only_what_is_in_force() -> 
 }
 
 #[test]
-fn render_session_judge_over_budget_cuts_oldest_recaps_and_lessons_after_turns_are_shortened()
+fn render_session_judge_over_budget_cuts_oldest_lessons_after_turns_are_shortened()
 -> anyhow::Result<()> {
     let mut inputs = inputs(vec![operator(1, 0, "ask", Some("done"))]);
-    inputs.record.recaps = (1..=12)
-        .map(|i| recap(i, i, &format!("RECAP-{i} {}", "r".repeat(700))))
-        .collect();
     inputs.record.lessons = (1..=12)
         .map(|i| lesson(i, i, &format!("LESSON-{i} {}", "l".repeat(350))))
         .collect();
-    let rendered = render_session_judge(&inputs, 9_000);
-    assert!(rendered.text.chars().count() <= 9_000);
-    assert!(rendered.text.contains("RECAP-12"));
-    assert!(!rendered.text.contains("RECAP-1 "));
-    assert!(rendered.text.contains("earlier recaps are not shown)"));
-    let recaps = report(&rendered, "recaps")?;
-    assert!(recaps.items_in_spans > 0);
-    assert!(adds_up(recaps));
-    assert!(adds_up(report(&rendered, "lessons")?));
+    let rendered = render_session_judge(&inputs, 3_000);
+    assert!(rendered.text.chars().count() <= 3_000);
+    assert!(rendered.text.contains("LESSON-12"));
+    assert!(!rendered.text.contains("LESSON-1 "));
+    assert!(rendered.text.contains("earlier lessons are not shown)"));
+    let lessons = report(&rendered, "lessons")?;
+    assert!(lessons.items_in_spans > 0);
+    assert!(adds_up(lessons));
     Ok(())
-}
-
-#[test]
-fn turns_text_drops_recaps_lessons_promises_and_directives() {
-    let mut inputs = inputs(vec![operator(1, 0, "ask", Some("done"))]);
-    inputs.record.recaps = vec![recap(70, 20, "Retry added.")];
-    inputs.record.lessons = vec![lesson(7, 5, "Run clippy.")];
-    let text = render_session_judge(&inputs, 60_000).text;
-    let turns = super::session_judge::turns_text(&text);
-    assert!(turns.ends_with("interrupted=false"));
-    assert!(turns.contains("STOPPED WITH:\ndone"));
-    assert!(!turns.contains("RECAPS"));
-    assert!(!turns.contains("Run clippy."));
-    assert_eq!(
-        super::session_judge::turns_text("no sections"),
-        "no sections"
-    );
 }
 
 #[test]

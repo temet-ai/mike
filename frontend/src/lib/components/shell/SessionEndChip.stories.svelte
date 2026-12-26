@@ -26,6 +26,7 @@
 			end_evidence: 'seat w3 of run r1',
 			failure_tags: []
 		},
+		{ end_label: 'done', end_source: 'operator', end_rule: null, failure_tags: [] },
 		{ end_label: null }
 	];
 </script>
@@ -36,10 +37,14 @@
 		const labels = [...canvasElement.querySelectorAll('[data-session-end]')].map((el) =>
 			el.getAttribute('data-session-end')
 		);
-		await expect(labels).toEqual(['closed_in_frustration', 'fleet_seat']);
+		await expect(labels).toEqual(['closed_in_frustration', 'fleet_seat', 'done']);
 		const seat = canvasElement.querySelector('[data-session-end="fleet_seat"]');
 		await expect(seat?.querySelector('[data-end-axis="origin"]')?.textContent?.trim()).toBe(
 			'rule fleet-seat-v1'
+		);
+		const reviewed = canvasElement.querySelector('[data-session-end="done"]');
+		await expect(reviewed?.querySelector('[data-end-axis="origin"]')?.textContent?.trim()).toBe(
+			'unverified review'
 		);
 		await expect(canvasElement.textContent).toContain('unverified claim');
 		// The history opens in the page; no link goes to raw JSON.

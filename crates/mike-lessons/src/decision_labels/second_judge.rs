@@ -9,8 +9,7 @@ use serde_json::{Map, Value, json};
 use super::claim::Claim;
 use super::on_request::past_the_minutes_limit;
 use super::worker::{ROLE, TICK_INTERVAL};
-use crate::analysis::judge::jev::questions::REACTION;
-use crate::analysis::judge::jev::{Shape, compose};
+use crate::analysis::judge::jev::axes_answered;
 use crate::analysis::judge::two_axis::{Delivery, Reaction};
 use crate::config::steerer::SteererConfig;
 use crate::lesson_proposer::ProposerSettings;
@@ -195,10 +194,9 @@ fn answered<'a>(questions: impl Iterator<Item = &'a String>, second: &Value) -> 
         .collect()
 }
 
-fn axes(answers: Answers) -> Option<(Reaction, Delivery)> {
-    let has_next = answers.contains_key(REACTION);
-    let verdict = compose(&Asked::answered(answers), Shape::TwoAxis { has_next })?;
-    Some((verdict.reaction, verdict.delivery))
+fn axes(answers: Answers) -> Option<(Option<Reaction>, Option<Delivery>)> {
+    let (reaction, delivery) = axes_answered(&Asked::answered(answers), false);
+    (reaction.is_some() || delivery.is_some()).then_some((reaction, delivery))
 }
 
 pub async fn client(
@@ -435,8 +433,12 @@ fn evidence(compared: Compared, jev: &Answers, second: Value, model: &str) -> Va
     };
     let mut evidence = json!({ "answers": second, "model": model });
     if let Some((reaction, delivery)) = axes {
-        evidence["reaction"] = reaction.code().into();
-        evidence["delivery"] = delivery.code().into();
+        if let Some(reaction) = reaction {
+            evidence["reaction"] = reaction.code().into();
+        }
+        if let Some(delivery) = delivery {
+            evidence["delivery"] = delivery.code().into();
+        }
     }
     evidence
 }

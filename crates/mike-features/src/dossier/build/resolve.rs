@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use chrono::{DateTime, Duration, Utc};
 
+use crate::store::persistence::reply_links::{Answers, Links};
 use crate::wire::genuine::stream::{Effective, StreamMessage, effective_kinds, reply_kind};
 use crate::wire::genuine::{EffectiveRule, PromptKind};
 
@@ -55,6 +56,26 @@ pub struct ResolveContext<'a> {
     pub last_seen: DateTime<Utc>,
     pub now: DateTime<Utc>,
     pub settle: Duration,
+    pub links: &'a Links,
+}
+
+impl ResolveContext<'_> {
+    fn reply_to(
+        &self,
+        turn: &TurnRow,
+        effective: &[Option<Effective>],
+        (following, reply): (Option<usize>, PromptKind),
+    ) -> Option<usize> {
+        let link_of = |index: usize| self.links.get(&self.stream[index].request_id);
+        let here = Answers::Turn(turn.turn_id);
+        let newest_link = (0..self.stream.len())
+            .filter(|index| effective[*index].is_some_and(|later| later.kind == reply))
+            .filter_map(|index| Some((link_of(index)?, index)))
+            .filter(|(link, _)| link.answers == here)
+            .max_by_key(|(link, index)| (link.changed_at, *index))
+            .map(|(_, index)| index);
+        newest_link.or_else(|| following.filter(|index| link_of(*index).is_none()))
+    }
 }
 
 pub fn rule_code(rule: EffectiveRule) -> &'static str {
@@ -142,13 +163,11 @@ fn resolve_with(
     as_of: DateTime<Utc>,
 ) -> AsOf {
     let own = own_effective(ctx.stream, effective, turn);
-    let following = scan_following(
-        ctx.stream,
-        effective,
-        turn.start_request_id,
-        reply_kind(own.kind),
-    );
-    let next = following.next.map(|index| &ctx.stream[index]);
+    let reply = reply_kind(own.kind);
+    let following = scan_following(ctx.stream, effective, turn.start_request_id, reply);
+    let next = ctx
+        .reply_to(turn, effective, (following.next, reply))
+        .map(|index| &ctx.stream[index]);
     AsOf {
         kind: own.kind.j2_code(),
         rule: own.rule.map(rule_code),

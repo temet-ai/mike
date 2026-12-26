@@ -144,7 +144,7 @@ pub struct Problem {
     pub opened_at: DateTime<Utc>,
     pub decisions: Vec<String>,
     pub escalated: bool,
-    pub routed: bool,
+    pub routed_at: Option<DateTime<Utc>>,
 }
 
 impl Problem {
@@ -175,7 +175,7 @@ impl Ledger {
                         opened_at: event.occurred_at,
                         decisions: Vec::new(),
                         escalated: false,
-                        routed: false,
+                        routed_at: None,
                     });
                 }
                 Ok(EventPayload::ProblemDecided(decided)) => {
@@ -186,7 +186,9 @@ impl Ledger {
                 Ok(EventPayload::ProblemEscalated(escalated)) => {
                     if let Some(at) = index.get(&escalated.problem_id) {
                         problems[*at].escalated = true;
-                        problems[*at].routed |= escalated.routed;
+                        if escalated.routed {
+                            problems[*at].routed_at = Some(event.occurred_at);
+                        }
                     }
                 }
                 _ => {}

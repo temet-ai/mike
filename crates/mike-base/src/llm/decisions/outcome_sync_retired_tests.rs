@@ -25,7 +25,9 @@ async fn retired_sources_stay_on_record_but_are_not_read() -> anyhow::Result<()>
     };
     let since = Utc::now() - Duration::days(1);
     let gone = retired(&env).await?;
-    assert!(gone.contains(&pair("turn_judge", "operator_label")));
+    for source in ["operator_label", "operator_gold_axes"] {
+        assert!(gone.contains(&pair("turn_judge", source)));
+    }
     let mut retired_only = Vec::new();
     for (point, source) in &gone {
         let record = env.record(NewRecord::new(point, "sent")).await?;
@@ -34,7 +36,7 @@ async fn retired_sources_stay_on_record_but_are_not_read() -> anyhow::Result<()>
     }
     let both = env.record(NewRecord::new("turn_judge", "sent")).await?;
     label(&env, both, "right", "operator_label").await?;
-    label(&env, both, "wrong", "operator_gold_axes").await?;
+    label(&env, both, "wrong", "second_answer").await?;
     let store = super::store(&env.handle);
     let labelled = store.labelled_decisions(since).await?;
     let counts = store.decision_point_counts(since).await?;

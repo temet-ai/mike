@@ -1,6 +1,10 @@
 pub mod blocked;
+pub mod blocked_evidence;
+pub mod blocked_features;
 pub mod blocked_jev;
 pub mod blocked_remote;
+pub mod blocked_shown;
+pub mod blocked_signatures;
 pub mod rescue;
 
 use std::time::Duration;

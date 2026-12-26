@@ -67,10 +67,10 @@ fn triage_line_says_who_decided_and_what_to_do() {
     let line = Triage {
         action: Action::Retry,
         reason: "flaky".to_owned(),
-        by: "jev",
+        by: "model",
     }
     .line();
-    assert_eq!(line, "triage (jev): retry, it looks transient; flaky");
+    assert_eq!(line, "triage (model): retry, it looks transient; flaky");
 }
 
 #[test]

@@ -31,6 +31,10 @@ fn a_kept_lesson_opens_again_when_something_new_is_known() {
     let kept = |judged, then| decided(judged, Decision::Keep, then);
     assert!(kept(11, 6).settled(&[&quiet]));
     assert!(!kept(12, 6).settled(&[&quiet]), "twice as many sessions");
+    assert!(
+        !kept(5, 6).settled(&[&quiet]),
+        "it was kept on verdicts that no longer count"
+    );
     assert!(!kept(7, 6).settled(&[&dispute(2, 1)]));
     assert!(!kept(7, 6).settled(&[&verdict(2, 1, "corrected_anyway")]));
     let mut edited = kept(7, 6);

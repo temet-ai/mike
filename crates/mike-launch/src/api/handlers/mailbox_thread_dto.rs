@@ -96,6 +96,8 @@ pub struct PostThreadMessageBody {
     #[serde(default)]
     pub in_reply_to: Option<String>,
     #[serde(default)]
+    pub reply_origin: Option<crate::store::persistence::mailbox::ReplyOrigin>,
+    #[serde(default)]
     pub context: Vec<crate::store::persistence::mailbox::ContextItem>,
 }
 

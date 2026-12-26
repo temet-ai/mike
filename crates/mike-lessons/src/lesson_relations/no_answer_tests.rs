@@ -5,7 +5,7 @@ use super::{CandidateScope, RelationJudge, run_detection_on_model, run_detection
 use crate::lesson_proposer::decider_stub::{StubDecider, noul, pick, refusal};
 use crate::llm::LlmError;
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::test_support::acquire_ephemeral_db;
+use crate::store::persistence::test_support::TestDb;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 struct SilentJudge;
@@ -28,14 +28,38 @@ impl RelationJudge for SilentJudge {
     }
 }
 
+async fn shared_handle() -> anyhow::Result<Option<PersistHandle>> {
+    let Some(server) = TestDb::bootstrap().await? else {
+        return Ok(None);
+    };
+    Ok(Some(server.acquire().await?.persist().await?))
+}
+
+async fn forget_pairs(handle: &PersistHandle, project: i64) -> anyhow::Result<()> {
+    sqlx::query(
+        "DELETE FROM memory.lesson_pair_candidates c USING memory.lessons l
+          WHERE l.id = c.lesson_a_id AND l.project_id = $1",
+    )
+    .bind(project)
+    .execute(handle.pool())
+    .await?;
+    Ok(())
+}
+
 async fn citing_pair(handle: &PersistHandle) -> anyhow::Result<(i64, i64, i64)> {
     let (project, a, b) = queued_pair(handle).await?;
+    let text = format!("Wait for the check to end, unlike in #{a}.");
+    says(handle, b, &text).await?;
+    Ok((project, a, b))
+}
+
+async fn says(handle: &PersistHandle, lesson: i64, text: &str) -> anyhow::Result<()> {
     sqlx::query("UPDATE memory.lessons SET text = $2 WHERE id = $1")
-        .bind(b)
-        .bind(format!("Wait for the check to end, unlike in #{a}."))
+        .bind(lesson)
+        .bind(text)
         .execute(handle.pool())
         .await?;
-    Ok((project, a, b))
+    Ok(())
 }
 
 async fn relations_from(handle: &PersistHandle, lesson: i64) -> anyhow::Result<Vec<String>> {
@@ -65,10 +89,9 @@ fn pair_jev(decider: &StubDecider, handle: &PersistHandle) -> anyhow::Result<Pai
 #[tokio::test]
 async fn lesson_relation_no_model_answered_stays_open_until_a_later_run_answers()
 -> anyhow::Result<()> {
-    let Some(db) = acquire_ephemeral_db().await? else {
+    let Some(handle) = shared_handle().await? else {
         return Ok(());
     };
-    let handle = db.persist().await?;
     let (project, a, b) = citing_pair(&handle).await?;
     let decider = StubDecider::failing().await;
     let jev = pair_jev(&decider, &handle)?;
@@ -93,18 +116,21 @@ async fn lesson_relation_no_model_answered_stays_open_until_a_later_run_answers(
     let report = run_detection_on_reranked(&handle, &judge, &[project], false).await?;
 
     assert_eq!(report.detection.relations.len(), 1);
-    assert_eq!(relations_from(&handle, b).await?, vec!["supersedes"]);
+    assert_eq!(
+        relations_from(&handle, b).await?,
+        vec!["refines"],
+        "naming a lesson does not say that it is replaced"
+    );
     assert!(is_judged(&handle, a).await?);
-    db.cleanup().await
+    Ok(())
 }
 
 #[tokio::test]
 async fn lesson_relation_answered_by_the_other_models_is_judged_without_the_number_rule()
 -> anyhow::Result<()> {
-    let Some(db) = acquire_ephemeral_db().await? else {
+    let Some(handle) = shared_handle().await? else {
         return Ok(());
     };
-    let handle = db.persist().await?;
     let (project, a, b) = citing_pair(&handle).await?;
     let decider = StubDecider::failing().await;
     let jev = pair_jev(&decider, &handle)?;
@@ -118,30 +144,43 @@ async fn lesson_relation_answered_by_the_other_models_is_judged_without_the_numb
 
     assert!(relations_from(&handle, b).await?.is_empty());
     assert!(is_judged(&handle, a).await?);
-    db.cleanup().await
+    Ok(())
 }
 
 #[tokio::test]
-async fn lesson_relation_switched_off_keeps_the_number_rule() -> anyhow::Result<()> {
-    let Some(db) = acquire_ephemeral_db().await? else {
+async fn lesson_relation_switched_off_relates_a_named_lesson_and_leaves_a_bare_number_open()
+-> anyhow::Result<()> {
+    let Some(handle) = shared_handle().await? else {
         return Ok(());
     };
-    let handle = db.persist().await?;
     let (project, a, b) = citing_pair(&handle).await?;
 
     run_detection_on_reranked(&handle, &SilentJudge, &[project], false).await?;
 
+    assert!(
+        relations_from(&handle, b).await?.is_empty(),
+        "the number may be an issue"
+    );
+    assert!(!is_judged(&handle, a).await?);
+
+    says(
+        &handle,
+        b,
+        &format!("Wait for the check to end. This replaces lesson {a}."),
+    )
+    .await?;
+    run_detection_on_reranked(&handle, &SilentJudge, &[project], false).await?;
+
     assert_eq!(relations_from(&handle, b).await?, vec!["supersedes"]);
     assert!(is_judged(&handle, a).await?);
-    db.cleanup().await
+    Ok(())
 }
 
 #[tokio::test]
 async fn lesson_relation_refused_for_one_pair_still_settles_the_other() -> anyhow::Result<()> {
-    let Some(db) = acquire_ephemeral_db().await? else {
+    let Some(handle) = shared_handle().await? else {
         return Ok(());
     };
-    let handle = db.persist().await?;
     let (first_project, first, _) = queued_pair(&handle).await?;
     let (second_project, second, _) = queued_pair(&handle).await?;
     let decider = StubDecider::answering(move |_, state| {
@@ -162,20 +201,17 @@ async fn lesson_relation_refused_for_one_pair_still_settles_the_other() -> anyho
 
     assert!(!is_judged(&handle, first).await?);
     assert!(is_judged(&handle, second).await?);
-    db.cleanup().await
+    Ok(())
 }
 
 #[tokio::test]
 async fn lesson_relation_pair_with_a_number_is_judged_once_when_the_models_find_none()
 -> anyhow::Result<()> {
-    let Some(db) = acquire_ephemeral_db().await? else {
+    let Some(handle) = shared_handle().await? else {
         return Ok(());
     };
-    let handle = db.persist().await?;
     let (project, a, b) = citing_pair(&handle).await?;
-    sqlx::query("DELETE FROM memory.lesson_pair_candidates")
-        .execute(handle.pool())
-        .await?;
+    forget_pairs(&handle, project).await?;
     let decider = StubDecider::failing().await;
     let jev = pair_jev(&decider, &handle)?;
     let says_unrelated = judge();
@@ -201,7 +237,7 @@ async fn lesson_relation_pair_with_a_number_is_judged_once_when_the_models_find_
     assert_eq!(says_unrelated.proposals.load(Ordering::SeqCst), 1);
     assert!(relations_from(&handle, b).await?.is_empty());
     assert!(is_judged(&handle, a).await?);
-    db.cleanup().await
+    Ok(())
 }
 
 struct StopsAt<'a> {
@@ -249,14 +285,11 @@ async fn alike_lessons(handle: &PersistHandle, project: i64, count: i32) -> anyh
 #[tokio::test]
 async fn lesson_relation_run_that_is_cut_off_keeps_every_twenty_judged_pairs() -> anyhow::Result<()>
 {
-    let Some(db) = acquire_ephemeral_db().await? else {
+    let Some(handle) = shared_handle().await? else {
         return Ok(());
     };
-    let handle = db.persist().await?;
     let (project, _, _) = queued_pair(&handle).await?;
-    sqlx::query("DELETE FROM memory.lesson_pair_candidates")
-        .execute(handle.pool())
-        .await?;
+    forget_pairs(&handle, project).await?;
     alike_lessons(&handle, project, 6).await?;
     let reached = tokio::sync::Notify::new();
     let judge = StopsAt {
@@ -278,10 +311,13 @@ async fn lesson_relation_run_that_is_cut_off_keeps_every_twenty_judged_pairs() -
     }
 
     let judged: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM memory.lesson_pair_candidates WHERE judged_at IS NOT NULL",
+        "SELECT count(*) FROM memory.lesson_pair_candidates c
+           JOIN memory.lessons l ON l.id = c.lesson_a_id AND l.project_id = $1
+          WHERE c.judged_at IS NOT NULL",
     )
+    .bind(project)
     .fetch_one(handle.pool())
     .await?;
     assert_eq!(judged, 20);
-    db.cleanup().await
+    Ok(())
 }

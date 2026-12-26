@@ -496,15 +496,31 @@ export interface ProjectMergeSuggestion {
 	target_uuid: string;
 	target_path: string;
 	probability: number;
+	because?: string | null;
 }
 
 export interface ProjectMergeSuggestions {
 	layer: string;
 	suggestions: ProjectMergeSuggestion[];
+	/**
+	 * How many of the pairs compared for this answer are kept back for a blind check, whatever mike takes
+	 * them for. An older mike leaves it out.
+	 */
+	held_back?: number;
 }
 
 export function getProjectMergeSuggestions(): Promise<ProjectMergeSuggestions> {
 	return rawGetJson<ProjectMergeSuggestions>('/api/projects/merge-suggestions');
+}
+
+export function markProjectsDifferent(
+	project: string,
+	otherProjectUuid: string
+): Promise<{ decision: string }> {
+	return postJson<{ other_project_uuid: string }, { decision: string }>(
+		`/api/projects/${encodeURIComponent(project)}/different`,
+		{ other_project_uuid: otherProjectUuid }
+	);
 }
 
 export interface CreatedProject {

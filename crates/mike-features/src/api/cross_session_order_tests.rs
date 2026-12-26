@@ -31,7 +31,7 @@ fn row(id: i64, status: &str) -> ProposalRow {
 }
 
 #[test]
-fn order_by_suggestion_puts_likely_approvals_first_and_decided_rows_last() {
+fn arrange_puts_likely_approvals_first_and_decided_rows_last() {
     let mut rows = vec![
         row(1, "open"),
         row(2, "approved"),
@@ -39,7 +39,8 @@ fn order_by_suggestion_puts_likely_approvals_first_and_decided_rows_last() {
         row(4, "open"),
     ];
     let suggested = BTreeMap::from([(3, 0.9), (1, 0.2)]);
-    order_by_suggestion(&mut rows, &suggested);
+    let now = rows[0].created_at;
+    arrange(&mut rows, &suggested, now);
     assert_eq!(
         rows.iter().map(|r| r.id).collect::<Vec<_>>(),
         vec![3, 1, 4, 2]
@@ -57,5 +58,5 @@ fn candidate_describes_the_directive_for_jev() {
 
 #[test]
 fn cached_is_empty_without_a_background_guess() {
-    assert!(cached(&[row(900_002, "open")]).is_empty());
+    assert_eq!(cached(None, &[row(900_002, "open")]), Suggested::default());
 }

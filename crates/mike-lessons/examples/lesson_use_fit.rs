@@ -1,92 +1,69 @@
 use std::io::Write as _;
+use std::path::Path;
 
 use anyhow::Context as _;
-use mike_lessons::lesson_cache::UseCalibration;
-use mike_lessons::lesson_use::bands::{AtFloor, Band};
-use mike_lessons::lesson_use::history::JudgedSupply;
-use mike_lessons::lesson_use::{Refit, refit};
+use chrono::{DateTime, Utc};
+use mike_lessons::lesson_use::evidence::{Basis, Evidence};
+use mike_lessons::lesson_use::examples::{examples, manifest, records_at};
+use mike_lessons::lesson_use::research::study;
+use mike_lessons::lesson_use::{Outcome, refit};
+use serde::de::DeserializeOwned;
+use serde_json::json;
 
 fn main() -> anyhow::Result<()> {
-    let judged = read_supplies(std::io::stdin().lock())?;
-    let mut out = std::io::stdout().lock();
-    writeln!(out, "judged lesson supplies read: {}", judged.len())?;
-    let Some(found) = refit(&judged, &UseCalibration::BUILT_IN) else {
-        writeln!(out, "too few used supplies to fit")?;
-        return Ok(());
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (research, args): (Vec<String>, Vec<String>) =
+        args.into_iter().partition(|arg| arg == "--research");
+    let [folder, known_at] = args.as_slice() else {
+        anyhow::bail!(
+            "usage: lesson_use_fit <folder with supplies, receipts, rewrites .jsonl> <known at> [--research]"
+        );
     };
-    report(&mut out, &found)
+    let folder = Path::new(folder);
+    let known_at: DateTime<Utc> = known_at.parse().context("the time the replay knows")?;
+    let evidence = Evidence {
+        supplies: lines(&folder.join("supplies.jsonl"))?,
+        receipts: lines(&folder.join("receipts.jsonl"))?,
+        rewrites: lines(&folder.join("rewrites.jsonl"))?,
+        left_out: Vec::new(),
+        basis: Basis::default(),
+    };
+    let first = examples(&evidence, known_at);
+    let second = examples(&evidence, known_at);
+    let mut out = std::io::stdout().lock();
+    let live = records_at(&evidence, known_at);
+    let summary = json!({
+        "supplies": evidence.supplies.len(),
+        "receipts": evidence.receipts.len(),
+        "examples": first.len(),
+        "manifest": manifest(&first),
+        "same_again": manifest(&first) == manifest(&second),
+        "lessons_with_a_record": live.len(),
+        "warm_lessons": live.iter().filter(|lesson| lesson.record.is_warm()).count(),
+    });
+    writeln!(out, "{}", serde_json::to_string_pretty(&summary)?)?;
+    if !research.is_empty() {
+        writeln!(out, "{}", serde_json::to_string_pretty(&study(&first))?)?;
+    }
+    let result = match refit(&first, &[], known_at) {
+        Outcome::Fitted(refit) => json!({
+            "decision": refit.decision,
+            "reason": refit.reason,
+            "model": refit.model,
+            "report": refit.report,
+        }),
+        Outcome::TooLittle(why) => json!({ "decision": "too_little", "why": why }),
+    };
+    writeln!(out, "{}", serde_json::to_string_pretty(&result)?)?;
+    Ok(())
 }
 
-fn read_supplies(lines: impl std::io::BufRead) -> anyhow::Result<Vec<JudgedSupply>> {
-    lines
-        .lines()
+fn lines<T: DeserializeOwned>(path: &Path) -> anyhow::Result<Vec<T>> {
+    let text = std::fs::read_to_string(path).with_context(|| path.display().to_string())?;
+    text.lines()
         .enumerate()
         .map(|(at, line)| {
-            serde_json::from_str(&line?).with_context(|| format!("line {} of stdin", at + 1))
+            serde_json::from_str(line).with_context(|| format!("{}:{}", path.display(), at + 1))
         })
         .collect()
-}
-
-fn report(out: &mut impl std::io::Write, found: &Refit) -> anyhow::Result<()> {
-    writeln!(
-        out,
-        "fitted on {} supplies, checked on the newest {}",
-        found.train_rows, found.held_out_rows
-    )?;
-    writeln!(
-        out,
-        "log loss on the newest: {:.4} fitted, {:.4} built in; adopted: {}",
-        found.held_out_log_loss, found.in_force_log_loss, found.adopted
-    )?;
-    writeln!(out, "weights: {}", serde_json::to_string(&found.weights)?)?;
-    bands(out, "probability, every label", &found.bands.probability)?;
-    bands(
-        out,
-        "probability, labels Jev did not write",
-        &found.bands.probability_not_jev,
-    )?;
-    bands(out, "match score alone", &found.bands.score)?;
-    at_floor(out, found.floor, &found.at_floor)
-}
-
-fn bands(out: &mut impl std::io::Write, title: &str, bands: &[Band]) -> anyhow::Result<()> {
-    writeln!(out, "\nused per fifth by {title}:")?;
-    for band in bands {
-        writeln!(
-            out,
-            "  {:.3} to {:.3}: {} of {} ({:.1}%)",
-            band.from,
-            band.to,
-            band.used,
-            band.judged,
-            percent(band.used, band.judged)
-        )?;
-    }
-    Ok(())
-}
-
-fn at_floor(out: &mut impl std::io::Write, floor: f64, at: &AtFloor) -> anyhow::Result<()> {
-    writeln!(out, "\nat a floor of {floor:.3} on the newest supplies:")?;
-    writeln!(
-        out,
-        "  not_applicable: {} of {} ({:.1}%) before, {} of {} ({:.1}%) after",
-        at.not_applicable,
-        at.judged,
-        percent(at.not_applicable, at.judged),
-        at.passed_not_applicable,
-        at.passed_judged,
-        percent(at.passed_not_applicable, at.passed_judged)
-    )?;
-    writeln!(
-        out,
-        "  used and still supplied: {} of {} ({:.1}%)",
-        at.passed_used,
-        at.used,
-        percent(at.passed_used, at.used)
-    )?;
-    Ok(())
-}
-
-fn percent(part: usize, whole: usize) -> f64 {
-    100.0 * part as f64 / whole.max(1) as f64
 }

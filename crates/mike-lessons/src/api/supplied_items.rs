@@ -1,4 +1,6 @@
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
+use std::collections::HashMap;
+
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -11,8 +13,10 @@ use uuid::Uuid;
 use crate::judge_worker::supply_verdict::prompt::VERDICTS;
 use crate::judge_worker::supply_verdict::{Tick, run_now};
 use crate::state::AppState;
-use crate::store::persistence::PersistHandle;
-use crate::store::persistence::supplied_items::{HandCheckRow, SupplyFigure};
+use crate::store::persistence::supplied_items::{
+    HandCheckRow, ItemReceipt, SuppliedItemRow, SupplyFigure,
+};
+use crate::store::persistence::{PersistError, PersistHandle};
 
 const DEFAULT_LIMIT: i64 = 100;
 const MAX_LIMIT: i64 = 500;
@@ -109,12 +113,27 @@ pub async fn list_supplied_items(
     let has_more = rows.len() as i64 > limit;
     rows.truncate(limit as usize);
     let next_offset = has_more.then_some(offset + limit);
+    let ids: Vec<i64> = rows.iter().map(|row| row.id).collect();
+    let receipts = match persist.lessons().item_receipts(&ids).await {
+        Ok(receipts) => receipts,
+        Err(error) => return failed(error),
+    };
     Json(json!({
-        "items": rows,
+        "items": with_receipts(&rows, &receipts),
         "has_more": has_more,
         "next_offset": next_offset,
     }))
     .into_response()
+}
+
+fn with_receipts(rows: &[SuppliedItemRow], receipts: &HashMap<i64, ItemReceipt>) -> Vec<Value> {
+    rows.iter()
+        .map(|row| {
+            let mut item = json!(row);
+            item["receipt"] = json!(receipts.get(&row.id));
+            item
+        })
+        .collect()
 }
 
 pub async fn supply_figures(
@@ -126,22 +145,32 @@ pub async fn supply_figures(
     };
     let days = query.days.unwrap_or(7).clamp(1, MAX_DAYS);
     let since = Utc::now() - Duration::days(days);
-    match persist.lessons().supply_figures(since).await {
-        Ok(rows) => match persist.lessons().supply_history_progress().await {
-            Ok(history) => {
-                let mut answer = figures_answer(since, days, &rows);
-                answer["historical_migration"] = json!({
-                    "question_set": crate::judge_worker::supply_verdict::jev::QUESTION_SET,
-                    "counts": history,
-                    "batch_limit": crate::judge_worker::supply_verdict::HISTORY_BATCH_LIMIT,
-                    "live_batch_limit": crate::judge_worker::supply_verdict::LIVE_BATCH_LIMIT,
-                });
-                Json(answer).into_response()
-            }
-            Err(error) => failed(error),
-        },
+    match figures(persist, since, days).await {
+        Ok(answer) => Json(answer).into_response(),
         Err(error) => failed(error),
     }
+}
+
+async fn figures(
+    persist: &PersistHandle,
+    since: DateTime<Utc>,
+    days: i64,
+) -> Result<Value, PersistError> {
+    let lessons = persist.lessons();
+    let mut answer = figures_answer(since, days, &lessons.supply_figures(since).await?);
+    answer["historical_migration"] = json!({
+        "question_set": crate::judge_worker::supply_verdict::jev::QUESTION_SET,
+        "counts": lessons.supply_history_progress().await?,
+        "batch_limit": crate::judge_worker::supply_verdict::HISTORY_BATCH_LIMIT,
+        "live_batch_limit": crate::judge_worker::supply_verdict::LIVE_BATCH_LIMIT,
+    });
+    answer["receipts"] = json!({
+        "by_kind_route_and_source": lessons.receipt_figures(since).await?,
+        "held_lessons_drawn": lessons.lesson_draw_figures(since).await?,
+        "held_lessons_compared": crate::lesson_receipts::draw_report(persist, since).await?,
+        "note": "settled by what the session did, with no model. An open one is not a no.",
+    });
+    Ok(answer)
 }
 
 pub fn figures_answer(since: DateTime<Utc>, days: i64, rows: &[SupplyFigure]) -> Value {

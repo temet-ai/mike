@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use super::author_ref::{Moved, Worktree};
-use super::record::{Burst, Changed, Marked, Unnamed, Windows};
+use super::record::{Burst, Changed, Unnamed, Windows};
 use crate::change_record::ChangeKind;
 use crate::change_record::placed::Placed;
 use crate::store::persistence::change_record::author_questions::AuthorQuestion;
@@ -41,14 +41,6 @@ fn worktrees(row: &AuthorQuestion) -> Option<Vec<Worktree>> {
     serde_json::from_value(row.worktrees.clone()?).ok()
 }
 
-fn marked(row: &AuthorQuestion) -> Option<Marked> {
-    let candidates = serde_json::from_value(row.candidates.clone()?).ok()?;
-    Some(Marked {
-        candidates,
-        ref_home: row.ref_home.clone(),
-    })
-}
-
 pub fn bursts(rows: &[AuthorQuestion]) -> Vec<Waiting> {
     let mut all: Vec<Waiting> = Vec::new();
     for row in rows {
@@ -64,7 +56,6 @@ pub fn bursts(rows: &[AuthorQuestion]) -> Vec<Waiting> {
         let unnamed = Unnamed {
             id: row.change_event_id,
             change,
-            marked: marked(row),
             owner: row.owner,
         };
         let same = all.iter_mut().find(|waiting| {

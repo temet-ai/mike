@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 use regex::Regex;
 
 use super::definition::FleetDefinition;
-use super::gate_blame_jev::{candidates_of, judged};
+use super::gate_blame_jev::{Range, candidates_of, judged};
 use super::gate_queue::{commits_since, said};
 use super::watch::git;
 use crate::llm::decisions::point::Decider;
@@ -121,6 +121,10 @@ fn distinctive(word: &str) -> bool {
         && (camel || snake)
 }
 
+pub fn distinctive_words(text: &str) -> impl Iterator<Item = &str> {
+    words(text).filter(|word| distinctive(word))
+}
+
 fn at_a_line(output: &str, file: &str) -> bool {
     output.match_indices(file).any(|(at, _)| {
         let rest = &output[at + file.len()..];
@@ -130,7 +134,7 @@ fn at_a_line(output: &str, file: &str) -> bool {
 }
 
 pub fn evidence(changes: &[Change], output: &str) -> Vec<(usize, Evidence)> {
-    let names: BTreeSet<&str> = words(output).filter(|word| distinctive(word)).collect();
+    let names: BTreeSet<&str> = distinctive_words(output).collect();
     let mut found: Vec<Option<Evidence>> = vec![None; changes.len()];
     for name in &names {
         for (index, change) in changes.iter().enumerate() {
@@ -214,7 +218,9 @@ pub async fn blame_with(
     decider: Option<&Decider>,
 ) -> Option<Blame> {
     let mut commits = Vec::new();
-    for commit in commits_since(&def.repo, passed, failed).await {
+    let all = commits_since(&def.repo, passed, failed).await;
+    let in_range = all.len();
+    for commit in all {
         if let Some(seat) = fleet_seat(def, &commit).await {
             commits.push((commit, seat));
         }
@@ -230,7 +236,13 @@ pub async fn blame_with(
     let found = evidence(&changes, output);
     if let Some(decider) = decider {
         let candidates = candidates_of(&commits, &changes, &found);
-        if let Some(chosen) = judged(decider, &candidates, output, since).await {
+        let range = Range {
+            passed: passed.map(str::to_owned),
+            failed: failed.to_owned(),
+            since,
+            by_others: in_range - since,
+        };
+        if let Some(chosen) = judged(decider, &candidates, output, &range).await {
             return Some(chosen);
         }
     }

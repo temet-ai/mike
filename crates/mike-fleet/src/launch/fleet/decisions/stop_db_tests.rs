@@ -3,23 +3,16 @@ use uuid::Uuid;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::super::stop_facts::gather;
 use super::super::test_support::DecisionsFixture;
+use super::waiting_seat::WaitingSeat;
 use super::*;
 use crate::feature_toggles::FeatureToggles;
-use crate::launch::fleet::check::{CheckRequest, asker, flight_tests};
-use crate::launch::fleet::check_run::requested;
-use crate::launch::fleet::definition::FleetDefinition;
-use crate::launch::fleet::seated::Seated;
-use crate::launch::fleet::watch::git;
+use crate::launch::fleet::check::flight_tests;
 use crate::llm::decisions::typed_stub;
 use crate::mike_state::InForce;
-use crate::store::persistence::fleet::NewTreeChange;
-use crate::store::persistence::fleet::tests::seed::{seed_request, seed_response, usage};
 use crate::store::persistence::fleet_repo::FleetPersist as _;
-use crate::store::persistence::launch_repo::LaunchPersist as _;
 
-fn answers(claims: f64, waiting: f64, unanswered: f64) -> Value {
+pub(super) fn answers(claims: f64, waiting: f64, unanswered: f64) -> Value {
     let noul = |value: f64| json!({"type": "noul", "noul": value});
     json!({
         "model": "small-1",
@@ -70,12 +63,14 @@ pub(super) fn facts(uncommitted: usize) -> StopFacts {
         check_running: false,
         own_check_running: false,
         own_command_running: None,
+        own_agent_running: None,
         done_when: None,
         last_commit_sha: None,
         last_commit_at: None,
         last_report_at: None,
         report_filed_awaiting_verdict: false,
         last_report_refusal: None,
+        ..StopFacts::default()
     }
 }
 
@@ -216,196 +211,6 @@ async fn fleet_stop_check_skips_ended_seat() -> anyhow::Result<()> {
 
 const OWN_COMMAND: &str = "scripts/cx nextest run -p parser";
 const PEER_COMMAND: &str = "scripts/sb-test docs";
-
-pub struct WaitingSeat {
-    pub fx: DecisionsFixture,
-    checkout: tempfile::TempDir,
-    pub def: FleetDefinition,
-    decisions: FleetDecisions,
-    jev: MockServer,
-}
-
-impl WaitingSeat {
-    pub async fn boot() -> anyhow::Result<Option<Self>> {
-        let checkout = tempfile::tempdir()?;
-        let repo = checkout.path().to_string_lossy().into_owned();
-        std::fs::create_dir_all(checkout.path().join("src/parser"))?;
-        std::fs::write(checkout.path().join("src/parser/a.rs"), "one\n")?;
-        for args in [
-            vec!["init", "-q", "-b", "main"],
-            vec!["config", "user.email", "t@example.com"],
-            vec!["config", "user.name", "t"],
-            vec!["add", "."],
-            vec!["commit", "-q", "-m", "base"],
-        ] {
-            git(&repo, &args, None)
-                .await
-                .ok_or_else(|| anyhow::anyhow!("git {args:?}"))?;
-        }
-        let extra = json!({"repo": repo, "branch": "main"});
-        let Some(fx) = DecisionsFixture::boot(extra).await? else {
-            return Ok(None);
-        };
-        let row = fx
-            .handle
-            .fleet()
-            .find_fleet(&fx.run)
-            .await?
-            .ok_or_else(|| anyhow::anyhow!("the fixture's fleet is not stored"))?;
-        let def = FleetDefinition::from_value(&row.definition).map_err(anyhow::Error::msg)?;
-        let jev = stub(200, answers(0.05, 0.05, 0.05)).await;
-        let (decisions, _) = layer(&jev, &fx, true)?;
-        Ok(Some(Self {
-            fx,
-            checkout,
-            def,
-            decisions,
-            jev,
-        }))
-    }
-
-    pub async fn edit(&self) -> anyhow::Result<()> {
-        std::fs::write(
-            self.checkout.path().join("src/parser/a.rs"),
-            Uuid::new_v4().to_string(),
-        )?;
-        self.fx
-            .handle
-            .fleet()
-            .insert_tree_changes(
-                &self.fx.run,
-                &[NewTreeChange {
-                    path: "src/parser/a.rs".into(),
-                    change: "modified".into(),
-                    content_sha: None,
-                }],
-            )
-            .await?;
-        Ok(())
-    }
-
-    pub async fn launches(
-        &self,
-        id: &str,
-        command: &str,
-        (at, output): (DateTime<Utc>, Option<&str>),
-    ) -> anyhow::Result<()> {
-        let (session, project) = self
-            .fx
-            .handle
-            .launch()
-            .resolve_session_core(self.fx.worker)
-            .await?
-            .ok_or_else(|| anyhow::anyhow!("the worker session was not seeded"))?;
-        let pool = self.fx.handle.pool();
-        let request = seed_request(pool, session, project, None, at).await?;
-        seed_response(pool, request, &usage(1, 0, 0)).await?;
-        let wire = format!("toolu_{}", Uuid::new_v4());
-        sqlx::query(
-            "INSERT INTO tools.uses (wire_tool_use_id, request_id, session_id, ord, tool_name, input, created_at)
-             VALUES ($1, $2, $3, 0, 'Bash', jsonb_build_object('command', $4::text), $5)",
-        )
-        .bind(&wire)
-        .bind(request)
-        .bind(session)
-        .bind(command)
-        .bind(at)
-        .execute(pool)
-        .await?;
-        sqlx::query(
-            "INSERT INTO agents.work_items
-                 (session_id, wire_tool_use_id, kind, task_id, launched_request_id, launched_at, output_path)
-             VALUES ($1, $2, 'bash', $3, $4, $5, $6)",
-        )
-        .bind(session)
-        .bind(&wire)
-        .bind(id)
-        .bind(request)
-        .bind(at)
-        .bind(output)
-        .execute(pool)
-        .await?;
-        Ok(())
-    }
-
-    pub async fn asks(&self, session: Uuid, command: &str) -> anyhow::Result<i64> {
-        let request = CheckRequest {
-            session,
-            wait_seconds: None,
-            status: false,
-            test: None,
-            command: Some(command.to_owned()),
-            commit: None,
-            ruling: None,
-            withdraw: None,
-        };
-        let ledger = requested(&self.def, &self.fx.run, &request)
-            .map_err(anyhow::Error::msg)?
-            .ok_or_else(|| anyhow::anyhow!("a command has a ledger of its own"))?
-            .ledger;
-        let receipt = self.stored(session, &ledger, command).await?;
-        flight_tests::take_off(&ledger, receipt);
-        Ok(receipt)
-    }
-
-    async fn stored(&self, session: Uuid, ledger: &str, command: &str) -> anyhow::Result<i64> {
-        let seated = Seated::of_run(&self.fx.handle, &self.fx.run, &self.def).await;
-        let who = asker(&self.def, &seated, session)
-            .ok_or_else(|| anyhow::anyhow!("the session holds no seat"))?;
-        Ok(self
-            .fx
-            .handle
-            .fleet()
-            .begin_tree_check(ledger, "state", command, &who.seat)
-            .await?)
-    }
-
-    pub async fn ends(&self, receipt: i64, exit: i32) -> anyhow::Result<()> {
-        flight_tests::land(receipt);
-        self.fx
-            .handle
-            .fleet()
-            .finish_tree_check(receipt, Some(exit), "", Some("state"))
-            .await?;
-        Ok(())
-    }
-
-    async fn stops(&self) -> anyhow::Result<StopAnswer> {
-        self.stops_with(StopRequest::default()).await
-    }
-
-    pub async fn finish(self) -> anyhow::Result<()> {
-        self.fx.finish().await
-    }
-
-    pub(super) async fn stops_with(&self, request: StopRequest) -> anyhow::Result<StopAnswer> {
-        let seated = Seated::of_run(&self.fx.handle, &self.fx.run, &self.def).await;
-        let facts = gather(
-            &self.fx.handle,
-            (&self.def, &seated),
-            &self.fx.run,
-            self.fx.worker,
-        )
-        .await
-        .ok_or_else(|| anyhow::anyhow!("the worker holds a task"))?;
-        Ok(answer(
-            Some(&self.decisions),
-            Mode::On,
-            (facts, request),
-            (self.fx.worker, self.fx.fleet_id),
-        )
-        .await)
-    }
-
-    pub(super) async fn jev_was_asked(&self) -> bool {
-        !self
-            .jev
-            .received_requests()
-            .await
-            .unwrap_or_default()
-            .is_empty()
-    }
-}
 
 fn let_through(got: &StopAnswer) -> bool {
     got.decision == Decision::LetThrough

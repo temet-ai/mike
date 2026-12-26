@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use super::{Run, SEAT_WOKEN, silent, wake_silent_seats};
 use crate::base_state::{MailPush, PushFuture};
-use crate::launch::fleet::decisions::stop::db_tests::WaitingSeat;
+use crate::launch::fleet::decisions::stop::waiting_seat::WaitingSeat;
 use crate::launch::fleet::seated::Seated;
 use crate::store::models::SystemReminder;
 use crate::store::persistence::launch_repo::LaunchPersist as _;

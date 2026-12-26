@@ -5,7 +5,9 @@ use crate::dossier::build::{BuildConfig, build_sessions};
 use crate::finish_checks::report::{FinishChecks, FinishChecksQuery, load};
 use crate::finish_checks::{CLOSE, LEAD, closed_lately, record};
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::test_support::{TestDb, TestDbHandle, seed_project};
+use crate::store::persistence::test_support::{
+    TestDb, TestDbHandle, seed_final_answers, seed_project, seed_stop,
+};
 
 struct Fixture {
     db: TestDbHandle,
@@ -95,6 +97,7 @@ impl Fixture {
         .bind(answer)
         .execute(self.persist.pool())
         .await?;
+        seed_final_answers(self.persist.pool(), &[turn]).await?;
         Ok(turn)
     }
 
@@ -132,6 +135,7 @@ impl Fixture {
         .bind(&blocks)
         .execute(self.persist.pool())
         .await?;
+        seed_stop(self.persist.pool(), request, "end_turn").await?;
         Ok(())
     }
 

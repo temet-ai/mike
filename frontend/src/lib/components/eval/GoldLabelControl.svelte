@@ -17,6 +17,7 @@
 	import Badge from '$lib/components/shared/Badge.svelte';
 	import type { BadgeVariant } from '$lib/components/shared/Badge.variants';
 	import EvalChoiceGroup from './EvalChoiceGroup.svelte';
+	import { formatWhen } from './evalReview';
 	import LabelHistoryList from './LabelHistoryList.svelte';
 	import {
 		axisWord,
@@ -120,14 +121,21 @@
 		saved = null;
 		try {
 			await action();
-			await refresh();
 			note = '';
 			if (via) saved = { at: clockNow(), via };
 		} catch (e) {
-			message = describeError(e);
-		} finally {
+			message = `Not saved: ${describeError(e)}`;
 			busy = false;
+			return;
 		}
+		// The change is stored by now. A failed read says nothing about it.
+		try {
+			await refresh();
+			loadError = null;
+		} catch (e) {
+			loadError = describeError(e);
+		}
+		busy = false;
 	}
 
 	function save() {
@@ -190,7 +198,7 @@
 
 <section class="glc" aria-label={regionLabel}>
 	<div class="glc-head">
-		<span class="glc-title machine">Your label</span>
+		<span class="glc-title machine">Label</span>
 		{#if verdict && context !== 'session_summary'}
 			<span class="glc-judge">
 				<span>Judge</span>
@@ -241,13 +249,13 @@
 	</div>
 	{#if shownNotes.length > 0}
 		<div class="glc-notes">
-			<span class="glc-title machine">Your notes</span>
+			<span class="glc-title machine">Notes</span>
 			<ul class="glc-note-list">
 				{#each shownNotes as saved_note (saved_note.note_uuid)}
 					<li class="glc-note-row">
 						<p class="glc-note-body">{saved_note.body}</p>
 						<time class="glc-faint" datetime={saved_note.created_at}>
-							{new Date(saved_note.created_at).toLocaleString()}
+							{formatWhen(saved_note.created_at)}
 						</time>
 					</li>
 				{/each}
@@ -257,6 +265,9 @@
 	{#if notesError}
 		<p class="glc-faint">Notes could not be loaded.</p>
 	{/if}
+	<p class="glc-faint">
+		A label chosen here is an unverified review: mike cannot tell who chose it.
+	</p>
 	{#if holdout}
 		<p class="glc-faint">
 			Holdout labels are for measurement only; mike never uses them as context.

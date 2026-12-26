@@ -1,14 +1,22 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use chrono::Utc;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use super::considered::ConsideredRow;
 use super::supply_tally::SupplyReason;
 use super::worked_example::Now;
 use super::{PromptLessons, PromptSelection, PromptTopics, select_counted, topics_for_prompt};
 use crate::extract::request::TurnOrigin;
-use crate::lesson_cache::{LessonRoute, SessionAudience};
+use crate::lesson_cache::relevance::VectorsKey;
+use crate::lesson_cache::scores::chosen_choice;
+use crate::lesson_cache::selection_model::{Cut, Cuts, INPUTS, Priors};
+use crate::lesson_cache::{
+    ActiveSelection, ChangeMark, DrawShares, Keep, KeepBar, LeftAt, LessonRoute, SelectionModel,
+    SessionAudience,
+};
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
 use crate::reminders::session_lessons::{SessionLessonsRequest, apply_session_lessons_counted};
 use crate::reminders::test_support::noop_push_deps;
@@ -101,6 +109,73 @@ fn example_never_takes_the_place_of_a_lesson() {
     assert_eq!(selection.tally.over_budget, 1);
 }
 
+fn keeps_every_lesson() -> ActiveSelection {
+    let keep = Cut {
+        hold_below: None,
+        keep: Some(Keep {
+            from: 0.0,
+            bar: KeepBar::default(),
+        }),
+    };
+    let cuts = Cuts {
+        warm: keep,
+        cold: keep,
+    };
+    ActiveSelection {
+        fit_id: 1,
+        learnt_until: Utc::now(),
+        model: SelectionModel::new(vec![0.0; INPUTS], None, Priors::EVEN, cuts),
+    }
+}
+
+#[test]
+fn example_that_goes_out_is_still_asked_about_when_a_fit_keeps_lessons() {
+    let snapshot = snapshot(RULE_TEXT);
+    let relevance = &snapshot.relevance;
+    relevance.replace_model(Some(keeps_every_lesson()));
+    relevance.replace_provable(HashSet::from([EXAMPLE, RULE]));
+    let session = Uuid::new_v4().to_string();
+    let selection = select_in(&snapshot, &session, now(STALLED), 5);
+    assert_eq!(ids(&selection), [EXAMPLE, RULE]);
+    let kept_by_the_fit = |id: i64| {
+        let mut rows = selection.tally.considered.iter();
+        rows.find(|row| row.lesson_id == id && row.left_at == LeftAt::Chosen)
+            .map(ConsideredRow::is_kept_by_the_fit)
+    };
+    assert_eq!(kept_by_the_fit(RULE), Some(true));
+    assert_eq!(kept_by_the_fit(EXAMPLE), Some(false));
+    let judged = |id| chosen_choice(&session, id).map(|choice| choice.selection.is_some());
+    assert_eq!((judged(RULE), judged(EXAMPLE)), (Some(true), Some(false)));
+}
+
+#[tokio::test]
+async fn example_below_the_match_is_never_drawn() {
+    let snapshot = snapshot(RULE_TEXT);
+    let relevance = &snapshot.relevance;
+    let documents: HashMap<i64, Vec<f32>> = (1..=4)
+        .map(|id| {
+            let near = if id == RULE { 1.0 } else { 0.0 };
+            (id, vec![near, 1.0 - near])
+        })
+        .collect();
+    let key = VectorsKey {
+        model_name: "m".to_owned(),
+        fingerprint: ChangeMark::default(),
+        eligible: documents.keys().copied().collect(),
+    };
+    relevance.take_pending("m", Some((key, documents))).await;
+    if let Some((query, _)) = relevance.query_to_embed(STALLED).await {
+        relevance.cache_query("m", "m", query, vec![1.0, 0.0]).await;
+    }
+    relevance.replace_shares(DrawShares {
+        below_the_match: 1.0,
+        ..DrawShares::default()
+    });
+    let selection = select(&snapshot, now(STALLED), 5);
+    assert_eq!(ids(&selection), [RULE, 3, 4], "every lesson is drawn");
+    assert_eq!(selection.tally.below_floor, 1, "the example is not");
+}
+
 #[test]
 fn example_whose_method_is_known_is_held() {
     let told = format!("{STALLED}, so find the owner with fuser");
@@ -178,6 +253,31 @@ fn example_best_match_of_two_is_the_only_one_offered() {
     let both_match = now("the Linux build stalls on a stale lock");
     let selection = select(&snapshot, both_match, 5);
     assert_eq!(ids(&selection), [2]);
+}
+
+#[test]
+fn examples_that_match_equally_take_turns_and_one_prompt_keeps_its_choice() {
+    let other = "Previously, when a Linux build stalls on a stale lock file, read the journal of \
+                 its unit. Verified by a finished build. Limits: one host.";
+    let mut snapshot = snapshot(other);
+    change(&mut snapshot, RULE, |lesson| {
+        lesson.topic = Some("technique:unit-journal".to_owned());
+    });
+    let offered = |last_reply: &str| {
+        let now = Now {
+            last_reply,
+            ..now(STALLED)
+        };
+        ids(&select_in(&snapshot, "equal-examples", now, 5))
+    };
+    let replies: Vec<String> = (0..200).map(|n| format!("Looked at shard {n}.")).collect();
+    let (one, two) = replies
+        .iter()
+        .map(|reply| offered(reply))
+        .partition::<Vec<_>, _>(|ids| *ids == [EXAMPLE]);
+    assert!(two.iter().all(|ids| *ids == [RULE]), "one at a time");
+    assert!((70..130).contains(&one.len()), "{} of 200", one.len());
+    assert_eq!(offered(&replies[0]), offered(&replies[0]));
 }
 
 #[test]

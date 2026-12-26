@@ -329,11 +329,11 @@ its settings. Everything about operating this judge is here and nowhere else.
 								message. It never changes a running session.
 							</p>
 							<p class="jh-lede">
-								Its accuracy is measured on a fixed set of turns that already have a label. That
-								label was made beforehand, mostly by AI too: two AI models labelled each turn
-								separately and a third settled where they differed, and some labels are ones you
-								chose. The judge's answer is what the judge says about the same turn. Where the two
-								differ, you decide which is right.
+								Its accuracy is measured on a fixed set of turns that AI models labelled beforehand:
+								two labelled each turn separately and a third settled where they differed. A score
+								is agreement with those labels, not proof that the judge is right. Where the two
+								differ, you can choose a label yourself. It is saved as an unverified review and
+								does not count in the score.
 							</p>
 						{:else}
 							<p class="jh-lede">

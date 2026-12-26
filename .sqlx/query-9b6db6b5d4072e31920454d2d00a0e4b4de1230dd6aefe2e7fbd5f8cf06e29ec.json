@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH said AS MATERIALIZED (\n                       SELECT DISTINCT t.words, decisions.learning_text_digest(t.words) AS digest\n                         FROM unnest($3::text[]) AS t (words)\n                   )\n                   SELECT a.words AS \"text_a!\", b.words AS \"text_b!\", p.same\n                     FROM eval.repeat_pair_answers p\n                     JOIN said a\n                       ON a.digest = coalesce(p.digest_a, decisions.learning_text_digest(p.text_a))\n                     JOIN said b\n                       ON b.digest = coalesce(p.digest_b, decisions.learning_text_digest(p.text_b))\n                    WHERE p.question_set = $1 AND p.question = $2\n                    ORDER BY p.answered_at, p.turn_a_id, p.turn_b_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "text_a!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "text_b!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "same",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "eval.repeat_pair_answers",
+            "name": "same"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Jsonb",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      true
+    ]
+  },
+  "hash": "9b6db6b5d4072e31920454d2d00a0e4b4de1230dd6aefe2e7fbd5f8cf06e29ec"
+}

@@ -1,5 +1,6 @@
 use mike::store::persistence::lessons::NewLessonWrite;
-use mike::store::persistence::lessons::placement::{PlacementWrite, TopicMove};
+use mike::store::persistence::lessons::placement::PlacementWrite;
+use mike::store::persistence::lessons::topic_merges::{Applied, PlannedMerge};
 use mike::store::persistence::lessons_repo::LessonsPersist as _;
 use serde_json::json;
 

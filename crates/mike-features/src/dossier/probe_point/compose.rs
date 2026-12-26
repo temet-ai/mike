@@ -21,6 +21,10 @@ impl Verdict {
     }
 }
 
+pub fn says_probe(probability: f64) -> bool {
+    probability >= PROBE_AT
+}
+
 pub fn compose(asked: &Asked, group: &[&Candidate]) -> Vec<Verdict> {
     if asked.error.is_some() {
         return Vec::new();
@@ -31,7 +35,7 @@ pub fn compose(asked: &Asked, group: &[&Candidate]) -> Vec<Verdict> {
             let probability = asked.noul(&key(candidate.session_id))?;
             Some(Verdict {
                 session_id: candidate.session_id,
-                is_probe: probability >= PROBE_AT,
+                is_probe: says_probe(probability),
                 probability,
             })
         })

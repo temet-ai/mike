@@ -6,9 +6,20 @@ problem is_no_change already handles for NO_CHANGES sentinels."""
 
 import json
 
+import pytest
+
 import client
 import git_util
 from steps import analyze
+
+
+@pytest.fixture(autouse=True)
+def every_category_open(monkeypatch):
+    """The changed files settle nothing, so what the model replied is what counts."""
+    in_every_scope = ["crates/a.rs", "x/migrations/a.sql", "scripts/a.sh", "frontend/src/routes/a.ts"]
+    monkeypatch.setattr(git_util, "changes", lambda: [("M", path) for path in in_every_scope])
+    monkeypatch.setattr(git_util, "changed_lines", lambda: {})
+    monkeypatch.setattr(git_util, "head_commit", lambda: "abc1234")
 
 EXPECTED = {
     "summary": "Adds WebSocket upgrade support to proxy-forward",

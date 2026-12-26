@@ -179,18 +179,35 @@ UPDATE launch.runs SET project_id = $2 WHERE project_id = $1",
     )
     .execute(&mut **tx)
     .await?;
-    sqlx::query!(
-        "INSERT INTO memory.recall_topics (project_id, topic, mapped, seen_at)
-         SELECT $2, topic, mapped, seen_at FROM memory.recall_topics WHERE project_id = $1
+    sqlx::query(
+        "INSERT INTO memory.recall_topics (project_id, topic, mapped, seen_at, policy)
+         SELECT $2, topic, mapped, seen_at, policy FROM memory.recall_topics WHERE project_id = $1
          ON CONFLICT (project_id, topic) DO UPDATE
-            SET mapped = EXCLUDED.mapped, seen_at = EXCLUDED.seen_at
+            SET mapped = EXCLUDED.mapped, seen_at = EXCLUDED.seen_at, policy = EXCLUDED.policy
           WHERE (EXCLUDED.mapped IS NOT NULL AND memory.recall_topics.mapped IS NULL
                  AND EXCLUDED.seen_at > now() - interval '24 hours')
              OR ((EXCLUDED.mapped IS NULL) = (memory.recall_topics.mapped IS NULL)
                  AND EXCLUDED.seen_at > memory.recall_topics.seen_at)",
-        source,
-        target
     )
+    .bind(source)
+    .bind(target)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "WITH own AS (DELETE FROM memory.topic_merges WHERE project_id = $1 RETURNING *)
+         INSERT INTO memory.topic_merges
+                (project_id, from_topic, to_topic, status, found_by, probability, attempt_id, batch,
+                 lessons, decided_by, created_at, decided_at)
+         SELECT $2, from_topic, to_topic, status, found_by, probability, attempt_id, batch, lessons,
+                decided_by, created_at, decided_at
+           FROM own
+         ON CONFLICT (project_id, from_topic, to_topic) DO UPDATE
+            SET status = EXCLUDED.status, decided_by = EXCLUDED.decided_by,
+                decided_at = EXCLUDED.decided_at
+          WHERE EXCLUDED.status IN ('undone', 'kept_apart')",
+    )
+    .bind(source)
+    .bind(target)
     .execute(&mut **tx)
     .await?;
     sqlx::query!(

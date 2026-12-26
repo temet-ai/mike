@@ -1,4 +1,5 @@
 use super::*;
+use crate::lesson_evidence::{author, reviews};
 use crate::lesson_proposer::shape_gate;
 use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
 use crate::store::persistence::lessons::NewLessonWrite;
@@ -7,12 +8,12 @@ use crate::store::persistence::lessons_repo::LessonsPersist as _;
 
 pub async fn create_lesson(
     State(state): State<AppState>,
-    Json(body): Json<LessonCreate>,
+    Json(mut body): Json<LessonCreate>,
 ) -> Result<(StatusCode, Json<CreateLessonResponse>), Response> {
     let Some(handle) = state.persist() else {
         return Err(persist_unavailable_response());
     };
-    validate_lesson_create_shape(&body).map_err(|e| *e)?;
+    let audience = accepted_audience(&mut body).map_err(|e| *e)?;
     let project_id = lesson_project(&state, handle, &body).await?;
     let mut notes: Vec<String> = Vec::new();
     let supersedes = match body.supersedes {
@@ -69,6 +70,9 @@ pub async fn create_lesson(
         insert_supersedes_relation(handle, row.id, supersedes_id).await?;
     }
 
+    keep_what_the_author_said(handle, row.id, body.topic.clone(), supersedes);
+    notes.extend(author::keep_audience(handle, row.id, audience, session_db_id).await);
+
     let repo_file = None;
     let repo_warning = Some("Portable lesson synchronization is queued; run mike-knowledge sync/watch in the registered checkout.".to_string());
 
@@ -101,6 +105,18 @@ pub async fn create_lesson(
             note,
         }),
     ))
+}
+
+fn keep_what_the_author_said(
+    handle: &crate::store::persistence::PersistHandle,
+    lesson_id: i64,
+    topic: Option<String>,
+    supersedes: Option<i64>,
+) {
+    let handle = handle.clone();
+    tokio::spawn(async move {
+        reviews::authored(&handle, lesson_id, topic.as_deref(), supersedes).await;
+    });
 }
 
 async fn lesson_project(
@@ -232,35 +248,6 @@ async fn lesson_shape_limit(handle: &crate::store::persistence::PersistHandle) -
             crate::lesson_shape::DEFAULT_MAX_CHARS
         }
     }
-}
-
-fn validate_lesson_create_shape(body: &LessonCreate) -> Result<(), Box<Response>> {
-    if body.project_path.trim().is_empty() {
-        return Err(Box::new(lesson_error(
-            StatusCode::BAD_REQUEST,
-            "`project_path` must be non-empty",
-        )));
-    }
-    if super::lesson_project_guard::ephemeral_project_path(&body.project_path) {
-        return Err(Box::new(lesson_error(
-            StatusCode::BAD_REQUEST,
-            "`project_path` names an ephemeral directory (temp dir, scratchpad, selftest); \
-             a test must not write memory into the running system",
-        )));
-    }
-    if !LESSON_KINDS.contains(&body.kind.as_str()) {
-        return Err(Box::new(lesson_error(
-            StatusCode::BAD_REQUEST,
-            "`kind` must be one of correction|convention|warning|preference",
-        )));
-    }
-    if body.text.trim().is_empty() {
-        return Err(Box::new(lesson_error(
-            StatusCode::BAD_REQUEST,
-            "`text` must be non-empty",
-        )));
-    }
-    Ok(())
 }
 
 async fn ensure_lesson_exists(

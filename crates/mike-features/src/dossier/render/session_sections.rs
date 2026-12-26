@@ -4,14 +4,11 @@ use super::cut::cut;
 use super::session_turn::collapse;
 use crate::dossier::entries::directives::polarity_of;
 use crate::store::persistence::dossier_entries::DossierEntryRow;
-use crate::store::persistence::dossier_view::{RecapRow, SuppliedLessonRow};
+use crate::store::persistence::dossier_view::SuppliedLessonRow;
 
-const RECAP_CAP: usize = 800;
 const LESSON_CAP: usize = 400;
 const ENTRY_CAP: usize = 400;
 
-pub const RECAPS_HEADING: &str =
-    "RECAPS (Claude's own account while the operator was away; it may be wrong):";
 pub const LESSONS_HEADING: &str = "LESSONS SUPPLIED (newest 20, each lesson once):";
 pub const PROMISES_HEADING: &str = "PROMISES (open or broken as of now):";
 pub const DIRECTIVES_HEADING: &str = "DIRECTIVES IN FORCE:";
@@ -41,19 +38,6 @@ pub fn section(heading: &str, lines: Vec<String>) -> String {
     } else {
         format!("{heading}\n{}", lines.join("\n"))
     }
-}
-
-pub fn recap_lines(recaps: &[RecapRow]) -> Vec<String> {
-    recaps
-        .iter()
-        .map(|r| {
-            format!(
-                "- {}: {}",
-                r.at.format("%Y-%m-%d %H:%M"),
-                cut(&collapse(&r.text), RECAP_CAP)
-            )
-        })
-        .collect()
 }
 
 pub fn lesson_lines(lessons: &[SuppliedLessonRow], numbers: &Numbers) -> Vec<String> {

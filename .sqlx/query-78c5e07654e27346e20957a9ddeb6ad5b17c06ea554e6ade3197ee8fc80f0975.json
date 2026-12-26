@@ -1,0 +1,181 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH seats AS MATERIALIZED (\n    SELECT DISTINCT ON (s.id) s.id AS session_id, l.run_id, l.seat\n      FROM launch.launches l\n      JOIN sessions.sessions s ON s.session_uuid = l.session_uuid\n     WHERE l.run_id IS NOT NULL\n       AND l.seat IS NOT NULL\n       AND l.seat !~* '(coordinator|acceptance)'\n     ORDER BY s.id, l.id\n)\nSELECT m.id AS \"message_id!\",\n       m.message_uuid AS \"message_uuid!\",\n       m.body AS \"body!\",\n       m.queued_at AS \"queued_at!\",\n       m.to_session_id AS \"to_session_id!\",\n       t.run_id AS \"run_id!\",\n       f.seat AS \"sender_seat!\",\n       a.message_uuid AS \"reply_id!\",\n       a.queued_at AS \"replied_at!\",\n       before.completed_at AS \"sender_stopped_at?\",\n       after.created_at AS \"sender_resumed_at?\",\n       EXISTS (SELECT 1\n                 FROM workspace.questions w\n                WHERE w.asker_session_id = m.from_session_id\n                  AND w.to_session_id = m.to_session_id\n                  AND w.blocked\n                  AND w.created_at <= m.queued_at + interval '1 minute'\n                  AND (w.settled_at IS NULL OR w.settled_at >= m.queued_at)) AS \"was_blocked!\",\n       r.state AS \"state?\",\n       r.question_set AS \"variant?\",\n       r.answers -> 'wake' ->> 'choice' AS \"answer?\"\n  FROM mailbox.messages m\n  JOIN seats t ON t.session_id = m.to_session_id\n  JOIN seats f ON f.session_id = m.from_session_id AND f.run_id = t.run_id\n  JOIN LATERAL (\n        SELECT x.message_uuid, x.queued_at\n          FROM mailbox.messages x\n         WHERE x.in_reply_to_id = m.id\n           AND x.from_session_id = m.to_session_id\n           AND x.to_session_id = m.from_session_id\n         ORDER BY x.queued_at\n         LIMIT 1\n       ) a ON true\n  LEFT JOIN LATERAL (\n        SELECT q.completed_at\n          FROM requests.requests q\n         WHERE q.session_id = m.from_session_id\n           AND q.completed_at IS NOT NULL\n           AND q.created_at < a.queued_at\n         ORDER BY q.created_at DESC, q.id DESC\n         LIMIT 1\n       ) before ON true\n  LEFT JOIN LATERAL (\n        SELECT q.created_at\n          FROM requests.requests q\n         WHERE q.session_id = m.from_session_id\n           AND q.created_at >= a.queued_at\n         ORDER BY q.created_at, q.id\n         LIMIT 1\n       ) after ON true\n  LEFT JOIN LATERAL (\n        SELECT NULLIF(d.state, '{}'::jsonb) AS state, d.question_set, d.answers\n          FROM decisions.records d\n         WHERE d.point = 'fleet_wake_check'\n           AND d.mode = 'on'\n           AND d.message_uuid = m.message_uuid\n         ORDER BY d.id DESC\n         LIMIT 1\n       ) r ON true\n WHERE m.queued_at >= $1\n   AND m.in_reply_to_id IS NULL\n ORDER BY m.id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "message_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mailbox.messages",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "message_uuid!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mailbox.messages",
+            "name": "message_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "body!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mailbox.messages",
+            "name": "body"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "queued_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mailbox.messages",
+            "name": "queued_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "to_session_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mailbox.messages",
+            "name": "to_session_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "run_id!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.launches",
+            "name": "run_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "sender_seat!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.launches",
+            "name": "seat"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "reply_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mailbox.messages",
+            "name": "message_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "replied_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mailbox.messages",
+            "name": "queued_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "sender_stopped_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "completed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "sender_resumed_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "was_blocked!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "state?",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "variant?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "decisions.records",
+            "name": "question_set"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "answer?",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false,
+      null,
+      null,
+      false,
+      null
+    ]
+  },
+  "hash": "78c5e07654e27346e20957a9ddeb6ad5b17c06ea554e6ade3197ee8fc80f0975"
+}

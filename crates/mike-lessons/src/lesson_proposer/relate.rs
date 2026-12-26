@@ -2,9 +2,11 @@ use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use super::placement::{self, Home, Placement, PlacementAnswer};
 use super::prompt::write_guidance;
+use crate::lesson_evidence::text::instructions_missing_from;
 use crate::lesson_shape::assess;
 use crate::llm::{CallUsage, LlmError, OpenRouterClient};
 use crate::store::persistence::lessons::proposals::ProposalSource;
@@ -63,6 +65,8 @@ pub struct RelateAnswer {
     pub replacement: String,
     #[serde(default)]
     pub placement: Option<PlacementAnswer>,
+    #[serde(skip)]
+    pub attempt_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -103,6 +107,7 @@ pub struct NewLessonContext {
     pub source: ProposalSource,
     pub source_turn_id: i64,
     pub max_chars: usize,
+    pub attempt_id: Option<Uuid>,
 }
 
 pub fn schema() -> Value {
@@ -176,6 +181,26 @@ pub async fn call(
     .await
 }
 
+pub const WOULD_LOSE: &str = "would_lose";
+
+fn holding_back(mut relation: PlannedRelation, lost: Vec<String>) -> PlannedRelation {
+    if let Some(evidence) = relation.evidence.as_object_mut()
+        && !lost.is_empty()
+    {
+        evidence.insert(WOULD_LOSE.to_owned(), json!(lost));
+    }
+    relation
+}
+
+fn lost_by_replacing(chosen: &Chosen<'_>, replacement: Option<&str>) -> Vec<String> {
+    match (chosen.relation, replacement) {
+        (Relation::Update | Relation::Merge, Some(text)) => {
+            instructions_missing_from(&chosen.neighbour.text, text)
+        }
+        _ => Vec::new(),
+    }
+}
+
 fn planned(
     relation: Relation,
     neighbour: &NeighbourLesson,
@@ -190,6 +215,7 @@ fn planned(
         rationale: reason.to_owned(),
         evidence: json!({
             "decision": relation.code(),
+            "decision_attempt_id": context.attempt_id,
             "verdict_id": context.source.verdict_id(),
             "interjection_id": context.source.interjection_id(),
             "new_source_turn_id": context.source_turn_id,
@@ -326,7 +352,18 @@ pub fn resolve(
             Relation::Contradicts => true,
             Relation::Store | Relation::Skip => false,
         })
-        .filter_map(|c| planned(c.relation, c.neighbour, c.reason, context))
+        .filter_map(|c| {
+            let lost = lost_by_replacing(c, replacement.as_deref());
+            if !lost.is_empty() {
+                notes.push(format!(
+                    "lesson {} stays beside the new one, whose text lacks {}",
+                    c.neighbour.id,
+                    lost.join(", ")
+                ));
+            }
+            planned(c.relation, c.neighbour, c.reason, context)
+                .map(|relation| holding_back(relation, lost))
+        })
         .collect::<Vec<_>>();
     let contradicts = relations.iter().any(|r| r.kind == "contradicts");
     let action = final_action(replacement, &mut placement, contradicts, &mut notes);

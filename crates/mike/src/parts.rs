@@ -10,13 +10,21 @@ pub(crate) fn all() -> Vec<Part<AppState>> {
     vec![
         crate::rerank_nightly::part(),
         crate::dossier::part::part(),
+        crate::decisions_view::part::part(),
         crate::finish_checks::part(),
+        crate::point_evidence::part(),
+        mike_features::judge_worker::part::part(),
         crate::api::improvement::repeats::part(),
         crate::lesson_proposer::finish_checks::part::part(),
         crate::decision_labels::part(),
+        crate::lesson_evidence::part::part(),
+        crate::lesson_receipts::part(),
+        crate::lesson_use::part::part(),
+        crate::api::lesson_delivery::part(),
         crate::local_answers::part(),
         crate::prompt_assistant::part(),
         crate::api::tether_tools::part(),
+        crate::project_pairs::part(),
     ]
 }
 

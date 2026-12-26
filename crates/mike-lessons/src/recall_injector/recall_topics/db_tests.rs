@@ -7,6 +7,7 @@ use tokio_util::task::TaskTracker;
 use super::store::{commit, start_with};
 use super::{RecallTopics, TopicRow, expand, mark_asked, remember, unasked};
 use crate::change_feed::ChangeFeed;
+use crate::recall_injector::topic::QUESTION_SET;
 use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db, seed_project};
@@ -176,10 +177,12 @@ async fn recall_merge_older_positive_reaches_running_reader() -> anyhow::Result<
     reader.generation_changed();
     assert!(eventually(|| reader.topics().get(project, "fresh", Utc::now()).is_some()).await);
     sqlx::query(
-        "INSERT INTO memory.recall_topics (project_id, topic, mapped, seen_at)
-         VALUES ($1, 'merged', 'copied', now() - interval '3 hours')",
+        "INSERT INTO memory.recall_topics (project_id, topic, mapped, seen_at, policy)
+         VALUES ($1, 'merged', 'copied', now() - interval '3 hours', $2),
+                ($1, 'outdated', 'copied', now() - interval '3 hours', 'an earlier question')",
     )
     .bind(project)
+    .bind(QUESTION_SET)
     .execute(reader.handle.pool())
     .await?;
     reader.generation_changed();
@@ -190,6 +193,11 @@ async fn recall_merge_older_positive_reaches_running_reader() -> anyhow::Result<
     assert!(
         reached,
         "an older merged mapping never reached the running reader"
+    );
+    assert_eq!(
+        expand(&reader.handle, project, &topics(&["outdated"])),
+        topics(&["outdated"]),
+        "an answer to an earlier question set is not used"
     );
     reader.stop().await;
     db.cleanup().await?;

@@ -34,6 +34,7 @@ pub mod id_cache;
 pub mod id_resolvers;
 pub mod judge_ownership;
 pub mod keyset;
+pub mod lesson_fits;
 pub mod llm_admission;
 pub mod llm_calls;
 pub mod location_instructions;

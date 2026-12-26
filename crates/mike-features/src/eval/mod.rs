@@ -4,6 +4,7 @@ pub mod gate;
 #[cfg(test)]
 pub mod gate_tests;
 pub mod labels;
+pub mod left_out;
 pub mod rejudge;
 pub mod run;
 pub mod score;

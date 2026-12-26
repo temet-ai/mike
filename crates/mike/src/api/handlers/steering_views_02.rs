@@ -210,6 +210,8 @@ pub(crate) struct PostSessionMessageBody {
     #[serde(default)]
     pub(crate) in_reply_to: Option<String>,
     #[serde(default)]
+    pub(crate) reply_origin: Option<crate::api::mail_reply_link::ReplyOrigin>,
+    #[serde(default)]
     pub(crate) subject: Option<String>,
     #[serde(default)]
     pub(crate) tags: Option<Vec<String>>,

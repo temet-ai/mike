@@ -226,8 +226,6 @@ pub struct SessionJudgeRuntime {
     pub system_prompt: String,
     pub batch_size: i64,
     pub min_session_age_secs: u64,
-    pub max_turns_in_prompt: usize,
-    pub max_chars_per_turn: usize,
     pub max_attempts_per_day: i64,
     pub bundle_id: Option<i64>,
     pub live_bundle_id: i64,
@@ -271,10 +269,6 @@ pub fn resolve_session_judge_runtime(
         min_session_age_secs: overlay
             .session_judge_min_session_age_secs
             .unwrap_or(cfg.min_session_age_secs),
-        max_turns_in_prompt: overlay
-            .session_judge_max_turns_in_prompt
-            .unwrap_or(cfg.max_turns_in_prompt),
-        max_chars_per_turn: usize::try_from(overlay.session_judge_max_chars_per_turn).unwrap_or(0),
         max_attempts_per_day: overlay
             .session_judge_max_attempts_per_day
             .unwrap_or(crate::store::persistence::judge::DEFAULT_MAX_ATTEMPTS_PER_DAY),

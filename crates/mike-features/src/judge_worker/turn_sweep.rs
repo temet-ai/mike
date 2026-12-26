@@ -2,7 +2,11 @@ use crate::store::persistence::eval_repo::EvalPersist as _;
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
 
+use serde_json::Value;
+
+use crate::analysis::judge::evidence;
 use crate::analysis::judge::input_v2::INPUT_BUILDER_R3;
+use crate::analysis::judge::jev::JevVerdict;
 use crate::analysis::judge::rubric::{R3, effective_rubric};
 use crate::analysis::judge::{
     JudgeFailure, JudgeLabel, JudgeOutcome, JudgeVerdict, build_judge_user_message,
@@ -17,6 +21,7 @@ use crate::store::persistence::turn_verdicts::{
 };
 use crate::store::persistence::{JudgeCandidateRow, PersistHandle};
 
+use super::held_to_receipts;
 use super::turn_sweep_log::{
     log_already_stamped, log_below_threshold, log_mark_judge_failed_failed, log_stamp_failed,
     log_stamped, log_sweep_stopped_credential_failure, log_sweep_stopped_refused,
@@ -266,6 +271,16 @@ pub async fn attribute_turn(
     reservation: &Reservation,
     turn_id: i64,
 ) -> Option<OpenRouterClient> {
+    attribute_turn_under(&POLICY, persist, llm, reservation, turn_id).await
+}
+
+pub async fn attribute_turn_under(
+    policy: &'static Policy,
+    persist: &PersistHandle,
+    llm: &OpenRouterClient,
+    reservation: &Reservation,
+    turn_id: i64,
+) -> Option<OpenRouterClient> {
     let session_id = match persist.session_id_for_turn(turn_id).await {
         Ok(id) => id,
         Err(e) => {
@@ -274,13 +289,13 @@ pub async fn attribute_turn(
         }
     };
     if let Some(id) = session_id
-        && let Some(skip) = actors::decide_one(persist, &POLICY, id).await.skip()
+        && let Some(skip) = actors::decide_one(persist, policy, id).await.skip()
     {
         log_turn_left_alone(turn_id, id, skip.as_str());
         return None;
     }
     Some(llm.with_reservation(reservation).with_call_context(
-        LlmCallContext::for_session(session_id, POLICY.actor).with_turn(Some(turn_id)),
+        LlmCallContext::for_session(session_id, policy.actor).with_turn(Some(turn_id)),
     ))
 }
 
@@ -318,6 +333,8 @@ async fn judge_one_turn(
             verdict: &jev.verdict,
             usage: &jev.usage,
             input_text: &user_msg,
+            facts: jev.jev.live().facts(),
+            made_by: Some(&jev.jev),
         };
         let stored = stamp_and_log(persist, breaker, params, judged).await;
         if stored {
@@ -326,7 +343,7 @@ async fn judge_one_turn(
         return ControlFlow::Continue(stored);
     }
     let result = run_judge_with_usage(llm, params.system_prompt, &user_msg, c.turn_id).await;
-    let (verdict, usage) = match result {
+    let (mut verdict, usage) = match result {
         Ok(v) => {
             breaker.record(true, Instant::now());
             v
@@ -335,11 +352,15 @@ async fn judge_one_turn(
             return handle_judge_error(persist, breaker, params, c.turn_id, outcome).await;
         }
     };
+    let receipts = evidence::receipts_of(persist, c.turn_id, c.tool_call_count).await;
+    let facts = held_to_receipts::label(&mut verdict, &receipts);
     let judged = LiveJudged {
         turn_id: c.turn_id,
         verdict: &verdict,
         usage: &usage,
         input_text: &user_msg,
+        facts,
+        made_by: None,
     };
     ControlFlow::Continue(stamp_and_log(persist, breaker, params, judged).await)
 }
@@ -405,6 +426,8 @@ struct LiveJudged<'a> {
     verdict: &'a JudgeVerdict,
     usage: &'a CallUsage,
     input_text: &'a str,
+    facts: Value,
+    made_by: Option<&'a JevVerdict>,
 }
 
 async fn stamp_and_log(
@@ -435,6 +458,8 @@ async fn stamp_and_log(
         next_genuine_request_id: None,
         as_of: chrono::Utc::now(),
         input_text: judged.input_text,
+        facts: Some(judged.facts),
+        attempts: judged.made_by.map(JevVerdict::attempts).unwrap_or_default(),
         usage: verdict_usage(judged.usage),
     };
     match persist

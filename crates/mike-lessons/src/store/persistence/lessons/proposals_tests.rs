@@ -202,6 +202,8 @@ async fn seed_verdict(
             next_genuine_request_id,
             as_of: Utc::now(),
             input_text: "test input",
+            facts: None,
+            attempts: Vec::new(),
             usage: VerdictCallUsage::default(),
         })
         .await?;

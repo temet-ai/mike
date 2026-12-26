@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
@@ -7,28 +7,41 @@ use serde_json::{Value, json};
 
 use super::heard::FAILURES_BEFORE_STOP;
 use super::purpose::{
-    plan_moves as plan_moves_by_words, same_purpose, shares_a_word, sorted_by_project,
+    Known, SAME_NAME, by_the_words, plan_moves as plan_moves_by_words, same_purpose,
+    sorted_by_project,
 };
+use super::topic_pairs::{Same, Samples, candidates_for, items, may_merge, merge, same_name};
+use crate::lesson_evidence::asking::{NOTHING_DONE, about, with_features};
+use crate::lesson_evidence::keys;
 use crate::llm::decisions::env::{DecisionEnv, head_chars};
+use crate::llm::decisions::learning::reading::THIS_QUESTION;
+use crate::llm::decisions::learning::replay::Composer;
 use crate::llm::decisions::point::{Asked, Decider, noul};
-use crate::llm::decisions::reuse::recent_answers;
-use crate::llm::decisions::{Question, record::DecisionSubject};
-use crate::store::persistence::lessons::placement::{SkillPurpose, TopicMove};
+use crate::llm::decisions::remembered::Answerer;
+use crate::llm::decisions::trace::{ByRule, ItemEffect};
+use crate::llm::decisions::{Answer, Question, record::DecisionSubject};
+use crate::store::persistence::lessons::placement::SkillPurpose;
+use crate::store::persistence::lessons::topic_merges::PlannedMerge;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 
 pub const POINT: &str = "topic_merge";
 pub const QUESTION_SET: &str = "topic_merge_v3";
 pub const MIN_SAME: f64 = 0.7;
+pub const MIN_SURE: f64 = 0.9;
+const CONSUMER: &str = "topic_merges";
 const MAX_CALLS: usize = 12;
-const MAX_CANDIDATES: usize = 4;
 const REMEMBER_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 const REUSE_WITHIN: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const SAMPLE_LESSONS: usize = 3;
 const SAMPLE_CHARS: usize = 120;
 
-type Samples = HashMap<(i64, String), Vec<String>>;
+struct Verdict {
+    at: Instant,
+    by: Answerer,
+    same: Option<Same>,
+}
 
-static VERDICTS: LazyLock<DashMap<String, (Instant, Option<String>)>> = LazyLock::new(DashMap::new);
+static VERDICTS: LazyLock<DashMap<String, Verdict>> = LazyLock::new(DashMap::new);
 
 fn verdict_key(topic: &SkillPurpose, candidates: &[&SkillPurpose]) -> String {
     let names: Vec<&str> = candidates.iter().map(|c| c.topic.as_str()).collect();
@@ -40,15 +53,16 @@ fn verdict_key(topic: &SkillPurpose, candidates: &[&SkillPurpose]) -> String {
     )
 }
 
-fn remembered(key: &str, now: Instant) -> Option<Option<String>> {
+fn remembered(by: &Answerer, key: &str, now: Instant) -> Option<Option<Same>> {
     VERDICTS
         .get(key)
-        .filter(|entry| now.duration_since(entry.0) < REMEMBER_FOR)
-        .map(|entry| entry.1.clone())
+        .filter(|kept| kept.by == *by && now.duration_since(kept.at) < REMEMBER_FOR)
+        .map(|kept| kept.same.clone())
 }
 
-fn remember(key: String, survivor: Option<&SkillPurpose>, now: Instant) {
-    VERDICTS.insert(key, (now, survivor.map(|s| s.topic.clone())));
+fn remember(by: &Answerer, key: String, same: Option<Same>, now: Instant) {
+    let by = by.clone();
+    VERDICTS.insert(key, Verdict { at: now, by, same });
 }
 
 pub fn applied_for(verdict: Option<Option<(usize, f64)>>) -> &'static str {
@@ -59,7 +73,7 @@ pub fn applied_for(verdict: Option<Option<(usize, f64)>>) -> &'static str {
     }
 }
 
-fn question_key(index: usize) -> String {
+pub fn question_key(index: usize) -> String {
     format!("candidate_{index}")
 }
 
@@ -142,24 +156,9 @@ pub fn compose(asked: &Asked, count: usize) -> Option<Option<(usize, f64)>> {
     Some(best)
 }
 
-fn settled<'a>(
-    key: String,
-    found: Option<(usize, f64)>,
-    candidates: &[&'a SkillPurpose],
-) -> Option<&'a SkillPurpose> {
-    let survivor = found.map(|(index, _)| candidates[index]);
-    remember(key, survivor, Instant::now());
-    survivor
-}
-
-async fn reused(decider: &Decider, state: &Value, count: usize) -> Option<Option<(usize, f64)>> {
-    let (_, asked) =
-        recent_answers(decider.persist(), POINT, QUESTION_SET, state, REUSE_WITHIN).await?;
-    compose(&asked, count)
-}
-
 struct Pass<'d> {
     decider: &'d Decider,
+    known: &'d Known,
     answers_left: usize,
     failures_in_a_row: usize,
     samples: Samples,
@@ -195,83 +194,254 @@ async fn waits_after_unusable_answers(decider: &Decider, state: &Value) -> bool 
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Pair {
+    key: String,
+    may_merge: bool,
+}
+
+struct Ready<'a> {
+    facts: Value,
+    asked: BTreeMap<String, Question>,
+    subject: DecisionSubject,
+    candidates: Vec<&'a SkillPurpose>,
+    pairs: Vec<Pair>,
+}
+
+impl Pass<'_> {
+    async fn ready<'a>(
+        &mut self,
+        topic: &SkillPurpose,
+        candidates: Vec<&'a SkillPurpose>,
+    ) -> Ready<'a> {
+        load_samples(self.decider, &mut self.samples, topic, &candidates).await;
+        let items = items(self.known, (topic, &self.samples), &candidates);
+        let subject = DecisionSubject {
+            project_id: Some(topic.project_id),
+            ..DecisionSubject::default()
+        };
+        let key = format!("topic:{}/{}", topic.project_id, topic.topic);
+        Ready {
+            facts: with_features(state(topic, &candidates, &self.samples), &items),
+            asked: questions(candidates.len()),
+            subject: about(subject, Some(key), &items, Vec::new()),
+            pairs: candidates
+                .iter()
+                .map(|c| Pair {
+                    key: keys::topics(topic.project_id, &topic.topic, &c.topic),
+                    may_merge: may_merge(topic, c),
+                })
+                .collect(),
+            candidates,
+        }
+    }
+
+    async fn by_rule<'a>(
+        &mut self,
+        topic: &SkillPurpose,
+        twin: &'a SkillPurpose,
+    ) -> (&'a SkillPurpose, Same) {
+        let ready = self.ready(topic, vec![twin]).await;
+        let answers = BTreeMap::from([(
+            question_key(0),
+            Answer::Noul {
+                noul: 1.0,
+                confidence: Some(1.0),
+            },
+        )]);
+        let rule = ByRule {
+            rule: SAME_NAME,
+            answers,
+        };
+        let asked = self.decider.settled_by_rule(
+            QUESTION_SET,
+            &ready.facts,
+            &ready.asked,
+            &ready.subject,
+            rule,
+        );
+        let same = Same {
+            topic: twin.topic.clone(),
+            probability: 1.0,
+            attempt_id: asked.attempt_id,
+        };
+        mark(self.decider, &asked, &ready.pairs, Some(Some((0, 1.0)))).await;
+        (twin, same)
+    }
+}
+
 async fn survivor_for<'a>(
     pass: &mut Pass<'_>,
     survivors: &[&'a SkillPurpose],
     topic: &SkillPurpose,
-) -> Option<&'a SkillPurpose> {
-    let decider = pass.decider;
-    let candidates: Vec<&'a SkillPurpose> = survivors
-        .iter()
-        .copied()
-        .filter(|s| shares_a_word(&s.topic, &topic.topic))
-        .take(MAX_CANDIDATES)
-        .collect();
+) -> Option<PlannedMerge> {
+    let (decider, known) = (pass.decider, pass.known);
+    let candidates: Vec<&'a SkillPurpose> = candidates_for(known, survivors, topic);
     if candidates.is_empty() {
         return None;
     }
     let without_answer = || {
         candidates
             .iter()
-            .copied()
             .find(|s| !decider.applies() && same_purpose(&s.topic, &topic.topic))
+            .map(|s| by_the_words(&topic.topic, &s.topic))
+    };
+    let planned = |found: Option<Same>| {
+        let same = found?;
+        let survivor = candidates.iter().find(|c| c.topic == same.topic)?;
+        Some(merge(known, topic, survivor, &same))
     };
     let key = verdict_key(topic, &candidates);
-    if decider.applies()
-        && let Some(found) = remembered(&key, Instant::now())
-    {
-        return found.and_then(|name| candidates.iter().copied().find(|c| c.topic == name));
+    let by = decider.answerer(QUESTION_SET);
+    if decider.applies() {
+        if let Some(found) = remembered(&by, &key, Instant::now()) {
+            return planned(found);
+        }
+        if let Some(twin) = candidates.iter().copied().find(|c| same_name(c, topic)) {
+            let (survivor, same) = pass.by_rule(topic, twin).await;
+            return Some(merge(known, topic, survivor, &same));
+        }
     }
-    load_samples(decider, &mut pass.samples, topic, &candidates).await;
-    let facts = state(topic, &candidates, &pass.samples);
+    let ready = pass.ready(topic, candidates.clone()).await;
     if decider.applies()
-        && let Some(found) = reused(decider, &facts, candidates.len()).await
+        && let Some(found) = reused(decider, &ready).await
     {
-        return settled(key, found, &candidates);
+        remember(&by, key, found.clone(), Instant::now());
+        return planned(found);
     }
-    if !pass.may_ask() || waits_after_unusable_answers(decider, &facts).await {
+    let plain = state(topic, &candidates, &pass.samples);
+    if !pass.may_ask() || waits_after_unusable_answers(decider, &plain).await {
         return without_answer();
     }
-    let verdict = ask_verdict(decider, facts, topic, &candidates).await;
+    let verdict = ask_verdict(decider, ready).await;
     pass.heard(verdict.is_some());
     match verdict {
-        Some(found) if decider.applies() => settled(key, found, &candidates),
+        Some(found) if decider.applies() => {
+            remember(&by, key, found.clone(), Instant::now());
+            planned(found)
+        }
         _ => without_answer(),
     }
 }
 
-async fn ask_verdict(
-    decider: &Decider,
-    facts: Value,
-    topic: &SkillPurpose,
+fn same_as(
+    asked: &Asked,
+    found: Option<(usize, f64)>,
     candidates: &[&SkillPurpose],
-) -> Option<Option<(usize, f64)>> {
+) -> Option<Same> {
+    let (index, probability) = found?;
+    Some(Same {
+        topic: candidates.get(index)?.topic.clone(),
+        probability,
+        attempt_id: asked.attempt_id,
+    })
+}
+
+async fn reused(decider: &Decider, ready: &Ready<'_>) -> Option<Option<Same>> {
     let asked = decider
-        .ask(
+        .reuse(
             QUESTION_SET,
-            facts,
-            questions(candidates.len()),
-            DecisionSubject {
-                project_id: Some(topic.project_id),
-                ..DecisionSubject::default()
-            },
-            json!({ "min_same": MIN_SAME }),
+            &ready.facts,
+            &ready.asked,
+            &ready.subject,
+            REUSE_WITHIN,
         )
-        .await;
-    let verdict = compose(&asked, candidates.len());
+        .await?;
+    let found = compose(&asked, ready.candidates.len())?;
+    Some(same_as(&asked, found, &ready.candidates))
+}
+
+fn taken_as_same(asked: &Asked, index: usize, chosen: bool) -> Option<bool> {
+    let p = asked.noul(&question_key(index))?;
+    if chosen {
+        Some(true)
+    } else {
+        (p < MIN_SAME).then_some(false)
+    }
+}
+
+pub fn effective(answers: &BTreeMap<String, Answer>, ask: &Value) -> Option<String> {
+    let this = ask.get(THIS_QUESTION)?.as_str()?;
+    let index = (0..answers.len()).find(|index| question_key(*index) == this)?;
+    let asked = Asked::answered(answers.clone());
+    let chosen = compose(&asked, answers.len())?.is_some_and(|(best, _)| best == index);
+    taken_as_same(&asked, index, chosen).map(|same| same.to_string())
+}
+
+pub fn composers() -> Vec<Composer> {
+    vec![Composer {
+        point: POINT,
+        axis: "candidate_*",
+        version: 1,
+        effective,
+    }]
+}
+
+fn effects(
+    asked: &Asked,
+    pairs: &[Pair],
+    verdict: Option<Option<(usize, f64)>>,
+    in_force: bool,
+) -> Vec<ItemEffect> {
+    let Some(found) = verdict else {
+        return Vec::new();
+    };
+    pairs
+        .iter()
+        .enumerate()
+        .map(|(index, pair)| {
+            let action = match found {
+                Some((best, p)) if best == index && p >= MIN_SURE && pair.may_merge => "merged",
+                Some((best, _)) if best == index => "suggested",
+                _ => NOTHING_DONE,
+            };
+            let action = if in_force { action } else { NOTHING_DONE };
+            let chosen = found.is_some_and(|(best, _)| best == index);
+            let mut effect = ItemEffect::new(question_key(index), CONSUMER, action);
+            effect.effective = in_force
+                .then(|| taken_as_same(asked, index, chosen))
+                .flatten()
+                .map(Value::from);
+            effect.destination = Some(pair.key.clone());
+            effect
+        })
+        .collect()
+}
+
+async fn mark(
+    decider: &Decider,
+    asked: &Asked,
+    pairs: &[Pair],
+    verdict: Option<Option<(usize, f64)>>,
+) {
     let score = match verdict {
         Some(Some((_, p))) => p,
-        Some(None) => 1.0 - max_noul(&asked, candidates.len()),
+        Some(None) => 1.0 - max_noul(asked, pairs.len()),
         None => 0.0,
     };
     decider
-        .mark(
-            &asked,
+        .mark_items(
+            asked,
             asked.composed(json!({ "score": score })),
             applied_for(verdict),
+            &effects(asked, pairs, verdict, decider.applies()),
         )
         .await;
-    verdict
+}
+
+async fn ask_verdict(decider: &Decider, ready: Ready<'_>) -> Option<Option<Same>> {
+    let asked = decider
+        .ask(
+            QUESTION_SET,
+            ready.facts,
+            ready.asked,
+            ready.subject,
+            json!({ "min_same": MIN_SAME, "min_sure": MIN_SURE }),
+        )
+        .await;
+    let verdict = compose(&asked, ready.candidates.len());
+    mark(decider, &asked, &ready.pairs, verdict).await;
+    verdict.map(|found| same_as(&asked, found, &ready.candidates))
 }
 
 fn max_noul(asked: &Asked, count: usize) -> f64 {
@@ -283,12 +453,14 @@ fn max_noul(asked: &Asked, count: usize) -> f64 {
 pub async fn plan_moves(
     env: Option<&DecisionEnv>,
     purposes: &[SkillPurpose],
-) -> BTreeMap<i64, Vec<TopicMove>> {
+    known: &Known,
+) -> BTreeMap<i64, Vec<PlannedMerge>> {
     let Some(decider) = env.and_then(|e| e.decider(POINT)) else {
-        return plan_moves_by_words(purposes);
+        return plan_moves_by_words(purposes, &known.apart);
     };
     let mut pass = Pass {
         decider: &decider,
+        known,
         answers_left: MAX_CALLS,
         failures_in_a_row: 0,
         samples: Samples::new(),
@@ -298,13 +470,11 @@ pub async fn plan_moves(
         let mut survivors: Vec<&SkillPurpose> = Vec::new();
         let mut moves = Vec::new();
         for topic in topics {
-            match survivor_for(&mut pass, &survivors, topic).await {
-                Some(survivor) => moves.push(TopicMove {
-                    from: topic.topic.clone(),
-                    to: survivor.topic.clone(),
-                }),
-                None => survivors.push(topic),
+            let planned = survivor_for(&mut pass, &survivors, topic).await;
+            if planned.as_ref().is_none_or(|merge| !merge.sure) {
+                survivors.push(topic);
             }
+            moves.extend(planned);
         }
         if !moves.is_empty() {
             plan.insert(project_id, moves);

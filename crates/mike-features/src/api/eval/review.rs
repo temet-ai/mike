@@ -17,6 +17,7 @@ pub enum TextState {
     Present,
     EmptyTurn,
     Missing,
+    LeftOut,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -27,6 +28,7 @@ pub enum NextMessageState {
     Pending,
     Missing,
     Unknown,
+    LeftOut,
 }
 
 #[derive(Debug, Serialize)]
@@ -57,12 +59,12 @@ pub fn prompt_state(prompt: Option<&str>) -> TextState {
     }
 }
 
-pub fn assistant_state(text: Option<&str>, text_chars: Option<i32>) -> TextState {
-    if has_text(text) {
+pub fn assistant_state(answer: Option<&str>, missing: Option<&str>) -> TextState {
+    if has_text(answer) {
         return TextState::Present;
     }
-    match text_chars {
-        Some(0) => TextState::EmptyTurn,
+    match missing {
+        Some("said_nothing") => TextState::EmptyTurn,
         _ => TextState::Missing,
     }
 }
@@ -84,18 +86,37 @@ pub fn next_message_state(
     }
 }
 
+fn turn_states(context: &EvalReviewContext) -> (TextState, TextState) {
+    if context.is_left_out {
+        return (TextState::LeftOut, TextState::LeftOut);
+    }
+    (
+        prompt_state(context.user_prompt.as_deref()),
+        assistant_state(
+            context.final_answer.as_deref(),
+            context.missing_answer.as_deref(),
+        ),
+    )
+}
+
+fn reply_state(context: &EvalReviewContext) -> NextMessageState {
+    let state = next_message_state(
+        context.facts_present,
+        context.next_state.as_deref(),
+        context.next_genuine_text.as_deref(),
+    );
+    if state == NextMessageState::Missing && context.reply_is_left_out {
+        return NextMessageState::LeftOut;
+    }
+    state
+}
+
 fn view(context: EvalReviewContext) -> ReviewContextView {
+    let (prompt_state, assistant_state) = turn_states(&context);
     ReviewContextView {
-        prompt_state: prompt_state(context.user_prompt.as_deref()),
-        assistant_state: assistant_state(
-            context.final_assistant_text.as_deref(),
-            context.text_chars,
-        ),
-        next_message_state: next_message_state(
-            context.facts_present,
-            context.next_state.as_deref(),
-            context.next_genuine_text.as_deref(),
-        ),
+        prompt_state,
+        assistant_state,
+        next_message_state: reply_state(&context),
         context,
     }
 }

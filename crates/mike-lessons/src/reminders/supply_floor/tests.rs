@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use super::compose::compose;
+use super::compose::{Supply, compose};
 use super::decided::{Decided, Remembered};
 use super::questions::{key, questions, situation_key};
 use super::state::state;
@@ -114,11 +114,37 @@ fn held_lessons_are_remembered_per_session() {
         lesson_id: 41,
         decision: Decided::Held,
         asked: None,
+        assignment: None,
+        near: Some(0.30),
     };
     decided::remember("supply-floor-test-session", 0, [held]);
     assert!(is_held("supply-floor-test-session", 41));
     assert!(!is_held("supply-floor-test-session", 42));
     assert!(!is_held("another-session", 41));
+}
+
+#[test]
+fn a_lesson_that_only_a_fit_sent_is_asked_about_when_the_fit_no_longer_decides() {
+    let session = "supply-floor-kept-by-fit";
+    decided::remember(
+        session,
+        0,
+        [41, 42].map(|lesson_id| Remembered {
+            lesson_id,
+            decision: if lesson_id == 41 {
+                Decided::KeptByFit
+            } else {
+                Decided::Sent
+            },
+            asked: None,
+            assignment: None,
+            near: None,
+        }),
+    );
+    assert_eq!(decided::decision(session, 41), None);
+    assert!(decided::is_kept_by_a_fit(session, 0, 41));
+    assert_eq!(decided::decision(session, 42), Some(Decided::Sent));
+    assert!(!decided::is_kept_by_a_fit(session, 0, 42));
 }
 
 fn noul(noul: f64) -> Answer {
@@ -150,6 +176,12 @@ fn compose_lesson_whose_situation_has_not_come_up_is_not_kept() {
     assert_eq!(supply.hold, [4], "it is about other work");
     assert_eq!(supply.no_answer, [5]);
     assert_eq!(supply.json()["hold"], serde_json::json!([4]));
+    assert!(supply.json().get("no_room").is_none());
+    let full = Supply {
+        no_room: vec![6],
+        ..supply
+    };
+    assert_eq!(full.json()["no_room"], serde_json::json!([6]));
 }
 
 #[test]
@@ -172,4 +204,23 @@ fn state_long_task_keeps_its_start_and_its_end() {
     assert!(cut.starts_with("FIRST") && cut.ends_with("LAST"));
     assert!(cut.contains("the middle of the task is cut here"));
     assert!(cut.chars().count() < 3_100);
+}
+
+#[test]
+fn a_hold_is_open_again_once_a_prompt_matches_the_lesson_much_better() {
+    let held = |near| Remembered {
+        lesson_id: 41,
+        decision: Decided::Held,
+        asked: None,
+        assignment: None,
+        near,
+    };
+    let overtaken = |session: &str, near, now| {
+        decided::remember(session, 0, [held(near)]);
+        decided::hold(session, 41).map(|hold| hold.is_overtaken_by(now))
+    };
+    assert_eq!(overtaken("rise-small", Some(0.30), Some(0.39)), Some(false));
+    assert_eq!(overtaken("rise-big", Some(0.30), Some(0.41)), Some(true));
+    assert_eq!(overtaken("rise-unknown", None, Some(0.9)), Some(false));
+    assert_eq!(overtaken("rise-unread", Some(0.30), None), Some(false));
 }

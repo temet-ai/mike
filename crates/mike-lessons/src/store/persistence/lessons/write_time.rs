@@ -209,7 +209,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         conn: &mut PgConnection,
     ) -> Result<u64, PersistError> {
         crate::metrics::time_db("confirm_judge_only_write_time_relations", async move {
-            Ok(sqlx::query!(
+            Ok(sqlx::query(
                 "UPDATE memory.lesson_relations r
                     SET status_id = cs.id, decided_at = now(), decided_by = 'judge_reinforcement'
                    FROM memory.lesson_relation_statuses ps, memory.lesson_relation_statuses cs,
@@ -223,7 +223,8 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                     AND fs.id = f.source_id AND fs.code = 'judge'
                     AND ts.id = t.source_id AND ts.code = 'judge'
                     AND fst.id = f.stage_id
-                    AND (fst.code IN ('daily', 'long_term') OR k.code = 'recurs')"
+                    AND (fst.code IN ('daily', 'long_term') OR k.code = 'recurs')
+                    AND NOT r.evidence_json ? 'would_lose'",
             )
             .execute(conn)
             .await?

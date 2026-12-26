@@ -5,11 +5,12 @@ use super::{
     Placement, card_copies, chosen_score, read_evidence, record_evidence, remember_scores,
     scored_after_prime,
 };
+use crate::lesson_cache::assignment::SentBy;
 use crate::lesson_cache::situation::WantedState;
 use crate::lesson_cache::supply_hold::{LessonNews, note_lessons};
 use crate::lesson_cache::{
-    Ask, Choice, InjectableLesson, LessonRelevance, LessonRoute, LessonSituation, SessionAudience,
-    UseEstimate,
+    Ask, Choice, InjectableLesson, LessonRelevance, LessonRoute, LessonSituation, SelectionCall,
+    SelectionEstimate, SessionAudience,
 };
 use crate::lesson_worker::LessonSnapshot;
 use crate::state_store::{prime_session, session_memos};
@@ -69,6 +70,7 @@ fn ranker_scores_reach_the_supply_record_of_the_session_that_was_ranked() {
             limit: 1,
             audience: crate::lesson_cache::SessionAudience::Operator,
             topic_only: None,
+            program: false,
         },
     );
     let Some(lesson) = chosen.first() else {
@@ -102,10 +104,10 @@ async fn chosen_in_state(session: &str, lessons: &[InjectableLesson]) -> bool {
     relevance.take_pending("model", None).await;
     let history = LessonSituation {
         lesson_id: lessons[0].id,
-        used_mean: Some(vec![1.0, 0.0]),
-        used_n: 3,
-        not_used_mean: Some(vec![0.0, 1.0]),
-        not_used_n: 3,
+        applied_mean: Some(vec![1.0, 0.0]),
+        applied_n: 3,
+        beside_mean: Some(vec![0.0, 1.0]),
+        beside_n: 3,
     };
     relevance.replace_situations("model", vec![history]).await;
     let wanted = WantedState::new(session, "cache one two", "cache one two");
@@ -120,6 +122,7 @@ async fn chosen_in_state(session: &str, lessons: &[InjectableLesson]) -> bool {
             limit: 2,
             audience: SessionAudience::Operator,
             topic_only: None,
+            program: false,
         },
     );
     noted && chosen.len() == 2
@@ -173,38 +176,34 @@ async fn record_evidence_writes_chosen_by_and_situation_score() -> anyhow::Resul
 type EstimateRow = (Option<f64>, Option<i32>, Option<i64>, Option<bool>);
 
 #[tokio::test]
-async fn record_supplied_lessons_writes_use_probability_fan_and_calibration_id()
+async fn record_supplied_lessons_writes_the_chance_of_use_and_how_it_was_matched()
 -> anyhow::Result<()> {
     let f = SituationFixture::shared().await?;
     let (chosen, carried) = (
         f.lesson("cache rule").await?,
         f.lesson("carried by the client").await?,
     );
-    let calibration: i64 = sqlx::query_scalar(
-        "INSERT INTO memory.lesson_use_calibrations
-                (adopted, weights, floor, train_rows, held_out_rows, held_out_log_loss,
-                 in_force_log_loss, bands, at_floor)
-         VALUES (false, '{}', 0.1, 1, 1, 0.1, 0.1, '{}', '{}') RETURNING id",
-    )
-    .fetch_one(f.handle.pool())
-    .await?;
-    let lesson = |lesson_id, estimate| SuppliedLesson {
+    let lesson = |lesson_id, choice| SuppliedLesson {
         lesson_id,
         route: "proxy",
         score: Some(0.4),
-        choice: Some(Choice {
-            estimate,
-            ..Choice::TEXT
-        }),
+        choice: Some(choice),
         supplies: None,
+        sent_by: SentBy::NoDecision,
+        as_sent: None,
     };
-    let estimate = UseEstimate {
-        probability: 0.31,
-        fan: 4,
-        by_words: true,
-        calibration: Some(calibration),
+    let judged = Choice {
+        fan: Some(4),
+        by_words: Some(true),
+        selection: Some(SelectionEstimate {
+            useful: Some(0.31),
+            applicable: 0.62,
+            call: SelectionCall::Ask,
+            fit: 7,
+        }),
+        ..Choice::TEXT
     };
-    let supplied = [lesson(chosen, Some(estimate)), lesson(carried, None)];
+    let supplied = [lesson(chosen, judged), lesson(carried, Choice::TEXT)];
     f.handle
         .lessons()
         .record_supplied_lessons(f.requests[1], f.session, &supplied, Placement::default())
@@ -219,7 +218,7 @@ async fn record_supplied_lessons_writes_use_probability_fan_and_calibration_id()
     assert_eq!(
         rows,
         [
-            (Some(0.31), Some(4), Some(calibration), Some(true)),
+            (Some(0.31), Some(4), None, Some(true)),
             (None, None, None, None)
         ]
     );

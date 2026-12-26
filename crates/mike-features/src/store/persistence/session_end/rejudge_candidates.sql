@@ -13,6 +13,8 @@ SELECT s.id AS session_db_id, s.session_uuid::text AS "session_uuid!", e.end_tur
   LEFT JOIN session_judges.attempts att
          ON att.session_id = s.id AND att.judge_model = $5 AND att.rubric_version = 3
  WHERE e.next_state = 'none_session_settled'
+   AND NOT EXISTS (SELECT 1 FROM eval.population_exclusions x
+                    WHERE x.session_id = s.id AND x.withdrawn_at IS NULL)
    AND coalesce(s.kind, 'unknown') = ANY($6::text[])
    AND NOT EXISTS (
        SELECT 1 FROM session_judges.verdicts v

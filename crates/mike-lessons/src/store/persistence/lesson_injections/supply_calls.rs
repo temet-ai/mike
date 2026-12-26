@@ -1,4 +1,5 @@
 use super::super::PersistError;
+use crate::lesson_delivery::considered::ConsideredRow;
 
 const RECORD_SUPPLY_CALL: &str = include_str!("record_supply_call.sql");
 
@@ -23,6 +24,7 @@ pub struct SupplyTally {
     pub floor: Option<f32>,
     pub semantic_ready: Option<bool>,
     pub supplied: i32,
+    pub considered: Vec<ConsideredRow>,
 }
 
 #[derive(Debug, Clone)]

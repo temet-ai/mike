@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use crate::store::persistence::eval_repo::EvalPersist as _;
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -196,6 +198,7 @@ pub fn items_filter(
             ))
         })?),
     };
+    let for_review = includes(q.include.as_deref(), "review");
     Ok(RunItemsFilter {
         outcome: q.outcome,
         reaction_correct: q.reaction_correct.or(q.correct),
@@ -211,7 +214,8 @@ pub fn items_filter(
         reviewed: q.reviewed,
         operator_turn_id: None,
         include_verdict: includes(q.include.as_deref(), "verdict"),
-        include_review: includes(q.include.as_deref(), "review"),
+        include_review: for_review,
+        without_left_out: for_review,
         limit,
         offset,
     })
@@ -237,26 +241,35 @@ pub async fn list_eval_run_items(
     let Some(persist) = state.persist() else {
         return unavailable();
     };
+    let env = state.decision_env();
+    let version = super::prelabel::version_in_force(env.as_ref());
+    let suggested = |ids: &[i64]| super::prelabel::cached(ids, version.as_deref());
     let fetched = if uncertain_only {
         let reader = RunItems {
             persist: persist.clone(),
             id,
         };
-        super::review_queue::uncertain_page(&filter, &reader, super::prelabel::cached).await
+        super::review_queue::uncertain_page(&filter, &reader, suggested)
+            .await
+            .map(|queue| (queue.page, queue.left_out))
     } else {
-        persist.eval().eval_run_items_page(id, &filter).await
+        let page = persist.eval().eval_run_items_page(id, &filter).await;
+        page.map(|page| (page, BTreeMap::new()))
     };
     match fetched {
-        Ok(p) => {
+        Ok((p, left_out)) => {
             let ids: Vec<i64> = p.items.iter().map(|i| i.operator_turn_id).collect();
-            super::prelabel::spawn_fill(state.decision_env(), persist.clone(), &ids);
+            super::prelabel::spawn_fill(env.clone(), persist.clone(), &ids);
+            let shown = suggested(&ids);
+            let used = super::prelabel::used(id, &shown, &left_out);
+            super::prelabel::spawn_confirm(persist.clone(), used);
             let values: Vec<serde_json::Value> = p
                 .items
                 .iter()
                 .filter_map(|item| serde_json::to_value(item).ok())
                 .collect();
             Json(ItemsPage {
-                items: super::prelabel::attach(values, &super::prelabel::cached(&ids)),
+                items: super::prelabel::attach(values, &shown),
                 total: p.total,
                 reviewed: p.reviewed,
                 limit,

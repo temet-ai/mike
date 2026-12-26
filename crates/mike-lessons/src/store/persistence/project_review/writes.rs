@@ -227,9 +227,9 @@ pub async fn drop_exceptions(
           WHERE e.project_work_id = $1
             AND (e.supplied_item_id = ANY($4)
                  OR (NOT e.unread AND (e.judged_at, e.supplied_item_id) <= ($2, $3))
-                 OR NOT EXISTS (SELECT 1 FROM memory.supplied_item_verdicts v
+                 OR NOT EXISTS (SELECT 1 FROM decisions.independent_supply_verdicts v
                                  WHERE v.supplied_item_id = e.supplied_item_id
-                                   AND v.judged_at = e.judged_at))",
+                                   AND v.available_at = e.judged_at))",
     )
     .bind(work)
     .bind(through.judged_at)

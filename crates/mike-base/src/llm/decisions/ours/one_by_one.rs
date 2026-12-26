@@ -33,16 +33,17 @@ impl LocalModel {
                 done => return done,
             }
         }
-        for (at, chars) in fit::CHARS.iter().enumerate() {
+        let limits = fit::tries(point, fit::chat_chars(point));
+        for (at, chars) in limits.iter().enumerate() {
             match self
                 .questions_within((point, *chars), request, lane, parts)
                 .await
             {
-                Err(error) if too_long(&error) && at + 1 < fit::CHARS.len() => {}
+                Err(error) if too_long(&error) && at + 1 < limits.len() => {}
                 done => return done,
             }
         }
-        Err(schema_error("the facts do not fit the model".to_owned()))
+        Err(fit::does_not_fit())
     }
 
     async fn all_at_once(
@@ -96,6 +97,7 @@ impl LocalModel {
             beside = beside.max(prompt::user("", round)?.0.chars().count());
         }
         let room = chars.saturating_sub(beside).max(LEAST_FOR_THE_FACTS);
+        fit::refuse_to_cut(point, &request.state, room)?;
         let state = fit::within(&request.state, room, prompt::stored_text);
         let mut read = BTreeMap::new();
         for (key, rounds) in asked {

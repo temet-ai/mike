@@ -3,11 +3,14 @@ WITH target AS (
 ),
 live AS (
     SELECT DISTINCT ON (v.operator_turn_id)
-           v.operator_turn_id AS turn_id, v.id, v.bundle_id, v.reaction, v.delivery, v.confidence,
+           v.operator_turn_id AS turn_id, v.id, v.bundle_id,
+           CASE WHEN k.is_open AND v.reaction <> 'no_response' THEN 'unclear' ELSE v.reaction END AS reaction,
+           v.delivery, v.confidence,
            v.model, v.rubric_version, v.rationale, v.unmet_ask, v.evidence_quality
       FROM memory.turn_verdicts v
       JOIN target t ON t.turn_id = v.operator_turn_id
       LEFT JOIN memory.turn_facts f ON f.operator_turn_id = v.operator_turn_id
+      LEFT JOIN memory.reply_links_v k ON k.message_id = v.next_genuine_request_id
       LEFT JOIN sessions.sessions ks ON ks.id = f.session_id
       JOIN memory.operator_turns ot ON ot.id = v.operator_turn_id
       JOIN requests.requests r ON r.id = ot.start_request_id
@@ -18,17 +21,15 @@ live AS (
        AND (f.operator_turn_id IS NULL OR (
            f.prompt_kind = 'genuine' AND sessions.session_class_of(ks.kind) <> 'synthetic'
            AND f.next_state IN ('resolved', 'none_session_settled')
-           AND v.next_genuine_request_id IS NOT DISTINCT FROM f.next_genuine_request_id))
-     ORDER BY v.operator_turn_id, v.id DESC
+           AND (v.next_genuine_request_id IS NOT DISTINCT FROM f.next_genuine_request_id
+                OR (v.reaction = 'corrected'
+                    AND memory.still_answers(v.next_genuine_request_id, v.operator_turn_id)))))
+     ORDER BY v.operator_turn_id, v.reaction = 'corrected' AND k.is_open IS NOT TRUE DESC, v.id DESC
 ),
 gold AS (
-    SELECT DISTINCT ON (l.subject_id, l.axis) l.subject_id AS turn_id, l.axis, l.label
-      FROM eval.labels_as_of('infinity'::timestamptz) l
-      JOIN target t ON t.turn_id = l.subject_id
-     WHERE l.subject_kind = 'turn'
-       AND l.tier = 'gold'
-       AND l.axis IN ('reaction', 'delivery')
-     ORDER BY l.subject_id, l.axis, l.created_at DESC, l.id DESC
+    SELECT g.turn_id, g.axis, g.label, g.is_proven
+      FROM eval.turn_labels_in_force_v g
+      JOIN target t ON t.turn_id = g.turn_id
 ),
 end_gold AS (
     SELECT DISTINCT ON (l.subject_id) l.subject_id AS turn_id, l.label
@@ -60,7 +61,8 @@ ends AS (
 gold_axes AS (
     SELECT g.turn_id,
            max(g.label) FILTER (WHERE g.axis = 'reaction') AS reaction,
-           max(g.label) FILTER (WHERE g.axis = 'delivery') AS delivery
+           max(g.label) FILTER (WHERE g.axis = 'delivery') AS delivery,
+           bool_or(g.is_proven) AS is_proven
       FROM gold g
      GROUP BY g.turn_id
 ),
@@ -68,6 +70,7 @@ inputs AS (
     SELECT t.turn_id,
            ga.reaction AS gold_reaction,
            ga.delivery AS gold_delivery,
+           ga.is_proven,
            lv.id AS live_id,
            lv.bundle_id AS live_bundle_id,
            lv.reaction AS live_reaction,
@@ -91,7 +94,8 @@ sourced AS (
            COALESCE(i.gold_delivery, i.live_delivery) AS delivery,
            CASE
                WHEN i.frustration_close THEN 'frustration_close'
-               WHEN i.gold_reaction IS NOT NULL OR i.gold_delivery IS NOT NULL THEN 'operator'
+               WHEN i.is_proven THEN 'operator'
+               WHEN i.gold_reaction IS NOT NULL OR i.gold_delivery IS NOT NULL THEN 'review'
                WHEN i.live_id IS NOT NULL THEN 'judge'
                ELSE 'no_verdict'
            END AS source,

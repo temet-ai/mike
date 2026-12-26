@@ -1,6 +1,6 @@
 use super::*;
 use crate::lesson_cache::scores::chosen_choice;
-use crate::lesson_cache::situation::{ChosenBy, LessonSituation};
+use crate::lesson_cache::situation::{ChosenBy, LessonSituation, mean_state};
 
 const MODEL: &str = "http://embedder:model";
 const QUERY: &str = "cargo test";
@@ -21,13 +21,13 @@ fn snapshot() -> LessonSnapshot {
     )])
 }
 
-fn history(lesson_id: i64, used_n: i32, not_used_n: i32) -> LessonSituation {
+fn history(lesson_id: i64, applied_n: i32, beside_n: i32) -> LessonSituation {
     LessonSituation {
         lesson_id,
-        used_mean: (used_n > 0).then(|| USED.to_vec()),
-        used_n,
-        not_used_mean: (not_used_n > 0).then(|| NOT_USED.to_vec()),
-        not_used_n,
+        applied_mean: (applied_n > 0).then(|| USED.to_vec()),
+        applied_n,
+        beside_mean: (beside_n > 0).then(|| NOT_USED.to_vec()),
+        beside_n,
     }
 }
 
@@ -57,6 +57,7 @@ fn select<'a>(
             limit: 5,
             audience: SessionAudience::Operator,
             topic_only: None,
+            program: false,
         },
     )
 }
@@ -85,7 +86,7 @@ async fn select_lesson_with_six_judged_nearer_not_used_mean_holds_it_back() {
 async fn select_lesson_with_six_judged_nearer_used_mean_ranks_by_situation_before_text_lessons() {
     let lessons = snapshot();
     let mut nearest = history(SECOND, 4, 2);
-    nearest.used_mean = Some(vec![0.9, 0.1]);
+    nearest.applied_mean = Some(vec![0.9, 0.1]);
     let cache = cache_with(vec![history(FIRST, 4, 2), nearest]).await;
     assert!(in_state(&cache, "nearer-used", [0.9, 0.1]).await);
     let selection = select(&cache, &lessons, "nearer-used");

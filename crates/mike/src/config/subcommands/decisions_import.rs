@@ -6,15 +6,12 @@ use chrono::{DateTime, Utc};
 use clap::{Args, ValueEnum};
 use serde_json::{Value, json};
 
+use super::decisions_replay::types_of;
 use crate::config::CliOverrides;
 use crate::llm::decisions::record::{
     Applied, CallResult, DecisionContext, DecisionMode, RecordInsert,
 };
 use crate::store::persistence::PersistHandle;
-
-const SEAT_QUESTION: &str = r#"{
- "spent_on": {"type": "choice", "instructions": "This is one tool call by a coding-agent seat in a fleet, working on the task named in task_name. What is this call spent on?", "criteria": {"project_work": "Reading, writing or testing the code, docs or issues that task_name is about.", "fleet_machinery": "Fleet process rather than the task itself: fleet tools, mail, notes, roster, reports, check receipts, commit bookkeeping, answering hooks, reading fleet rules or briefs.", "waiting": "Waiting or polling: sleeping, checking whether a build, check, permit or reply has arrived."}}
-}"#;
 
 #[cfg(test)]
 #[path = "decisions_import_tests.rs"]
@@ -35,12 +32,13 @@ pub struct DecisionsImportArgs {
     pub file: PathBuf,
 }
 
+#[derive(Debug)]
 struct Imported {
     point: &'static str,
     question_set: &'static str,
     created_at: DateTime<Utc>,
-    state: Value,
     questions: Value,
+    digest: Option<String>,
     answers: Option<Value>,
     cost_usd: Option<f64>,
     label: Option<(String, &'static str)>,
@@ -61,9 +59,8 @@ fn seat_row(index: usize, row: &Value) -> Imported {
             .as_str()
             .and_then(|t| t.parse().ok())
             .unwrap_or_else(Utc::now),
-        state: json!({"task_name": row["task_name"], "tool": row["tool"],
-                      "input": row["input"], "result": row["result"]}),
-        questions: serde_json::from_str(SEAT_QUESTION).unwrap_or(Value::Null),
+        questions: json!({"spent_on": {"type": "choice"}}),
+        digest: None,
         answers,
         cost_usd: None,
         label: row["rule"]
@@ -81,7 +78,7 @@ fn seat_row(index: usize, row: &Value) -> Imported {
 }
 
 async fn store(persist: &PersistHandle, row: &Imported) -> Result<i64> {
-    let request = json!({"model": row.model, "state": row.state, "questions": row.questions});
+    let request = json!({"model": row.model, "digest": row.digest, "questions": row.questions});
     let result = CallResult {
         outcome: if row.answers.is_some() {
             "ok"
@@ -104,7 +101,7 @@ async fn store(persist: &PersistHandle, row: &Imported) -> Result<i64> {
         .insert_decision_record(RecordInsert {
             context: &context,
             model_requested: &row.model,
-            state: &row.state,
+            state: &json!({}),
             questions: &row.questions,
             request_body: &request,
             result: &result,
@@ -131,8 +128,10 @@ async fn store(persist: &PersistHandle, row: &Imported) -> Result<i64> {
 
 fn replay_row(line: usize, row: &Value) -> Result<Imported> {
     let point = row["point"].as_str().unwrap_or("");
-    let Some(known) = super::decisions_replay::known_point(point) else {
-        bail!("line {line}: `{point}` is not a replay point");
+    let question_set = row["question_set"].as_str().unwrap_or("");
+    let known = match super::decisions_replay::known_point(point, question_set) {
+        Ok(known) => known,
+        Err(why) => bail!("line {line}: {why}"),
     };
     if row["schema"] != super::decisions_replay::SCHEMA {
         bail!(
@@ -148,8 +147,8 @@ fn replay_row(line: usize, row: &Value) -> Result<Imported> {
             .as_str()
             .and_then(|t| t.parse().ok())
             .unwrap_or_else(Utc::now),
-        state: row["request"]["state"].clone(),
-        questions: row["request"]["questions"].clone(),
+        questions: types_of(&row["request"]["questions"]),
+        digest: row["request"]["digest"].as_str().map(str::to_owned),
         answers: (!row["answers"].is_null()).then(|| row["answers"].clone()),
         cost_usd: row["cost_usd"].as_f64(),
         label: outcome["label"]

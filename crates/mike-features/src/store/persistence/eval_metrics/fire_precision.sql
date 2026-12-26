@@ -7,7 +7,7 @@ WITH fires AS (
 ),
 lab AS (
     SELECT l.subject_id, l.label, l.tier, l.split
-      FROM eval.labels_as_of($3) l
+      FROM eval.counted_labels_as_of($3) l
      WHERE l.subject_kind = 'intervention' AND l.axis = 'steer_valid'
        AND l.label IN ('right', 'wrong') AND l.tier IN ('gold', 'relayed')
 ),

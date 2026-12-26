@@ -57,8 +57,11 @@ async fn go_aheads_to_one_question_are_one_group_under_what_they_answered() -> a
     page(&world.state, 12).await?;
     settled(&world.state).await;
     let shown = page(&world.state, 12).await?;
+    let (named, all) = world.turns_named().await?;
     world.close().await?;
 
+    assert_eq!(all, 6, "three go-aheads and the three turns they answer");
+    assert_eq!(named, all);
     assert_eq!(shown["turns"], 3);
     assert_eq!(shown["groups"][0]["n"], 3);
     assert_eq!(

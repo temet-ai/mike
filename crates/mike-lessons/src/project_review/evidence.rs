@@ -212,7 +212,7 @@ fn lesson_block(lesson: &Lesson, verdicts: &[&Verdict]) -> String {
     );
     let _ = writeln!(
         out,
-        "14 days, by session: {}; followed and then corrected on it {}; {}",
+        "By session: {}; followed and then corrected on it {}; {}",
         lesson.counts,
         lesson.disputed,
         lesson.allowed()

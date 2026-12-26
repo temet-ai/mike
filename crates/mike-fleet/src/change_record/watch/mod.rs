@@ -1,8 +1,13 @@
 pub mod asker;
 pub mod author;
+pub mod author_evidence;
+pub mod author_features;
+pub mod author_git;
+pub mod author_history;
 pub mod author_jev;
 pub mod author_named;
 pub mod author_ref;
+pub mod author_text;
 pub mod checkout;
 pub mod git;
 pub mod git_calls;

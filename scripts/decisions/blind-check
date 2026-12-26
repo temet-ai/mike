@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Draw one of mike's decisions for the operator to judge without seeing what mike answered.
+
+  blind-check draw directive [--session UUID]   the number of the check and the address of its page
+  blind-check status                            how many checks each point has
+
+The facts are shown on that page only, in mike's web app on this machine. This script never prints them.
+The operator types the answer as a prompt of its own in the session the check was drawn for:
+"blind check 12: yes". mike reads it from there. Nobody else can pass an answer.
+"""
+
+import argparse
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+COUNTS = ("drawn", "answered", "unsure")
+
+
+def base_url():
+    return os.environ.get("MIKE_INSPECT_URL", "http://127.0.0.1:9989").rstrip("/")
+
+
+def page_url(path):
+    return os.environ.get("MIKE_WEB_URL", "http://localhost:9990").rstrip("/") + path
+
+
+def call(method, path, body=None):
+    request = urllib.request.Request(
+        base_url() + path,
+        method=method,
+        data=None if body is None else json.dumps(body).encode(),
+        headers={"content-type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20) as reply:
+            return json.load(reply)
+    except urllib.error.HTTPError as refused:
+        text = refused.read().decode(errors="replace")
+        try:
+            sys.exit(f"blind-check: {json.loads(text)['error']}")
+        except (ValueError, KeyError, TypeError):
+            sys.exit(f"blind-check: mike refused (HTTP {refused.code})")
+
+
+def draw(arguments):
+    session = arguments.session or os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not session:
+        sys.exit("blind-check: pass --session, the id of the session in which the operator will answer")
+    drawn = call("POST", "/api/decisions/blind-checks", {"point": arguments.point, "session_id": session})
+    print(f"blind check {drawn['number']}")
+    print(page_url(drawn["path"]))
+
+
+def status(_):
+    for point in call("GET", "/api/decisions/blind-checks")["points"]:
+        print(point["point"], *(f"{name} {point[name]}" for name in COUNTS))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+    one = commands.add_parser("draw")
+    one.add_argument("point")
+    one.add_argument("--session")
+    one.set_defaults(run=draw)
+    commands.add_parser("status").set_defaults(run=status)
+    arguments = parser.parse_args()
+    try:
+        arguments.run(arguments)
+    except urllib.error.URLError as error:
+        sys.exit(f"blind-check: mike does not answer at {base_url()}: {error.reason}")
+
+
+if __name__ == "__main__":
+    main()

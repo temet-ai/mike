@@ -84,6 +84,7 @@ export interface ThreadReplyBody {
 	body: string;
 	to?: string[];
 	in_reply_to?: string;
+	reply_origin?: 'reply_action';
 	context?: ContextItem[];
 }
 

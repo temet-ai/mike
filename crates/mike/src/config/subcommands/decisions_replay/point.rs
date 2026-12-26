@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
+use super::jev::Source;
 use crate::llm::decisions::Question;
 use crate::llm::decisions::point::Asked;
 
@@ -25,6 +26,7 @@ pub(super) trait ReplayPoint {
     const QUESTION_SET: &'static str;
     const OUTCOME_SOURCE: &'static str;
 
+    fn source(item: &Self::Item) -> Source;
     fn item_id(item: &Self::Item) -> String;
     fn item_at(item: &Self::Item) -> DateTime<Utc>;
     fn label(item: &Self::Item) -> String;
@@ -48,13 +50,30 @@ fn known<P: ReplayPoint>() -> KnownPoint {
     }
 }
 
-pub(in crate::config::subcommands) fn known_point(name: &str) -> Option<KnownPoint> {
+pub(in crate::config::subcommands) fn known_point(
+    name: &str,
+    question_set: &str,
+) -> Result<KnownPoint, String> {
     use super::{correction, directive, turn_judge};
-    [
+    let of_the_name: Vec<KnownPoint> = [
         known::<turn_judge::TurnJudge>(),
+        known::<turn_judge::TurnJudgeStop>(),
         known::<correction::Correction>(),
         known::<directive::Directive>(),
     ]
     .into_iter()
-    .find(|k| k.point == name)
+    .filter(|known| known.point == name)
+    .collect();
+    if of_the_name.is_empty() {
+        return Err(format!("`{name}` is not a replay point"));
+    }
+    let asked: Vec<&str> = of_the_name.iter().map(|known| known.question_set).collect();
+    let refused = format!(
+        "`{name}` is replayed with `{}`, not with `{question_set}`",
+        asked.join("` or `")
+    );
+    of_the_name
+        .into_iter()
+        .find(|known| known.question_set == question_set)
+        .ok_or(refused)
 }

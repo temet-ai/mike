@@ -1,15 +1,20 @@
 use std::collections::{HashMap, HashSet};
 
+use sha2::{Digest, Sha256};
+
 use super::audience::reads_rules_file;
 use super::held::{HeldTag, is_held};
 use super::said::Said;
 use super::select::{project_pool, revision};
 use super::supply_tally::{Dropped, SupplyTally};
 use super::worked_example::{Known, Now, WorkedExample, is_worked_example};
-use crate::lesson_cache::Ask;
 use crate::lesson_cache::relevance::{MOST_BYTES, Selection};
+use crate::lesson_cache::scores::remember_choice;
+use crate::lesson_cache::situation::Placed;
 use crate::lesson_cache::supply_hold::{self, Standing, Supplies};
+use crate::lesson_cache::{Ask, Choice, Considered, LeftAt};
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
+use crate::reminders::supply_floor::decided;
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ClientHeld<'a> {
@@ -56,6 +61,7 @@ pub struct CandidateAsk<'a> {
     pub client: ClientHeld<'a>,
     pub leave_out: LeaveOut,
     pub jev_earlier: bool,
+    pub query: &'a str,
     pub now: Now<'a>,
 }
 
@@ -102,33 +108,68 @@ pub fn candidates<'a>(ask: &CandidateAsk<'a>) -> Offers<'a> {
 
 impl<'a> Offers<'a> {
     pub fn choose(&mut self, snapshot: &LessonSnapshot, ask: Ask<'_>) -> Selection<'a> {
-        let relevance = &snapshot.relevance;
-        let Some(example) = self.example else {
-            let selection = relevance.select_distinct(&self.lessons, ask, &snapshot.repeats);
-            self.tally.ranked(&selection);
-            return selection;
-        };
-        let mut beside = self.lessons.clone();
-        beside.push(example);
-        let fits = relevance
-            .select_distinct(&beside, ask.clone(), &snapshot.repeats)
-            .chosen
-            .iter()
-            .any(|lesson| lesson.id == example.id);
-        let limit = ask.limit;
-        let mut selection = relevance.select_distinct(&self.lessons, ask, &snapshot.repeats);
-        if !fits {
-            selection.below_floor += 1;
-        } else if goes_out_anyway(&selection.chosen, example) {
-            self.tally.drop_one(Dropped::Held);
-        } else if has_room(&selection.chosen, example, limit) {
-            selection.chosen.push(example);
-        } else {
-            selection.over_budget += 1;
+        let (session, limit) = (ask.session, ask.limit);
+        let beside = self.example.map(|example| {
+            let placed = placed_beside(&self.lessons, example, snapshot, ask.clone());
+            (example, placed)
+        });
+        let mut selection =
+            snapshot
+                .relevance
+                .select_distinct(&self.lessons, ask, &snapshot.repeats);
+        if let Some((example, placed)) = beside {
+            match placed {
+                None => selection.below_floor += 1,
+                Some(_) if goes_out_anyway(&selection.chosen, example) => {
+                    self.tally.drop_one(Dropped::Held);
+                }
+                Some(placed) if has_room(&selection.chosen, example, limit) => {
+                    offer_last(session, &mut selection, placed);
+                }
+                Some(_) => selection.over_budget += 1,
+            }
         }
         self.tally.ranked(&selection);
         selection
     }
+}
+
+fn placed_beside<'a>(
+    lessons: &[&'a InjectableLesson],
+    example: &'a InjectableLesson,
+    snapshot: &LessonSnapshot,
+    ask: Ask<'_>,
+) -> Option<Placed<'a>> {
+    let mut beside = lessons.to_vec();
+    beside.push(example);
+    snapshot
+        .relevance
+        .select_distinct(&beside, ask, &snapshot.repeats)
+        .considered
+        .into_iter()
+        .find(|one| one.placed.lesson.id == example.id && one.left_at == LeftAt::Chosen)
+        .map(|one| one.placed)
+}
+
+fn offer_last<'a>(session: &str, selection: &mut Selection<'a>, placed: Placed<'a>) {
+    let asked_like_any_other = Choice {
+        selection: None,
+        ..placed.choice
+    };
+    let placed = Placed {
+        choice: asked_like_any_other,
+        ..placed
+    };
+    remember_choice(
+        session,
+        placed.lesson.id,
+        (placed.relevance, asked_like_any_other),
+    );
+    selection.chosen.push(placed.lesson);
+    selection.considered.push(Considered {
+        placed,
+        left_at: LeftAt::Chosen,
+    });
 }
 
 fn goes_out_anyway(chosen: &[&InjectableLesson], example: &InjectableLesson) -> bool {
@@ -144,6 +185,37 @@ fn has_room(chosen: &[&InjectableLesson], example: &InjectableLesson, limit: usi
     chosen.len() < limit && bytes + example.text.len() <= MOST_BYTES
 }
 
+struct Matching<'a> {
+    met: f32,
+    turn: String,
+    lesson: &'a InjectableLesson,
+    example: WorkedExample,
+}
+
+fn best_first<'a>(ask: &CandidateAsk<'_>, examples: &[&'a InjectableLesson]) -> Vec<Matching<'a>> {
+    let now = ask.now.situation();
+    let mut matching: Vec<Matching<'a>> = examples
+        .iter()
+        .filter_map(|lesson| {
+            let example = WorkedExample::read(&lesson.text)?;
+            Some(Matching {
+                met: example.cue_met(&now)?,
+                turn: turn(ask, lesson.id),
+                lesson,
+                example,
+            })
+        })
+        .collect();
+    matching.sort_by(|a, b| b.met.total_cmp(&a.met).then_with(|| a.turn.cmp(&b.turn)));
+    matching
+}
+
+fn turn(ask: &CandidateAsk<'_>, lesson_id: i64) -> String {
+    let (session, now) = (ask.session_id, ask.now);
+    let of_this_prompt = format!("{session}\n{}\n{}\n{lesson_id}", now.prompt, now.last_reply);
+    hex::encode(Sha256::digest(of_this_prompt))
+}
+
 fn best_example<'a>(
     ask: &CandidateAsk<'a>,
     supplies: &Supplies<'_>,
@@ -153,17 +225,11 @@ fn best_example<'a>(
     if examples.is_empty() {
         return None;
     }
-    let now = ask.now.situation();
-    let mut matching: Vec<(f32, &'a InjectableLesson, WorkedExample)> = examples
-        .iter()
-        .filter_map(|lesson| {
-            let example = WorkedExample::read(&lesson.text)?;
-            Some((example.cue_met(&now)?, *lesson, example))
-        })
-        .collect();
-    matching.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.id.cmp(&a.1.id)));
     let known = ask.now.all_words();
-    for (_, lesson, example) in matching {
+    for Matching {
+        lesson, example, ..
+    } in best_first(ask, examples)
+    {
         tally.pool = tally.pool.saturating_add(1);
         let reason = example_dropped(ask, supplies, lesson)
             .or_else(|| has_the_method(ask, supplies, &example, &known).then_some(Dropped::Held));
@@ -249,10 +315,20 @@ fn dropped(
         Some(Dropped::Held)
     } else if ask.leave_out.covers(ask.snapshot, lesson) {
         Some(Dropped::TopicWithheld)
-    } else if ask.jev_earlier && crate::reminders::supply_floor::is_held(ask.session_id, lesson.id)
-    {
+    } else if ask.jev_earlier && held_earlier(ask, lesson) {
         Some(Dropped::JevHeldEarlier)
     } else {
         None
     }
+}
+
+fn held_earlier(ask: &CandidateAsk<'_>, lesson: &InjectableLesson) -> bool {
+    let Some(hold) = decided::hold(ask.session_id, lesson.id) else {
+        return false;
+    };
+    let now = ask
+        .snapshot
+        .relevance
+        .prompt_match(ask.session_id, ask.query, lesson.id);
+    !hold.is_overtaken_by(now)
 }

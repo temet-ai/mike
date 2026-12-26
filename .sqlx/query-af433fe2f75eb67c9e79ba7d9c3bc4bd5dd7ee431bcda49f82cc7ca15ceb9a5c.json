@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH proven AS MATERIALIZED (\n    SELECT DISTINCT g.turn_id FROM eval.turn_labels_in_force_v g WHERE g.is_proven\n), due AS (\nSELECT t.id\n  FROM memory.operator_turns t\n  JOIN memory.turn_facts f ON f.operator_turn_id = t.id\n  JOIN sessions.sessions ks ON ks.id = f.session_id\n  JOIN requests.requests r ON r.id = t.start_request_id\n  LEFT JOIN LATERAL (\n      -- One indexed verdict PK lookup avoids scanning all verdict history; measured within periodic budget.\n      SELECT v.bundle_id, v.next_genuine_request_id, v.reaction\n        FROM memory.turn_verdicts v WHERE v.id = t.live_verdict_id OFFSET 0\n  ) v ON true\n  LEFT JOIN memory.reply_links_v k ON k.message_id = v.next_genuine_request_id\n WHERE t.closed_at >= now() - make_interval(days => $2)\n   AND (t.outcome_source IS NULL OR t.outcome_source IN ('judge', 'frustration_close'))\n   AND (\n       (t.outcome_source IS NULL AND\n           (f.prompt_kind <> 'genuine' OR sessions.session_class_of(ks.kind) = 'synthetic'\n            OR r.claude_code_agent_id IS NOT NULL OR t.judge_failure_reason IN ('permanent', 'nothing_to_judge')))\n       OR (t.outcome_source IN ('judge', 'frustration_close') AND\n           (f.prompt_kind <> 'genuine' OR sessions.session_class_of(ks.kind) = 'synthetic'\n            OR r.claude_code_agent_id IS NOT NULL\n            OR f.next_state NOT IN ('resolved', 'none_session_settled')\n            OR (t.outcome_source = 'frustration_close' AND f.next_state <> 'none_session_settled')\n            OR t.reaction IS DISTINCT FROM\n               CASE WHEN k.is_open AND v.reaction <> 'no_response' THEN 'unclear' ELSE v.reaction END\n            OR (v.bundle_id = $1 AND v.next_genuine_request_id\n                IS DISTINCT FROM f.next_genuine_request_id\n                AND NOT (v.reaction = 'corrected'\n                         AND memory.still_answers(v.next_genuine_request_id, t.id)))))\n   )\nUNION\nSELECT t.id\n  FROM memory.operator_turns t\n  LEFT JOIN proven p ON p.turn_id = t.id\n WHERE t.closed_at >= now() - make_interval(days => $2)\n   AND (p.turn_id IS NOT NULL) <> (t.outcome_source IS NOT DISTINCT FROM 'operator')\n)\nSELECT due.id AS \"id!\"\n  FROM due\n ORDER BY due.id\n LIMIT $3\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "af433fe2f75eb67c9e79ba7d9c3bc4bd5dd7ee431bcda49f82cc7ca15ceb9a5c"
+}

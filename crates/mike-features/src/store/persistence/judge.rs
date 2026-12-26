@@ -12,13 +12,6 @@ pub struct SessionForJudgment {
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
-pub struct JudgeDigestRow {
-    pub request_id: i64,
-    pub user_prompt: String,
-    pub stop_response: Option<String>,
-}
-
-#[derive(Debug, Clone, sqlx::FromRow)]
 pub struct SessionQualityRow {
     pub outcome: String,
     pub quality_score: Option<f64>,
@@ -83,26 +76,6 @@ pub async fn fetch_sessions_needing_judgment_in(
         &scope.kinds,
         scope.active_since,
         crate::scoped_work::execution::current().map(|j| j.claim.session_id()),
-    )
-    .fetch_all(pool)
-    .await?;
-    Ok(rows)
-}
-
-pub async fn fetch_judge_digest(
-    pool: &PgPool,
-    session_db_id: i64,
-) -> Result<Vec<JudgeDigestRow>, PersistError> {
-    let rows = sqlx::query_as!(
-        JudgeDigestRow,
-        r#"SELECT ot.start_request_id AS request_id,
-                  ot.user_prompt AS "user_prompt!",
-                  said.answer AS stop_response
-             FROM memory.operator_turns ot
-             LEFT JOIN LATERAL memory.turn_answers(ARRAY[ot.id]) said ON ot.closed_at IS NOT NULL
-            WHERE ot.session_id = $1
-            ORDER BY ot.start_request_id ASC"#,
-        session_db_id,
     )
     .fetch_all(pool)
     .await?;

@@ -22,6 +22,7 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 		WaitingTab
 	} from '$lib/components/improvement/WaitingForYou.svelte';
 	import LessonCandidateList from '$lib/components/improvement/LessonCandidateList.svelte';
+	import { decideLesson } from '$lib/components/improvement/decideLesson';
 	import CorrectionTrend from '$lib/components/improvement/CorrectionTrend.svelte';
 	import LeftOut from '$lib/components/improvement/LeftOut.svelte';
 	import RepeatedAsks from '$lib/components/improvement/RepeatedAsks.svelte';
@@ -141,13 +142,14 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 	}
 
 	async function approveCandidate(id: number): Promise<void> {
-		await approveLessonCandidate(id);
-		decided.set(id, 'approved');
+		const { as } = await decideLesson(id, 'approved', () => approveLessonCandidate(id));
+		decided.set(id, as);
 	}
 
 	async function rejectCandidate(id: number, reason: RejectReason, note?: string): Promise<void> {
-		await rejectLessonCandidate(id, reason, note);
-		decided.set(id, 'rejected');
+		const send = () => rejectLessonCandidate(id, reason, note);
+		const { as } = await decideLesson(id, 'rejected', send);
+		decided.set(id, as);
 	}
 </script>
 

@@ -21,7 +21,8 @@
 		{ label: 'Live', tone: 'live', value: 108 },
 		{ label: 'Info', tone: 'info', value: 62 },
 		{ label: 'Active', tone: 'active', value: 31 },
-		{ label: 'Warn', tone: 'warn', value: 9 }
+		{ label: 'Warn', tone: 'warn', value: 9 },
+		{ label: 'Quiet', tone: 'quiet', value: 54 }
 	] as const;
 </script>
 
@@ -30,7 +31,7 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const bars = canvasElement.querySelectorAll('[data-slot="share-bar"]');
-		await expect(bars.length).toBe(5);
+		await expect(bars.length).toBe(7);
 		for (const bar of bars) await expect(bar).toHaveAttribute('aria-hidden', 'true');
 
 		const widths = (bar: Element) =>
@@ -42,6 +43,9 @@
 		await expect(widths(bars[2]!)).toEqual([57]);
 		await expect(widths(bars[3]!)).toEqual([29]);
 		await expect(widths(bars[4]!)).toEqual([8]);
+		await expect(widths(bars[5]!)).toEqual([50]);
+		await expect(widths(bars[6]!)).toEqual([70]);
+		await expect(bars[6]!.getBoundingClientRect().height).toBe(6);
 		await expect(canvas.getByText('108 of 108')).toBeInTheDocument();
 	}}
 >
@@ -65,6 +69,11 @@
 					<span class="sbar-demo__num">{row.value} of 108</span>
 				</div>
 			{/each}
+			<div class="sbar-demo__row">
+				<span>Thin</span>
+				<ShareBar size="thin" segments={[{ value: 14, tone: 'info' }]} max={20} />
+				<span class="sbar-demo__num">14 of 20</span>
+			</div>
 		</div>
 	{/snippet}
 </Story>

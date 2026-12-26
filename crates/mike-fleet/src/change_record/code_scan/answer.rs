@@ -13,6 +13,7 @@ pub const REFUSALS: i32 = 2;
 pub const UNANSWERED: &str = "unanswered";
 const REASON_MIN: usize = 15;
 
+const CHANGED_SINCE: &str = "The flagged code is no longer in the file as it was scanned, so nothing is stored. If the change fixed it, the next scan closes the finding; if not, answer the new one.";
 const GONE: &str = "No open finding of yours has this number. It may be fixed already.";
 const TO_OPERATOR_ERROR: &str = "An error-level finding is not a session's to close. Your reason is with the operator and the finding stays open; fix it if you can.";
 const TO_OPERATOR_KEEPS: &str = "This session has kept findings of this rule three times in 24 hours, so this one is with the operator. The finding stays open; fix it if you can.";
@@ -104,6 +105,7 @@ pub fn from_judge(judged: &Judged, findings: usize) -> Ruling {
         Judged::Unanswered => Ruling::new(UNANSWERED, ASK_AGAIN, findings),
         Judged::Unusable => Ruling::new("refused", NO_VERDICT, findings),
         Judged::NotAsked => Ruling::new("waiting", TO_OPERATOR_UNJUDGED, findings),
+        Judged::Moved => Ruling::new(UNANSWERED, CHANGED_SINCE, findings),
     }
 }
 
@@ -208,5 +210,6 @@ mod tests {
         let unanswered = from_judge(&Judged::Unanswered, 1);
         assert_eq!(unanswered.answer, UNANSWERED);
         assert!(unanswered.message.contains("again"));
+        assert_eq!(from_judge(&Judged::Moved, 1).answer, UNANSWERED);
     }
 }

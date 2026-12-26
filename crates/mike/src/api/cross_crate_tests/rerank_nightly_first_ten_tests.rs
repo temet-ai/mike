@@ -9,10 +9,10 @@ use crate::api::cross_crate_tests::rerank_nightly_worker_tests::{
 use crate::api::rerank_search::harness::Harness;
 use crate::rerank_nightly::first_ten::{FIRST_TEN, first_ten_references, relevance, turn_query};
 use crate::rerank_nightly::grade::GRADER;
-use crate::rerank_nightly::tune::{Tuned, targets};
+use crate::rerank_nightly::tune::{Split, Tuned};
 use crate::rerank_nightly::{Pass, Tick, night_pass, quiet_budget, run_tick};
 use crate::store::persistence::search_events::NewSearchEvent;
-use crate::store::persistence::search_grades::NewGrade;
+use crate::store::persistence::search_grades::{NewGrade, StoredGrade};
 use crate::store::persistence::test_support::seed_session_turns;
 
 pub(super) const PROMPT: &str = "why does the cache keep missing after a deploy";
@@ -150,7 +150,12 @@ async fn night_pass_grades_a_search_without_a_used_result_and_scores_its_first_t
     harness.cleanup().await
 }
 
-async fn grade_relevant_only(harness: &Harness, events: &[i64]) -> anyhow::Result<()> {
+async fn grade_all(
+    harness: &Harness,
+    events: &[i64],
+    used: &[String],
+    relevant: &[String],
+) -> anyhow::Result<()> {
     let mut candidates: Vec<Value> = (0..6)
         .map(|i| {
             json!({"reference": format!("lesson:{i}"), "kind": "lesson",
@@ -162,7 +167,7 @@ async fn grade_relevant_only(harness: &Harness, events: &[i64]) -> anyhow::Resul
         "semantic": 0.0, "rerank_score": null}),
     );
     let candidates = Value::Array(candidates);
-    let relevant = vec!["turn:t".to_owned()];
+    let last_place = vec![7; used.len()];
     let first_ten = json!([{"reference": "turn:t", "position": 7, "query_score": 0.4,
         "turn_score": null, "relevant": true}]);
     for event in events {
@@ -172,12 +177,12 @@ async fn grade_relevant_only(harness: &Harness, events: &[i64]) -> anyhow::Resul
             .insert_search_grade(&NewGrade {
                 event_id: *event,
                 candidates: &candidates,
-                used_references: &[],
-                plain_positions: &[],
-                reranked_positions: &[],
+                used_references: used,
+                plain_positions: &last_place,
+                reranked_positions: &last_place,
                 first_ten: &first_ten,
                 turn_prompt: Some(PROMPT),
-                relevant_references: &relevant,
+                relevant_references: relevant,
                 grader: GRADER,
             })
             .await?;
@@ -185,9 +190,7 @@ async fn grade_relevant_only(harness: &Harness, events: &[i64]) -> anyhow::Resul
     Ok(())
 }
 
-#[tokio::test]
-async fn run_tick_tunes_on_searches_graded_relevant_without_a_used_result_and_records_the_run()
--> anyhow::Result<()> {
+async fn tuned_on(used: &[String], relevant: &[String]) -> anyhow::Result<(Tuned, Passes)> {
     let mut harness = Harness::boot().await?;
     with_settings_service(&mut harness).await?;
     harness.enable_rerank(2_000);
@@ -197,8 +200,7 @@ async fn run_tick_tunes_on_searches_graded_relevant_without_a_used_result_and_re
     for _ in 0..24 {
         events.push(unused_search(&harness, None, &json!([])).await?);
     }
-    grade_relevant_only(&harness, &events).await?;
-
+    grade_all(&harness, &events, used, relevant).await?;
     let tick = run_tick(
         &harness.state.knowledge_state(),
         &harness.handle,
@@ -206,30 +208,42 @@ async fn run_tick_tunes_on_searches_graded_relevant_without_a_used_result_and_re
         at(23),
     )
     .await;
-
     let Tick::Ran(Pass {
-        tuned: Some(Tuned::Recorded { kept, tried }),
-        ..
+        tuned: Some(tuned), ..
     }) = tick
     else {
         anyhow::bail!("the tick must tune, got {tick:?}");
     };
-    assert_eq!((kept, tried), (1, 5));
-    let passes: Vec<(String, i32, i32, i32)> = sqlx::query_as(
-        "SELECT outcome, graded_events, settings_tried, settings_changed
-           FROM memory.search_tuning_passes ORDER BY id",
+    let passes: Passes = sqlx::query_as(
+        "SELECT p.outcome, p.graded_events, p.settings_tried, p.settings_changed,
+                (SELECT count(*) FROM memory.search_tuning_runs r WHERE r.pass_id = p.id)
+           FROM memory.search_tuning_passes p ORDER BY p.id",
     )
     .fetch_all(harness.handle.pool())
     .await?;
-    assert_eq!(passes, vec![("changed".to_owned(), 24, 5, 1)]);
-    let linked: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM memory.search_tuning_runs r
-           JOIN memory.search_tuning_passes p ON p.id = r.pass_id",
-    )
-    .fetch_one(harness.handle.pool())
-    .await?;
-    assert_eq!(linked, 5);
-    harness.cleanup().await
+    harness.cleanup().await?;
+    Ok((tuned, passes))
+}
+
+type Passes = Vec<(String, i32, i32, i32, i64)>;
+
+#[tokio::test]
+async fn run_tick_tunes_on_results_a_session_used_and_records_the_run() -> anyhow::Result<()> {
+    let (tuned, passes) = tuned_on(&["turn:t".to_owned()], &[]).await?;
+
+    assert_eq!(tuned, Tuned::Recorded { kept: 1, tried: 5 });
+    assert_eq!(passes, vec![("changed".to_owned(), 24, 5, 1, 5)]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn run_tick_changes_nothing_when_a_model_alone_calls_the_results_relevant()
+-> anyhow::Result<()> {
+    let (tuned, passes) = tuned_on(&[], &["turn:t".to_owned()]).await?;
+
+    assert_eq!(tuned, Tuned::TooFewGrades(0));
+    assert_eq!(passes, vec![("too_few_grades".to_owned(), 0, 0, 0, 0)]);
+    Ok(())
 }
 
 #[test]
@@ -267,16 +281,26 @@ fn turn_query_puts_the_query_first_and_needs_a_prompt() {
 }
 
 #[test]
-fn targets_are_the_used_references_then_the_new_relevant_ones() {
-    let used = vec!["turn:1".to_owned(), "lesson:a".to_owned()];
-    let relevant = vec!["lesson:a".to_owned(), "note:b".to_owned()];
+fn what_a_session_used_and_what_the_grader_calls_relevant_are_kept_apart() {
+    let grade = |used: &[&str], relevant: &[&str]| StoredGrade {
+        event_id: 1,
+        candidates: json!([]),
+        used_references: used.iter().map(|r| (*r).to_owned()).collect(),
+        relevant_references: relevant.iter().map(|r| (*r).to_owned()).collect(),
+    };
 
+    let split = Split::of(vec![
+        grade(&["turn:1"], &["lesson:a"]),
+        grade(&[], &["note:b"]),
+        grade(&[], &[]),
+    ]);
+
+    let references = |grades: &[crate::search_ranking::tuning::Grade]| -> Vec<Vec<String>> {
+        grades.iter().map(|grade| grade.used.clone()).collect()
+    };
+    assert_eq!(references(&split.used), vec![vec!["turn:1".to_owned()]]);
     assert_eq!(
-        targets(used, relevant),
-        vec![
-            "turn:1".to_owned(),
-            "lesson:a".to_owned(),
-            "note:b".to_owned()
-        ]
+        references(&split.relevant),
+        vec![vec!["lesson:a".to_owned()], vec!["note:b".to_owned()]]
     );
 }

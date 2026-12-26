@@ -40,6 +40,8 @@ fn verdict<'a>(
         next_genuine_request_id: None,
         as_of: Utc::now(),
         input_text,
+        facts: None,
+        attempts: Vec::new(),
         usage: VerdictCallUsage::default(),
     }
 }

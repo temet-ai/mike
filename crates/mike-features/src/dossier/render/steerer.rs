@@ -33,6 +33,7 @@ pub struct DirectiveInForce {
     pub source_turn_id: Option<i64>,
     pub source_ref: String,
     pub text_span: String,
+    pub condition: Option<String>,
     pub effective_at: DateTime<Utc>,
 }
 
@@ -120,6 +121,12 @@ pub fn directives_in_force(inputs: &DossierInputs) -> Vec<DirectiveInForce> {
             source_turn_id: d.entry.operator_turn_id,
             source_ref: d.entry.source_ref.clone(),
             text_span: d.text_span.clone().unwrap_or_default(),
+            condition: d
+                .entry
+                .data
+                .get("condition")
+                .and_then(|v| v.as_str())
+                .map(str::to_owned),
             effective_at: d.entry.effective_at,
         })
         .collect()
@@ -206,13 +213,16 @@ fn directive_section(inputs: &DossierInputs, classes: Option<&Vec<String>>) -> A
         .filter(|d| classes.is_none_or(|c| c.contains(&d.class)))
         .map(|d| {
             format!(
-                "- {} {}, turn {} at {}: \"{}\"",
+                "- {} {}{}, turn {} at {}: \"{}\"",
                 d.class,
                 if d.polarity == Polarity::Forbid {
                     "forbid"
                 } else {
                     "allow"
                 },
+                d.condition
+                    .as_ref()
+                    .map_or_else(String::new, |condition| format!(" only {condition}")),
                 d.source_turn_id.unwrap_or(0),
                 fmt_time(d.effective_at),
                 d.text_span

@@ -19,10 +19,11 @@ pub enum MemoKind {
     SideCallBackoff,
     SupplyHold,
     CodexContext,
+    LessonAssignment,
 }
 
 impl MemoKind {
-    pub const ALL: [MemoKind; 15] = [
+    pub const ALL: [MemoKind; 16] = [
         MemoKind::LessonScore,
         MemoKind::LessonChoice,
         MemoKind::SteerDebounce,
@@ -38,6 +39,7 @@ impl MemoKind {
         MemoKind::SideCallBackoff,
         MemoKind::SupplyHold,
         MemoKind::CodexContext,
+        MemoKind::LessonAssignment,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -57,6 +59,7 @@ impl MemoKind {
             MemoKind::SideCallBackoff => "side_call_backoff",
             MemoKind::SupplyHold => "supply_hold",
             MemoKind::CodexContext => "codex_context",
+            MemoKind::LessonAssignment => "lesson_assignment",
         }
     }
 

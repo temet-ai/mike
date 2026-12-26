@@ -17,7 +17,6 @@ pub struct Script {
     pub down: Arc<AtomicBool>,
     pub pick: i64,
     pub refuses: Option<&'static str>,
-    pub leaves_out: Option<&'static str>,
     pub delay: Duration,
     pub slow: Option<&'static str>,
 }
@@ -31,18 +30,11 @@ impl Script {
     }
 }
 
-fn file_of(question: &str, state: &Value) -> String {
-    let at = question
-        .rsplit_once('_')
-        .and_then(|(_, number)| number.parse::<usize>().ok())
-        .map_or(0, |number| number - 1);
-    let one = &state["changed_file"];
-    let path = if one.is_null() {
-        &state["changed_files"][at]
-    } else {
-        one
-    };
-    path.as_str().unwrap_or_default().to_owned()
+fn file_of(state: &Value) -> String {
+    state["changed_file"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned()
 }
 
 impl Respond for Script {
@@ -52,16 +44,13 @@ impl Respond for Script {
         }
         let body: Value = request.body_json().unwrap_or_default();
         let picked = format!("s{}", self.pick);
+        let file = file_of(&body["state"]);
         let mut answers = serde_json::Map::new();
         for question in body["questions"]
             .as_object()
             .into_iter()
-            .flat_map(|q| q.keys())
+            .flat_map(|questions| questions.keys())
         {
-            let file = file_of(question, &body["state"]);
-            if self.leaves_out == Some(file.as_str()) {
-                continue;
-            }
             let answer = if self.refuses == Some(file.as_str()) {
                 json!({"type": "refusal"})
             } else {
@@ -69,12 +58,7 @@ impl Respond for Script {
             };
             answers.insert(question.clone(), answer);
         }
-        let slow = body["questions"]
-            .as_object()
-            .into_iter()
-            .flat_map(|questions| questions.keys())
-            .any(|question| self.slow == Some(file_of(question, &body["state"]).as_str()));
-        let delay = if slow {
+        let delay = if self.slow == Some(file.as_str()) {
             Duration::from_secs(2)
         } else {
             self.delay

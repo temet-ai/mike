@@ -358,7 +358,7 @@ test("a stop goes through when the fleet no longer runs or the stop check is swi
 const RUNNING_TEST = { id: "b1", type: "shell", status: "running", description: "parser tests", command: "cx nextest run -p parser" };
 const RUNNING_HELPER = { id: "a1", type: "subagent", status: "running", description: "read the docs" };
 
-test("a stop tells mike which of the seat's own shell commands still run", async ($, on) => {
+test("a stop tells mike which of the seat's own shell commands and agents still run", async ($, on) => {
   const asked: Record<string, unknown>[] = [];
   const w: World = { goal: "Finish T2", ran: [], stopCheck: (body) => { asked.push(body); return DECIDING(); } };
   const clock = boot($, on, w);
@@ -366,6 +366,7 @@ test("a stop tells mike which of the seat's own shell commands still run", async
   await $.classic.Stop({ ...STOP, background_tasks: [RUNNING_TEST, RUNNING_HELPER] });
   await $.classic.Stop(STOP);
   expect(asked.map((body) => body.background_commands)).toEqual([[{ id: "b1", command: "cx nextest run -p parser" }], []]);
+  expect(asked.map((body) => body.background_agents)).toEqual([[{ id: "a1", description: "read the docs" }], []]);
 });
 
 test("while mike cannot be reached, a seat whose own command still runs is not sent back", async ($, on) => {

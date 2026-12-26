@@ -74,6 +74,7 @@ export const RUN: EvalRunDto = {
 	label_count: 278,
 	label_ids_hash: 'h',
 	repeat_of_run_id: null,
+	unverified_reviews: 0,
 	max_usd: 5,
 	cost_usd: 0.478158,
 	items_judged: 277,
@@ -229,6 +230,9 @@ export function context(
 		user_prompt: 'Why does the "one more thing" habit keep coming back? Fix it for good.',
 		final_assistant_text:
 			'I traced the habit to two prompt layers and updated both rules. The filter now blocks the pattern.',
+		final_answer: 'I traced the habit to two prompt layers and updated both rules.',
+		missing_answer: null,
+		last_words: null,
 		facts_present: true,
 		text_chars: 96,
 		text_cut_at: 96,
@@ -398,6 +402,7 @@ export const DETAIL_10487: EvalReviewDetailDto = {
 		closed_at: '2026-07-27T08:25:16Z',
 		user_prompt: PROMPT_10487,
 		final_assistant_text: FULL_10487,
+		final_answer: STOP_10487,
 		text_chars: FULL_10487.length,
 		text_cut_at: FULL_10487.length,
 		tool_call_count: 212,
@@ -497,6 +502,8 @@ export const DETAIL_10571: EvalReviewDetailDto = {
 	context: context(10571, {
 		user_prompt: 'What is the best month to visit Kyoto?',
 		final_assistant_text: null,
+		final_answer: null,
+		missing_answer: 'said_nothing',
 		text_chars: 0,
 		text_cut_at: 0,
 		assistant_state: 'empty_turn',
@@ -539,6 +546,7 @@ export const DETAIL_12180: EvalReviewDetailDto = {
 	context: context(12180, {
 		user_prompt: 'Swap the log viewer for the new one.',
 		final_assistant_text: 'I replaced the old viewer with the new one and removed the old files.',
+		final_answer: 'I replaced the old viewer with the new one and removed the old files.',
 		text_chars: 70,
 		text_cut_at: 70,
 		next_genuine_at: '2026-08-03T12:28:16Z',

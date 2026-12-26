@@ -9,7 +9,6 @@ fn session_judge_settings_row_outranks_config() {
         session_judge_system_prompt: Some("two paragraphs, no more".to_owned()),
         session_judge_batch_size: Some(3),
         session_judge_min_session_age_secs: Some(900),
-        session_judge_max_turns_in_prompt: Some(12),
         ..Default::default()
     };
 
@@ -19,7 +18,6 @@ fn session_judge_settings_row_outranks_config() {
     assert_eq!(r.system_prompt, "two paragraphs, no more");
     assert_eq!(r.batch_size, 3);
     assert_eq!(r.min_session_age_secs, 900);
-    assert_eq!(r.max_turns_in_prompt, 12);
 }
 
 #[test]
@@ -31,7 +29,6 @@ fn session_judge_unset_settings_keep_the_compiled_prompt_and_model() {
     assert_eq!(r.system_prompt, SESSION_JUDGE_SYSTEM_PROMPT);
     assert_eq!(r.batch_size, cfg.batch_size);
     assert_eq!(r.min_session_age_secs, cfg.min_session_age_secs);
-    assert_eq!(r.max_turns_in_prompt, cfg.max_turns_in_prompt);
 }
 
 #[test]

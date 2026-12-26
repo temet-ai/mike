@@ -169,6 +169,25 @@ impl World {
         )
     }
 
+    pub(super) async fn turns_named(&self) -> anyhow::Result<(i64, i64)> {
+        let persist = self
+            .state
+            .persist()
+            .ok_or_else(|| anyhow::anyhow!("no database"))?;
+        crate::llm::decisions::trace::settled(persist).await;
+        Ok(sqlx::query_as(
+            "WITH named AS (
+                 SELECT DISTINCT s.id::bigint AS id
+                   FROM decisions.snapshots n
+                  CROSS JOIN LATERAL jsonb_to_recordset(n.sources) AS s (kind text, id text)
+                  WHERE s.kind = 'turn')
+             SELECT count(n.id), count(*)
+               FROM memory.operator_turns t LEFT JOIN named n ON n.id = t.id",
+        )
+        .fetch_one(persist.pool())
+        .await?)
+    }
+
     async fn model_was_asked(&self) -> anyhow::Result<()> {
         tokio::time::timeout(Duration::from_secs(20), async {
             while self.model_calls().await == 0 {

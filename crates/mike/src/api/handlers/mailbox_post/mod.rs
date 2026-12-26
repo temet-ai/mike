@@ -1,4 +1,5 @@
 use super::*;
+use crate::api::mail_reply_link::{self, ReplyOrigin};
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use crate::store::persistence::proxy_repo::ProxyPersist as _;
@@ -161,7 +162,7 @@ fn unthreaded_reply(
     parsed: &validation::ParsedSend,
     ctx: &SendContext<'_>,
 ) -> Option<UnthreadedReply> {
-    if parsed.threading_requested {
+    if parsed.threading_requested || ctx.body.reply_origin == Some(ReplyOrigin::None) {
         return None;
     }
     Some(UnthreadedReply {
@@ -180,9 +181,9 @@ fn spawn_reply_link(
     let base = state.base.clone();
     let handle = handle.clone();
     state.tracker().spawn(async move {
+        let between = (reply.from, reply.to);
         let Some(parent) =
-            crate::api::mail_reply_link::reply_target_on_send(&base, reply.from, reply.to, &reply.body)
-                .await
+            mail_reply_link::reply_target_on_send(&base, between, reply.message, &reply.body).await
         else {
             return;
         };

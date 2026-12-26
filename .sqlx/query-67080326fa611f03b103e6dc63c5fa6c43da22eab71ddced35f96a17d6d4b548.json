@@ -1,0 +1,126 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id,\n       run_id,\n       state,\n       state_after,\n       command,\n       started_at,\n       COALESCE(executing_at, started_at) AS \"began_at!\",\n       finished_at,\n       exit_code,\n       CASE WHEN exit_code = 0 THEN ''\n            WHEN length(output) > 24000 THEN left(output, 12000) || right(output, 12000)\n            ELSE output END AS \"output!\"\n  FROM launch.tree_checks\n WHERE started_at >= $1\n   AND finished_at IS NOT NULL\n   AND strpos(run_id, '#baseline:') = 0\n ORDER BY id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "launch.tree_checks",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "run_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.tree_checks",
+            "name": "run_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.tree_checks",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "state_after",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.tree_checks",
+            "name": "state_after"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "command",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.tree_checks",
+            "name": "command"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "launch.tree_checks",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "began_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "finished_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "launch.tree_checks",
+            "name": "finished_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "exit_code",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "launch.tree_checks",
+            "name": "exit_code"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "output!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      null,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "67080326fa611f03b103e6dc63c5fa6c43da22eab71ddced35f96a17d6d4b548"
+}

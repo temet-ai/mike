@@ -37,6 +37,7 @@ pub struct PushbackPrompt {
     pub embedding: Vec<f32>,
     pub kind: Option<AskKind>,
     pub said_before: Option<String>,
+    pub answers_turn: Option<i64>,
     pub asked: String,
 }
 
@@ -72,7 +73,11 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
                       AND t.user_prompt !~ '^[A-Za-z0-9_-]+\. Your (brief|handover) is saved at'
                       AND t.user_prompt !~ '^<session>'
                       AND t.user_prompt NOT LIKE '%[Image: source:%'
-                      AND t.user_prompt NOT LIKE '%[Request interrupted by user]%'"#,
+                      AND t.user_prompt NOT LIKE '%[Request interrupted by user]%'
+                      AND NOT EXISTS (
+                          SELECT 1 FROM eval.population_exclusions x
+                           WHERE x.session_id = t.session_id AND x.withdrawn_at IS NULL
+                             AND (x.operator_turn_id IS NULL OR x.operator_turn_id = t.id))"#,
                 since,
                 MIN_CHARS,
                 MAX_CHARS
@@ -91,6 +96,7 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
                     embedding: r.embedding,
                     kind: None,
                     said_before: None,
+                    answers_turn: None,
                 })
                 .collect();
             prompts.sort_by_key(|p| (p.at, p.turn_id));

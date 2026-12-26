@@ -84,6 +84,7 @@ mod steering_evaluations;
 mod steering_evaluations_api;
 #[path = "steering_session_notes.rs"]
 mod steering_session_notes;
+mod supplied_sessions;
 #[path = "tool_call_reads.rs"]
 mod tool_call_reads;
 #[path = "tool_errors/mod.rs"]

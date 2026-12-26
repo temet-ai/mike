@@ -6,12 +6,17 @@ export type StopProbe = "active" | "off" | "unreachable";
 
 export type BackgroundCommand = { id: string; command: string };
 
-export function runningCommands(
-  tasks: { id: string; type: string; command?: string }[] = [],
-): BackgroundCommand[] {
-  return tasks
-    .filter((task) => task.type === "shell")
-    .map((task) => ({ id: task.id, command: task.command ?? "" }));
+export type BackgroundAgent = { id: string; description: string };
+export type RunningWork = { commands: BackgroundCommand[]; agents: BackgroundAgent[] };
+
+export function runningWork(
+  tasks: { id: string; type: string; description?: string; command?: string }[] = [],
+): RunningWork {
+  const of = (type: string) => tasks.filter((task) => task.type === type);
+  return {
+    commands: of("shell").map((task) => ({ id: task.id, command: task.command ?? "" })),
+    agents: of("subagent").map((task) => ({ id: task.id, description: task.description ?? "" })),
+  };
 }
 
 export const STOP_UNREACHABLE =
@@ -60,11 +65,12 @@ export async function askStopCheck(
   session: string,
   finalMessage: string | undefined,
   stopHookActive: boolean,
-  running: BackgroundCommand[],
+  running: RunningWork,
 ): Promise<StopAnswer> {
   return post($, stopFactsUrl(inspect, fleet, session), {
     final_message: finalMessage ?? null,
     stop_hook_active: stopHookActive,
-    background_commands: running,
+    background_commands: running.commands,
+    background_agents: running.agents,
   });
 }

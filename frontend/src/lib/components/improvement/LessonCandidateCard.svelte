@@ -4,7 +4,8 @@ One lesson candidate as a compact band of the Lessons list: the rule in full (cl
 Approve and Reject beside it, and a source line under it. Expanding reveals what you asked and your
 correction, both in full, plus links to the full lesson and the turn. A lesson from a session's own
 find shows that find in place of a correction, as the session's words. A decided lesson stays where
-it is and shows "Approved" or "Rejected" in the footprint the buttons held.
+it is, as open or closed as it was, and shows "Approved" or "Rejected" in the footprint the buttons
+held. Its reasons stay, locked, until it is closed.
 -->
 <script module lang="ts">
 	export type CandidateState = 'waiting' | 'approved' | 'rejected';
@@ -12,13 +13,18 @@ it is and shows "Approved" or "Rejected" in the footprint the buttons held.
 
 <script lang="ts">
 	import type { ResolvedPathname } from '$app/types';
+	import { tick } from 'svelte';
 	import { ArrowUpRight } from '@lucide/svelte';
 	import { Button } from '$lib/components/ui/button';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import EvalQuote from '$lib/components/eval/EvalQuote.svelte';
 	import { formatDay } from '$lib/components/eval/evalReview';
 	import { disclose } from '$lib/components/ui/motion';
+	import { failureOf } from '$lib/decisions/loaded.svelte';
 	import type { LessonCandidate, LessonKind, RejectReason } from '$lib/api/improvement';
+	import ReasonChoices from './ReasonChoices.svelte';
+	import { focusAfterAnswer } from './focusAfterAnswer';
+	import { REJECT_LABEL, REJECT_NOTE, rejectReasons } from './rejectReasons';
 
 	interface Props {
 		candidate: LessonCandidate;
@@ -50,15 +56,6 @@ it is and shows "Approved" or "Rejected" in the footprint the buttons held.
 	const isFind = $derived((candidate.foundMissing ?? null) !== null);
 	const finds = $derived(candidate.findCount ?? 0);
 	const corrections = $derived(candidate.evidenceCount - finds);
-	const REASONS = $derived<{ reason: RejectReason; text: string }[]>([
-		{
-			reason: 'not_a_correction',
-			text: isFind ? 'Nothing was left out here' : "This wasn't something I was correcting"
-		},
-		{ reason: 'too_specific', text: 'Too specific to be a general rule' },
-		{ reason: 'wrong', text: 'Just wrong' },
-		{ reason: 'other', text: 'Something else' }
-	]);
 
 	const bodyId = $derived(`lcb-body-${candidate.id}`);
 	const day = $derived(formatDay(candidate.createdAt) ?? candidate.createdAt);
@@ -72,11 +69,18 @@ it is and shows "Approved" or "Rejected" in the footprint the buttons held.
 	let open = $state(false);
 	let rejecting = $state(false);
 	let otherNote = $state('');
-	let showOtherNote = $state(false);
-	let saving = $state<'approve' | RejectReason | null>(null);
-	let rowError = $state<string | null>(null);
+	let chosen = $state<RejectReason | null>(null);
+	let saving = $state<'approve' | 'reject' | null>(null);
+	let refusal = $state<string | null>(null);
 
-	const locked = $derived(busy || saving !== null);
+	let actions = $state<HTMLElement | null>(null);
+	let reasons = $state<HTMLElement | null>(null);
+	let header = $state<HTMLElement | null>(null);
+	let rejectButton = $state<HTMLElement | null>(null);
+
+	const waiting = $derived(decision === 'waiting');
+	const locked = $derived(busy || saving !== null || !waiting);
+	const reasonsShown = $derived(open && rejecting);
 
 	function counting(n: number, word: string): string {
 		return n > 0 ? `${n} ${word}${n === 1 ? '' : 's'}` : '';
@@ -84,46 +88,50 @@ it is and shows "Approved" or "Rejected" in the footprint the buttons held.
 
 	function toggle(): void {
 		open = !open;
+		if (open && !waiting) rejecting = false;
 	}
 
 	function toggleReject(): void {
-		rejecting = !rejecting;
+		if (locked) return;
+		refusal = null;
+		rejecting = !reasonsShown;
 		if (rejecting) open = true;
-		else showOtherNote = false;
 	}
 
-	async function approve(): Promise<void> {
-		saving = 'approve';
-		rowError = null;
+	function closeOnEscape(event: KeyboardEvent): void {
+		if (event.key !== 'Escape' || locked) return;
+		event.stopPropagation();
+		rejecting = false;
+		rejectButton?.focus({ preventScroll: true });
+	}
+
+	async function answer(as: 'approve' | 'reject', send: () => Promise<void>): Promise<void> {
+		saving = as;
+		refusal = null;
 		try {
-			await onApprove();
-			open = false;
-			rejecting = false;
+			await send();
+			await tick();
+			// It had been approved already, so the reason picked here was not kept.
+			if (decision === 'approved') chosen = null;
+			focusAfterAnswer([actions, reasons], header);
 		} catch (e) {
-			rowError = e instanceof Error ? e.message : String(e);
+			refusal = failureOf(e).message;
 		} finally {
 			saving = null;
 		}
 	}
 
-	async function reject(reason: RejectReason): Promise<void> {
-		if (reason === 'other' && !showOtherNote) {
-			showOtherNote = true;
-			return;
-		}
-		saving = reason;
-		rowError = null;
-		try {
-			await onReject(reason, reason === 'other' ? otherNote : undefined);
-			rejecting = false;
-			showOtherNote = false;
-			otherNote = '';
-			open = false;
-		} catch (e) {
-			rowError = e instanceof Error ? e.message : String(e);
-		} finally {
-			saving = null;
-		}
+	function approve(): void {
+		if (locked) return;
+		chosen = null;
+		void answer('approve', onApprove);
+	}
+
+	function reject(reason: RejectReason): void {
+		if (locked) return;
+		chosen = reason;
+		const note = reason === 'other' ? otherNote.trim() || undefined : undefined;
+		void answer('reject', () => onReject(reason, note));
 	}
 </script>
 
@@ -135,6 +143,7 @@ it is and shows "Approved" or "Rejected" in the footprint the buttons held.
 >
 	<div class="band-hd-wrap lcb-hd">
 		<button
+			bind:this={header}
 			type="button"
 			class="band-hd band-hd--top"
 			aria-expanded={open}
@@ -144,22 +153,24 @@ it is and shows "Approved" or "Rejected" in the footprint the buttons held.
 			<DisclosureMarker {open} size={10} />
 			<span class="lcb-rule">{candidate.text}</span>
 		</button>
-		<div class="lcb-act">
-			{#if decision === 'waiting'}
+		<div class="lcb-act" bind:this={actions}>
+			{#if waiting}
 				<Button
 					size="sm"
 					variant="default"
-					disabled={locked}
+					class={saving === 'approve' ? 'aria-disabled:opacity-100' : undefined}
+					aria-disabled={locked}
 					aria-busy={saving === 'approve'}
-					onclick={() => void approve()}
+					onclick={approve}
 				>
 					Approve
 				</Button>
 				<Button
+					bind:ref={rejectButton}
 					size="sm"
 					variant="outline"
-					disabled={locked}
-					aria-expanded={rejecting}
+					aria-disabled={locked}
+					aria-expanded={reasonsShown}
 					aria-controls={bodyId}
 					onclick={toggleReject}
 				>
@@ -172,66 +183,48 @@ it is and shows "Approved" or "Rejected" in the footprint the buttons held.
 			{/if}
 		</div>
 	</div>
-	<p class="lcb-src">
-		{#if !isFind}
-			<span class="lcb-kind">{KIND_WORD[candidate.kind]}</span>
-		{/if}
-		{#if candidate.source === 'directive'}
-			<span>· from a directive you approved</span>
-		{:else if showSession}
-			<span>
-				{isFind ? 'Left out in' : '· from your reply in'}
-				<a class="lcb-link" href={candidate.sessionHref}>
-					{candidate.sessionTitle}
-				</a>
-			</span>
-		{:else}
-			<span>{isFind ? 'Left out by a session' : '· from your reply'}</span>
-		{/if}
-		<span>· {day}</span>
-		<span class="lcb-count">{counted}</span>
-	</p>
+	{#if refusal !== null && !reasonsShown}
+		<p class="lcb-src lcb-src--refused" role="alert">{refusal}</p>
+	{:else}
+		<p class="lcb-src">
+			{#if !isFind}
+				<span class="lcb-kind">{KIND_WORD[candidate.kind]}</span>
+			{/if}
+			{#if candidate.source === 'directive'}
+				<span>· from a directive you approved</span>
+			{:else if showSession}
+				<span>
+					{isFind ? 'Left out in' : '· from your reply in'}
+					<a class="lcb-link" href={candidate.sessionHref}>
+						{candidate.sessionTitle}
+					</a>
+				</span>
+			{:else}
+				<span>{isFind ? 'Left out by a session' : '· from your reply'}</span>
+			{/if}
+			<span>· {day}</span>
+			<span class="lcb-count">{counted}</span>
+		</p>
+	{/if}
 	{#if open}
 		<div class="lcb-body" id={bodyId} transition:disclose>
 			<div class="band-body lcb-inner">
-				{#if rejecting && decision === 'waiting'}
-					<fieldset class="lcb-reasons">
-						<legend class="lcb-legend">Why reject it?</legend>
-						<div class="lcb-reason-row">
-							{#each REASONS as r (r.reason)}
-								<Button
-									size="sm"
-									variant="outline"
-									disabled={locked}
-									aria-busy={saving === r.reason}
-									aria-expanded={r.reason === 'other' ? showOtherNote : undefined}
-									onclick={() => void reject(r.reason)}
-								>
-									{r.text}
-								</Button>
-							{/each}
-						</div>
-						{#if showOtherNote}
-							<div class="lcb-reason-row">
-								<input
-									class="lcb-note"
-									type="text"
-									placeholder="Say why (optional)"
-									aria-label="Why you're rejecting this lesson"
-									bind:value={otherNote}
-								/>
-								<Button
-									size="sm"
-									variant="default"
-									disabled={locked}
-									aria-busy={saving === 'other'}
-									onclick={() => void reject('other')}
-								>
-									Reject
-								</Button>
-							</div>
-						{/if}
-					</fieldset>
+				{#if rejecting}
+					<div bind:this={reasons} role="presentation" onkeydown={closeOnEscape}>
+						<ReasonChoices
+							label={REJECT_LABEL}
+							layout="grid"
+							choices={rejectReasons(isFind)}
+							{chosen}
+							{locked}
+							saving={saving === 'reject'}
+							error={refusal}
+							note={REJECT_NOTE}
+							bind:noteText={otherNote}
+							onPick={reject}
+							onNote={() => reject('other')}
+						/>
+					</div>
 				{/if}
 				{#if candidate.askText !== ''}
 					<EvalQuote who="you" heading="You asked">
@@ -268,9 +261,6 @@ it is and shows "Approved" or "Rejected" in the footprint the buttons held.
 				</div>
 			</div>
 		</div>
-	{/if}
-	{#if rowError}
-		<p class="lcb-error" role="alert">{rowError}</p>
 	{/if}
 </article>
 
@@ -318,6 +308,9 @@ it is and shows "Approved" or "Rejected" in the footprint the buttons held.
 		color: var(--text-2);
 		overflow-wrap: anywhere;
 	}
+	.lcb-src--refused {
+		color: var(--status-danger-fg);
+	}
 	.lcb-count {
 		margin-left: auto;
 		font-size: var(--text-caption);
@@ -334,39 +327,6 @@ it is and shows "Approved" or "Rejected" in the footprint the buttons held.
 		min-height: 0;
 		overflow: hidden;
 		padding-left: calc(var(--space-4) + 10px + var(--space-2));
-	}
-	.lcb-reasons {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-2);
-		margin: 0;
-		padding: 0;
-		border: 0;
-	}
-	.lcb-legend {
-		padding: 0;
-		margin-bottom: var(--space-2);
-		font-size: var(--text-xs);
-		color: var(--text-2);
-	}
-	.lcb-reason-row {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: var(--space-2);
-	}
-	.lcb-note {
-		min-width: 14rem;
-		padding: var(--space-1) var(--space-2);
-		border: var(--hairline) solid var(--border-default);
-		background: var(--surface-bg);
-		color: var(--text-1);
-		font: inherit;
-		font-size: var(--text-xs);
-	}
-	.lcb-note:focus-visible {
-		outline: 2px solid var(--interactive-focus-ring);
-		outline-offset: 2px;
 	}
 	.lcb-quote {
 		margin: 0;
@@ -400,12 +360,6 @@ it is and shows "Approved" or "Rejected" in the footprint the buttons held.
 	.lcb-link:focus-visible {
 		outline: 2px solid var(--interactive-focus-ring);
 		outline-offset: 2px;
-	}
-	.lcb-error {
-		margin: 0;
-		padding: 0 var(--space-4) var(--space-3) calc(var(--space-4) + 10px + var(--space-2));
-		font-size: var(--text-xs);
-		color: var(--status-danger-fg);
 	}
 	@container (max-width: 719.98px) {
 		.lcb-hd {

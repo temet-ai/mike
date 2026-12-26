@@ -44,14 +44,27 @@ fn reply(first: i64, second: i64) -> serde_json::Value {
     })
 }
 
-fn keys(ids: &[i64]) -> Vec<String> {
-    ids.iter().map(|id| format!("test_queue:{id}")).collect()
-}
-
 fn arrival_order(ids: &[i64], suggested: &BTreeMap<i64, f64>) -> Vec<i64> {
     let mut rows = ids.to_vec();
-    order_by_suggestion(&mut rows, suggested, |id| (false, *id));
+    arrange(&mut rows, suggested, chrono::Utc::now(), |id| Place {
+        decided: false,
+        id: *id,
+        since: None,
+    });
     rows
+}
+
+fn pair(outcome: &str, applied: &str) -> (String, String) {
+    (outcome.to_owned(), applied.to_owned())
+}
+
+async fn recorded(persist: &PersistHandle) -> anyhow::Result<Vec<(String, String)>> {
+    Ok(
+        sqlx::query_as("SELECT outcome, applied FROM decisions.records WHERE point = $1")
+            .bind(POINT)
+            .fetch_all(persist.pool())
+            .await?,
+    )
 }
 
 #[tokio::test]
@@ -69,21 +82,15 @@ async fn fill_on_stores_the_accept_chances_and_orders_the_likely_accept_first() 
         candidate(accepted, "proposal"),
     ];
     fill(&decider, &items).await;
-    let stored = cached(keys(&[rejected, accepted]).iter().map(String::as_str));
-    assert_eq!(stored.len(), 2);
-    assert_eq!(stored[&format!("test_queue:{accepted}")], 0.9);
-    assert_eq!(stored[&format!("test_queue:{rejected}")], 0.1);
+    let stored = in_force(&decider, &items);
     let chances: BTreeMap<i64, f64> = BTreeMap::from([(accepted, 0.9), (rejected, 0.1)]);
+    assert_eq!(stored.accept, chances);
+    assert_eq!(stored.attempts.len(), 2);
     assert_eq!(
         arrival_order(&[rejected, accepted], &chances),
         vec![accepted, rejected]
     );
-    let records = crate::llm::decisions::store(&persist)
-        .export_decisions(chrono::DateTime::UNIX_EPOCH, Some(POINT), false)
-        .await?;
-    assert_eq!(records.len(), 1);
-    assert_eq!(records[0]["outcome"], "ok");
-    assert_eq!(records[0]["applied"], "ordered");
+    assert_eq!(recorded(&persist).await?, [pair("ok", "ordered")]);
     persist.pool().close().await;
     db.cleanup().await
 }
@@ -100,27 +107,15 @@ async fn fill_failing_call_stores_no_guess_keeps_the_order_and_records_the_failu
     let decider = decider_for(&server, &persist);
     let items = [candidate(first, "proposal"), candidate(second, "proposal")];
     fill(&decider, &items).await;
-    let stored = cached(keys(&[first, second]).iter().map(String::as_str));
-    assert!(stored.is_empty());
+    let stored = in_force(&decider, &items);
+    assert_eq!(stored, Suggested::default());
     assert_eq!(
-        arrival_order(&[first, second], &stored_ids(&stored)),
+        arrival_order(&[first, second], &stored.accept),
         vec![first, second]
     );
-    let records = crate::llm::decisions::store(&persist)
-        .export_decisions(chrono::DateTime::UNIX_EPOCH, Some(POINT), false)
-        .await?;
-    assert_eq!(records.len(), 1);
-    assert_eq!(records[0]["outcome"], "http_error");
-    assert_eq!(records[0]["applied"], "none");
+    assert_eq!(recorded(&persist).await?, [pair("http_error", "none")]);
     persist.pool().close().await;
     db.cleanup().await
-}
-
-fn stored_ids(stored: &BTreeMap<String, f64>) -> BTreeMap<i64, f64> {
-    stored
-        .iter()
-        .filter_map(|(key, chance)| Some((key.rsplit(':').next()?.parse().ok()?, *chance)))
-        .collect()
 }
 
 fn candidate(id: i64, label: &'static str) -> Candidate {
@@ -196,23 +191,57 @@ fn label_for_compares_the_top_choice_with_the_operator_decision() {
 #[test]
 fn spawn_fill_without_a_decision_env_leaves_no_guess() {
     spawn_fill(None, vec![candidate(900_010, "proposal")]);
-    assert!(cached(["test_queue:900010"]).is_empty());
+    assert!(!GUESSES.contains_key("test_queue:900010"));
     assert!(!FILLING.contains("test_queue:900010"));
 }
 
 #[test]
-fn cached_returns_only_keys_that_have_a_guess() {
-    GUESSES.insert(
-        "test_queue:cached".to_owned(),
-        Guess {
-            accept: 0.6,
-            top: "accept".to_owned(),
-            record_id: None,
-        },
-    );
-    let found = cached(["test_queue:cached", "test_queue:absent"]);
-    assert_eq!(
-        found,
-        BTreeMap::from([("test_queue:cached".to_owned(), 0.6)])
-    );
+fn features_are_numbers_and_short_categories_never_the_id_or_the_topic() {
+    let mut built = candidate(7, "proposal");
+    built.item = json!({
+        "id": 7, "proposed_home": "rule", "topic": "deploys", "evidence_count": 4,
+        "live": true, "trigger_score": null, "lesson_text": "Deploy with the script.",
+    });
+    let found = features(&built);
+    assert_eq!(found["proposed_home=rule"], json!(1.0));
+    assert_eq!(found["evidence_count"], json!(4.0));
+    assert_eq!(found["live"], json!(1.0));
+    assert_eq!(found["trigger_score_given"], json!(0.0));
+    assert_eq!(found["lesson_text_chars"], json!(23.0));
+    assert!(found.values().all(Value::is_number));
+    assert!(!found.contains_key("id"));
+    assert!(!found.keys().any(|name| name.contains("deploys")));
+}
+
+#[tokio::test]
+async fn a_guess_of_another_mode_model_or_revision_orders_nothing() -> anyhow::Result<()> {
+    let Some(db) = acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let persist = db.persist().await?;
+    let (first, second) = (900_031, 900_032);
+    let server = stub(200, reply(first, second)).await;
+    let items = [candidate(first, "proposal"), candidate(second, "proposal")];
+    let overlay = typed_stub::overlay(&server.uri());
+    let shadow = Decider::with_mode(&persist, &overlay, POINT, DecisionMode::Shadow);
+    fill(&shadow, &items).await;
+    assert_eq!(in_force(&shadow, &items), Suggested::default());
+
+    let decider = decider_for(&server, &persist);
+    fill(&decider, &items).await;
+    assert_eq!(in_force(&decider, &items).accept.len(), 2);
+    let mut reworded = items.clone();
+    reworded[0].item["text"] = json!("another text");
+    assert_eq!(in_force(&decider, &reworded).accept.len(), 1);
+    persist.pool().close().await;
+    db.cleanup().await
+}
+
+#[test]
+fn effects_store_the_answer_the_ranking_stands_for_and_not_its_chance() {
+    let likely = candidate(1, "proposal");
+    let guesses = [(likely.key.clone(), 0.4, "reject".to_owned())];
+    let found = effects(&[&likely], &guesses);
+    assert_eq!(found[0].action, RANKED);
+    assert_eq!(found[0].effective, Some(json!("reject")));
 }

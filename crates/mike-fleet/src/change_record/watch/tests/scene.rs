@@ -148,7 +148,6 @@ impl Scene {
                     before_sha: None,
                     after_sha: None,
                 },
-                marked: None,
                 owner: None,
             })
             .collect();

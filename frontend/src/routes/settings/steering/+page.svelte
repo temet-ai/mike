@@ -3,14 +3,6 @@
 	import SettingsPage from '$lib/components/settings/SettingsPage.svelte';
 	import PageAlarms from '$lib/components/settings/PageAlarms.svelte';
 	import DecisionsSettings from '$lib/components/settings/DecisionsSettings.svelte';
-	import DecisionsCalibrationPanel from '$lib/components/settings/DecisionsCalibrationPanel.svelte';
-	import {
-		getDecisionsCalibration,
-		modeSettingKey,
-		type DecisionMode,
-		type DecisionsCalibration
-	} from '$lib/api/decisions';
-	import { invalidateApiCache } from '$lib/stores/cache/apiCache.svelte';
 
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
@@ -23,6 +15,7 @@
 	import { helpFor } from '$lib/help/helpContent';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import { SETTING_APPLIES } from '$lib/settings/settingApplies';
+	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { Switch } from '$lib/components/ui/switch';
 	import { Select, type SelectOption } from '$lib/components/ui/select';
@@ -74,10 +67,6 @@
 	let providersError = $state<string | null>(null);
 	// Set only by picking OpenRouter in the provider list. It shows the paid catalogue; nothing is saved until a row is chosen.
 	let openrouterBrowse = $state(false);
-	let calibration = $state<DecisionsCalibration | null>(null);
-	let calibrationError = $state<string | null>(null);
-	let savingPoints = $state<string[]>([]);
-	let pointErrors = $state<Record<string, string | null>>({});
 
 	$effect(() => {
 		features = data.features ?? [];
@@ -97,14 +86,6 @@
 		if (data.modelsLoadError !== null) void loadModels();
 		void loadOpenRouterUsage();
 		void loadProviders();
-		void loadCalibration();
-		const e = onApiCacheUpdate(
-			'/api/decisions/calibration',
-			() => {
-				void loadCalibration();
-			},
-			{ prefix: true }
-		);
 		const a = onApiCacheUpdate(
 			'/api/settings/features',
 			() => {
@@ -138,34 +119,8 @@
 			b();
 			c();
 			d();
-			e();
 		};
 	});
-
-	async function loadCalibration(): Promise<void> {
-		calibrationError = null;
-		try {
-			calibration = await getDecisionsCalibration();
-		} catch (err) {
-			calibrationError = err instanceof ApiError ? err.message : String(err);
-		}
-	}
-	async function handleModeChange(point: string, mode: DecisionMode): Promise<void> {
-		savingPoints = [...savingPoints, point];
-		pointErrors = { ...pointErrors, [point]: null };
-		try {
-			await patchSetting(modeSettingKey(point), mode);
-			await invalidateApiCache('/api/decisions/calibration');
-			await loadCalibration();
-		} catch (err) {
-			pointErrors = {
-				...pointErrors,
-				[point]: err instanceof ApiError ? err.message : String(err)
-			};
-		} finally {
-			savingPoints = savingPoints.filter((p) => p !== point);
-		}
-	}
 
 	async function loadFeatures(): Promise<void> {
 		loadError = null;
@@ -465,14 +420,6 @@
 		onToggleFeature={(key, enabled) => void handleFeatureToggle(key, enabled)}
 		onSaveSetting={(key, value) => void handleSettingSave(key, value)}
 	/>
-	<DecisionsCalibrationPanel
-		{calibration}
-		loadError={calibrationError}
-		onRetry={() => void loadCalibration()}
-		onModeChange={(point, mode) => void handleModeChange(point, mode)}
-		{savingPoints}
-		rowErrors={pointErrors}
-	/>
 
 	{#if usesOpenRouter}
 		<div class="st-env" data-augmented-ui="tl-clip br-clip border">
@@ -521,18 +468,12 @@
 				/>
 			{/snippet}
 			{#if modelsLoadError !== null}
-				<div class="st-load-error" role="alert">
-					<p class="st-err-msg">Could not load models: {modelsLoadError}</p>
-					<span class="st-retry-backing">
-						<button
-							type="button"
-							class="st-retry"
-							data-augmented-ui="tr-clip bl-clip border"
-							onclick={() => void loadModels()}
-						>
-							Retry
-						</button>
-					</span>
+				<div class="st-load-error">
+					<LoadErrorBanner
+						title="Could not load models"
+						detail={modelsLoadError}
+						onRetry={() => void loadModels()}
+					/>
 				</div>
 			{/if}
 			<div class="st-model-block">
@@ -667,18 +608,12 @@
 		{/if}
 
 		{#if steerersLoadError !== null}
-			<div class="st-load-error" role="alert">
-				<p class="st-err-msg">Could not load steerers: {steerersLoadError}</p>
-				<span class="st-retry-backing">
-					<button
-						type="button"
-						class="st-retry"
-						data-augmented-ui="tr-clip bl-clip border"
-						onclick={() => void loadFleet()}
-					>
-						Retry
-					</button>
-				</span>
+			<div class="st-load-error">
+				<LoadErrorBanner
+					title="Could not load steerers"
+					detail={steerersLoadError}
+					onRetry={() => void loadFleet()}
+				/>
 			</div>
 		{:else if steerers.length === 0}
 			<p class="st-fleet-empty-msg">
@@ -843,6 +778,10 @@
 	.st-cfg-list {
 		display: flex;
 		flex-direction: column;
+	}
+	.st-load-error {
+		padding: 14px 20px;
+		border-bottom: 1px solid var(--border-subtle);
 	}
 	.st-model-block {
 		display: flex;

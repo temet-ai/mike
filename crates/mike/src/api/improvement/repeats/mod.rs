@@ -9,6 +9,7 @@ mod page_db_tests;
 mod pairs;
 mod part;
 mod renew;
+mod told_apart;
 
 use axum::Json;
 use axum::extract::{Query, State};
@@ -266,6 +267,7 @@ mod tests {
             embedding: vec![v[0] / norm, v[1] / norm],
             kind: None,
             said_before: None,
+            answers_turn: None,
             asked: text.to_owned(),
         }
     }

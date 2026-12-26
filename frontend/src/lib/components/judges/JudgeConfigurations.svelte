@@ -1,7 +1,7 @@
 <!--
 @component
 Every configuration of one judge, read-only, closed by default: which one is in use, its model and
-rules, and how often it gave the right label in its newest accuracy run (linked to that run). Changing which one is
+rules, and how often it agreed with the label in its newest accuracy run (linked to that run). Changing which one is
 in use happens through the "In use now" panel's Edit, never from this list.
 -->
 <script lang="ts">

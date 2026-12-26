@@ -159,10 +159,26 @@
 		{ ...PROJECTS[5]!, project_uuid: 'uuid-temet-aide' }
 	];
 
-	function stubMergeSuggestions(suggestions: ProjectMergeSuggestions['suggestions']): void {
-		stubFetchJsonRouter((_method, url) => {
+	/** With `heldBack`, the first try to show those pairs gets no answer and ends the hold all the same. */
+	function stubMergeSuggestions(
+		suggestions: ProjectMergeSuggestions['suggestions'],
+		heldBack?: number
+	): void {
+		let held = heldBack;
+		stubFetchJsonRouter((method, url) => {
+			if (method === 'POST' && url.endsWith('/different')) {
+				return typed<{ decision: string }>({ decision: 'different' });
+			}
 			if (url.includes('/api/projects/merge-suggestions')) {
-				return typed<ProjectMergeSuggestions>({ layer: 'on', suggestions });
+				if (url.includes('include_held=true')) {
+					held = 0;
+					throw new TypeError('Failed to fetch');
+				}
+				return typed<ProjectMergeSuggestions>({
+					layer: 'on',
+					suggestions,
+					...(held === undefined ? {} : { held_back: held })
+				});
 			}
 			if (url.includes('/api/sessions')) return typed<SessionSummary[]>([]);
 			if (url.includes('/api/tags')) return typed<TagsResponse>({ tags: [] });
@@ -536,7 +552,8 @@
 					source_path: 'projects/temet/temet-aide',
 					target_uuid: 'uuid-temet-proxy',
 					target_path: 'projects/temet/temet-proxy',
-					probability: 0.74
+					probability: 1,
+					because: 'Both have the remote github.com/temet-ai/mike'
 				}
 			]);
 			return {};
@@ -554,7 +571,23 @@
 		await expect(rows.length).toBe(2);
 		await expect(within(list).getByText('82% likely the same project')).toBeInTheDocument();
 		await expect(within(list).getByText('projects/temet/temet-aide')).toBeInTheDocument();
+		await expect(
+			within(list).getByText('Both have the remote github.com/temet-ai/mike')
+		).toBeInTheDocument();
 		await expect(document.body.querySelector('[data-testid="project-settings-dialog"]')).toBeNull();
+
+		await userEvent.click(
+			within(list).getByRole('button', {
+				name: 'projects/temet/temet-aide and projects/temet/temet-proxy are different projects'
+			})
+		);
+		await waitFor(() => expect(within(list).queryByText('projects/temet/temet-aide')).toBeNull());
+		await waitFor(() =>
+			expect(document.activeElement).toHaveAttribute(
+				'aria-label',
+				'mobile/storefront/ios-app and mobile/storefront/android-app are different projects'
+			)
+		);
 
 		await userEvent.click(
 			within(list).getByRole('button', {
@@ -575,6 +608,55 @@
 </Story>
 
 <Story
+	name="Different projects not saved"
+	loaders={[
+		async () => {
+			stubMergeSuggestions([
+				{
+					source_path: 'projects/temet/temet-aide',
+					target_uuid: 'uuid-temet-proxy',
+					target_path: 'projects/temet/temet-proxy',
+					probability: 1,
+					because: 'Both have the remote github.com/temet-ai/mike'
+				},
+				{
+					source_path: 'mobile/storefront/ios-app',
+					target_uuid: 'uuid-android-app',
+					target_path: 'mobile/storefront/android-app',
+					probability: 0.82
+				}
+			]);
+			const answered = globalThis.fetch;
+			globalThis.fetch = async (input, init) =>
+				input.toString().endsWith('/different')
+					? new Response('unknown project', { status: 404, statusText: 'Not Found' })
+					: answered(input, init);
+			return {};
+		}
+	]}
+	parameters={PAGE_PARAMETERS}
+	play={async ({ canvasElement }) => {
+		const page = within(canvasElement);
+		await userEvent.click(
+			await page.findByRole('button', {
+				name: 'projects/temet/temet-aide and projects/temet/temet-proxy are different projects'
+			})
+		);
+		const alert = await page.findByRole('alert');
+		await expect(alert).toHaveTextContent(
+			'The choice was not saved: mike no longer has one of these projects'
+		);
+		await expect(alert.closest('li')).toHaveTextContent('projects/temet/temet-aide');
+	}}
+>
+	{#snippet template()}
+		<div class="h-[700px] w-[1200px] overflow-hidden bg-[var(--surface-bg)]">
+			<Page />
+		</div>
+	{/snippet}
+</Story>
+
+<Story
 	name="No duplicates"
 	loaders={[
 		async () => {
@@ -589,6 +671,39 @@
 		);
 		await expect(canvasElement.querySelector('[data-slot="project-merge-suggestions"]')).toBeNull();
 		await expect(canvasElement.querySelector('[data-slot="projects-error"]')).toBeNull();
+	}}
+>
+	{#snippet template()}
+		<div class="h-[700px] w-[900px] overflow-hidden bg-[var(--surface-bg)]">
+			<Page />
+		</div>
+	{/snippet}
+</Story>
+
+<Story
+	name="Pairs kept back"
+	loaders={[
+		async () => {
+			stubMergeSuggestions([], 2);
+			return {};
+		}
+	]}
+	parameters={PAGE_PARAMETERS}
+	play={async ({ canvasElement }) => {
+		const page = within(canvasElement);
+		await expect(await page.findByText('Possible duplicates')).toBeInTheDocument();
+		await expect(
+			page.getByText(
+				'At least 2 pairs of projects are kept back for a blind check, whether or not they are duplicates.'
+			)
+		).toBeInTheDocument();
+		await userEvent.click(page.getByRole('button', { name: 'Show them anyway' }));
+		const dialog = await within(document.body).findByRole('dialog');
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Show them' }));
+		await expect(
+			await page.findByText('No pair is kept back any more. mike suggests no duplicates for now.')
+		).toBeInTheDocument();
+		await expect(page.queryByRole('button', { name: 'Show them anyway' })).not.toBeInTheDocument();
 	}}
 >
 	{#snippet template()}

@@ -50,14 +50,20 @@ fn remembered_verdict_within_a_day_is_reused_and_expires_after() {
     let other = purpose("remembered-worker-message-delivery", 2);
     let key = verdict_key(&topic, &[&other]);
     let then = Instant::now();
-    remember(key.clone(), None, then);
-    assert_eq!(remembered(&key, then + Duration::from_secs(60)), Some(None));
-    assert_eq!(remembered(&key, then + REMEMBER_FOR), None);
-    remember(key.clone(), Some(&other), then);
-    assert_eq!(
-        remembered(&key, then),
-        Some(Some("remembered-worker-message-delivery".to_owned()))
-    );
+    let by = Answerer::for_tests("m");
+    remember(&by, key.clone(), None, then);
+    let soon = then + Duration::from_secs(60);
+    assert_eq!(remembered(&by, &key, soon), Some(None));
+    let fitted = Answerer::for_tests("m+fit");
+    assert_eq!(remembered(&fitted, &key, soon), None);
+    assert_eq!(remembered(&by, &key, then + REMEMBER_FOR), None);
+    let same = Same {
+        topic: other.topic.clone(),
+        probability: 0.9,
+        attempt_id: None,
+    };
+    remember(&by, key.clone(), Some(same.clone()), then);
+    assert_eq!(remembered(&by, &key, then), Some(Some(same)));
 }
 
 #[test]
@@ -76,8 +82,8 @@ async fn plan_moves_without_a_decider_equals_the_word_rule() {
         purpose("database migrations", 3),
     ];
     assert_eq!(
-        plan_moves(None, &purposes).await,
-        plan_moves_by_words(&purposes)
+        plan_moves(None, &purposes, &Known::default()).await,
+        plan_moves_by_words(&purposes, &Known::default().apart)
     );
 }
 
@@ -136,19 +142,61 @@ fn first_line_is_the_first_non_empty_line_capped_at_120_chars() {
 }
 
 #[test]
-fn settled_remembers_the_verdict_and_returns_the_survivor() {
-    let topic = purpose("settled-worker-wake", 3);
-    let other = purpose("settled-worker-delivery", 2);
-    let key = verdict_key(&topic, &[&other]);
-    let survivor = settled(key.clone(), Some((0, 0.9)), &[&other]);
+fn effects_say_which_candidate_was_merged_and_which_was_only_suggested() {
+    let actions = |p: f64, may: bool| -> Vec<String> {
+        let pair = |may_merge| Pair {
+            key: "topics:1/a|b".to_owned(),
+            may_merge,
+        };
+        let asked = Asked::answered(BTreeMap::from([(question_key(1), noul_answer(p))]));
+        effects(&asked, &[pair(true), pair(may)], Some(Some((1, p))), true)
+            .into_iter()
+            .map(|e| e.action)
+            .collect()
+    };
+    assert_eq!(actions(0.95, true), ["none", "merged"]);
+    assert_eq!(actions(0.8, true), ["none", "suggested"]);
+    assert_eq!(actions(0.95, false), ["none", "suggested"]);
+    assert!(effects(&Asked::default(), &[], None, true).is_empty());
+}
+
+#[test]
+fn effects_answer_yes_for_the_chosen_topic_and_no_only_below_the_floor() {
+    let pairs: Vec<Pair> = ["a|b", "a|c", "a|d", "a|e"]
+        .into_iter()
+        .map(|names| Pair {
+            key: format!("topics:1/{names}"),
+            may_merge: true,
+        })
+        .collect();
+    let asked = Asked::answered(BTreeMap::from([
+        (question_key(0), noul_answer(0.95)),
+        (question_key(1), noul_answer(0.8)),
+        (question_key(2), noul_answer(0.1)),
+    ]));
+    let said = |in_force: bool| -> Vec<Option<Value>> {
+        effects(&asked, &pairs, Some(Some((0, 0.95))), in_force)
+            .into_iter()
+            .map(|e| e.effective)
+            .collect()
+    };
     assert_eq!(
-        survivor.map(|s| s.topic.as_str()),
-        Some("settled-worker-delivery")
+        said(true),
+        [Some(json!(true)), None, Some(json!(false)), None]
     );
-    assert_eq!(
-        remembered(&key, Instant::now()),
-        Some(Some("settled-worker-delivery".to_owned()))
-    );
-    assert!(settled(key.clone(), None, &[&other]).is_none());
-    assert_eq!(remembered(&key, Instant::now()), Some(None));
+    assert_eq!(said(false), [None, None, None, None]);
+}
+
+#[test]
+fn effective_is_true_only_for_the_one_candidate_that_would_be_taken() {
+    let answers = BTreeMap::from([
+        (question_key(0), noul_answer(0.75)),
+        (question_key(1), noul_answer(0.9)),
+        (question_key(2), noul_answer(0.1)),
+    ]);
+    let read = |index| effective(&answers, &json!({ THIS_QUESTION: question_key(index) }));
+    assert_eq!(read(1).as_deref(), Some("true"));
+    assert_eq!(read(2).as_deref(), Some("false"));
+    assert_eq!(read(0), None, "likely the same, but another one was taken");
+    assert_eq!(effective(&answers, &json!({})), None);
 }

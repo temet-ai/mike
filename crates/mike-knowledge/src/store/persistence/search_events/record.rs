@@ -34,4 +34,16 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         self.attribute_search_caller(id).await?;
         Ok(id)
     }
+
+    pub async fn note_search_decision(self, id: i64, search: Uuid) -> Result<(), PersistError> {
+        crate::metrics::time_db("note_search_decision", async move {
+            sqlx::query("UPDATE memory.search_events SET decided_as = $2 WHERE id = $1")
+                .bind(id)
+                .bind(search)
+                .execute(self.pool())
+                .await?;
+            Ok(())
+        })
+        .await
+    }
 }

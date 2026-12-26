@@ -1,7 +1,10 @@
+use crate::lesson_evidence::author::known_audience;
+
 #[derive(Debug, PartialEq)]
 pub struct UpdateTag {
     pub topic: String,
     pub kind: String,
+    pub audience: Option<&'static str>,
     pub text: String,
 }
 
@@ -28,6 +31,7 @@ pub fn scan_update_tags(text: &str) -> Vec<UpdateTag> {
         }
 
         let kind = normalise_kind(extract_attr(open_tag, "kind"));
+        let audience = extract_attr(open_tag, "audience").and_then(|raw| known_audience(&raw));
 
         let close_tag = "</mem:update>";
         let Some(close_rel) = text[search_from..].find(close_tag) else {
@@ -44,6 +48,7 @@ pub fn scan_update_tags(text: &str) -> Vec<UpdateTag> {
         result.push(UpdateTag {
             topic,
             kind,
+            audience,
             text: inner.to_string(),
         });
 
@@ -115,6 +120,19 @@ mod tests {
     fn unknown_kind_falls_back_to_convention() {
         let text = r#"<mem:update topic="t" kind="hint">Body.</mem:update>"#;
         assert_eq!(scan_update_tags(text)[0].kind, "convention");
+    }
+
+    #[test]
+    fn audience_is_kept_only_when_it_is_exactly_one_of_the_two() {
+        let of = |attribute: &str| {
+            let text = format!(r#"<mem:update topic="t"{attribute}>Body.</mem:update>"#);
+            scan_update_tags(&text).first().and_then(|tag| tag.audience)
+        };
+        assert_eq!(of(r#" kind="warning" audience="any""#), Some("any"));
+        assert_eq!(of(r#" audience="operator""#), Some("operator"));
+        for unsaid in ["", r#" audience="operator|any""#, r#" audience="everyone""#] {
+            assert_eq!(of(unsaid), None, "{unsaid}");
+        }
     }
 
     #[test]

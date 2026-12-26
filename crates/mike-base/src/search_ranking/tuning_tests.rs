@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 use serde_json::json;
 
 use super::tuning::{
-    Evaluation, Grade, GradeCandidate, MIN_GAIN, evaluate, reranked_order, tune, verdict,
+    Evaluation, Grade, GradeCandidate, MIN_GAIN, TOP_N, evaluate, reranked_order, tune,
+    tune_without_loss, verdict,
 };
 use super::{KEY_KIND_WEIGHTS, KEY_LEXICAL_WEIGHT, RankingConfig};
 
@@ -152,6 +153,25 @@ fn tune_keeps_the_one_kind_weight_that_brings_the_used_reference_into_the_top_fi
     assert_eq!(attempt.score_before, 0.0);
     assert_eq!(attempt.score_after, 1.0);
     Ok(())
+}
+
+#[test]
+fn tune_refuses_a_gain_in_use_that_loses_results_the_grader_calls_relevant() {
+    let used: Vec<Grade> = vec![target_last(); 4];
+    let start = RankingConfig::default();
+    assert!(tune(&used, &start, 10, 0.01).iter().any(|a| a.kept));
+
+    let mut relevant = target_last();
+    relevant.used = relevant
+        .candidates
+        .iter()
+        .filter(|c| !used[0].used.contains(&c.reference))
+        .take(TOP_N)
+        .map(|c| c.reference.clone())
+        .collect();
+    let attempts = tune_without_loss(&used, &[relevant], &start, 10, 0.01);
+    assert!(attempts.iter().all(|a| !a.kept));
+    assert!(attempts.iter().any(|a| a.reason.contains("calls relevant")));
 }
 
 #[test]

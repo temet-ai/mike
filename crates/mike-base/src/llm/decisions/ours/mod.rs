@@ -1,4 +1,5 @@
 pub mod fit;
+mod here;
 pub mod local;
 mod one_by_one;
 mod parts;
@@ -54,6 +55,20 @@ impl Ours {
         }
     }
 
+    pub async fn is_on_this_machine(&self) -> bool {
+        here::is_on_this_machine(self.model.url()).await
+    }
+
+    pub fn beside(&self, point: &'static str) -> Self {
+        let lane = routes::lane(point);
+        Self {
+            model: self.model.clone(),
+            point,
+            lane,
+            within: lane.within(),
+        }
+    }
+
     #[must_use]
     pub fn inline(mut self, limit: Duration) -> Self {
         self.lane = Lane::Waited;
@@ -63,6 +78,14 @@ impl Ours {
 
     pub fn model(&self) -> &str {
         self.model.name()
+    }
+
+    pub fn within(&self) -> Duration {
+        self.within
+    }
+
+    pub fn revision(&self) -> String {
+        self.model.revision(self.point)
     }
 
     pub fn is_waited_for(&self) -> bool {

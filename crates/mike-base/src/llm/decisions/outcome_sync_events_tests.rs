@@ -373,90 +373,52 @@ async fn set_operator_turns(env: &Env) -> anyhow::Result<()> {
     Ok(())
 }
 
+async fn commit_by(env: &Env, session: i64, author: &str) -> anyhow::Result<()> {
+    sqlx::query(
+        "INSERT INTO workspace.change_events
+             (project_id, checkout, at, kind, session_id, paths, subject, detail)
+         VALUES ($1, '/tmp/probe-work', now(), 'commit', $2, '{}', 'work', $3)",
+    )
+    .bind(env.project)
+    .bind(session)
+    .bind(json!({ "author": author, "sha": "abc" }))
+    .execute(env.handle.pool())
+    .await?;
+    Ok(())
+}
+
 #[tokio::test]
-async fn probe_answers_are_checked_against_the_operator_turns_the_session_later_had()
--> anyhow::Result<()> {
+async fn probe_answers_are_checked_against_the_work_the_session_did_later() -> anyhow::Result<()> {
     let Some(env) = Env::boot(1).await? else {
         return Ok(());
     };
     let other = other_session(&env).await?;
     set_operator_turns(&env).await?;
+    commit_by(&env, env.session_id, "shell").await?;
+    commit_by(&env, other.id, "jev").await?;
     let cases = [
-        (env.session_id, true, 2, Some("wrong")),
-        (other.id, true, 2, Some("right")),
-        (env.session_id, false, 2, Some("right")),
-        (other.id, false, 2, None),
-        (other.id, true, 0, None),
+        (env.session_id, true, Some("wrong")),
+        (env.session_id, false, Some("right")),
+        (other.id, true, None),
+        (other.id, false, None),
     ];
     let mut ids = Vec::new();
-    for (session, is_probe, age, _) in cases {
+    for (session, is_probe, _) in cases {
         let mut record = NewRecord::new("probe_session", "chosen").verdict(json!({
             "score": 0.8,
             "sessions": [{"session_id": session, "is_probe": is_probe}],
         }));
-        record.age_days = age;
-        ids.push(env.record(record).await?);
-    }
-    assert_eq!(env.sync().await?, 3);
-    for (id, (_, _, _, label)) in ids.iter().zip(cases) {
-        let expected: Vec<_> = label
-            .into_iter()
-            .map(|l| pair(l, "later_operator_turns"))
-            .collect();
-        assert_eq!(env.labels(*id).await?, expected);
-    }
-    assert_eq!(env.sync().await?, 0);
-    env.finish().await
-}
-
-#[tokio::test]
-async fn recall_topic_is_scored_by_the_verdicts_on_the_lessons_it_added() -> anyhow::Result<()> {
-    let Some(env) = Env::boot(2).await? else {
-        return Ok(());
-    };
-    let turns = env.turns().await?;
-    let mut ids = Vec::new();
-    for (turn, topic, said) in [
-        (&turns[0], "deploys", "used"),
-        (&turns[1], "schemas", "ignored"),
-    ] {
-        let lesson = env.lesson().await?;
-        sqlx::query!(
-            "UPDATE memory.lessons SET topic = $2 WHERE id = $1",
-            lesson,
-            topic
-        )
-        .execute(env.handle.pool())
-        .await?;
-        let item = sqlx::query_scalar!(
-            "INSERT INTO memory.supplied_items
-                 (session_id, request_id, item_kind, lesson_id, route, item_text)
-             VALUES ($1, $2, 'lesson', $3, 'proxy', 'text') RETURNING id",
-            env.session_id,
-            turn.start_request_id,
-            lesson
-        )
-        .fetch_one(env.handle.pool())
-        .await?;
-        sqlx::query!(
-            "INSERT INTO memory.supplied_item_verdicts
-                 (supplied_item_id, verdict, rationale, model, input_text)
-             VALUES ($1, $2, 'r', 'm', 'i')",
-            item,
-            said
-        )
-        .execute(env.handle.pool())
-        .await?;
-        let mut record = NewRecord::new("recall_topic", "chosen")
-            .verdict(json!({"score": 0.8, "mapped_topics": [topic]}));
-        record.request_id = Some(turn.start_request_id);
-        record.project_id = Some(env.project);
+        record.age_days = 2;
         ids.push(env.record(record).await?);
     }
     assert_eq!(env.sync().await?, 2);
-    let source = "recalled_lesson_verdict";
-    assert_eq!(env.labels(ids[0]).await?, vec![pair("right", source)]);
-    assert_eq!(env.labels(ids[1]).await?, vec![pair("wrong", source)]);
+    for (id, (_, _, label)) in ids.iter().zip(cases) {
+        let expected: Vec<_> = label
+            .into_iter()
+            .map(|l| pair(l, "session_worked_later"))
+            .collect();
+        assert_eq!(env.labels(*id).await?, expected);
+    }
     assert_eq!(env.sync().await?, 0);
     env.finish().await
 }

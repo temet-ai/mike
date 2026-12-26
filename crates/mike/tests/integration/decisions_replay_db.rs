@@ -21,7 +21,7 @@ async fn operator_label(
     sqlx::query(
         "UPDATE memory.operator_turns
             SET outcome_id = (SELECT id FROM memory.turn_outcomes WHERE code = $2),
-                outcome_source = 'operator'
+                outcome_source = 'review'
           WHERE id = $1",
     )
     .bind(turn)
@@ -82,9 +82,9 @@ async fn seed(f: &Fixture) -> anyhow::Result<i64> {
     operator_label(f, labelled, "corrected", "corrected", "delivered").await?;
     closed_turn(f, 9710, 100).await?;
 
-    ledger(f, 9800, "correction", "operator").await?;
+    ledger(f, 9800, "correction", "review").await?;
     ledger(f, 9801, "correction", "keyword").await?;
-    ledger(f, 9802, "initial", "operator").await?;
+    ledger(f, 9802, "initial", "review").await?;
     Ok(labelled)
 }
 
@@ -129,5 +129,42 @@ async fn replay_readers_return_the_labelled_items_and_write_nothing() -> anyhow:
         .await;
     assert!(write.is_err(), "the replay connection must refuse writes");
     assert_eq!(row_counts(&f).await?, before);
+    Ok(())
+}
+
+#[tokio::test]
+async fn replay_readers_leave_out_a_session_once_any_of_its_turns_is_left_out() -> anyhow::Result<()>
+{
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let labelled = seed(&f).await?;
+    let since = DateTime::<Utc>::UNIX_EPOCH;
+    let read = async || {
+        let web = f.handle.web();
+        let turns = web.replay_turn_judge_items(since, 100).await?;
+        let corrections = web.replay_correction_items(since, 100).await?;
+        anyhow::Ok((turns.len(), corrections.len()))
+    };
+    assert_eq!(read().await?, (1, 1));
+    sqlx::query(
+        "WITH batch AS (
+             INSERT INTO eval.import_batches (source_key, manifest, counts, imported_by)
+             VALUES ('replay', '{}', '{}', 'test') RETURNING id)
+         INSERT INTO eval.population_exclusions
+                (session_id, operator_turn_id, reason, import_batch_id)
+         SELECT $1, t.id, 'probe_prompt', batch.id
+           FROM batch, memory.operator_turns t
+          WHERE t.session_id = $1 AND t.id <> $2",
+    )
+    .bind(f.session_id)
+    .bind(labelled)
+    .execute(f.handle.pool())
+    .await?;
+    assert_eq!(
+        read().await?,
+        (0, 0),
+        "another turn of the session is left out"
+    );
     Ok(())
 }

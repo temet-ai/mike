@@ -3,11 +3,11 @@ use crate::llm::decisions::point::{Asked, noul};
 
 use super::judge::CriterionText;
 
-pub const MAX_CLAUSES: usize = 8;
 pub const CLAUSE_SHOWN_AT: f64 = 0.7;
+pub const CLAUSE_MISSING_AT: f64 = 0.3;
 
-pub fn clause_key(criterion: &CriterionText, index: usize) -> String {
-    format!("clause_{}_{index}", criterion.id)
+pub fn clause_key(place: usize, index: usize) -> String {
+    format!("clause_{place}_{index}")
 }
 
 pub fn clause_question(criterion: &CriterionText, clause: &str) -> Question {
@@ -21,22 +21,32 @@ pub fn clause_question(criterion: &CriterionText, clause: &str) -> Question {
     )
 }
 
-pub fn clause_questions(criterion: &CriterionText) -> Vec<(String, Question)> {
+pub fn clause_questions(place: usize, criterion: &CriterionText) -> Vec<(String, Question)> {
     clauses(&criterion.text)
         .iter()
         .enumerate()
-        .map(|(i, clause)| (clause_key(criterion, i), clause_question(criterion, clause)))
+        .map(|(i, clause)| (clause_key(place, i), clause_question(criterion, clause)))
         .collect()
 }
 
-pub fn every_clause_shown(asked: &Asked, criterion: &CriterionText) -> bool {
-    let count = clauses(&criterion.text).len();
-    count > 0
-        && (0..count).all(|i| {
-            asked
-                .noul(&clause_key(criterion, i))
-                .is_some_and(|p| p >= CLAUSE_SHOWN_AT)
-        })
+fn clause_answers(asked: &Asked, place: usize, criterion: &CriterionText) -> Vec<Option<f64>> {
+    (0..clauses(&criterion.text).len())
+        .map(|i| asked.noul(&clause_key(place, i)))
+        .collect()
+}
+
+pub fn every_clause_shown(asked: &Asked, place: usize, criterion: &CriterionText) -> bool {
+    let answers = clause_answers(asked, place, criterion);
+    !answers.is_empty()
+        && answers
+            .iter()
+            .all(|p| p.is_some_and(|p| p >= CLAUSE_SHOWN_AT))
+}
+
+pub fn a_clause_is_missing(asked: &Asked, place: usize, criterion: &CriterionText) -> bool {
+    clause_answers(asked, place, criterion)
+        .iter()
+        .any(|p| p.is_none_or(|p| p <= CLAUSE_MISSING_AT))
 }
 const MIN_CLAUSE_CHARS: usize = 3;
 
@@ -78,10 +88,6 @@ fn split_list(body: &str) -> Vec<String> {
 
 pub fn clauses(text: &str) -> Vec<String> {
     let body = last_group(text).map_or_else(|| after_last_colon(text), without_label);
-    let mut out = split_list(body);
-    if out.len() < 2 {
-        return Vec::new();
-    }
-    out.truncate(MAX_CLAUSES);
-    out
+    let out = split_list(body);
+    if out.len() < 2 { Vec::new() } else { out }
 }

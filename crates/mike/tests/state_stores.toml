@@ -250,6 +250,19 @@ reason = "held lessons per session, and the recall topics placed in the session'
 owner = "#631"
 
 [[store]]
+file = "crates/mike-base/src/lesson_cache/assignment.rs"
+name = "SLOTS"
+kind = "handle"
+table = "state.session_memos"
+reason = "lesson_assignment memo: the decision attempt and chance that sent a lesson to the session, until the supply that carries it is recorded"
+
+[[store]]
+file = "crates/mike-base/src/lesson_cache/assignment.rs"
+name = "ONE_AT_A_TIME"
+kind = "local"
+reason = "lock around one read and write of SLOTS, so that an assignment is given out once; holds no value"
+
+[[store]]
 file = "crates/mike-base/src/lesson_cache/run_rules.rs"
 name = "CLOSE_ISSUE"
 kind = "local"
@@ -371,6 +384,37 @@ name = "SHARED"
 kind = "handle"
 table = "state.llm_links"
 reason = "decisions breaker, key decisions"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/learning/replay.rs"
+name = "COMPOSERS"
+kind = "local"
+reason = "how each point turns a model's answers into what mike does; set once at start"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/learning/hydrate.rs"
+name = "REBUILDERS"
+kind = "local"
+reason = "how a source builds the text of one of its examples again; set once at start"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/learning/served.rs"
+name = "IN_FORCE"
+kind = "cache_of"
+table = "decisions.learning_activations"
+reason = "the fitted models in force; replaced whole at start and on every mike.config_changed, and read from a local file while the database is away"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/asked_for.rs"
+name = "LEDGER"
+kind = "local"
+reason = "links pending prompt decisions to captured requests in this process for up to an hour, with at most 8192 entries"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/trace/writer.rs"
+name = "Trail"
+kind = "local"
+reason = "rows about decisions on their way to the database, written in order behind the answer; a lost one is counted in decisions.capture_gaps"
 
 [[store]]
 file = "crates/mike-base/src/llm/decisions/proposal_queue.rs"
@@ -1274,6 +1318,12 @@ reason = "judgements in flight in this process"
 
 [[store]]
 file = "crates/mike-features/src/judge_worker/live_shared.rs"
+name = "LiveJudgeShared.held_back"
+kind = "local"
+reason = "per-turn retry deadlines in this process, cleared on expiry when the live judge claims work"
+
+[[store]]
+file = "crates/mike-features/src/judge_worker/live_shared.rs"
 name = "LiveJudgeShared.in_flight"
 kind = "local"
 reason = "judgements in flight in this process"
@@ -1289,6 +1339,18 @@ file = "crates/mike-features/src/proxy/remote_control/streams.rs"
 name = "ReplyStreams"
 kind = "local"
 reason = "open reply streams in this process"
+
+[[store]]
+file = "crates/mike-features/src/repeated_asks/examples.rs"
+name = "ADDING_WORDS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/repeated_asks/examples.rs"
+name = "SWEPT_AT"
+kind = "local"
+reason = "when this process last read the asks; after a restart it reads the whole window again and writes nothing twice"
 
 [[store]]
 file = "crates/mike-features/src/repeated_notices/memory.rs"
@@ -1323,7 +1385,7 @@ file = "crates/mike-features/src/steerer/prod_point/cache.rs"
 name = "SHARED"
 kind = "cache_of"
 table = "decisions.records"
-reason = "prod point answers; a miss reads recent_answers before the model"
+reason = "prod point answers; a miss reads the answers in force before the model"
 
 [[store]]
 file = "crates/mike-features/src/steerer/prod_point/mod.rs"
@@ -1355,12 +1417,6 @@ file = "crates/mike-fleet/src/change_record/code_scan/project_rules.rs"
 name = "STATUS"
 kind = "display_only"
 reason = "project rules scan status for display"
-
-[[store]]
-file = "crates/mike-fleet/src/change_record/watch/git_calls.rs"
-name = "PATTERN"
-kind = "local"
-reason = "compiled regex constant"
 
 [[store]]
 file = "crates/mike-fleet/src/change_record/watch/mod.rs"
@@ -1462,10 +1518,34 @@ kind = "local"
 reason = "effort labels per run: when the next call is due and how often each step went unanswered; after a restart a step is tried again"
 
 [[store]]
-file = "crates/mike-fleet/src/launch/fleet/decisions/stop.rs"
-name = "PUSHED"
+file = "crates/mike-fleet/src/launch/fleet/decisions/failure_text.rs"
+name = "ERROR"
 kind = "local"
-reason = "fleet stop: last push seen per session"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/decisions/failure_text.rs"
+name = "ESCAPES"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/decisions/failure_text.rs"
+name = "FAILING_TEST"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/decisions/failure_text.rs"
+name = "NOISE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/decisions/failure_text.rs"
+name = "SECRETS"
+kind = "local"
+reason = "compiled regex constant"
 
 [[store]]
 file = "crates/mike-fleet/src/launch/fleet/decisions/stop_commands.rs"
@@ -1482,6 +1562,12 @@ reason = "fleet stop: last refusal per session"
 [[store]]
 file = "crates/mike-fleet/src/launch/fleet/decisions/triage_rules.rs"
 name = "RE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/decisions/wake_rules.rs"
+name = "STOPS_THE_SEAT"
 kind = "local"
 reason = "compiled regex constant"
 
@@ -1528,6 +1614,18 @@ kind = "local"
 reason = "compiled regex constant"
 
 [[store]]
+file = "crates/mike-fleet/src/launch/fleet/learned/triage.rs"
+name = "CHANGES_THE_MACHINE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/learned/triage.rs"
+name = "MAY_CHANGE_THE_MACHINE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
 file = "crates/mike-fleet/src/launch/fleet/leaves/judge_pass.rs"
 name = "ATTEMPTS"
 kind = "local"
@@ -1554,6 +1652,12 @@ reason = "fleet registry: queue obligations"
 [[store]]
 file = "crates/mike-fleet/src/launch/fleet/nextest_filter.rs"
 name = "MATCHES"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/operator_rules.rs"
+name = "ONLY_THE_OPERATOR"
 kind = "local"
 reason = "compiled regex constant"
 
@@ -1743,6 +1847,13 @@ reason = "bounded recall-topic assessments with context, input, model, rubric an
 owner = "#773"
 
 [[store]]
+file = "crates/mike-lessons/src/recall_injector/retry.rs"
+name = "LAST_TOLD"
+kind = "local"
+reason = "the topic each session was last told has no lessons, with the names it was given, for ten minutes and bounded; after a restart the next retry is not kept as evidence"
+owner = "#718"
+
+[[store]]
 file = "crates/mike-lessons/src/recall_injector/unknown_topic.rs"
 name = "TOLD"
 kind = "local"
@@ -1816,6 +1927,12 @@ file = "crates/mike-lessons/src/lesson_promotion/render.rs"
 name = "SPAN"
 kind = "local"
 reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_proposer/skill_eval_live.rs"
+name = "SWEPT_AT"
+kind = "local"
+reason = "when this process last read the skill loads; after a restart it reads the whole window again and writes nothing twice"
 
 [[store]]
 file = "crates/mike-lessons/src/lesson_proposer/purpose_pick.rs"
@@ -1919,13 +2036,6 @@ file = "crates/mike/src/wright/investigate/attended.rs"
 name = "ATTENDED"
 kind = "local"
 reason = "engineer runs this process works on, at most one claimed at a time; the live row in wright.investigations is the durable claim"
-
-[[store]]
-file = "crates/mike/src/wright/watch/logs_jev.rs"
-name = "MEMO"
-kind = "cache_of"
-table = "decisions.records"
-reason = "logs check answers"
 
 [[store]]
 file = "crates/proxy-forward/src/cert_resolver.rs"
@@ -2042,3 +2152,465 @@ name = "LAST"
 kind = "cache_of"
 table = "state.dependencies"
 reason = "the last database load condition written, so a row is written only on change"
+[[store]]
+file = "crates/mike-features/src/dossier/directive_point/restated.rs"
+name = "SAID"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/directive_point/restated.rs"
+name = "ACTION"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/directive_point/restated.rs"
+name = "OTHER_NEGATION"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/directive_point/scope.rs"
+name = "OTHER_MEANING"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/directive_point/scope.rs"
+name = "FROM_NOW_ON"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/directive_point/scope.rs"
+name = "THIS_ONCE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/point_evidence/private.rs"
+name = "WHOLE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/point_evidence/private.rs"
+name = "NAMED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/point_evidence/private.rs"
+name = "IN_AN_ADDRESS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/point_evidence/private.rs"
+name = "NAMES_A_SECRET"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/point_evidence/wording.rs"
+name = "NEGATION"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/point_evidence/wording.rs"
+name = "CONDITION"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/point_evidence/wording.rs"
+name = "SOMEBODY_ELSE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/point_evidence/wording.rs"
+name = "PAST"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/point_evidence/wording.rs"
+name = "FIRST_PERSON"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/point_evidence/wording.rs"
+name = "GRANT"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/steerer/prod_point/context.rs"
+name = "LISTED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/steerer/prod_point/context.rs"
+name = "EITHER_OR"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/steerer/prod_point/features.rs"
+name = "OBJECTS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/steerer/prod_point/features.rs"
+name = "PICKS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/steerer/prod_point/features.rs"
+name = "PROGRESS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/analysis/phrase_point/features.rs"
+name = "LEFT_UNDONE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/analysis/phrase_point/features.rs"
+name = "DONE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/analysis/phrase_point/features.rs"
+name = "BLOCKED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/analysis/phrase_point/features.rs"
+name = "OPERATOR"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/probe_point/mod.rs"
+name = "RULED"
+kind = "cache_of"
+table = "decisions.opportunities"
+reason = "probe cases a rule already settled in this process"
+
+
+[[store]]
+file = "crates/mike-base/src/wire/shell_commands.rs"
+name = "PATTERN"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_receipts/moment.rs"
+name = "LEADING"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_receipts/moment.rs"
+name = "SOMEONE_SAYS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_receipts/moment.rs"
+name = "NAMED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_receipts/moment.rs"
+name = "CHOICES"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_receipts/moment.rs"
+name = "KNOWN"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_receipts/obligation.rs"
+name = "NAMED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_receipts/obligation.rs"
+name = "MARK"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_receipts/obligation.rs"
+name = "NEVER"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_receipts/obligation.rs"
+name = "INSTEAD_OF"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_receipts/obligation.rs"
+name = "ORDERED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_receipts/obligation.rs"
+name = "ORDERED_IN_BRACKETS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_receipts/obligation.rs"
+name = "BY_MEANS_OF"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_receipts/obligation.rs"
+name = "CLAUSE_STARTS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_receipts/obligation.rs"
+name = "DENIED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_receipts/obligation.rs"
+name = "LIMITED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_receipts/obligation.rs"
+name = "ALSO"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/analysis/judge/cues.rs"
+name = "OF_BOTH"
+kind = "local"
+reason = "compiled rules for reading turn evidence"
+
+[[store]]
+file = "crates/mike-features/src/analysis/judge/cues.rs"
+name = "OF_A_SHIPMENT"
+kind = "local"
+reason = "compiled rules for reading turn evidence"
+
+[[store]]
+file = "crates/mike-features/src/analysis/judge/cues.rs"
+name = "OF_A_CHECK"
+kind = "local"
+reason = "compiled rules for reading turn evidence"
+
+[[store]]
+file = "crates/mike-features/src/analysis/judge/cues.rs"
+name = "ASKS_TO_SHIP"
+kind = "local"
+reason = "compiled rules for reading turn evidence"
+
+[[store]]
+file = "crates/mike-features/src/analysis/judge/cues.rs"
+name = "ASKS_TO_CHECK"
+kind = "local"
+reason = "compiled rules for reading turn evidence"
+
+[[store]]
+file = "crates/mike-features/src/dossier/turn_receipts/codex.rs"
+name = "COMMAND"
+kind = "local"
+reason = "compiled rules for reading turn evidence"
+
+[[store]]
+file = "crates/mike-features/src/dossier/turn_receipts/mod.rs"
+name = "COMMITTED"
+kind = "local"
+reason = "compiled rules for reading turn evidence"
+
+[[store]]
+file = "crates/mike-features/src/dossier/turn_receipts/mod.rs"
+name = "PUSHED"
+kind = "local"
+reason = "compiled rules for reading turn evidence"
+
+[[store]]
+file = "crates/mike-features/src/dossier/turn_receipts/mod.rs"
+name = "OPENED"
+kind = "local"
+reason = "compiled rules for reading turn evidence"
+
+[[store]]
+file = "crates/mike-features/src/dossier/turn_receipts/steps.rs"
+name = "HEREDOC"
+kind = "local"
+reason = "compiled rules for reading turn evidence"
+
+[[store]]
+file = "crates/mike-features/src/dossier/turn_receipts/output.rs"
+name = "RUNNERS"
+kind = "local"
+reason = "compiled regex constants, one for each kind of check"
+
+[[store]]
+file = "crates/mike-features/src/dossier/turn_receipts/output.rs"
+name = "COLOURS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/turn_receipts/output.rs"
+name = "ERROR"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/turn_receipts/output.rs"
+name = "NEXTEST"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/turn_receipts/output.rs"
+name = "PASSED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/turn_receipts/output.rs"
+name = "WENT_WRONG"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/turn_receipts/output.rs"
+name = "TEST_RESULT"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/turn_receipts/output.rs"
+name = "FINISHED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/turn_receipts/output.rs"
+name = "PYTEST"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/turn_receipts/output.rs"
+name = "VITEST_FILES"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/turn_receipts/output.rs"
+name = "VITEST_TESTS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/turn_receipts/output.rs"
+name = "VITEST_ERRORS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/turn_receipts/output.rs"
+name = "GO_OK"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/turn_receipts/output.rs"
+name = "GO_FAIL"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/turn_receipts/output.rs"
+name = "SVELTE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/turn_receipts/saved.rs"
+name = "STATUS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/turn_receipts/saved.rs"
+name = "PRINTS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/turn_receipts/saved.rs"
+name = "EXITS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/turn_receipts/saved.rs"
+name = "KEEPS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/decision_labels/sources.rs"
+name = "COLLECT"
+kind = "local"
+reason = "the evidence collectors installed once at startup"
+
+[[store]]
+file = "crates/mike-fleet/src/change_record/watch/git_calls.rs"
+name = "PATTERN"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/judge_worker/supply_verdict/selection_fit.rs"
+name = "HANDLED"
+kind = "local"
+reason = "which evidence this process has already read; after a restart it is read once more"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_worker/relevance.rs"
+name = "ONE_READS_THE_FIT"
+kind = "local"
+reason = "lock around one read of the lesson fit and its use, so that an older answer never replaces a newer one; holds no value"
+[[store]]
+file = "crates/mike-lessons/src/reminders/supply_floor/decided.rs"
+name = "ONE_DRAW_AT_A_TIME"
+kind = "local"
+reason = "lock around one read and write of DECIDED, so that a held lesson enters the draw of a tool step once; holds no value"

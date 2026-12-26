@@ -50,6 +50,39 @@ def changed_files() -> list[str]:
     return [f for f in out.strip().splitlines() if f]
 
 
+def changes() -> list[tuple[str, str]]:
+    """(status letter, path) of each changed file; a rename is a removal and an addition."""
+    base, head = _diff_range()
+    out = _git("diff", "--name-status", "--no-renames", base, head).stdout
+    pairs = (line.split("\t", 1) for line in out.strip().splitlines() if "\t" in line)
+    return [(status[0], path) for status, path in pairs]
+
+
+def changed_lines() -> dict[str, int]:
+    """Path to the number of lines added and removed in it; a binary file counts as none."""
+    base, head = _diff_range()
+    out = _git("diff", "--numstat", "--no-renames", base, head).stdout
+    rows = (line.split("\t", 2) for line in out.strip().splitlines() if line.count("\t") == 2)
+    return {path: int(added) + int(removed) for added, removed, path in rows if added != "-"}
+
+
+def head_commit() -> str:
+    _, head = _diff_range()
+    return _git("rev-parse", head).stdout.strip()
+
+
+def shared_out(diff: str, limit: int) -> str:
+    """The diff within `limit` characters with something of every file in it, so a long first
+    file cannot push the others out. A short file leaves its unused part to the rest."""
+    parts = [part for part in re.split(r"(?m)^(?=diff --git )", diff) if part.strip()]
+    kept = []
+    for left, part in zip(range(len(parts), 0, -1), sorted(parts, key=len)):
+        kept.append((part, part[: max(0, limit) // left]))
+        limit -= len(kept[-1][1])
+    by_part = dict(kept)
+    return "".join(by_part[part] for part in parts)
+
+
 def read(path: str) -> str:
     p = ROOT / path
     return p.read_text() if p.exists() else ""

@@ -8,10 +8,11 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::compose::compose;
 use super::questions::{key, questions};
 use super::state::{Candidate, Reason, state};
-use super::{POINT, QUESTION_SET, VERDICTS, fill, pending, remember, verdict};
+use super::{ObservedWork, POINT, QUESTION_SET, VERDICTS, Verdicts, fill, pending, remember};
 use crate::llm::decisions::Answer;
 use crate::llm::decisions::env::DecisionEnv;
 use crate::llm::decisions::point::Asked;
+use crate::llm::decisions::remembered::Answerer;
 use crate::llm::decisions::typed_stub;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
@@ -20,9 +21,11 @@ fn candidate(session_id: i64, prompt: &str, reason: Reason) -> Candidate {
         session_id,
         first_prompt: prompt.to_owned(),
         project_path: Some("/work/app".to_owned()),
+        folder: Some("/work/app/src".to_owned()),
         origin: "direct",
         turn_count: 1,
         reason,
+        work: ObservedWork::default(),
     }
 }
 
@@ -87,28 +90,46 @@ fn compose_failed_call_gives_no_verdicts() {
 #[test]
 fn remember_then_verdict_returns_the_answer_and_pending_skips_known_sessions() {
     let id = 987_654_001;
-    remember(&[super::Verdict {
+    let by = Answerer::for_tests("m");
+    let found = super::Verdict {
         session_id: id,
         is_probe: true,
         probability: 0.9,
-    }]);
-    assert_eq!(verdict(id), Some(true));
-    let left = pending(vec![
-        candidate(id, "x", Reason::RegexMatch),
-        candidate(id + 1, "y", Reason::RegexMatch),
-    ]);
-    assert_eq!(left.len(), 1);
-    assert_eq!(left[0].session_id, id + 1);
+    };
+    remember(&by, &[found]);
+    let open = |by: &Answerer| {
+        let candidates = [(id, "x"), (id + 1, "y")];
+        let candidates = candidates.map(|(id, text)| candidate(id, text, Reason::RegexMatch));
+        let left = pending(by, candidates.into());
+        left.iter().map(|c| c.session_id).collect::<Vec<_>>()
+    };
+    assert_eq!(open(&by), [id + 1]);
+    assert_eq!(Verdicts::Of(by).on(id), Some(true));
+    let fitted = Answerer::for_tests("m+fit");
+    assert_eq!(open(&fitted), [id, id + 1], "a fitted model is asked again");
+    assert_eq!(Verdicts::Of(fitted).on(id), None);
+    assert_eq!(Verdicts::Off.on(id), None);
 }
 
 #[test]
-fn state_carries_the_origin_the_cwd_and_the_turn_count() {
+fn pending_skips_a_session_the_facts_settle() {
+    let mut committed = candidate(987_654_011, "continue", Reason::ShortSingleTurn);
+    committed.work.commits = 1;
+    let mut drill = candidate(987_654_012, "hi", Reason::ShortSingleTurn);
+    drill.work.declared = Some("let-through-check".to_owned());
+    let by = Answerer::for_tests("m");
+    assert!(pending(&by, vec![committed, drill]).is_empty());
+}
+
+#[test]
+fn state_carries_the_origin_the_folder_and_the_work_so_far() {
     let mut a = candidate(1, "rename a to first", Reason::ShortSingleTurn);
-    a.project_path = None;
     a.origin = "mike_launch";
     a.turn_count = 2;
+    a.work.tool_calls = 7;
     let value = state(&[&a]);
-    assert_eq!(value["sessions"][key(1)]["cwd"], serde_json::Value::Null);
+    assert_eq!(value["sessions"][key(1)]["folder"], json!("/work/app/src"));
+    assert_eq!(value["sessions"][key(1)]["tool_calls"], json!(7));
     assert_eq!(value["sessions"][key(1)]["origin"], json!("mike_launch"));
     assert_eq!(value["sessions"][key(1)]["turn_count"], json!(2));
 }
@@ -153,13 +174,13 @@ async fn fill_asks_once_and_reuses_the_stored_answers_in_a_fresh_process() -> an
         Arc::new(typed_stub::overlay(&server.uri())),
     );
     for _ in 0..2 {
-        VERDICTS.remove(&id);
+        VERDICTS.forget(&id);
         fill(
             &env,
             vec![candidate(id, "rename a to first", Reason::ShortSingleTurn)],
         )
         .await;
-        assert_eq!(verdict(id), Some(true));
+        assert_eq!(Verdicts::LastGiven.on(id), Some(true));
     }
     let calls = server.received_requests().await.map_or(0, |r| r.len());
     assert_eq!(calls, 1);

@@ -204,6 +204,7 @@ async fn directed_reply_to_the_seats_own_message_is_never_held() -> anyhow::Resu
         message: "here is the answer".to_owned(),
         thread_id: None,
         in_reply_to: Some(parent.clone()),
+        reply_origin: None,
         subject: None,
         tags: None,
         context: Vec::new(),

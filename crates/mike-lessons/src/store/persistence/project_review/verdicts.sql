@@ -11,10 +11,19 @@ WITH since AS (
      WHERE (p.id = $1 OR p.merged_into_id = $1) AND c.created_at > now() - interval '30 days'
 )
 SELECT q.supplied_item_id AS item_id, q.judged_at, q.lesson_id, q.verdict AS label, q.rationale,
-       v.evidence AS quote, v.disputes, v.of_current_text,
+       CASE WHEN q.verdict = 'came_back' AND reply.session_id = i.session_id
+                   AND NOT eval.is_excluded(reply.session_id, reply.operator_turn_id)
+            THEN left(coalesce(reply.human_prompt, ''), 200) ELSE '' END AS quote,
+       q.verdict = 'came_back' AS disputes,
+       regexp_replace(btrim(i.item_text), '\s+', ' ', 'g') = regexp_replace(btrim(l.text), '\s+', ' ', 'g')
+           AS of_current_text,
        r.item_id IS NOT NULL AS revised, count(*) OVER () AS waiting
   FROM state.project_verdicts_waiting q
-  JOIN memory.lesson_verdicts v ON v.supplied_item_id = q.supplied_item_id
+  JOIN memory.supplied_items i ON i.id = q.supplied_item_id
+  JOIN memory.lessons l ON l.id = q.lesson_id
+  LEFT JOIN requests.requests origin ON origin.id = i.request_id
+  LEFT JOIN memory.turn_facts f ON f.operator_turn_id = origin.operator_turn_id
+  LEFT JOIN requests.requests reply ON reply.id = f.next_genuine_request_id
   LEFT JOIN read r ON r.item_id = q.supplied_item_id
  WHERE q.project_id = $1 AND q.judged_at >= (SELECT at FROM since)
  ORDER BY q.judged_at, q.supplied_item_id

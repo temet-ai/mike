@@ -12,6 +12,8 @@ struct PendingRow {
     item_kind: String,
     route: String,
     item_text: String,
+    lesson_id: Option<i64>,
+    thread_id: Option<i64>,
     session_id: i64,
     session_uuid: Uuid,
     turn_id: i64,
@@ -20,10 +22,10 @@ struct PendingRow {
     final_reply: Option<String>,
     tools_used: Option<Vec<String>>,
     files_touched: Option<Vec<String>>,
-    reaction: Option<String>,
+    next_request_id: Option<i64>,
     next_message: Option<String>,
     span_turn_ids: Vec<i64>,
-    chance: f64,
+    chance: Option<f64>,
 }
 
 impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
@@ -103,6 +105,8 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 route: r.route,
                 chance: r.chance,
                 item_text: r.item_text,
+                lesson_id: r.lesson_id,
+                thread_id: r.thread_id,
                 session_id: r.session_id,
                 session_uuid: r.session_uuid,
                 turn_id: r.turn_id,
@@ -111,9 +115,10 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 final_reply: r.final_reply,
                 tools_used: r.tools_used.unwrap_or_default(),
                 files_touched: r.files_touched.unwrap_or_default(),
-                reaction: r.reaction,
+                next_request_id: r.next_request_id,
                 next_message: r.next_message,
                 topic: recalls.remove(&r.id),
+                receipt: None,
             })
             .collect())
     }

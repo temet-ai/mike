@@ -30,24 +30,27 @@ async fn describe(cli: &HerdrCli, name: &str, pacing: Pacing) -> String {
     };
     match found {
         Some(dialog) => {
-            format!("still blocked after {waited} checks by {dialog}, which needs a person")
+            let status = format!(
+                "still blocked after {waited} checks by {}, which needs a person",
+                dialog.name()
+            );
+            dialog.was_shown_in(&status).await;
+            status
         }
         None => format!("still blocked after {waited} checks; the pane could not be read"),
     }
 }
 
 pub fn dialog_name(screen: &str) -> Option<String> {
-    if screen.contains("Loading development channels") {
-        return Some("the development-channels dialog".to_string());
+    let signed = super::blocked_signatures::find(screen).and_then(super::blocked_jev::name_of);
+    if let Some(name) = signed {
+        return Some(name.to_owned());
     }
     let lines: Vec<&str> = screen
         .lines()
         .map(str::trim)
         .filter(|l| l.chars().any(char::is_alphanumeric))
         .collect();
-    if lines.iter().any(|l| l.to_lowercase().contains("trust")) {
-        return Some("the folder trust dialog".to_string());
-    }
     let line = lines
         .iter()
         .find(|l| l.ends_with('?'))

@@ -1,7 +1,7 @@
 <!--
 @component
 The turn being decided, as one band of the spine's card, in the order it happened: what you wrote,
-what the assistant did, its last message, and your reply. Each piece of conversation is an
+what the assistant did, its final answer (or why there is none), and your reply. Each piece of conversation is an
 attributed quote. `keyAxes` puts the blue key-evidence edge on the block each asked question turns
 on: the last message for "What was delivered", your reply for "How you reacted". The band ends with
 the one link into the session, which lands on the session page scrolled to this turn.
@@ -17,9 +17,12 @@ the one link into the session, which lands on the session page scrolled to this 
 		formatClock,
 		formatDuration,
 		formatWhen,
+		lastWordsHeading,
 		markSegments,
+		missingAnswerWords,
 		stillRunning,
-		stopWords
+		stopWords,
+		WITHHELD
 	} from './evalReview';
 	import type { Axis, CitedSpan, FactsState } from './evalReview';
 
@@ -55,10 +58,17 @@ the one link into the session, which lands on the session page scrolled to this 
 		if (Number.isNaN(start) || known?.duration_ms == null) return null;
 		return formatClock(new Date(start + known.duration_ms).toISOString());
 	});
-	const running = $derived(stillRunning(known, context));
+	/** When the turn's end is missing, nothing says whether it was finished before the reply. */
+	const running = $derived(
+		context?.missing_answer === 'still_working' || context?.missing_answer === 'cut_off'
+			? null
+			: stillRunning(known, context)
+	);
+	const leftOut = $derived(context?.is_left_out === true);
 	const stopped = $derived(stopWords(known));
 	const duration = $derived(formatDuration(known?.duration_ms));
-	const lastMessage = $derived(known?.stop_response ? known.stop_response : null);
+	const answer = $derived(context?.final_answer ?? null);
+	const lastWords = $derived(answer === null ? (context?.last_words ?? null) : null);
 	const keyDelivery = $derived(keyAxes.includes('delivery'));
 	const keyReaction = $derived(keyAxes.includes('reaction'));
 	const replyMeta = $derived(
@@ -76,6 +86,7 @@ the one link into the session, which lands on the session page scrolled to this 
 	}
 
 	function nextMissing(c: EvalReviewContextDto): string {
+		if (c.next_message_state === 'left_out') return WITHHELD.reply;
 		if (c.next_message_state === 'none') return 'You sent no further message in this session.';
 		if (c.next_message_state === 'pending') return 'No next message yet.';
 		if (c.next_message_state === 'missing')
@@ -95,6 +106,17 @@ the one link into the session, which lands on the session page scrolled to this 
 	{#if cited?.key === key}marked: the part the labelling quoted{/if}
 {/snippet}
 
+{#snippet said(text: string, heading: string, testid: string)}
+	<EvalQuote who="claude" {heading} key={keyDelivery} {testid}>
+		{#snippet meta()}{@render markedTag('last')}{/snippet}
+		{#if cited?.key === 'last'}
+			<p class="ete-pre">{@render marked(text, 'last')}</p>
+		{:else}
+			<MarkdownText {text} />
+		{/if}
+	</EvalQuote>
+{/snippet}
+
 <section class="ete" aria-label="This turn" data-testid="turn-evidence">
 	<div class="band-hd band-hd--static">
 		<span class="machine ete-label">{title}</span>
@@ -106,7 +128,9 @@ the one link into the session, which lands on the session page scrolled to this 
 				The stored record of this turn is gone, so there is nothing to show.
 			</p>
 		{:else}
-			{#if context.prompt_state === 'present' && context.user_prompt}
+			{#if leftOut}
+				<p class="ete-missing" data-testid="turn-left-out">{WITHHELD.turn}</p>
+			{:else if context.prompt_state === 'present' && context.user_prompt}
 				<EvalQuote who="you" heading={at('You wrote', askedAt)} testid="operator-prompt">
 					{#snippet meta()}{@render markedTag('prompt')}{/snippet}
 					<p class="ete-pre">{@render marked(context.user_prompt, 'prompt')}</p>
@@ -172,28 +196,17 @@ the one link into the session, which lands on the session page scrolled to this 
 				</div>
 			{/if}
 
-			{#if context.assistant_state === 'empty_turn'}
+			{#if leftOut}
+				<!-- The sentence in place of the prompt covers the answer too. -->
+			{:else if answer !== null}
+				{@render said(answer, at("Claude's last message", endedAt), 'assistant-text')}
+			{:else}
 				<p class="ete-missing" data-testid="assistant-text">
-					The assistant wrote no text in this turn.
+					{missingAnswerWords(context.missing_answer)}
 				</p>
-			{:else if lastMessage}
-				<EvalQuote
-					who="claude"
-					heading={at("Claude's last message", endedAt)}
-					key={keyDelivery}
-					testid="assistant-text"
-				>
-					{#snippet meta()}{@render markedTag('last')}{/snippet}
-					{#if cited?.key === 'last'}
-						<p class="ete-pre">{@render marked(lastMessage, 'last')}</p>
-					{:else}
-						<MarkdownText text={lastMessage} />
-					{/if}
-				</EvalQuote>
-			{:else if facts.status === 'ok'}
-				<p class="ete-missing" data-testid="assistant-text">
-					No last message from the assistant is stored for this turn.
-				</p>
+				{#if lastWords !== null}
+					{@render said(lastWords, lastWordsHeading(context.missing_answer), 'last-words')}
+				{/if}
 			{/if}
 
 			{#if context.next_message_state === 'present' && context.next_genuine_text}
@@ -206,6 +219,11 @@ the one link into the session, which lands on the session page scrolled to this 
 					{#snippet meta()}{replyMeta}{/snippet}
 					<p class="ete-pre">{@render marked(context.next_genuine_text, 'reply')}</p>
 				</EvalQuote>
+				{#if context.reply_is_open}
+					<p class="ete-open" data-testid="reply-open">
+						It is not settled whether this answers this turn, an earlier one, or neither.
+					</p>
+				{/if}
 			{:else}
 				<p class="ete-missing" data-testid="next-message">{nextMissing(context)}</p>
 			{/if}
@@ -253,6 +271,11 @@ the one link into the session, which lands on the session page scrolled to this 
 		border: var(--hairline) dashed var(--border-strong);
 		font-size: var(--text-sm);
 		color: var(--text-2);
+	}
+	.ete-open {
+		margin: 0;
+		font-size: var(--text-sm);
+		color: var(--text-strong);
 	}
 	.ete-error {
 		margin: 0;

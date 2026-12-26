@@ -56,7 +56,7 @@ fn facts(turn_id: i64, session_id: i64) -> TurnFactsRow {
     }
 }
 
-async fn seed(handle: &PersistHandle, n: i64) -> anyhow::Result<()> {
+pub(in crate::eval) async fn seed(handle: &PersistHandle, n: i64) -> anyhow::Result<()> {
     let pool = handle.pool();
     let project_id = test_support::seed_project(pool, "jc10-runner").await?;
     let session = uuid::Uuid::new_v4().to_string();
@@ -80,10 +80,11 @@ async fn seed(handle: &PersistHandle, n: i64) -> anyhow::Result<()> {
     .execute(pool)
     .await?;
     sqlx::query(
-        "INSERT INTO eval.labels (subject_kind, subject_id, operator_turn_id, session_id, session_uuid, axis,
-                                  label, tier, method, split, source)
+        "WITH typed AS (UPDATE memory.operator_turns SET opened_by = 'operator' WHERE id = ANY($1))
+         INSERT INTO eval.labels (subject_kind, subject_id, operator_turn_id, session_id, session_uuid, axis,
+                                  label, tier, method, split, source, provenance)
          SELECT 'turn', t.id, t.id, t.session_id, s.session_uuid, 'reaction', 'accepted', 'gold',
-                'operator_click', 'dev', 'spa'
+                'operator_confirmed_relay', 'dev', 'spa', jsonb_build_object('quote_turn_id', t.id)
            FROM memory.operator_turns t JOIN sessions.sessions s ON s.id = t.session_id
           WHERE t.id = ANY($1)",
     )
@@ -93,7 +94,22 @@ async fn seed(handle: &PersistHandle, n: i64) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn openrouter() -> anyhow::Result<(wiremock::MockServer, OpenRouterClient)> {
+pub(in crate::eval) async fn leave_out_one_turn(handle: &PersistHandle) -> anyhow::Result<()> {
+    sqlx::query(
+        "WITH batch AS (
+             INSERT INTO eval.import_batches (source_key, manifest, counts, imported_by)
+             VALUES ('left-out', '{}', '{}', 'test') RETURNING id)
+         INSERT INTO eval.population_exclusions (session_id, operator_turn_id, reason, import_batch_id)
+         SELECT t.session_id, t.id, 'probe_prompt', batch.id
+           FROM batch, memory.operator_turns t ORDER BY t.id LIMIT 1",
+    )
+    .execute(handle.pool())
+    .await?;
+    Ok(())
+}
+
+pub(in crate::eval) async fn openrouter() -> anyhow::Result<(wiremock::MockServer, OpenRouterClient)>
+{
     let server = wiremock::MockServer::start().await;
     wiremock::Mock::given(wiremock::matchers::method("POST"))
         .and(wiremock::matchers::path("/chat/completions"))
@@ -135,7 +151,7 @@ async fn request(handle: &PersistHandle) -> anyhow::Result<StartRequest> {
         labels: LabelOptions {
             split: "dev".to_owned(),
             tiers: vec!["gold".to_owned()],
-            methods: vec!["operator_click".to_owned()],
+            methods: vec!["operator_confirmed_relay".to_owned()],
             holdout_batch: None,
             labels_as_of,
             limit: None,
@@ -417,7 +433,7 @@ async fn eval_run_with_slices_sends_them_and_records_them_on_run_and_verdict() -
         .list_turn_verdicts_for_turn(items[0].operator_turn_id, None, 10, 0)
         .await?;
     assert_eq!(verdicts[0].slices, vec!["turnfacts", "withhold_next"]);
-    assert_eq!(verdicts[0].input_builder_version, "judge-input-v2.1+slices");
+    assert_eq!(verdicts[0].input_builder_version, "judge-input-v2.3+slices");
     let requests = server
         .received_requests()
         .await
@@ -427,6 +443,45 @@ async fn eval_run_with_slices_sends_them_and_records_them_on_run_and_verdict() -
     assert!(sent.contains("FACTS ABOUT THIS TURN"));
     assert!(sent.contains("Interrupted (a request in the turn was aborted): no"));
     assert!(sent.contains("CONTEXT SECTIONS (background only)"));
+    db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn eval_run_sends_nothing_of_a_session_with_a_turn_left_out_and_keeps_its_label_set()
+-> anyhow::Result<()> {
+    let Some((db, handle)) = db().await? else {
+        return Ok(());
+    };
+    seed(&handle, 3).await?;
+    let (server, llm) = openrouter().await?;
+    let limits = SpendLimits {
+        ceiling_usd: 0.0,
+        eval_allowance_usd: 0.0,
+        run_max_usd: 1.0,
+    };
+    let runner = Runner {
+        persist: &handle,
+        llm: &llm,
+        limits,
+    };
+    let before =
+        super::labels::load(&handle, request(&handle).await?.labels.filter(), None).await?;
+    leave_out_one_turn(&handle).await?;
+    let mut asked = request(&handle).await?;
+    asked.expected_hash = Some(before.label_ids_hash);
+    let RunOutcome::Finished { run_id, status, .. } = runner.start(asked).await? else {
+        anyhow::bail!("expected a finished run");
+    };
+    assert_eq!(status, "complete");
+    let items = handle.eval().all_eval_run_items(run_id).await?;
+    assert_eq!(items.len(), 3);
+    assert!(items.iter().all(|i| i.outcome == "skipped_unresolved"));
+    let sent = server
+        .received_requests()
+        .await
+        .context("request capture")?;
+    assert!(sent.is_empty(), "one turn left out keeps all three back");
     db.cleanup().await?;
     Ok(())
 }

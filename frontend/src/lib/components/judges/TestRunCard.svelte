@@ -111,6 +111,14 @@ in the URL. Used on Labelling accuracy (one card per run) and at the top of a ru
 					</a>, to see how much the result moves by chance
 				</dd>
 			{/if}
+			{#if run.unverified_reviews > 0}
+				<dt class="machine">Unverified reviews</dt>
+				<dd data-testid="unverified">
+					{run.unverified_reviews}
+					{run.unverified_reviews === 1 ? 'turn' : 'turns'}. Don't compare this score with newer
+					runs, which leave them out.
+				</dd>
+			{/if}
 		</dl>
 
 		<div class="trc-scores" data-testid="run-scores">

@@ -3,26 +3,29 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Value, json};
 
-use super::placement::{Home, LessonToPlace, PlacementAnswer};
-use super::relate::{CandidateDecision, RelateAnswer, Relation};
+use super::placement::{self, LessonToPlace, PlacementAnswer};
+use super::placement_pick::{
+    HOME_KEY, MIN_PERSONA, document_cards, placement_from, placement_questions,
+};
+use super::relate::{CandidateDecision, RelateAnswer, Relation, WriteTimeVerdict};
+use super::relate_items::{effects, neighbour_items, placement_effects, placement_items, sources};
+use crate::lesson_evidence::asking::{Item, about, with_features};
+use crate::lesson_evidence::keys;
+use crate::lesson_evidence::pair::same_text;
+use crate::lesson_evidence::text::instructions_missing_from;
 use crate::llm::decisions::env::{DecisionEnv, head_chars};
-use crate::llm::decisions::point::{Asked, Decider, choice, noul};
-use crate::llm::decisions::{Question, record::DecisionSubject};
+use crate::llm::decisions::point::{Asked, Decider, choice};
+use crate::llm::decisions::trace::{ByRule, ItemEffect};
+use crate::llm::decisions::{Answer, Question, record::DecisionSubject};
 use crate::store::persistence::lessons::write_time::NeighbourLesson;
 use crate::store::persistence::project_knowledge::GuidanceRow;
 
 pub const POINT: &str = "lesson_relate";
 pub const RELATE_SET: &str = "lesson_relate_v1";
 pub const PLACE_SET: &str = "lesson_relate_placement_v2";
-pub const NO_DOCUMENT: &str = "none";
 pub const MIN_SKIP: f64 = 0.6;
-pub const MIN_PERSONA: f64 = 0.5;
-const HOME_KEY: &str = "home";
-const COVERED_KEY: &str = "covered_by";
-const PERSONA_KEY: &str = "persona";
-const LESSON_CHARS: usize = 700;
-const MAX_DOCUMENTS: usize = 8;
-const SUMMARY_CHARS: usize = 300;
+pub const MIN_REPLACE: f64 = 0.6;
+pub const LESSON_CHARS: usize = 700;
 
 pub struct Jev {
     decider: Decider,
@@ -50,28 +53,17 @@ impl Jev {
     }
 }
 
-fn relation_key(id: i64) -> String {
+pub fn relation_key(id: i64) -> String {
     format!("relation_{id}")
 }
 
-fn relation_from(code: &str) -> Option<Relation> {
+pub fn relation_from(code: &str) -> Option<Relation> {
     match code {
         "store" => Some(Relation::Store),
         "skip" => Some(Relation::Skip),
         "update" => Some(Relation::Update),
         "merge" => Some(Relation::Merge),
         "contradicts" => Some(Relation::Contradicts),
-        _ => None,
-    }
-}
-
-fn home_from(code: &str) -> Option<Home> {
-    match code {
-        "rule" => Some(Home::Rule),
-        "skill" => Some(Home::Skill),
-        "agent" => Some(Home::Agent),
-        "memory" => Some(Home::Memory),
-        "nowhere" => Some(Home::Nowhere),
         _ => None,
     }
 }
@@ -95,126 +87,6 @@ const RELATIONS: &[(&str, &str)] = &[
         "the two cannot both be true and neither is simply the newer version of the other",
     ),
 ];
-
-const HOMES: &[(&str, &str)] = &[
-    (
-        "memory",
-        "A fact, a warning, a preference or a correction, to be recalled when it matters.",
-    ),
-    (
-        "skill",
-        "A procedure with several ordered steps or a checklist for one recognisable job.",
-    ),
-    (
-        "rule",
-        "A short constraint that holds for certain files, whose paths it names.",
-    ),
-    (
-        "agent",
-        "A description of an agent: who it is, what it owns, how it decides.",
-    ),
-    ("nowhere", "A shown document already says it."),
-];
-
-fn documents(shown: &[GuidanceRow]) -> Vec<&GuidanceRow> {
-    shown.iter().take(MAX_DOCUMENTS).collect()
-}
-
-pub fn placement_questions(shown: &[GuidanceRow]) -> BTreeMap<String, Question> {
-    let mut out = BTreeMap::from([
-        (
-            HOME_KEY.to_owned(),
-            choice(
-                "Where should this lesson be kept? Most lessons are facts or corrections and belong in memory.",
-                HOMES,
-            ),
-        ),
-        (
-            PERSONA_KEY.to_owned(),
-            noul(
-                "Is the lesson about who an agent is, what it owns and how it decides, rather than a how-to, a command, a path or a project fact?",
-                "the lesson describes an agent persona",
-                "the lesson is a how-to, a command, a path or a project fact",
-            ),
-        ),
-    ]);
-    let docs = documents(shown);
-    if !docs.is_empty() {
-        let mut options: Vec<(&str, &str)> = docs
-            .iter()
-            .map(|d| (d.relative_path.as_str(), d.title.as_str()))
-            .collect();
-        options.push((NO_DOCUMENT, "no shown document covers the lesson"));
-        out.insert(
-            COVERED_KEY.to_owned(),
-            choice(
-                "Which shown document already covers the lesson, or is the one it belongs in?",
-                &options,
-            ),
-        );
-    }
-    out
-}
-
-fn after_frontmatter(body: &str) -> &str {
-    let trimmed = body.trim_start();
-    let Some(rest) = trimmed.strip_prefix("---") else {
-        return trimmed;
-    };
-    match rest.find("\n---") {
-        Some(end) => rest[end + 4..]
-            .trim_start_matches(|c: char| c != '\n')
-            .trim_start(),
-        None => trimmed,
-    }
-}
-
-fn summary_of(document: &GuidanceRow) -> String {
-    let declared = document
-        .metadata
-        .get("summary")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    match declared {
-        Some(summary) => head_chars(summary, SUMMARY_CHARS),
-        None => head_chars(after_frontmatter(&document.body).trim(), SUMMARY_CHARS),
-    }
-}
-
-fn document_cards(shown: &[GuidanceRow]) -> Vec<Value> {
-    documents(shown)
-        .iter()
-        .map(|d| {
-            json!({
-                "path": d.relative_path,
-                "kind": d.kind_label(),
-                "title": d.title,
-                "summary": summary_of(d),
-            })
-        })
-        .collect()
-}
-
-pub fn placement_from(asked: &Asked, shown: &[GuidanceRow]) -> Option<PlacementAnswer> {
-    let (home_code, home_p) = asked.choice(HOME_KEY)?;
-    let home = home_from(home_code)?;
-    let covered = asked
-        .choice(COVERED_KEY)
-        .filter(|(path, _)| *path != NO_DOCUMENT)
-        .filter(|(path, _)| shown.iter().any(|d| d.relative_path == *path))
-        .map(|(path, _)| path.to_owned())
-        .unwrap_or_default();
-    let persona = asked.noul(PERSONA_KEY).is_some_and(|p| p >= MIN_PERSONA);
-    Some(PlacementAnswer {
-        home,
-        covered_by: covered,
-        reason: format!(
-            "The decision model placed the lesson as {home_code} (probability {home_p:.2})"
-        ),
-        persona,
-    })
-}
 
 pub fn questions(
     neighbours: &[NeighbourLesson],
@@ -253,33 +125,72 @@ pub fn state(rule: &str, neighbours: &[NeighbourLesson], shown: &[GuidanceRow]) 
     })
 }
 
-fn decision_for(asked: &Asked, n: &NeighbourLesson) -> Option<CandidateDecision> {
+pub fn sure_enough(chosen: Relation, p: f64, rule: &str, stored: &str) -> Relation {
+    let adds_nothing = instructions_missing_from(rule, stored).is_empty();
+    let covers_the_stored = instructions_missing_from(stored, rule).is_empty();
+    match chosen {
+        Relation::Skip if p >= MIN_SKIP && adds_nothing => Relation::Skip,
+        Relation::Skip if covers_the_stored => Relation::Update,
+        Relation::Skip => Relation::Store,
+        Relation::Update | Relation::Merge if p < MIN_REPLACE => Relation::Store,
+        other => other,
+    }
+}
+
+fn decision_for(asked: &Asked, rule: &str, n: &NeighbourLesson) -> Option<CandidateDecision> {
     let (code, p) = asked.choice(&relation_key(n.id))?;
-    let mut relation = relation_from(code)?;
-    if relation == Relation::Skip && p < MIN_SKIP {
-        relation = Relation::Update;
+    let chosen = relation_from(code)?;
+    let decision = sure_enough(chosen, p, rule, &n.text);
+    let mut reason = format!("The decision model chose {code} (probability {p:.2})");
+    if decision != chosen {
+        reason.push_str(&format!(
+            "; {} instead, because that would lose guidance or was not sure enough",
+            decision.code()
+        ));
     }
     Some(CandidateDecision {
         lesson_id: n.id,
-        decision: relation,
-        reason: format!("The decision model chose {code} (probability {p:.2})"),
+        decision,
+        reason,
     })
+}
+
+pub fn repeated_lesson<'a>(
+    rule: &str,
+    neighbours: &'a [NeighbourLesson],
+) -> Option<(RelateAnswer, &'a NeighbourLesson)> {
+    let twin = neighbours.iter().find(|n| same_text(rule, &n.text))?;
+    let answer = RelateAnswer {
+        decisions: vec![CandidateDecision {
+            lesson_id: twin.id,
+            decision: Relation::Skip,
+            reason: format!("Lesson {} has the same words", twin.id),
+        }],
+        replacement: String::new(),
+        placement: None,
+        attempt_id: None,
+    };
+    Some((answer, twin))
 }
 
 pub fn compose(
     asked: &Asked,
+    rule: &str,
     neighbours: &[NeighbourLesson],
     shown: &[GuidanceRow],
 ) -> Option<RelateAnswer> {
     if asked.failed() {
         return None;
     }
-    let decisions: Option<Vec<CandidateDecision>> =
-        neighbours.iter().map(|n| decision_for(asked, n)).collect();
+    let decisions: Option<Vec<CandidateDecision>> = neighbours
+        .iter()
+        .map(|n| decision_for(asked, rule, n))
+        .collect();
     Some(RelateAnswer {
         decisions: decisions?,
         replacement: String::new(),
         placement: Some(placement_from(asked, shown)?),
+        attempt_id: asked.attempt_id,
     })
 }
 
@@ -317,46 +228,118 @@ fn mean_probability(asked: &Asked, neighbours: &[NeighbourLesson]) -> f64 {
     ps.iter().sum::<f64>() / ps.len() as f64
 }
 
+pub struct Proposal<'a> {
+    pub key: String,
+    pub rule: &'a str,
+    pub subject: DecisionSubject,
+}
+
+pub struct Related {
+    pub answer: RelateAnswer,
+    pub asked: Asked,
+}
+
+pub fn repeat_settled(jev: &Jev, proposal: Proposal<'_>, twin: &NeighbourLesson) -> Option<Asked> {
+    if !jev.decider.applies() {
+        return None;
+    }
+    let twins = std::slice::from_ref(twin);
+    let items = neighbour_items(&proposal.key, proposal.rule, twins);
+    let key = relation_key(twin.id);
+    let mut asked_questions = questions(twins, &[]);
+    asked_questions.retain(|question, _| *question == key);
+    let skip = Relation::Skip.code().to_owned();
+    let answers = BTreeMap::from([(
+        key,
+        Answer::Choice {
+            choice: skip.clone(),
+            probabilities: BTreeMap::from([(skip, 1.0)]),
+            confidence: Some(1.0),
+        },
+    )]);
+    Some(jev.decider.settled_by_rule(
+        RELATE_SET,
+        &with_features(state(proposal.rule, twins, &[]), &items),
+        &asked_questions,
+        &about(
+            proposal.subject,
+            Some(proposal.key),
+            &items,
+            sources(twins, &[]),
+        ),
+        ByRule {
+            rule: "same_words",
+            answers,
+        },
+    ))
+}
+
+async fn mark(
+    jev: &Jev,
+    asked: &Asked,
+    applied: &'static str,
+    neighbours: &[NeighbourLesson],
+    effects: &[ItemEffect],
+) {
+    let composed = asked.composed(json!({ "score": mean_probability(asked, neighbours) }));
+    jev.decider
+        .mark_items(asked, composed, applied, effects)
+        .await;
+}
+
+pub async fn note_verdict(
+    jev: &Jev,
+    (answer, asked): (&RelateAnswer, &Asked),
+    verdict: &WriteTimeVerdict,
+    proposal: &str,
+    neighbours: &[NeighbourLesson],
+) {
+    let effects = effects(asked, answer, verdict, proposal);
+    mark(jev, asked, applied_for(answer), neighbours, &effects).await;
+}
+
 pub async fn relate_answer(
     jev: &Jev,
-    rule: &str,
+    proposal: Proposal<'_>,
     neighbours: &[NeighbourLesson],
     shown: &[GuidanceRow],
-    subject: DecisionSubject,
-) -> Option<RelateAnswer> {
+) -> Option<Related> {
     if jev.is_tripped() {
         return None;
     }
+    let Proposal { key, rule, subject } = proposal;
+    let mut items: Vec<Item> = neighbour_items(&key, rule, neighbours);
+    items.extend(placement_items(&key, None, rule, shown));
+    let subject = about(subject, Some(key), &items, sources(neighbours, shown));
     let asked = jev
         .decider
         .ask(
             RELATE_SET,
-            state(rule, neighbours, shown),
+            with_features(state(rule, neighbours, shown), &items),
             questions(neighbours, shown),
             subject,
-            json!({ "min_skip": MIN_SKIP, "min_persona": MIN_PERSONA }),
+            json!({ "min_skip": MIN_SKIP, "min_replace": MIN_REPLACE, "min_persona": MIN_PERSONA }),
         )
         .await;
     if asked.failed() {
         jev.trip();
     }
-    let composed = compose(&asked, neighbours, shown);
-    let applied = composed.as_ref().map_or("none", applied_for);
-    jev.decider
-        .mark(
-            &asked,
-            asked.composed(json!({ "score": mean_probability(&asked, neighbours) })),
-            applied,
-        )
-        .await;
-    composed.filter(|_| jev.decider.applies())
+    let composed = compose(&asked, rule, neighbours, shown);
+    match composed {
+        Some(answer) if jev.decider.applies() => Some(Related { answer, asked }),
+        shadow => {
+            let applied = shadow.as_ref().map_or("none", applied_for);
+            mark(jev, &asked, applied, neighbours, &[]).await;
+            None
+        }
+    }
 }
 
 pub async fn placement_answer(
     jev: &Jev,
     lesson: &LessonToPlace<'_>,
     shown: &[GuidanceRow],
-    (lesson_id, subject): (i64, DecisionSubject),
+    (lesson_id, revision, subject): (i64, i32, DecisionSubject),
 ) -> Option<PlacementAnswer> {
     if jev.is_tripped() {
         return None;
@@ -368,13 +351,18 @@ pub async fn placement_answer(
         "scoped_to_agent": lesson.agent_name,
         "shown_documents": document_cards(shown),
     });
+    let key = keys::lesson(lesson_id, revision);
+    let items: Vec<Item> = placement_items(&key, Some(revision), lesson.text, shown)
+        .into_iter()
+        .map(|item| item.group(keys::family(lesson_id)))
+        .collect();
     let asked = jev
         .decider
         .ask(
             PLACE_SET,
-            state,
+            with_features(state, &items),
             placement_questions(shown),
-            subject,
+            about(subject, Some(key), &items, sources(&[], shown)),
             json!({ "min_persona": MIN_PERSONA }),
         )
         .await;
@@ -384,11 +372,18 @@ pub async fn placement_answer(
     let composed = placement_from(&asked, shown);
     let applied = composed.as_ref().map_or("none", |_| "chosen");
     let score = asked.choice(HOME_KEY).map_or(0.0, |(_, p)| p);
+    let effects = if jev.decider.applies() && composed.is_some() {
+        let placed = placement::resolve(composed.as_ref(), shown, &mut Vec::new());
+        placement_effects(&asked, Some(&placed), &format!("lesson:{lesson_id}"))
+    } else {
+        Vec::new()
+    };
     jev.decider
-        .mark(
+        .mark_items(
             &asked,
             asked.composed(json!({ "score": score, "lesson_ids": [lesson_id] })),
             applied,
+            &effects,
         )
         .await;
     composed.filter(|_| jev.decider.applies())

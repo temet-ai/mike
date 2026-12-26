@@ -6,7 +6,7 @@ use chrono::{DateTime, Duration as Span, Utc};
 use super::*;
 use crate::change_record::watch::author::Window;
 use crate::change_record::watch::author_ref::Moved;
-use crate::change_record::watch::record::{Changed, Marked};
+use crate::change_record::watch::record::Changed;
 use crate::store::persistence::change_record::author_questions::AuthorQuestion;
 
 fn row(id: i64, path: &str, changed_at: DateTime<Utc>) -> AuthorQuestion {
@@ -53,7 +53,6 @@ fn open(id: i64, path: &str, candidates: &[i64], runs: &Arc<Vec<ShellRun>>) -> O
                 before_sha: None,
                 after_sha: None,
             },
-            marked: None,
             owner: None,
         },
         who: Authorship::Unknown {
@@ -65,7 +64,6 @@ fn open(id: i64, path: &str, candidates: &[i64], runs: &Arc<Vec<ShellRun>>) -> O
             calls: Vec::new(),
             runs: runs.clone(),
             changed: Window { from: at, to: at },
-            ref_home: None,
             after_sha: None,
         },
     }
@@ -144,16 +142,10 @@ fn bursts_keep_each_changes_own_window_and_rebuild_ref_moves() {
         .collect();
     assert_eq!(ids, [vec![1, 3, 4], vec![2]]);
     assert_eq!(found[0].burst.windows.changed_at, earlier);
-    let push = &found[0].burst.changes[2];
     assert!(matches!(
-        &push.change,
+        &found[0].burst.changes[2].change,
         Changed::Ref { moved: Moved::Remote { tip }, .. } if tip == "7c50"
     ));
-    let marked = Marked {
-        candidates: vec![3, 7],
-        ref_home: Some("/w/b".to_owned()),
-    };
-    assert_eq!(push.marked, Some(marked));
 }
 
 #[test]

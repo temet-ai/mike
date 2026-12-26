@@ -37,11 +37,6 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 			'The session judge instructions: outcome labels, score bands and the overview shape.',
 		hint: 'Cannot be blank. Reset to default restores the built-in instructions.'
 	},
-	'session_judge.max_chars_per_turn': {
-		description:
-			'Characters of each turn’s answer sent to the session judge, kept from the end. 0 sends all.',
-		hint: 'A session with many long turns can otherwise send hundreds of thousands of characters in one call. The practical range is 500 to 100,000.'
-	},
 	'lesson_outcome.retire_floor': {
 		description:
 			'A lesson followed in a smaller share of the sessions it was supplied to is retired from supply.',
@@ -375,9 +370,6 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 	'lesson_relations.proposer_prompt': {
 		description: 'The instructions of the model that proposes a relation between two lessons.',
 		hint: 'A blank prompt falls back to the built-in text.'
-	},
-	'session_judge.max_turns_in_prompt': {
-		description: 'Operator turns of a session sent to the session judge. The most recent are kept.'
 	},
 	'lesson_outcome.min_judged_supplies': {
 		description:

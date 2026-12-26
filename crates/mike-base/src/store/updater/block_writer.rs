@@ -118,6 +118,7 @@ async fn write_stream_block_row(
         seq_ord,
         block_type: block_type.to_string(),
         content: content.to_string(),
+        phase: None,
         signature: signature.map(str::to_string),
         wire_tool_use_id: wire_tool_use_id.map(str::to_string),
         content_sha256: hex::encode(hasher.finalize()),

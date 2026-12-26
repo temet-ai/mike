@@ -11,7 +11,10 @@ pub mod judge_jev;
 pub mod judge_pass;
 #[cfg(test)]
 pub mod judge_pass_tests;
+pub mod judge_trace;
+pub mod named_check;
 pub mod pass;
+pub mod proofs;
 pub mod report_judge;
 #[cfg(test)]
 pub mod report_judge_tests;

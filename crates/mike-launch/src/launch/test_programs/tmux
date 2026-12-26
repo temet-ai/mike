@@ -1,0 +1,29 @@
+#!/bin/sh
+# A fake tmux for tests. Each test links it into a folder of its own, which holds the answers it prepared.
+# It is a file here and not written by the test: macOS checks a new program for 0.1 to 0.7 s on its first run.
+dir=${0%/*}
+key=$1
+{ for a in "$@"; do printf '%s\037' "$a"; done; printf '\n'; } >> "$dir/argv.log"
+name=
+rest=$key
+while [ -n "$rest" ]; do
+  tail=${rest#?}
+  letter=${rest%"$tail"}
+  case $letter in [A-Za-z0-9]) name=$name$letter ;; *) name=${name}_ ;; esac
+  rest=$tail
+done
+answers="$dir/answers/$name"
+if [ ! -d "$answers" ]; then
+  printf 'tmux: unknown command: %s\n' "$key" >&2
+  exit 1
+fi
+n=0
+if [ -e "$answers/count" ]; then read -r n < "$answers/count"; fi
+echo $((n + 1)) > "$answers/count"
+answer="$answers/$n"
+[ -e "$answer.code" ] || answer="$answers/last"
+if [ -s "$answer.out" ]; then cat "$answer.out"; fi
+if [ -s "$answer.err" ]; then cat "$answer.err" >&2; fi
+code=
+read -r code < "$answer.code"
+exit "$code"

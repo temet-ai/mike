@@ -4,11 +4,13 @@ use super::LESSONS_HEADING;
 use super::held::{HeldTag, parse_tag};
 use crate::client_text::client_texts;
 use crate::lesson_cache::InjectableLesson;
+use crate::store::persistence::supplied_items::AsSent;
 use crate::wire::manifest::{ManifestBuilder, UnchangedStage};
 use crate::wire::system_reminder::CLOSE;
 
 pub const MOD_LESSONS_STAGE: &str = "mod_lessons";
 pub const MOD_LESSONS_REASON: &str = "lessons_added_by_mod";
+pub const STEP_NOTICE: &str = "[mike supplied for the next step]";
 pub const TETHER_LESSON_PREFIX: &str = "Lesson recorded from earlier sessions in this project ";
 
 pub fn mod_lesson_ids(body: &[u8]) -> Vec<i64> {
@@ -43,6 +45,7 @@ fn ids_of(lines: &[LessonLine]) -> Vec<i64> {
 pub struct LessonLine {
     tag: HeldTag,
     after_tag: String,
+    at_step: bool,
 }
 
 impl LessonLine {
@@ -52,6 +55,22 @@ impl LessonLine {
         Some(Self {
             tag: found.tag,
             after_tag: line[found.end..].to_owned(),
+            at_step: false,
+        })
+    }
+
+    pub fn lesson_id(&self) -> i64 {
+        self.tag.id
+    }
+
+    pub fn as_sent(&self) -> Option<AsSent> {
+        let (_, said) = self.after_tag.trim_start().split_once(']')?;
+        let said = said.strip_prefix(':').unwrap_or(said);
+        let said = said.split(CLOSE).next().unwrap_or(said).trim();
+        (!said.is_empty()).then(|| AsSent {
+            text: said.to_owned(),
+            revision: self.tag.revision,
+            at_step: self.at_step,
         })
     }
 
@@ -79,18 +98,20 @@ pub fn lesson_lines(body: &[u8]) -> Vec<LessonLine> {
     lines
 }
 
-fn tether_lines(body: &[u8]) -> Vec<LessonLine> {
+pub fn tether_lines(body: &[u8]) -> Vec<LessonLine> {
     let mut lines = Vec::new();
     for text in client_texts(body, TETHER_LESSON_PREFIX) {
-        lines.extend(
-            text.lines_after(TETHER_LESSON_PREFIX)
-                .filter_map(LessonLine::read),
-        );
+        for (before, line) in text.lines_around(TETHER_LESSON_PREFIX) {
+            lines.extend(LessonLine::read(line).map(|line| LessonLine {
+                at_step: before.ends_with(STEP_NOTICE),
+                ..line
+            }));
+        }
     }
     lines
 }
 
-fn heading_block_lines(body: &[u8]) -> Vec<LessonLine> {
+pub fn heading_block_lines(body: &[u8]) -> Vec<LessonLine> {
     let mut lines = Vec::new();
     for text in client_texts(body, LESSONS_HEADING) {
         for block in text.lines_after(LESSONS_HEADING) {

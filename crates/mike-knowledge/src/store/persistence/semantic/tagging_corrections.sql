@@ -1,13 +1,13 @@
 WITH qual AS (
     SELECT l.subject_id AS turn_id, 'eval.labels:' || l.id AS ref, l.tier AS qualification,
            1 AS rank, l.id AS ord
-      FROM eval.labels_as_of('infinity'::timestamptz) l
+      FROM eval.counted_labels_as_of('infinity'::timestamptz) l
      WHERE l.subject_kind = 'turn' AND l.axis = 'reaction' AND l.label = 'corrected'
        AND l.split = 'dev' AND l.tier IN ('gold', 'relayed', 'seed')
     UNION ALL
     SELECT v.operator_turn_id, 'memory.turn_verdicts:' || v.id, 'live_verdict', 2, v.id
-      FROM memory.turn_verdicts v
-     WHERE v.mode = 'live' AND v.projected AND v.reaction = 'corrected'
+      FROM memory.live_corrections_v v
+     WHERE v.projected
 ),
 best_qual AS (
     SELECT DISTINCT ON (turn_id) turn_id, ref, qualification FROM qual ORDER BY turn_id, rank, ord DESC

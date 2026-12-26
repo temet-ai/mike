@@ -2,19 +2,26 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::lesson_cache::{Choice, UseEstimate};
+use crate::lesson_cache::Choice;
 use crate::store::persistence::PersistError;
 use crate::wire::genuine::PromptAuthor;
 
+mod as_sent;
 mod card_thread_calls;
+pub use as_sent::{AsSent, SuppliedLesson};
 pub use card_thread_calls::ThreadCall;
+mod confirmed;
+pub use confirmed::Inserted;
 mod copied_from;
 pub use copied_from::CopiedFrom;
 mod pending;
 mod progress;
+pub(crate) use progress::JudgmentInput;
 #[cfg(test)]
 pub(crate) use progress::JudgmentMemo;
-pub(crate) use progress::{JudgmentInput, SavedJudgment};
+pub use progress::SavedJudgment;
+mod receipts;
+pub use receipts::{DrawFigure, ItemReceipt, ReceiptFigure};
 mod span;
 mod topic_recall;
 pub use span::{SpanTurn, TOOL_LINE_BYTES, cut_bytes, tool_line};
@@ -35,16 +42,9 @@ mod repeat_tests;
 #[cfg(test)]
 mod span_tests;
 #[cfg(test)]
+mod standing_seen_tests;
+#[cfg(test)]
 pub mod tests;
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct SuppliedLesson {
-    pub lesson_id: i64,
-    pub route: &'static str,
-    pub score: Option<f64>,
-    pub choice: Option<Choice>,
-    pub supplies: Option<i32>,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SuppliedTopic {
@@ -105,8 +105,10 @@ pub struct PendingVerdict {
     pub source_revision: String,
     pub item_kind: String,
     pub route: String,
-    pub chance: f64,
+    pub chance: Option<f64>,
     pub item_text: String,
+    pub lesson_id: Option<i64>,
+    pub thread_id: Option<i64>,
     pub session_id: i64,
     pub session_uuid: Uuid,
     pub turn_id: i64,
@@ -115,12 +117,13 @@ pub struct PendingVerdict {
     pub final_reply: Option<String>,
     pub tools_used: Vec<String>,
     pub files_touched: Vec<String>,
-    pub reaction: Option<String>,
+    pub next_request_id: Option<i64>,
     pub next_message: Option<String>,
     pub topic: Option<TopicRecall>,
     pub supplied_tool_calls: Vec<String>,
     pub span: Vec<SpanTurn>,
     pub thread_call: Option<ThreadCall>,
+    pub receipt: Option<SavedJudgment>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,6 +203,7 @@ pub struct HandCheckRow {
     pub hand_checked_at: Option<DateTime<Utc>>,
 }
 
+const RECORD_LESSONS: &str = include_str!("record_lessons.sql");
 const RECORD_STANDING: &str = include_str!("record_standing.sql");
 const RECORD_STANDING_SEEN: &str = include_str!("record_standing_seen.sql");
 const STANDING_MAX_DISTANCE: f64 = 0.55;
@@ -245,15 +249,15 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .await
     }
 
-    pub async fn record_supplied_lessons(
+    pub async fn insert_supplied_lessons(
         self,
         request_id: i64,
         session: Uuid,
         lessons: &[SuppliedLesson],
         placement: Placement,
-    ) -> Result<u64, PersistError> {
+    ) -> Result<Inserted, PersistError> {
         if lessons.is_empty() {
-            return Ok(0);
+            return Ok(Inserted::default());
         }
         let ids: Vec<i64> = lessons.iter().map(|l| l.lesson_id).collect();
         let routes: Vec<String> = lessons.iter().map(|l| l.route.to_owned()).collect();
@@ -266,42 +270,49 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             .iter()
             .map(|l| l.choice.and_then(|choice| choice.situation).map(f64::from))
             .collect();
-        let estimates: Vec<Option<UseEstimate>> = lessons
+        let choices: Vec<Option<Choice>> = lessons.iter().map(|l| l.choice).collect();
+        let probabilities: Vec<Option<f64>> = choices
             .iter()
-            .map(|l| l.choice.and_then(|choice| choice.estimate))
+            .map(|choice| choice.as_ref()?.selection?.useful)
             .collect();
-        let probabilities: Vec<Option<f64>> =
-            estimates.iter().map(|e| e.map(|e| e.probability)).collect();
-        let fans: Vec<Option<i32>> = estimates
+        let fans: Vec<Option<i32>> = choices
             .iter()
-            .map(|e| e.map(|e| i32::try_from(e.fan).unwrap_or(i32::MAX)))
+            .map(|choice| choice.as_ref()?.fan)
+            .map(|fan| fan.map(|fan| i32::try_from(fan).unwrap_or(i32::MAX)))
             .collect();
-        let calibrations: Vec<Option<i64>> = estimates
+        let calibrations: Vec<Option<i64>> = vec![None; lessons.len()];
+        let by_words: Vec<Option<bool>> = choices
             .iter()
-            .map(|e| e.and_then(|e| e.calibration))
+            .map(|choice| choice.as_ref()?.by_words)
             .collect();
-        let by_words: Vec<Option<bool>> = estimates.iter().map(|e| e.map(|e| e.by_words)).collect();
         let supplies: Vec<Option<i32>> = lessons.iter().map(|l| l.supplies).collect();
+        let attempts: Vec<Option<Uuid>> = lessons
+            .iter()
+            .map(|l| l.sent_by.assignment().map(|assignment| assignment.attempt))
+            .collect();
+        let chances: Vec<Option<f64>> = lessons.iter().map(|l| l.sent_by.chance()).collect();
+        let said = as_sent::rows(lessons);
         crate::metrics::time_db("record_supplied_lessons", async move {
-            let done = sqlx::query_file!(
-                "src/store/persistence/supplied_items/record_lessons.sql",
-                request_id,
-                &ids,
-                &routes,
-                &scores as &[Option<f64>],
-                session,
-                placement.fresh(),
-                &rules as &[Option<String>],
-                &situations as &[Option<f64>],
-                &probabilities as &[Option<f64>],
-                &fans as &[Option<i32>],
-                &calibrations as &[Option<i64>],
-                &by_words as &[Option<bool>],
-                &supplies as &[Option<i32>],
-            )
-            .execute(self.pool())
-            .await?;
-            Ok(done.rows_affected())
+            let rows: Vec<(String, i32)> = sqlx::query_as(RECORD_LESSONS)
+                .bind(request_id)
+                .bind(ids)
+                .bind(routes)
+                .bind(scores)
+                .bind(session)
+                .bind(placement.fresh())
+                .bind(rules)
+                .bind(situations)
+                .bind(probabilities)
+                .bind(fans)
+                .bind(calibrations)
+                .bind(by_words)
+                .bind(supplies)
+                .bind(attempts)
+                .bind(chances)
+                .bind(said)
+                .fetch_all(self.pool())
+                .await?;
+            Ok(Inserted::of(&rows))
         })
         .await
     }
@@ -415,18 +426,6 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .fetch_all(self.pool())
         .await?;
         Ok(rows)
-    }
-
-    pub async fn mark_let_through(self) -> Result<u64, PersistError> {
-        crate::metrics::time_db("mark_let_through", async move {
-            Ok(
-                sqlx::query_file!("src/store/persistence/supplied_items/mark_let_through.sql")
-                    .execute(self.pool())
-                    .await?
-                    .rows_affected(),
-            )
-        })
-        .await
     }
 
     pub async fn supply_history_progress(self) -> Result<SupplyHistoryProgress, PersistError> {

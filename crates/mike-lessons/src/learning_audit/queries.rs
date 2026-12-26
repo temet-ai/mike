@@ -264,7 +264,9 @@ pub(super) const SPECS: &[Spec] = &[
           sides AS (SELECT replacement_id AS lesson_id,'replacement' AS side FROM pairs
                     UNION ALL SELECT replaced_id,'replaced' FROM pairs)
           SELECT x.side,count(DISTINCT t.id) AS turns,
-          count(DISTINCT t.id) FILTER(WHERE t.reaction='corrected') AS corrected_turns
+          count(DISTINCT t.id) FILTER(WHERE t.reaction='corrected' AND NOT EXISTS (
+            SELECT 1 FROM memory.turn_facts f JOIN memory.operator_turns n ON n.id=f.next_genuine_turn_id
+            WHERE f.operator_turn_id=t.id AND n.opened_by='launcher')) AS corrected_turns
           FROM sides x JOIN memory.lesson_injections i ON i.lesson_id=x.lesson_id
           JOIN memory.operator_turns t ON t.session_id=i.session_id
             AND i.request_id BETWEEN t.start_request_id AND t.end_request_id

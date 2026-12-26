@@ -343,6 +343,9 @@ Props:
 - `class?: string`
 - `label: string`
 - `columns: DataTableColumn[]`
+- `sort?: DataTableSort | null`
+- `onSort?: (key: string) => void`
+- `stickyTop?: string`
 - `children?: Snippet`
 
 Story: UI/DataTable

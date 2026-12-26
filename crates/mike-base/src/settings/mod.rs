@@ -144,10 +144,6 @@ pub struct SettingsOverlay {
 
     pub session_judge_min_session_age_secs: Option<u64>,
 
-    pub session_judge_max_turns_in_prompt: Option<usize>,
-
-    pub session_judge_max_chars_per_turn: i64,
-
     pub session_judge_max_attempts_per_day: Option<i64>,
 
     pub health_llm_failures_degrade_status: bool,
@@ -251,8 +247,6 @@ impl Default for SettingsOverlay {
             session_judge_system_prompt: None,
             session_judge_batch_size: None,
             session_judge_min_session_age_secs: None,
-            session_judge_max_turns_in_prompt: None,
-            session_judge_max_chars_per_turn: 3_000,
             session_judge_max_attempts_per_day: None,
             health_llm_failures_degrade_status: false,
             llm_reasoning_effort: "none".to_owned(),

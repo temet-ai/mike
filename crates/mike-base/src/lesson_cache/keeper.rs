@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -47,6 +48,7 @@ impl ThreadLog {
 #[derive(Debug, Clone, Default)]
 pub struct ProjectThreads {
     pub threads: Vec<ThreadEntry>,
+    pub closed: Vec<String>,
 }
 
 impl ProjectThreads {
@@ -69,6 +71,31 @@ pub struct KeeperSnapshot {
     pub loaded: bool,
 }
 
+impl KeeperSnapshot {
+    pub fn threads_for(&self, project_id: i64, session: Uuid) -> Option<Cow<'_, ProjectThreads>> {
+        let own = self.projects.get(&project_id).map(Arc::as_ref);
+        let elsewhere: Vec<ThreadEntry> = self
+            .projects
+            .iter()
+            .filter(|(id, _)| **id != project_id)
+            .flat_map(|(_, project)| &project.threads)
+            .filter(|entry| entry.facts.is_of(session))
+            .filter(|entry| own.is_none_or(|own| own.entry(&entry.facts.slug).is_none()))
+            .cloned()
+            .collect();
+        if elsewhere.is_empty() {
+            return own.map(Cow::Borrowed);
+        }
+        let mut threads = own.cloned().unwrap_or_default();
+        for entry in elsewhere {
+            if threads.entry(&entry.facts.slug).is_none() {
+                threads.threads.push(entry);
+            }
+        }
+        Some(Cow::Owned(threads))
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ThreadFacts {
     pub slug: String,
@@ -81,4 +108,10 @@ pub struct ThreadFacts {
     pub last_checkpoint_at: DateTime<Utc>,
     pub linked_sessions: BTreeSet<Uuid>,
     pub checkout_dirs: BTreeSet<String>,
+}
+
+impl ThreadFacts {
+    pub fn is_of(&self, session: Uuid) -> bool {
+        self.linked_sessions.contains(&session) || self.last_session_uuid == Some(session)
+    }
 }

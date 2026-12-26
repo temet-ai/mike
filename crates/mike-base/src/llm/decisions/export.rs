@@ -5,34 +5,56 @@ use crate::store::persistence::PersistError;
 
 pub const EXPORT_FORMAT: &str = "mike-decisions-v1";
 
-const EXPORT_SQL: &str = "SELECT jsonb_build_object('format', $3::text)
-        || to_jsonb(r)
-        || jsonb_build_object('outcomes', COALESCE(o.outcomes, '[]'::jsonb))
-   FROM decisions.records r
-   LEFT JOIN LATERAL (
-       SELECT jsonb_agg(jsonb_build_object('label', x.label, 'label_source', x.label_source,
-                                           'writer', x.writer,
-                                           'evidence', x.evidence, 'labelled_at', x.labelled_at)
-                        ORDER BY x.labelled_at) AS outcomes
-         FROM decisions.outcomes x
-        WHERE x.record_id = r.id AND $4
-   ) o ON true
-  WHERE r.created_at >= $1 AND ($2::text IS NULL OR r.point = $2)
-  ORDER BY r.id";
+const PAGE: &str = include_str!("sql/export_page.sql");
+const PAGE_ROWS: i64 = 2_000;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExportOf<'a> {
+    pub since: DateTime<Utc>,
+    pub point: Option<&'a str>,
+    pub with_outcomes: bool,
+    pub with_text: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Exported {
+    pub rows: Vec<Value>,
+    pub left_out: usize,
+}
 
 impl super::DecisionStore<'_> {
-    pub async fn export_decisions(
+    pub async fn export_decisions(&self, of: &ExportOf<'_>) -> Result<Exported, PersistError> {
+        let mut exported = Exported::default();
+        let mut after = 0_i64;
+        loop {
+            let page = self.export_page(of, after).await?;
+            let Some((last, _)) = page.last() else {
+                return Ok(exported);
+            };
+            after = *last;
+            let on_the_page = page.len();
+            let rows = exported.rows.len();
+            exported
+                .rows
+                .extend(page.into_iter().filter_map(|(_, line)| line));
+            exported.left_out += on_the_page - (exported.rows.len() - rows);
+        }
+    }
+
+    async fn export_page(
         &self,
-        since: DateTime<Utc>,
-        point: Option<&str>,
-        with_outcomes: bool,
-    ) -> Result<Vec<Value>, PersistError> {
+        of: &ExportOf<'_>,
+        after: i64,
+    ) -> Result<Vec<(i64, Option<Value>)>, PersistError> {
         crate::metrics::time_db("export_decisions", async move {
-            Ok(sqlx::query_scalar::<_, Value>(EXPORT_SQL)
-                .bind(since)
-                .bind(point)
+            Ok(sqlx::query_as(PAGE)
+                .bind(after)
+                .bind(of.since)
+                .bind(of.point)
+                .bind(PAGE_ROWS)
                 .bind(EXPORT_FORMAT)
-                .bind(with_outcomes)
+                .bind(of.with_outcomes)
+                .bind(of.with_text)
                 .fetch_all(self.0.pool())
                 .await?)
         })
@@ -51,3 +73,7 @@ impl super::DecisionStore<'_> {
         .await
     }
 }
+
+#[cfg(test)]
+#[path = "export_tests.rs"]
+mod tests;

@@ -9,9 +9,9 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::*;
 use crate::llm::decisions::Answer;
 use crate::llm::decisions::record::DecisionMode;
+use crate::llm::decisions::trace::settled;
 use crate::llm::decisions::typed_stub;
-use crate::store::persistence::PersistHandle;
-use crate::store::persistence::test_support::acquire_ephemeral_db;
+use crate::store::persistence::test_support::{acquire_ephemeral_db, seed_project};
 
 fn project(path: &str, name: &str, remote: Option<&str>, age_days: i64) -> MergeCandidate {
     MergeCandidate {
@@ -61,25 +61,24 @@ fn decider(server: &MockServer, persist: &PersistHandle) -> Decider {
     )
 }
 
-#[test]
-fn may_be_the_same_a_worktree_folder_of_a_repository_is_a_candidate() {
-    let main = project("/src/app", "app", None, 0);
-    let worktree = project("/src/app-wt-1", "app-wt-1", None, 3);
-    assert!(may_be_the_same(&main, &worktree));
+fn keys_of(candidates: &[MergeCandidate]) -> Vec<String> {
+    pairs(candidates, &HashSet::new())
+        .iter()
+        .map(Pair::key)
+        .collect()
 }
 
-#[test]
-fn may_be_the_same_a_shared_git_remote_is_a_candidate() {
-    let a = project("/home/a/code", "code", Some("github.com/o/r"), 0);
-    let b = project("/work/other", "other", Some("github.com/o/r"), 1);
-    assert!(may_be_the_same(&a, &b));
-}
-
-#[test]
-fn may_be_the_same_unrelated_projects_are_not_candidates() {
-    let a = project("/src/app", "app", None, 0);
-    let b = project("/src/billing", "billing", None, 1);
-    assert!(!may_be_the_same(&a, &b));
+async fn listed(decider: &Decider, candidates: &[MergeCandidate]) -> anyhow::Result<Vec<Offer>> {
+    sqlx::query(
+        "INSERT INTO projects.pair_samples (pair_key, chance, is_held)
+         SELECT unnest($1::text[]), 0.2, false ON CONFLICT DO NOTHING",
+    )
+    .bind(keys_of(candidates))
+    .execute(decider.persist().pool())
+    .await?;
+    let found = suggest(decider, candidates, &HashSet::new()).await?;
+    assert_eq!(found.held_back, 0);
+    Ok(found.offers)
 }
 
 #[test]
@@ -87,10 +86,35 @@ fn pairs_name_the_older_project_as_the_source() {
     let newer = project("/src/app", "app", None, 0);
     let older = project("/src/app-wt-1", "app-wt-1", None, 5);
     let candidates = [older.clone(), newer.clone()];
-    let found = pairs(&candidates);
+    let found = pairs(&candidates, &HashSet::new());
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].source.project_path, "/src/app-wt-1");
     assert_eq!(found[0].target.project_path, "/src/app");
+}
+
+#[test]
+fn pairs_put_the_likeliest_first_and_leave_out_two_a_person_called_different() {
+    let app = project("/src/app", "app", None, 0);
+    let copy = project("/old/app", "app", None, 2);
+    let tree = project("/src/app/.claude/worktrees/fix", "fix", None, 0);
+    let candidates = [copy.clone(), tree.clone(), app.clone()];
+    let named = |found: Vec<Pair<'_>>| -> Vec<(String, String)> {
+        found
+            .iter()
+            .map(|pair| {
+                (
+                    pair.source.project_path.clone(),
+                    pair.target.project_path.clone(),
+                )
+            })
+            .collect()
+    };
+    let folder = (tree.project_path.clone(), app.project_path.clone());
+    let duplicate = (copy.project_path.clone(), app.project_path.clone());
+    let all = named(pairs(&candidates, &HashSet::new()));
+    assert_eq!(all, [folder.clone(), duplicate]);
+    let differ = HashSet::from([rules::pair_key(copy.project_uuid, app.project_uuid)]);
+    assert_eq!(named(pairs(&candidates, &differ)), [folder]);
 }
 
 #[test]
@@ -111,12 +135,54 @@ async fn suggest_on_a_high_answer_proposes_the_merge_without_making_it() -> anyh
         project("/src/billing", "billing", None, 0),
         project("/src/billing-wt-1", "billing-wt-1", None, 4),
     ];
-    let found = suggest(&decider, &candidates).await;
+    let found = listed(&decider, &candidates).await?;
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].source_path, "/src/billing-wt-1");
-    assert_eq!(found[0].target_path, "/src/billing");
+    assert_eq!(found[0].suggestion.source_path, "/src/billing-wt-1");
+    assert_eq!(found[0].suggestion.target_path, "/src/billing");
+    settled(&persist).await;
+    assert_eq!(
+        what_became_of(&persist).await?,
+        (false, vec!["intended".to_owned()])
+    );
+
+    offers::keep(&persist, &found).await?;
+    assert_eq!(offers::confirm_offered(&persist).await?, 1);
+    assert_eq!(
+        what_became_of(&persist).await?,
+        (true, vec!["delivered".to_owned()])
+    );
+
+    remembered().clear();
+    let after_a_restart = listed(&decider, &candidates).await?;
+    assert_eq!(after_a_restart.len(), 1);
+    assert_ne!(after_a_restart[0].attempt_id, found[0].attempt_id);
+    let asked = server.received_requests().await.map(|all| all.len());
+    assert_eq!(
+        asked,
+        Some(1),
+        "the answer of before the restart is used again"
+    );
+    settled(&persist).await;
+    let both = vec!["delivered".to_owned(), "intended".to_owned()];
+    assert_eq!(what_became_of(&persist).await?, (true, both));
+    offers::keep(&persist, &after_a_restart).await?;
+    assert_eq!(offers::confirm_offered(&persist).await?, 1);
+    assert_eq!(offers::confirm_offered(&persist).await?, 0);
     persist.pool().close().await;
     db.cleanup().await
+}
+
+async fn what_became_of(persist: &PersistHandle) -> anyhow::Result<(bool, Vec<String>)> {
+    let shown: Option<bool> = sqlx::query_scalar(
+        "SELECT bool_and(decisions.answer_was_shown(i.id, now())) FROM decisions.items i",
+    )
+    .fetch_one(persist.pool())
+    .await?;
+    let effects: Vec<String> =
+        sqlx::query_scalar("SELECT status FROM decisions.effects ORDER BY status")
+            .fetch_all(persist.pool())
+            .await?;
+    Ok((shown.unwrap_or(false), effects))
 }
 
 #[tokio::test]
@@ -131,7 +197,7 @@ async fn suggest_with_a_failing_client_proposes_nothing() -> anyhow::Result<()> 
         project("/src/ledger", "ledger", None, 0),
         project("/src/ledger-wt-1", "ledger-wt-1", None, 4),
     ];
-    assert!(suggest(&decider, &candidates).await.is_empty());
+    assert!(listed(&decider, &candidates).await?.is_empty());
     persist.pool().close().await;
     db.cleanup().await
 }
@@ -186,4 +252,100 @@ async fn replies_until_a_refused_question_goes_on_and_a_lost_model_ends_it() {
     })
     .await;
     assert_eq!(replies, [(1, 0.8)]);
+}
+
+#[tokio::test]
+async fn suggest_a_worktree_folder_is_settled_by_code_and_says_why() -> anyhow::Result<()> {
+    let Some(db) = acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let persist = db.persist().await?;
+    let server = stub(200, reply(0.1)).await;
+    let decider = decider(&server, &persist);
+    let candidates = [
+        project("/src/parser", "parser", None, 4),
+        project("/src/parser/.claude/worktrees/fix", "fix", None, 0),
+    ];
+    let found = listed(&decider, &candidates).await?;
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].suggestion.target_path, "/src/parser");
+    assert!(found[0].suggestion.because.is_some());
+    assert!(
+        found[0]
+            .version
+            .ends_with("project_pair_v1/worktree_folder")
+    );
+    assert!(found[0].attempt_id.is_some());
+    let asked = server.received_requests().await.map(|all| all.len());
+    assert_eq!(asked, Some(0));
+    persist.pool().close().await;
+    db.cleanup().await
+}
+
+#[tokio::test]
+async fn a_held_pair_is_asked_about_and_stays_off_the_list_until_somebody_wants_to_see_it()
+-> anyhow::Result<()> {
+    let Some(db) = acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let persist = db.persist().await?;
+    let server = stub(200, reply(0.9)).await;
+    let decider = decider(&server, &persist);
+    let candidates = [
+        project("/src/invoices", "invoices", None, 0),
+        project("/src/invoices-wt-1", "invoices-wt-1", None, 4),
+    ];
+    sqlx::query(
+        "INSERT INTO projects.pair_samples (pair_key, chance, is_held, held_until)
+         SELECT unnest($1::text[]), 0.2, true, now() + interval '1 day'",
+    )
+    .bind(keys_of(&candidates))
+    .execute(persist.pool())
+    .await?;
+
+    let found = suggest(&decider, &candidates, &HashSet::new()).await?;
+    assert!(found.offers.is_empty());
+    assert_eq!(found.held_back, 1);
+    settled(&persist).await;
+    let kept: (String, Value, Option<String>, String) =
+        sqlx::query_as("SELECT action, effective, overridden_by, status FROM decisions.effects")
+            .fetch_one(persist.pool())
+            .await?;
+    let no_action = ("none".to_owned(), "no_action".to_owned());
+    assert_eq!((kept.0, kept.3), no_action);
+    assert_eq!(
+        kept.1,
+        json!(true),
+        "what mike would have done without the draw"
+    );
+    assert_eq!(kept.2.as_deref(), Some(HELD_BACK));
+
+    let owner = seed_project(persist.pool(), "/held/reviewer").await?;
+    let reviewer: Uuid = sqlx::query_scalar(
+        "INSERT INTO sessions.sessions (session_uuid, project_id, kind, first_seen, last_seen)
+         VALUES (gen_random_uuid(), $1, 'interactive', now(), now()) RETURNING session_uuid",
+    )
+    .bind(owner)
+    .fetch_one(persist.pool())
+    .await?;
+    let drawn = mike_features::point_evidence::blind::draw(&persist, POINT, reviewer).await?;
+    assert!(drawn.is_some());
+    let is_uniform: bool = sqlx::query_scalar("SELECT is_uniform FROM decisions.blind_checks")
+        .fetch_one(persist.pool())
+        .await?;
+    assert!(is_uniform);
+    assert_eq!(what_became_of(&persist).await?.0, false);
+
+    assert_eq!(samples::release(&persist).await?, 1);
+    let found = suggest(&decider, &candidates, &HashSet::new()).await?;
+    assert_eq!((found.offers.len(), found.held_back), (1, 0));
+    settled(&persist).await;
+    assert!(
+        what_became_of(&persist).await?.0,
+        "asking to see it gives the answer away"
+    );
+    offers::keep(&persist, &found.offers).await?;
+    assert_eq!(offers::confirm_offered(&persist).await?, 1);
+    persist.pool().close().await;
+    db.cleanup().await
 }

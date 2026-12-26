@@ -3,10 +3,12 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
 use crate::settings::meta_decisions::BUILT_IN_CORRECTIONS;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Lane {
     Waited,
     Soon,
@@ -30,36 +32,8 @@ impl Lane {
     }
 }
 
-const WAITED: &[&str] = &[
-    "blocked_dialog",
-    "code_finding_keep",
-    "fleet_commit_message",
-    "fleet_stop_check",
-    "fleet_wake_check",
-    "lesson_supply",
-    "mail_reply_link",
-    "needs_operator",
-    "project_merge",
-    "recall_topic",
-    "thread_pick",
-];
-
-const SOON: &[&str] = &[
-    "correction_classifier",
-    "leaf_judge",
-    "problem_solver",
-    "fleet_triage",
-    "gate_blame",
-];
-
 pub fn lane(point: &str) -> Lane {
-    if WAITED.contains(&point) {
-        Lane::Waited
-    } else if SOON.contains(&point) {
-        Lane::Soon
-    } else {
-        Lane::Background
-    }
+    super::super::registry::get(point).map_or(Lane::Background, |spec| spec.lane)
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -137,6 +111,16 @@ impl Corrections {
         self.get(point, question).is_some()
     }
 
+    pub fn revision(&self, point: &str) -> String {
+        match self.0.get(point) {
+            None => "uncorrected".to_owned(),
+            Some(corrections) => {
+                let digest = Sha256::digest(format!("{corrections:?}").as_bytes());
+                digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
+            }
+        }
+    }
+
     fn get(&self, point: &str, question: &str) -> Option<&Correction> {
         let of_point = self.0.get(point)?;
         of_point.get(question).or_else(|| {
@@ -175,7 +159,9 @@ mod tests {
 
     #[test]
     fn every_point_named_here_is_a_registered_point() {
-        for point in [WAITED, SOON].concat() {
+        for spec in crate::llm::decisions::registry::POINTS {
+            let point = spec.point;
+            assert_eq!(lane(point), spec.lane);
             assert!(
                 crate::settings::meta_decisions::is_registered(point),
                 "{point}"

@@ -34,7 +34,6 @@ fn lessons() -> Vec<Candidate<'static>> {
 fn context(session: &str) -> Context<'_> {
     Context {
         session,
-        request_id: 1,
         text: "editing the parser",
         ..Context::default()
     }

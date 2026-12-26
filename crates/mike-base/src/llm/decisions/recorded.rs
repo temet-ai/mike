@@ -3,8 +3,10 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::fitted::Fitted;
 use super::ours::Answered;
 use super::record::{CallResult, DecisionContext, RecordInsert};
+use super::trace::Draft;
 use super::{DecisionOutcome, DecisionRequest, DecisionResponse};
 use crate::llm::LlmRole;
 use crate::scoped_work::answers::fingerprint;
@@ -24,16 +26,25 @@ pub async fn recorded(
     asked: &DecisionRequest,
     context: &DecisionContext,
     answer: impl Future<Output = Answered>,
+    (draft, fitted): (&mut Draft, &Fitted),
 ) -> DecisionOutcome {
     let request = serde_json::to_value(asked).unwrap_or(Value::Null);
-    let print = fingerprint(LlmRole::Decision, &asked.model, &request);
-    if let Some(answered) = kept(&print) {
+    let answerer = draft.answerer().unwrap_or(&asked.model);
+    let print = fingerprint(LlmRole::Decision, answerer, &request);
+    let sensitive_to_vectors =
+        super::learning::dialogue::active(context.point, context.question_set, &asked.questions);
+    if !sensitive_to_vectors && let Some(answered) = kept(&print) {
+        draft.kept(asked.questions.len(), &answered, fitted);
         return answered;
     }
     let (_, call, result) = answer.await;
+    draft.heard(asked.questions.len(), &result, fitted);
     let record_id = store(persist, asked, &request, context, &call).await;
+    draft.recorded(record_id);
     let outcome = DecisionOutcome { record_id, result };
-    keep(&print, &outcome);
+    if !sensitive_to_vectors {
+        keep(&print, &outcome);
+    }
     outcome
 }
 

@@ -5,9 +5,12 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::{Words, facts_of, legacy_verdict, two_axis_verdict, with_jev_cost};
-use crate::analysis::judge::input_v2::JudgeTurnContext;
-use crate::analysis::judge::jev::questions::{DELIVERY, FINDS_FAULT, REACTION, questions};
-use crate::analysis::judge::jev::{Composed, JevVerdict, POINT, Shape, question_set};
+use crate::analysis::judge::evidence::NOT_READ;
+use crate::analysis::judge::input_v2::{JudgeTurnContext, Stopped};
+use crate::analysis::judge::jev::questions::{DELIVERY, FINDS_FAULT, REACTION};
+use crate::analysis::judge::jev::{
+    Axes, Composed, FactAxis, JevVerdict, POINT, QUESTION_SET, stop_set,
+};
 use crate::analysis::judge::two_axis::{Delivery, Reaction};
 use crate::analysis::judge::{EvidenceQuality, JudgeLabel};
 use crate::judge_worker::live_judge::{LiveJudge, judge_and_promote};
@@ -24,6 +27,13 @@ use crate::parts::PartSettings as _;
 use crate::settings::meta_decisions::DEFAULT_LOCAL_MODEL;
 use crate::wire::genuine::PromptAuthor;
 
+const NOT_CLAIMED: FactAxis = FactAxis {
+    claimed_at: 0.5,
+    claimed: Some(0.1),
+    happened: None,
+    estimated: None,
+};
+
 fn composed() -> Composed {
     Composed {
         label: JudgeLabel::Accepted,
@@ -31,6 +41,11 @@ fn composed() -> Composed {
         delivery: Delivery::Delivered,
         confidence: 0.9,
         evidence: EvidenceQuality::Verified,
+        axes: Axes {
+            delivery_confidence: 0.9,
+            shipment: NOT_CLAIMED,
+            check: NOT_CLAIMED,
+        },
     }
 }
 
@@ -40,22 +55,24 @@ fn context(next: Option<&str>) -> JudgeTurnContext {
         session_id: 6,
         asker: PromptAuthor::Person,
         user_prompt: "fix it".to_owned(),
-        final_assistant_text: "fixed, tests pass".to_owned(),
-        text_cut_at: 0,
+        final_answer: Some("fixed, tests pass".to_owned()),
+        missing_answer: None,
+        last_words: None,
         tool_call_count: 4,
         tool_error_count: 1,
         next_genuine_request_id: None,
         next_genuine_text: next.map(str::to_owned),
         next_genuine_at: None,
         closed_at: chrono::Utc::now(),
+        stopped: Stopped::default(),
     }
 }
 
 #[test]
 fn two_axis_verdict_without_words_carries_the_code_summary_and_no_unmet_ask() {
     let v = two_axis_verdict(&composed(), None);
-    assert_eq!(v.reaction, Reaction::Accepted);
-    assert_eq!(v.delivery, Delivery::Delivered);
+    let axes = (v.reaction, v.delivery);
+    assert_eq!(axes, (Reaction::Accepted, Delivery::Delivered));
     assert!(v.rationale.contains("decided in code"));
     assert!(v.unmet_ask.is_empty());
 }
@@ -75,19 +92,23 @@ fn legacy_verdict_takes_the_old_models_words_when_given() {
 #[test]
 fn facts_of_reads_the_next_message_only_when_one_exists() {
     let with = context(Some("thanks"));
-    assert_eq!(facts_of(&with).next_message, Some("thanks"));
+    assert_eq!(facts_of(&with, &NOT_READ).next_message, Some("thanks"));
     let without = context(None);
-    assert_eq!(facts_of(&without).next_message, None);
-    assert_eq!(facts_of(&without).session_id, Some(6));
+    assert_eq!(facts_of(&without, &NOT_READ).next_message, None);
+    assert_eq!(facts_of(&without, &NOT_READ).session_id, Some(6));
 }
 
 fn jev_costing(cost_usd: Option<f64>) -> JevVerdict {
     JevVerdict {
+        turn_id: 5,
         composed: composed(),
         asked: Asked {
             cost_usd,
             ..Asked::default()
         },
+        stop: None,
+        by_receipts: None,
+        read_with: std::collections::BTreeMap::new(),
         local: None,
     }
 }
@@ -97,6 +118,14 @@ fn with_jev_cost_and_no_text_call_takes_the_jev_cost() {
     let usage = with_jev_cost(CallUsage::default(), &jev_costing(Some(0.000_07)));
     assert_eq!(usage.cost_usd, Some(0.000_07));
     assert_eq!(usage.prompt_tokens, None);
+}
+
+#[test]
+fn with_jev_cost_counts_the_ask_about_the_stop_as_well() {
+    let mut both = jev_costing(Some(0.000_07));
+    both.stop = Some(jev_costing(Some(0.000_03)).asked);
+    let usage = with_jev_cost(CallUsage::default(), &both);
+    assert!(usage.cost_usd.is_some_and(|c| (c - 0.0001).abs() < 1e-12));
 }
 
 #[test]
@@ -134,11 +163,11 @@ fn with_jev_cost_and_no_reported_price_stays_unpriced() {
 #[test]
 fn facts_of_a_launcher_turn_asks_as_the_program() {
     let mut turn = context(Some("TemeT: CI check rust failed"));
-    assert!(!facts_of(&turn).asked_by_a_program());
+    assert!(!facts_of(&turn, &NOT_READ).asked_by_a_program());
     turn.asker = PromptAuthor::Launcher;
-    let facts = facts_of(&turn);
+    let facts = facts_of(&turn, &NOT_READ);
     assert!(facts.asked_by_a_program());
-    assert_eq!(question_set(&facts), "turn_judge_program_v2");
+    assert_eq!(stop_set(&facts), "turn_judge_stop_program_v1");
 }
 
 #[test]
@@ -148,11 +177,11 @@ fn asker_of_reads_the_launcher_kind_and_nothing_else_as_a_program() {
 }
 
 const ACCEPTED: &str = "accepted";
-const REDIRECTED: &str = "redirected";
+pub const REDIRECTED: &str = "redirected";
 const DELIVERED: &str = "delivered";
-const NEARLY_A_FAULT: (&str, f64) = (FINDS_FAULT, 0.3);
+pub const NEARLY_A_FAULT: (&str, f64) = (FINDS_FAULT, 0.3);
 
-fn jev_reply(said: &[(&str, f64)]) -> Value {
+fn jev_reply(asked: &Value, said: &[(&str, f64)]) -> Value {
     let chosen = |options: &[&str], otherwise: &str| {
         let (option, share) = said
             .iter()
@@ -160,8 +189,10 @@ fn jev_reply(said: &[(&str, f64)]) -> Value {
             .map_or((otherwise, 0.9), |(option, share)| (*option, *share));
         json!({"type": "choice", "choice": option, "probabilities": {option: share}})
     };
-    let answers: serde_json::Map<String, Value> = questions(Shape::TwoAxis { has_next: true })
-        .into_keys()
+    let answers: serde_json::Map<String, Value> = asked["questions"]
+        .as_object()
+        .into_iter()
+        .flat_map(|questions| questions.keys().cloned())
         .map(|key| {
             let answer = match key.as_str() {
                 REACTION => chosen(&[ACCEPTED, REDIRECTED], "unclear"),
@@ -184,17 +215,25 @@ fn jev_reply(said: &[(&str, f64)]) -> Value {
     })
 }
 
-async fn jev_server(said: &[(&str, f64)]) -> MockServer {
+pub async fn jev_server(said: &[(&str, f64)]) -> MockServer {
     let server = MockServer::start().await;
+    let said: Vec<(String, f64)> = said
+        .iter()
+        .map(|(what, share)| ((*what).to_owned(), *share))
+        .collect();
     Mock::given(method("POST"))
         .and(path(typed_stub::PATH))
-        .respond_with(ResponseTemplate::new(200).set_body_json(jev_reply(said)))
+        .respond_with(move |request: &wiremock::Request| {
+            let asked = request.body_json::<Value>().unwrap_or_default();
+            let said: Vec<(&str, f64)> = said.iter().map(|(k, p)| (k.as_str(), *p)).collect();
+            ResponseTemplate::new(200).set_body_json(jev_reply(&asked, &said))
+        })
         .mount(&server)
         .await;
     server
 }
 
-async fn answer_with_the_last_turn(f: &Fixture) -> anyhow::Result<[i64; 3]> {
+pub async fn answer_with_the_last_turn(f: &Fixture) -> anyhow::Result<[i64; 3]> {
     let [disagreed, agreed, failed, next] = f.turns[..] else {
         anyhow::bail!("the fixture seeds four turns");
     };
@@ -371,10 +410,12 @@ fn local_judge(server: &MockServer, answer_within: Duration) -> Option<LocalJudg
 
 async fn kept(f: &Fixture, turn: i64) -> anyhow::Result<(Value, Vec<bool>)> {
     let composed = sqlx::query_scalar(
-        "SELECT composed FROM decisions.records WHERE point = $1 AND operator_turn_id = $2",
+        "SELECT composed FROM decisions.records
+          WHERE point = $1 AND operator_turn_id = $2 AND question_set = $3",
     )
     .bind(POINT)
     .bind(turn)
+    .bind(QUESTION_SET)
     .fetch_one(f.persist.pool())
     .await?;
     let said = sqlx::query_scalar(
@@ -403,15 +444,15 @@ async fn the_local_model_decides_corrected_and_jev_decides_it_when_no_answer_com
     assert_eq!(verdict.reaction, "corrected");
     assert_eq!(verdict.delivery, "delivered");
     assert_eq!(verdict.corrected_by.as_deref(), Some("small-1"));
-    assert!(
-        verdict.rationale.contains("small-1"),
-        "{}",
-        verdict.rationale
-    );
+    let rationale = &verdict.rationale;
+    assert!(rationale.contains("small-1"), "{rationale}");
     let (composed, said) = kept(&f, corrected).await?;
     assert_eq!(composed["verdict"]["reaction"], "accepted");
+    assert_eq!(composed["verdict"]["delivery"], "delivered");
     assert_eq!(composed["live"]["reaction"], "corrected");
     assert_eq!(composed["live"]["corrected_by"], "small-1");
+    let share = composed["read_with"]["corrected"].as_f64();
+    assert!(share.is_some_and(|share| (share - 0.8).abs() < 1e-6));
     assert_eq!(said, [true]);
 
     let no = local_model(0.3, Duration::ZERO).await;
@@ -441,10 +482,12 @@ async fn a_programs_turn_is_not_sent_to_the_local_model() {
     let judge = local_judge(&server, Duration::from_secs(30));
     let mut turn = context(Some("TemeT: CI check rust failed"));
     turn.asker = PromptAuthor::Launcher;
-    let said = super::said_by_the_local_model(judge.as_ref(), &facts_of(&turn)).await;
+    let said = super::said_by_the_local_model(judge.as_ref(), &facts_of(&turn, &NOT_READ)).await;
     assert_eq!(said, None);
     let nothing_said_next = context(None);
-    let said = super::said_by_the_local_model(judge.as_ref(), &facts_of(&nothing_said_next)).await;
+    let said =
+        super::said_by_the_local_model(judge.as_ref(), &facts_of(&nothing_said_next, &NOT_READ))
+            .await;
     assert_eq!(said, None);
     assert!(
         server

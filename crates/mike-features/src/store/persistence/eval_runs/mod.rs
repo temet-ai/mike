@@ -50,6 +50,7 @@ pub struct EvalRunRow {
     pub items_failed: i32,
     pub report: Option<serde_json::Value>,
     pub argv: serde_json::Value,
+    pub unverified_reviews: i64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -131,6 +132,7 @@ pub struct RunItemsFilter {
     pub operator_turn_id: Option<i64>,
     pub include_verdict: bool,
     pub include_review: bool,
+    pub without_left_out: bool,
     pub limit: i64,
     pub offset: i64,
 }

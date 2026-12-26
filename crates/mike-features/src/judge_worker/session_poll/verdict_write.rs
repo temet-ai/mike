@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use crate::analysis::EmbeddingService;
 use crate::circuit_breaker::CircuitBreaker;
+use crate::judge_worker::session_end::run::{TOO_LONG, is_longer_than_the_model_reads};
 use crate::llm::OpenRouterClient;
 use crate::store::persistence::{PersistError, PersistHandle, SessionForJudgment};
 
@@ -35,6 +36,11 @@ pub async fn call_judge_llm(
         Ok(v) => {
             breaker.record(true, Instant::now());
             JudgeCall::Verdict(v)
+        }
+        Err(e) if is_longer_than_the_model_reads(&e) => {
+            breaker.record(true, Instant::now());
+            log_too_long(session_id);
+            JudgeCall::Verdict(JudgeVerdict::not_judged(TOO_LONG))
         }
         Err(e) if e.is_refusal() => {
             log_poll_stopped_refused(session_id, &e);
@@ -99,6 +105,13 @@ fn log_poll_stopped_refused(session_id: &str, e: &crate::llm::LlmError) {
     );
 }
 
+fn log_too_long(session_id: &str) {
+    tracing::warn!(
+        session_id,
+        "session_judge: {TOO_LONG}, so it was not judged"
+    );
+}
+
 fn log_llm_call_failed(session_id: &str, e: &crate::llm::LlmError) {
     tracing::warn!(session_id, error = %e, "session_judge: LLM call failed — skipping session");
 }
@@ -110,6 +123,8 @@ fn log_poll_stopped_breaker(session_id: &str) {
     );
 }
 
+pub struct NotWritten;
+
 pub async fn write_verdict_and_related(
     ctx: &SessionJudgeCtx<'_>,
     breaker: &mut CircuitBreaker,
@@ -117,7 +132,7 @@ pub async fn write_verdict_and_related(
     session_uuid: Uuid,
     verdict: JudgeVerdict,
     neighbour_ids: Vec<Uuid>,
-) -> bool {
+) -> Result<Option<i64>, NotWritten> {
     let quality_score = verdict.quality_score.clamp(0.0, 1.0);
     let judged_at = chrono::Utc::now();
 
@@ -158,7 +173,10 @@ pub async fn write_verdict_and_related(
     )
     .await;
 
-    !session.needs_verdict || verdict_id.is_some()
+    if session.needs_verdict && verdict_id.is_none() {
+        return Err(NotWritten);
+    }
+    Ok(verdict_id)
 }
 
 async fn insert_verdict(

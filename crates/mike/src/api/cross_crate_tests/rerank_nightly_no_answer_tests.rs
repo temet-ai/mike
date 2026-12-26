@@ -11,6 +11,7 @@ use crate::api::cross_crate_tests::rerank_nightly_worker_tests::{
     AlwaysIdle, at, seeded_documents,
 };
 use crate::api::rerank_search::harness::Harness;
+use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::decisions::typed_stub;
 use crate::rerank_nightly::first_ten::{ResultGrade, Scored};
 use crate::rerank_nightly::search_decide::{self, NoAnswer, SearchJev};
@@ -194,6 +195,7 @@ async fn night_pass_with_one_refused_search_goes_on_and_past_the_budget_it_stays
         turn_prompt: None,
         used: &[],
         event_id,
+        subject: DecisionSubject::default(),
     };
     let texts = [Some("a document")];
 

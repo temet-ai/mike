@@ -8,8 +8,10 @@ fn item() -> PendingVerdict {
         item_id: 1,
         item_kind: "lesson".to_owned(),
         route: "injected".to_owned(),
-        chance: 1.0,
+        chance: Some(1.0),
         item_text: "Never nohup the proxy.".to_owned(),
+        lesson_id: Some(3),
+        thread_id: None,
         session_id: 5,
         session_uuid: uuid::Uuid::nil(),
         turn_id: 9,
@@ -18,12 +20,13 @@ fn item() -> PendingVerdict {
         final_reply: Some("deployed through the script".to_owned()),
         tools_used: vec!["Bash".to_owned()],
         files_touched: vec!["scripts/start-proxy.sh".to_owned()],
-        reaction: None,
+        next_request_id: Some(41),
         next_message: Some("thanks".to_owned()),
         topic: None,
         supplied_tool_calls: Vec::new(),
         span: Vec::new(),
         thread_call: None,
+        receipt: None,
     }
 }
 
@@ -89,9 +92,8 @@ fn compose_without_an_operator_next_message_never_gives_a_correction() -> anyhow
 }
 
 #[test]
-fn compose_turn_reaction_no_longer_decides_the_verdict() -> anyhow::Result<()> {
+fn compose_a_correction_about_something_else_leaves_the_verdict() -> anyhow::Result<()> {
     let mut corrected = item();
-    corrected.reaction = Some("corrected".to_owned());
     corrected.next_message = Some("no, use the other branch".to_owned());
     assert!(has_next_message(&corrected));
     let asked = asked(0.9, 0.9, 0.1);
@@ -109,8 +111,16 @@ fn has_next_message_is_false_without_text_the_operator_typed() {
     assert!(!has_next_message(&pending));
     pending.next_message = Some("   ".to_owned());
     assert!(!has_next_message(&pending));
+    assert_eq!(read_from(&pending), ["lesson:3", "turn:9"]);
     pending.next_message = Some("thanks".to_owned());
     assert!(has_next_message(&pending));
+    assert_eq!(read_from(&pending), ["lesson:3", "turn:9", "request:41"]);
+}
+
+fn read_from(item: &PendingVerdict) -> Vec<String> {
+    let sources = subject(item).trace.sources;
+    let named = sources.iter().map(|one| format!("{}:{}", one.kind, one.id));
+    named.collect()
 }
 
 #[test]
@@ -194,7 +204,10 @@ fn state_carries_the_turn_facts_the_model_prompt_carries() {
     assert!(value["memory"].get("route").is_none());
     assert_eq!(value["tools_used"][0], "Bash");
     assert_eq!(value["final_reply"], "deployed through the script");
-    assert_eq!(value["turn_reaction_recorded_by_the_turn_judge"], "none");
+    assert!(
+        !value.to_string().contains("reaction"),
+        "what the turn judge said is not evidence"
+    );
     let asked = questions(PromptAuthor::Person);
     assert_eq!(
         asked.keys().map(String::as_str).collect::<Vec<_>>(),
@@ -278,7 +291,7 @@ fn state_carries_the_machine_turns_after_the_supplied_turn_in_order() {
         machine_turn(11, "worktree removed", &["Bash git worktree remove ui"]),
     ];
     let value = state(&pending);
-    assert_eq!(QUESTION_SET, "supply_verdict_v5");
+    assert_eq!(QUESTION_SET, "supply_verdict_v6");
     assert_eq!(
         value["supplied_turn_tool_calls"][0],
         "Bash scripts/start-proxy.sh"
@@ -337,7 +350,7 @@ fn state_keeps_the_first_nine_and_the_last_machine_turn_and_1kb_of_calls() {
 
 #[test]
 fn situation_is_met_in_the_same_words_before_and_after_the_judges_wording_is_unchanged() {
-    assert_eq!(QUESTION_SET, "supply_verdict_v5");
+    assert_eq!(QUESTION_SET, "supply_verdict_v6");
     assert_eq!(MET_AT, 0.5);
     let asked =
         serde_json::to_value(&questions(PromptAuthor::Person)[SITUATION]).unwrap_or_default();

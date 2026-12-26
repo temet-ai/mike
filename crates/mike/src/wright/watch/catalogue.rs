@@ -5,7 +5,7 @@ use chrono::Utc;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{bounded, counters, forks, logs};
+use super::{bounded, counters, forks, logs, logs_pairs};
 use crate::store::persistence::wright::{CheckRow, RecordedRun};
 use crate::store::persistence::{PersistError, PersistHandle};
 use crate::wright::definition::SUBJECTS;
@@ -24,6 +24,7 @@ async fn run_probe(
     check: &CheckRow,
     ctx: &WatchContext,
     params: &Value,
+    evaluation: Uuid,
 ) -> Result<Vec<Finding>, String> {
     let pool = ctx.persist.pool();
     match parse_probe(&check.probe)? {
@@ -37,13 +38,13 @@ async fn run_probe(
             }
             bounded::findings(pool, &check.name, query, params).await
         }
-        Probe::Logs => logs::check(&ctx.persist, Utc::now(), params).await,
+        Probe::Logs => logs::check(&ctx.persist, Utc::now(), params, evaluation).await,
         Probe::ColdForks => forks::check(pool, &check.name, params).await,
     }
 }
 
-pub(crate) async fn probe(check: &CheckRow, ctx: &WatchContext) -> CheckOutcome {
-    match run_probe(check, ctx, &check.params).await {
+pub(super) async fn probe(check: &CheckRow, ctx: &WatchContext, evaluation: Uuid) -> CheckOutcome {
+    match run_probe(check, ctx, &check.params, evaluation).await {
         Ok(findings) => CheckOutcome::Complete(findings),
         Err(reason) => CheckOutcome::Unknown(reason),
     }
@@ -62,10 +63,15 @@ fn only_about(findings: Vec<Finding>, subject: &str) -> Result<Vec<Finding>, Str
     }
 }
 
-async fn probe_subject(check: &CheckRow, ctx: &WatchContext, subject: &str) -> CheckOutcome {
+async fn probe_subject(
+    check: &CheckRow,
+    ctx: &WatchContext,
+    subject: &str,
+    evaluation: Uuid,
+) -> CheckOutcome {
     let mut params = check.params.clone();
     params[SUBJECTS] = json!([subject]);
-    match run_probe(check, ctx, &params)
+    match run_probe(check, ctx, &params, evaluation)
         .await
         .and_then(|findings| only_about(findings, subject))
     {
@@ -88,9 +94,10 @@ pub(crate) async fn run_check_for(
     scope: &RunScope,
 ) -> Result<(CheckOutcome, RecordedRun), PersistError> {
     let started_at = Utc::now();
+    let evaluation = Uuid::new_v4();
     let outcome = match &scope.subject {
-        Some(subject) => probe_subject(check, ctx, subject).await,
-        None => probe(check, ctx).await,
+        Some(subject) => probe_subject(check, ctx, subject, evaluation).await,
+        None => probe(check, ctx, evaluation).await,
     };
     let run = CheckRun {
         check: &check.name,
@@ -101,5 +108,15 @@ pub(crate) async fn run_check_for(
         machine: ctx.machine,
     };
     let recorded = ctx.persist.web().record_wright_run_for(&run, scope).await?;
+    confirm_the_grouping(check, ctx, evaluation, recorded.run_id).await;
     Ok((outcome, recorded))
+}
+
+async fn confirm_the_grouping(check: &CheckRow, ctx: &WatchContext, evaluation: Uuid, run: i64) {
+    if parse_probe(&check.probe) != Ok(Probe::Logs) {
+        return;
+    }
+    if let Err(error) = logs_pairs::confirm_joined(&ctx.persist, evaluation, run).await {
+        tracing::warn!(%error, run, "wright: the use of joined log groups was not recorded");
+    }
 }

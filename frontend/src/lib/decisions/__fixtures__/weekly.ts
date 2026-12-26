@@ -1,4 +1,4 @@
-import type { AnswererWeek, LabelWriter, PointScore } from '$lib/api/decisions';
+import type { AnswererWeek, LabelWriter } from '$lib/api/decisions';
 
 /**
  * Real figures, read from the capture database on 25 December 2026. Nothing here is made up:
@@ -509,125 +509,7 @@ export function realWeekly(point: string): AnswererWeek[] {
 	);
 }
 
-/** Calls, applied, failed, refused, spend, p95 ms, labels short, AUROC, findings: the last 14 days. */
-type ScoreRow = [
-	calls: number,
-	applied: number,
-	failed: number,
-	refused: number,
-	spend: number,
-	p95: number,
-	labelsShort: number,
-	auroc?: number | null,
-	findings?: string[]
-];
-
-const SCORES: Record<string, ScoreRow> = {
-	turn_judge: [1541, 1495, 7, 6, 0.0974, 721, 30],
-	correction_classifier: [2020, 1474, 85, 84, 0.0519, 757, 30],
-	lesson_supply: [1288, 1271, 17, 2, 0.069, 1005, 30],
-	thread_pick: [8, 6, 2, 2, 0.0002, 643, 30, null, ['fails open on 25% of 8 calls (bar 5%)']],
-	recall_topic: [1, 0, 0, 0, 0.0, 663, 30],
-	topic_assign: [216, 160, 1, 1, 0.0248, 711, 30],
-	lesson_relation: [1508, 1263, 10, 10, 0.0523, 399, 30],
-	lesson_relate: [521, 296, 1, 1, 0.0275, 634, 30],
-	lesson_audience: [297, 0, 0, 1, 0.0237, 951, 30, null, ['no call in mode on applied anything']],
-	topic_merge: [342, 342, 0, 0, 0.0108, 748, 30],
-	semantic_tag: [305, 185, 2, 2, 0.0178, 784, 30],
-	supply_verdict: [13855, 11428, 7, 4, 1.4761, 502, 30],
-	repeats_group: [212, 212, 0, 0, 0.009, 517, 30],
-	skill_trigger: [
-		478,
-		478,
-		0,
-		0,
-		0.5016,
-		1226,
-		0,
-		0.7428,
-		[
-			'of 478 labelled applied decisions, the share that were right has a lower bound of 0.59, under the bar 0.60',
-			'right on 301 of 478 labelled outcomes (63%), under the bar 75%'
-		]
-	],
-	proposal_order: [2, 2, 0, 0, 0.0001, 364, 30],
-	label_prelabel: [3, 3, 0, 0, 0.0001, 914, 30],
-	text_origin: [1145, 9, 6, 3, 0.0376, 958, 30],
-	probe_session: [78, 77, 1, 1, 0.0017, 852, 30],
-	directive: [197, 187, 0, 0, 0.0106, 1073, 30],
-	prod_detect: [
-		1086,
-		966,
-		120,
-		119,
-		0.0241,
-		680,
-		30,
-		null,
-		['fails open on 11% of 1086 calls (bar 5%)']
-	],
-	diagnostic_phrase: [545, 396, 2, 2, 0.0109, 982, 30],
-	code_finding_keep: [7, 6, 0, 0, 0.0004, 581, 30],
-	change_author: [
-		28504,
-		1619,
-		3139,
-		3134,
-		2.7199,
-		483,
-		30,
-		null,
-		['fails open on 11% of 28504 calls (bar 5%)']
-	],
-	blocked_dialog: [50, 25, 0, 0, 0.0011, 851, 30],
-	leaf_judge: [8, 6, 0, 0, 0.0012, 627, 30],
-	mail_reply_link: [200, 158, 2, 0, 0.0171, 942, 30],
-	project_merge: [29, 5, 0, 0, 0.0006, 355, 30],
-	thread_status: [252, 24, 1, 1, 0.0112, 986, 30],
-	fleet_stop_check: [14, 14, 0, 0, 0.0005, 534, 29],
-	fleet_commit_message: [14, 14, 0, 0, 0.0016, 807, 30],
-	fleet_effort: [78, 75, 0, 0, 0.004, 1118, 30],
-	commit_message: [10, 0, 0, 0, 0.0008, 339, 30],
-	criteria_contract: [558, 555, 3, 3, 0.0329, 710, 30],
-	criteria_source: [86, 84, 2, 1, 0.0055, 958, 30],
-	ended_on: [2070, 2061, 9, 8, 0.0652, 673, 30],
-	note_gate: [4, 4, 0, 0, 0.0003, 399, 30],
-	rule_check: [59, 49, 0, 0, 0.0091, 426, 30],
-	steerer_checklist: [940, 932, 6, 6, 0.1859, 760, 25],
-	step_class: [6, 6, 0, 0, 0.0002, 389, 30]
-};
-
-export function realScore(point: string): PointScore | null {
-	const row = SCORES[point];
-	if (row === undefined) return null;
-	const [calls, applied, failed, refused, spend, p95, labelsShort, auroc = null, findings = []] =
-		row;
-	return {
-		counts: {
-			point,
-			calls,
-			applied_on: applied,
-			fail_open: failed,
-			schema_errors: 0,
-			refused,
-			question_refusals: 0,
-			cost_usd: spend,
-			latency_p50_ms: null,
-			latency_p95_ms: p95,
-			labelled: 0,
-			labelled_last_7d: 0
-		},
-		auroc,
-		labels_per_day: 0,
-		labels_short: labelsShort,
-		applied_labelled: 0,
-		applied_right: 0,
-		applied_precision_lower: null,
-		findings
-	};
-}
-
-/** Every point the server lists, in its order: id, label (null when no code asks it any more), area. */
+/** Every point, in the server's order: id, label, area. A null label is a retired name, which only an older server sends. */
 export const POINTS: [point: string, label: string | null, area: string][] = [
 	['turn_judge', 'Turn judge', 'judges'],
 	['correction_classifier', 'Correction classifier', 'judges'],
@@ -680,5 +562,6 @@ export const POINTS: [point: string, label: string | null, area: string][] = [
 	['step_class', null, 'launch, mail and tools'],
 	['text_origin', null, 'launch, mail and tools'],
 	['turn_guard_precheck', null, 'launch, mail and tools'],
-	['verifier_precheck', null, 'launch, mail and tools']
+	['verifier_precheck', null, 'launch, mail and tools'],
+	['wake_recheck', null, 'launch, mail and tools']
 ];

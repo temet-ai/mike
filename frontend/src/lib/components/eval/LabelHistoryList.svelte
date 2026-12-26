@@ -3,7 +3,7 @@
 	import { Button } from '$lib/components/ui/button';
 	import Badge from '$lib/components/shared/Badge.svelte';
 	import { axisWord, canWithdraw, newestFirst, splitWord, tierWord, wordFor } from './labelControl';
-	import { methodSentence } from './evalReview';
+	import { formatWhen, methodSentence, WITHHELD } from './evalReview';
 
 	interface Props {
 		labels: EvalLabelDto[];
@@ -38,9 +38,10 @@
 				</span>
 				{#if splitWord(row.split)}<Badge variant="chip-muted">{splitWord(row.split)}</Badge>{/if}
 				<span class="lh-meta">
-					{methodSentence(row.method)} · {new Date(row.created_at).toLocaleString()}
+					{methodSentence(row.method)} · {formatWhen(row.created_at)}
 				</span>
 			</div>
+			{#if row.words_are_left_out}<p class="lh-text">{WITHHELD.label}</p>{/if}
 			{#if row.evidence}<p class="lh-text">{row.evidence}</p>{/if}
 			{#if row.note}<p class="lh-text">{row.note}</p>{/if}
 			{#if row.tier === 'relayed' && relayedQuote(row)}

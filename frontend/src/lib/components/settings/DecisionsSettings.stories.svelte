@@ -81,6 +81,11 @@
 		await expect(share.type).toBe('number');
 		await expect(canvas.getByDisplayValue('qwen3-4b-decisions-2')).toBeVisible();
 		await expect(canvas.queryByText('Turn judge mode')).toBeNull();
+		const row = canvasElement.querySelector<HTMLElement>('#decision-points')!;
+		await expect(within(row).getByRole('link', { name: 'Open' })).toHaveAttribute(
+			'href',
+			'/decisions'
+		);
 		await userEvent.click(canvas.getByRole('switch'));
 		await expect(onToggleFeature).toHaveBeenCalledWith('decisions', false);
 	}}

@@ -1,15 +1,21 @@
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
 use super::{Paged, clamp_limit, clamp_offset};
+use crate::api::eval::labels::spa_origin;
 use crate::api::handlers::lesson_error;
+use crate::api::lesson_filing::decisions_are_kept;
+use crate::lesson_evidence::reviews;
+use crate::llm::decisions::point::record_outcome;
 use crate::state::AppState;
 use crate::store::persistence::lesson_relations::{LessonRelationRow, RelationDecisionOutcome};
 use crate::web_base::{persist_error_response, persist_unavailable_response};
+
+const OUTCOME_SOURCE: &str = "operator_relation_decision";
 
 #[derive(Debug, Serialize)]
 pub struct LessonRelationDto {
@@ -138,14 +144,31 @@ fn relation_decision_dto(
     }
 }
 
-async fn record_decision_outcome(
+fn decider_of(headers: &HeaderMap, state: &AppState) -> &'static str {
+    if spa_origin(headers, state).is_some() {
+        reviews::OPERATOR
+    } else {
+        reviews::SESSION
+    }
+}
+
+async fn keep_as_evidence(
     handle: &crate::store::persistence::PersistHandle,
     outcome: &RelationDecisionOutcome,
-    label: &str,
+    (decided_by, confirmed, right): (&str, bool, Option<&str>),
 ) {
-    if let RelationDecisionOutcome::Decided(row) = outcome {
-        crate::lesson_relations::decide::record_operator_outcome(handle, &row.evidence_json, label)
-            .await;
+    let RelationDecisionOutcome::Decided(row) = outcome else {
+        return;
+    };
+    if decided_by != reviews::OPERATOR {
+        return;
+    }
+    reviews::related(handle, row, confirmed, right).await;
+    let record_id = row.evidence_json.get("decision_record_id");
+    if let Some(record_id) = record_id.and_then(serde_json::Value::as_i64) {
+        let label = if confirmed { "right" } else { "wrong" };
+        let detail = serde_json::json!({ "relation_decision": label, "right_kind": right });
+        record_outcome(handle, record_id, label, OUTCOME_SOURCE, detail).await;
     }
 }
 
@@ -163,41 +186,69 @@ fn relation_decision_error_response(error: RelationDecisionError) -> Response {
 
 pub async fn confirm_lesson_relation(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(relation_id): Path<i64>,
 ) -> Result<Json<LessonRelationDto>, Response> {
     let Some(handle) = state.persist() else {
         return Err(persist_unavailable_response());
     };
+    decisions_are_kept(handle).map_err(|e| *e)?;
+    let decided_by = decider_of(&headers, &state);
     let outcome = handle
         .lessons()
-        .confirm_relation(relation_id, "operator")
+        .confirm_relation(relation_id, decided_by)
         .await
         .map_err(|e| {
             tracing::warn!(relation_id, error = %e, "confirm_lesson_relation: query failed");
             persist_error_response(e)
         })?;
-    record_decision_outcome(handle, &outcome, "right").await;
+    keep_as_evidence(handle, &outcome, (decided_by, true, None)).await;
     relation_decision_dto(outcome)
         .map(Json)
         .map_err(relation_decision_error_response)
 }
 
+#[derive(Debug, Default, Deserialize)]
+pub struct RejectedRelation {
+    #[serde(default)]
+    pub right_kind: Option<String>,
+}
+
+const KINDS: [&str; 5] = [
+    crate::lesson_relations::KIND_SUPERSEDES,
+    crate::lesson_relations::KIND_REFINES,
+    crate::lesson_relations::KIND_RECURS,
+    crate::lesson_relations::KIND_CONTRADICTS,
+    crate::lesson_relations::decide::UNRELATED,
+];
+
 pub async fn reject_lesson_relation(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(relation_id): Path<i64>,
+    body: Option<Json<RejectedRelation>>,
 ) -> Result<Json<LessonRelationDto>, Response> {
     let Some(handle) = state.persist() else {
         return Err(persist_unavailable_response());
     };
+    let right = body.and_then(|Json(body)| body.right_kind);
+    if right.as_deref().is_some_and(|kind| !KINDS.contains(&kind)) {
+        return Err(lesson_error(
+            StatusCode::BAD_REQUEST,
+            &format!("right_kind must be one of {KINDS:?}"),
+        ));
+    }
+    decisions_are_kept(handle).map_err(|e| *e)?;
+    let decided_by = decider_of(&headers, &state);
     let outcome = handle
         .lessons()
-        .reject_relation(relation_id, "operator")
+        .reject_relation(relation_id, decided_by)
         .await
         .map_err(|e| {
             tracing::warn!(relation_id, error = %e, "reject_lesson_relation: query failed");
             persist_error_response(e)
         })?;
-    record_decision_outcome(handle, &outcome, "wrong").await;
+    keep_as_evidence(handle, &outcome, (decided_by, false, right.as_deref())).await;
     relation_decision_dto(outcome)
         .map(Json)
         .map_err(relation_decision_error_response)

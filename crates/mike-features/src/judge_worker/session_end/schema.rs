@@ -23,6 +23,23 @@ pub struct SessionVerdictV3 {
 }
 
 impl SessionVerdictV3 {
+    pub fn not_judged(why: &str) -> Self {
+        Self {
+            outcome: "unknown".to_owned(),
+            quality_score: 0.0,
+            rationale: format!("not judged: {why}"),
+            overview: String::new(),
+            topics: Vec::new(),
+            learnings: Vec::new(),
+            end_label: String::new(),
+            end_evidence: String::new(),
+            end_confidence: "low".to_owned(),
+            failure: String::new(),
+            failure_tags: Vec::new(),
+            severity: "none".to_owned(),
+        }
+    }
+
     pub fn legacy(&self) -> JudgeVerdict {
         JudgeVerdict {
             outcome: self.outcome.clone(),

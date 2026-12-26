@@ -95,6 +95,8 @@ async fn kind_rule_supersedes_rule_pairs_follow_rank_and_probe_rejection() -> an
     let fx = Fixture::new().await?;
     let cases = [
         ("probe", "probe_rejected", true),
+        ("jev_probe", "probe_rejected", true),
+        ("probe_rejected", "jev_probe", false),
         ("probe_rejected", "probe", false),
         ("lane", "path", true),
         ("none", "legacy_class", true),

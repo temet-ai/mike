@@ -117,6 +117,19 @@ fn build_otel_layer(
     Ok((Some(layer), Some(provider)))
 }
 
+fn json_file_layer<S>(
+    writer: tracing_appender::non_blocking::NonBlocking,
+) -> impl tracing_subscriber::Layer<S>
+where
+    S: tracing::Subscriber + for<'span> tracing_subscriber::registry::LookupSpan<'span>,
+{
+    tracing_subscriber::fmt::layer()
+        .json()
+        .with_file(true)
+        .with_line_number(true)
+        .with_writer(writer)
+}
+
 fn install_subscriber(
     config: &ProxyConfig,
     filter_layer: FilterLayer,
@@ -124,8 +137,7 @@ fn install_subscriber(
     file_writer_opt: Option<tracing_appender::non_blocking::NonBlocking>,
 ) {
     if config.log_format == "json" {
-        let file_layer =
-            file_writer_opt.map(|w| tracing_subscriber::fmt::layer().json().with_writer(w));
+        let file_layer = file_writer_opt.map(json_file_layer);
         tracing_subscriber::registry()
             .with(otel_layer)
             .with(filter_layer)
@@ -133,8 +145,7 @@ fn install_subscriber(
             .with(file_layer)
             .init();
     } else {
-        let file_layer =
-            file_writer_opt.map(|w| tracing_subscriber::fmt::layer().json().with_writer(w));
+        let file_layer = file_writer_opt.map(json_file_layer);
         tracing_subscriber::registry()
             .with(otel_layer)
             .with(filter_layer)

@@ -71,11 +71,12 @@ impl World {
         judge(&self.persist, judged).await
     }
 
-    pub async fn quoted_by_claude(&self, items: &[i64]) -> anyhow::Result<()> {
+    pub async fn disputed_by_a_model(&self, items: &[i64]) -> anyhow::Result<()> {
         sqlx::query(
-            "UPDATE memory.supplied_item_verdicts
-                SET model = 'claude-judge', evidence = 'No, leave that alone.'
-              WHERE supplied_item_id = ANY($1)",
+            "INSERT INTO memory.supplied_item_verdicts
+                    (supplied_item_id, verdict, rationale, model, input_text, evidence)
+             SELECT id, 'came_back', 'a guess', 'claude-judge', '', 'a guessed quote'
+               FROM unnest($1::bigint[]) AS i(id)",
         )
         .bind(items)
         .execute(self.persist.pool())
@@ -83,10 +84,10 @@ impl World {
         Ok(())
     }
 
-    pub async fn checked_by_a_person(&self, items: &[i64]) -> anyhow::Result<()> {
+    pub async fn checked_by_hand(&self, items: &[i64]) -> anyhow::Result<()> {
         sqlx::query(
             "UPDATE memory.supplied_item_verdicts
-                SET hand_verdict = verdict, hand_checked_by = 'a person', hand_checked_at = now()
+                SET hand_verdict = verdict, hand_checked_by = 'someone', hand_checked_at = now()
               WHERE supplied_item_id = ANY($1)",
         )
         .bind(items)

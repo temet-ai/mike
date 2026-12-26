@@ -19,6 +19,16 @@ const ITEM_JOINS: &str = "
    LEFT JOIN memory.turn_verdicts v ON v.id = i.turn_verdict_id
    LEFT JOIN memory.turn_facts f ON f.operator_turn_id = i.operator_turn_id";
 
+const WORDS_MAY_BE_READ: &str = "
+    AND NOT EXISTS (
+        SELECT 1
+          FROM memory.operator_turns own
+          LEFT JOIN requests.requests reply ON reply.id = f.next_genuine_request_id
+         WHERE own.id = i.operator_turn_id
+           AND (eval.is_excluded(own.session_id, own.id)
+                OR eval.is_excluded(own.session_id, f.next_genuine_turn_id)
+                OR eval.is_excluded(own.session_id, reply.operator_turn_id)))";
+
 fn push_cur_cte(qb: &mut QueryBuilder<Postgres>, run_id: i64) {
     qb.push(
         "cur AS (
@@ -70,7 +80,10 @@ fn items_query(run_id: i64, f: &RunItemsFilter) -> QueryBuilder<Postgres> {
     }
     qb.push(ITEM_COLUMNS);
     qb.push(if f.include_verdict {
-        " to_jsonb(v)"
+        " (to_jsonb(v) - 'search_tsv')
+          || CASE WHEN EXISTS (SELECT 1 FROM memory.left_out_verdicts_v x WHERE x.id = v.id)
+                  THEN '{\"input_text\": null, \"rationale\": null, \"unmet_ask\": null,
+                         \"input_is_left_out\": true}'::jsonb ELSE '{}' END"
     } else {
         " NULL::jsonb"
     });
@@ -180,6 +193,9 @@ fn push_item_filters(qb: &mut QueryBuilder<Postgres>, f: &RunItemsFilter) {
             qb.push(" AND rev.reviewed_at IS NULL");
         }
         None => {}
+    }
+    if f.without_left_out {
+        qb.push(WORDS_MAY_BE_READ);
     }
     if let Some(turn_id) = f.operator_turn_id {
         qb.push(" AND i.operator_turn_id = ").push_bind(turn_id);

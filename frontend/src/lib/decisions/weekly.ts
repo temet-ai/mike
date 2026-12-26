@@ -5,7 +5,7 @@ import type {
 	LessonHoldsWeek,
 	LocalAnswerWeek
 } from '$lib/api/decisions';
-import { formatCount, formatMs } from './calibration';
+import { formatCount, formatMs } from './format';
 
 export interface Answerer {
 	id: string;
@@ -62,17 +62,17 @@ const WRITER_LINES: readonly { writer: LabelWriter; label: string; tip?: string 
 	{
 		writer: 'our_model',
 		label: "Own model's labels",
-		tip: "mike's own model judged the outcome itself. Not counted in any share of right answers."
+		tip: "mike's own model judged the outcome itself. Not counted in any share of matched answers."
 	},
 	{
 		writer: 'mixed',
 		label: 'Labels by several writers',
-		tip: 'From before 25 December 2026. Counted under all labels only.'
+		tip: 'From before 25 December 2026. Counted in no share.'
 	},
 	{
 		writer: 'unknown',
 		label: 'Labels with no known writer',
-		tip: 'Counted under all labels only.'
+		tip: 'Counted in no share.'
 	}
 ];
 
@@ -88,12 +88,6 @@ const LONG = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', t
 
 export function weekHeading(week: string): string {
 	return SHORT.format(dayOf(week));
-}
-
-export function weekTip(week: string, isLast: boolean): string {
-	const monday = `Monday ${LONG.format(dayOf(week))}`;
-	if (isLast) return `The week so far, from ${monday}.`;
-	return `${monday} to Sunday ${LONG.format(dayOf(week, 6))}.`;
 }
 
 function inWeek(week: string, words: string): string {
@@ -122,7 +116,7 @@ function rate(week: string, right: number, total: number, calls: number): RateFi
 	const callWords = `${formatCount(calls)} ${calls === 1 ? 'call' : 'calls'}`;
 	const words =
 		total > 0
-			? `${formatCount(right)} of ${formatCount(total)} right`
+			? `${formatCount(right)} of ${formatCount(total)} matched`
 			: asked
 				? `${callWords}, no labels`
 				: 'no calls';
@@ -135,16 +129,55 @@ function unsureRate(week: string, right: number, total: number): RateFigures {
 	return { right: 0, total: 0, asked: false, title: inWeek(week, 'no labels') };
 }
 
-/** The row itself: right on labels that neither Jev nor mike's own model wrote, one line of cells per answerer. */
-export function checkedRows(
+/** Whose labels the table of all points shows. A server that does not split them has one mixed share. */
+export type WeekLabels = 'claude' | 'events' | 'mixed';
+
+export function hasSplitLabels(rows: readonly DecisionPointRow[]): boolean {
+	return rows.some((row) =>
+		row.weekly?.some((w) => w.claude !== undefined && w.events !== undefined)
+	);
+}
+
+export type WeekCell =
+	| ({ kind: 'share' } & RateFigures)
+	| { kind: 'clues'; for: number; against: number; asked: boolean; title: string };
+
+function shareCell(week: string, e: Entry, labels: 'claude' | 'mixed'): WeekCell {
+	const calls = e?.calls ?? 0;
+	if (labels === 'mixed')
+		return { kind: 'share', ...rate(week, e?.checked_right ?? 0, e?.checked ?? 0, calls) };
+	const { right = 0, total = 0 } = e?.claude ?? {};
+	const cell = rate(week, right, total, calls);
+	if (total === 0) return { kind: 'share', ...cell };
+	const words = `the same answer as Claude ${formatCount(right)} of ${formatCount(total)} times`;
+	return { kind: 'share', ...cell, title: inWeek(week, words) };
+}
+
+/** Clues are counted for and against, never divided. */
+function cluesCell(week: string, e: Entry): WeekCell {
+	const { right = 0, total = 0 } = e?.events ?? {};
+	const against = total - right;
+	const asked = (e?.calls ?? 0) > 0;
+	const words =
+		total > 0
+			? `${formatCount(right)} for, ${formatCount(against)} against`
+			: asked
+				? 'no clues'
+				: 'no calls';
+	return { kind: 'clues', for: right, against, asked, title: inWeek(week, words) };
+}
+
+/** A point in the table of all points: one line of cells per answerer. */
+export function pointWeeks(
 	weekly: readonly AnswererWeek[],
-	weeks: readonly string[]
-): { answerer: Answerer; cells: RateFigures[] }[] {
+	weeks: readonly string[],
+	labels: WeekLabels
+): { answerer: Answerer; cells: WeekCell[] }[] {
 	return answerersOf(weekly).map((answerer) => ({
 		answerer,
 		cells: weeks.map((week) => {
 			const e = entryOf(weekly, answerer.id, week);
-			return rate(week, e?.checked_right ?? 0, e?.checked ?? 0, e?.calls ?? 0);
+			return labels === 'events' ? cluesCell(week, e) : shareCell(week, e, labels);
 		})
 	}));
 }
@@ -207,7 +240,7 @@ function holdLines(holds: readonly LessonHoldsWeek[], weeks: readonly string[]):
 		{
 			key: 'held-right',
 			kind: 'rate',
-			label: 'Holding was right',
+			label: 'Label agreed with holding',
 			rows: [
 				{
 					answerer: null,
@@ -215,7 +248,7 @@ function holdLines(holds: readonly LessonHoldsWeek[], weeks: readonly string[]):
 						const { let_through: sent = 0, judged = 0, right = 0 } = at(week) ?? {};
 						const words =
 							judged > 0
-								? `${formatCount(right)} of ${formatCount(judged)} right`
+								? `${formatCount(right)} of ${formatCount(judged)} matched`
 								: sent > 0
 									? `${formatCount(sent)} sent, none judged`
 									: 'none sent';
@@ -231,7 +264,7 @@ function holdLines(holds: readonly LessonHoldsWeek[], weeks: readonly string[]):
 function sharedRate(week: string, right: number, total: number, turns: number): RateFigures {
 	const words =
 		total > 0
-			? `${formatCount(right)} of ${formatCount(total)} right`
+			? `${formatCount(right)} of ${formatCount(total)} matched`
 			: turns > 0
 				? `${formatCount(turns)} ${turns === 1 ? 'turn' : 'turns'} answered by both, no labels`
 				: 'no turns answered by both';
@@ -265,8 +298,8 @@ function localLines(answers: readonly LocalAnswerWeek[], weeks: readonly string[
 		lines.push({
 			key: 'local-checked',
 			kind: 'rate',
-			label: 'Right on corrections',
-			tip: "Was the turn corrected? Only this question, over the turns the local model also answered. Checked against the operator's answer or Claude's.",
+			label: 'Same answer on corrections',
+			tip: "Was the turn corrected? Only this question, over the turns the local model also answered. Checked against Claude's second answer.",
 			rows: rates((a, week) =>
 				sharedRate(week, a?.checked_right ?? 0, a?.checked ?? 0, a?.answered ?? 0)
 			)
@@ -275,8 +308,8 @@ function localLines(answers: readonly LocalAnswerWeek[], weeks: readonly string[
 		lines.push({
 			key: 'local-unsure',
 			kind: 'rate',
-			label: 'Right on corrections, judge unsure',
-			tip: "The same question, over the turns the turn judge was unsure about, checked against Claude's answer. The line 'Right when the judge was unsure' above counts its whole verdict on a turn.",
+			label: 'Same answer on corrections, judge unsure',
+			tip: "The same question, over the turns the turn judge was unsure about, checked against Claude's answer. The line 'Same answer when the judge was unsure' above counts its whole verdict on a turn.",
 			rows: rates((a, week) => unsureRate(week, a?.unsure_right ?? 0, a?.unsure ?? 0)).filter(
 				({ cells }) => cells.some((cell) => cell.total > 0)
 			)
@@ -334,18 +367,20 @@ export function detailLines(
 			label: 'Median time',
 			rows: text((e) => (e?.latency_p50_ms == null ? '' : formatMs(e.latency_p50_ms)))
 		});
-	if (weekly.some((w) => w.labelled !== w.checked))
+	if (weekly.some((w) => (w.claude?.total ?? 0) > 0))
 		lines.push({
-			key: 'all-labels',
+			key: 'claude',
 			kind: 'rate',
-			label: 'Right, all labels',
-			rows: rates((e, week) => rate(week, e?.labelled_right ?? 0, e?.labelled ?? 0, e?.calls ?? 0))
+			label: 'Same answer as Claude',
+			rows: rates((e, week) =>
+				rate(week, e?.claude?.right ?? 0, e?.claude?.total ?? 0, e?.calls ?? 0)
+			)
 		});
 	if (weekly.some((w) => w.unsure > 0))
 		lines.push({
 			key: 'unsure',
 			kind: 'rate',
-			label: 'Right when the judge was unsure',
+			label: 'Same answer when the judge was unsure',
 			rows: rates((e, week) => unsureRate(week, e?.unsure_right ?? 0, e?.unsure ?? 0))
 		});
 	for (const { writer, label, tip } of WRITER_LINES) {

@@ -2,7 +2,7 @@ use chrono::Duration;
 
 use super::super::tests::Pushed;
 use super::*;
-use crate::launch::fleet::decisions::stop::db_tests::WaitingSeat;
+use crate::launch::fleet::decisions::stop::waiting_seat::WaitingSeat;
 use crate::launch::fleet::events::{
     EventPayload, NewFleetEvent, ReportFiled, SeatClosed, VerdictRecorded,
 };
@@ -87,6 +87,24 @@ async fn a_seat_that_stopped_behind_an_endless_command_is_woken_once_when_the_ho
 
     let later = over + Duration::minutes(10);
     assert!(mail_after(&seat, later).await?.is_empty());
+    seat.finish().await
+}
+
+#[tokio::test]
+async fn a_seat_that_stopped_behind_an_endless_agent_is_not_stranded() -> anyhow::Result<()> {
+    let Some(seat) = WaitingSeat::boot().await? else {
+        return Ok(());
+    };
+    seat.edit().await?;
+    let started = Utc::now() - Duration::minutes(30);
+    seat.starts_agent("a1", None, started).await?;
+    let after = |minutes| started + Duration::minutes(minutes);
+    assert!(mail_after(&seat, after(59)).await?.is_empty());
+    let mail = mail_after(&seat, after(60)).await?;
+    assert_eq!(mail.len(), 1, "{mail:?}");
+    let line = "Your agent `Review the parser` has run for over an hour without an end, so your stops no longer wait for it. Still open: 1 changed file(s)";
+    assert!(mail[0].contains(line), "{mail:?}");
+    assert!(mail_after(&seat, after(70)).await?.is_empty());
     seat.finish().await
 }
 

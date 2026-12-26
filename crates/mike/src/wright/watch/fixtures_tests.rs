@@ -140,7 +140,7 @@ impl Db {
             .wright_check(check)
             .await?
             .ok_or_else(|| anyhow::anyhow!("no check named {check}"))?;
-        match probe(&row, &self.ctx()).await {
+        match probe(&row, &self.ctx(), Uuid::new_v4()).await {
             CheckOutcome::Complete(findings) => Ok(findings),
             CheckOutcome::Unknown(reason) => anyhow::bail!("{check} could not run: {reason}"),
         }

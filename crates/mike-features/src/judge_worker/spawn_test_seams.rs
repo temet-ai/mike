@@ -107,6 +107,7 @@ pub async fn run_live_judge_once(state: &AppState) -> anyhow::Result<(usize, usi
         judge_cfg: &judge_cfg,
         decisions_on: state.in_force.toggles().decisions,
         local: crate::local_judge::LocalJudge::deciding(&state.in_force),
+        catch_up: false,
     };
     let LiveTickReport {
         promoted, rejudged, ..

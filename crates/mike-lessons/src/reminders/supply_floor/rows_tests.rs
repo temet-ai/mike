@@ -1,10 +1,16 @@
+use std::time::Duration;
+
+use mike_base::llm::decisions::ours::local::in_prompt;
 use serde_json::{Value, json};
+use tokio::time::Instant;
+use uuid::Uuid;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::questions::{key, situation_key};
-use super::rows::keep_rows;
+use super::rows::{ForPrompt, keep_for_prompt, keep_rows};
 use super::{Candidate, Context, POINT};
+use crate::lesson_delivery::supply_tally::SupplyTally;
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionMode;
 use crate::llm::decisions::typed_stub;
@@ -105,7 +111,6 @@ fn ids(rows: &[Row]) -> Vec<i64> {
 async fn keep_rows_without_a_decider_returns_every_row() {
     let context = Context {
         session: "supply-rows-off",
-        request_id: 1,
         text: "editing the parser",
         ..Context::default()
     };
@@ -122,7 +127,6 @@ async fn keep_rows_on_keeps_rows_at_the_floor_and_holds_the_rest() -> anyhow::Re
     let session = ready_session(&persist).await?;
     let context = Context {
         session: &session,
-        request_id: 1,
         text: "editing the parser",
         ..Context::default()
     };
@@ -143,7 +147,6 @@ async fn keep_rows_failing_call_returns_every_row() -> anyhow::Result<()> {
     let session = ready_session(&persist).await?;
     let context = Context {
         session: &session,
-        request_id: 1,
         text: "editing the parser",
         ..Context::default()
     };
@@ -163,7 +166,6 @@ async fn keep_rows_does_not_ask_again_about_a_held_row() -> anyhow::Result<()> {
     let session = ready_session(&persist).await?;
     let context = Context {
         session: &session,
-        request_id: 1,
         text: "editing the parser",
         ..Context::default()
     };
@@ -173,6 +175,60 @@ async fn keep_rows_does_not_ask_again_about_a_held_row() -> anyhow::Result<()> {
     let bodies = asked_bodies(&server).await;
     assert_eq!(bodies.len(), 1);
     assert!(bodies[0].contains("lesson_2"));
+    persist.pool().close().await;
+    db.cleanup().await
+}
+
+type Waiting = (i64, bool);
+
+fn waiting((id, situational): &Waiting) -> Candidate<'_> {
+    Candidate {
+        id: *id,
+        kind: "correction",
+        text: "a rule",
+        situational: *situational,
+        topic_line: false,
+    }
+}
+
+async fn in_time(decider: &Decider, session: &str, rows: &[Waiting]) -> ForPrompt<Waiting> {
+    let context = Context {
+        session,
+        text: "editing the parser",
+        ..Context::default()
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let kept = keep_for_prompt(Some(decider), context, rows.to_vec(), waiting);
+    in_prompt(Uuid::new_v4(), deadline, kept).await
+}
+
+#[tokio::test]
+async fn a_lesson_without_room_for_both_questions_is_no_negative_and_has_its_next_chance()
+-> anyhow::Result<()> {
+    let db = shared_db().await?;
+    let persist = db.persist().await?;
+    let session = ready_session(&persist).await?;
+    let (plain, other, situational) = ((1, false), (2, false), (3, true));
+
+    let full = stub(200, reply(&[(1, 0.9), (2, 0.9)])).await;
+    let first = in_time(
+        &decider(&full, &persist),
+        &session,
+        &[plain, other, situational],
+    )
+    .await;
+    assert_eq!(first.rows, [plain, other], "no ordinary lesson gives way");
+    assert_eq!((first.no_room, first.no_answer, first.not_yet), (1, 0, 0));
+    let bodies = asked_bodies(&full).await;
+    assert!(bodies.iter().all(|body| !body.contains("lesson_3")));
+    let mut tally = SupplyTally::default();
+    tally.jev_kept(3, &first);
+    let counted = (tally.supplied, tally.over_budget, tally.jev_held);
+    assert_eq!(counted, (2, 1, 0));
+
+    let room = stub(200, reply_with_situations(&[(3, 0.9, Some(0.9))])).await;
+    let next = in_time(&decider(&room, &persist), &session, &[situational]).await;
+    assert_eq!((next.rows, next.no_room), (vec![situational], 0));
     persist.pool().close().await;
     db.cleanup().await
 }

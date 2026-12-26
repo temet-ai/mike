@@ -162,7 +162,10 @@ fn an_answer_gives_its_texts_and_calls_in_order() {
     assert_eq!(
         answer.blocks,
         [
-            AnswerBlock::Text("Done.".into()),
+            AnswerBlock::Text {
+                text: "Done.".into(),
+                phase: None,
+            },
             AnswerBlock::Call {
                 id: "call_1".into(),
                 name: "wait".into(),
@@ -175,6 +178,56 @@ fn an_answer_gives_its_texts_and_calls_in_order() {
                 input: json!({"input": "ls -la"}),
                 runs_here: true,
             },
+        ]
+    );
+}
+
+#[test]
+fn an_answer_ends_on_commentary_when_nothing_it_says_is_final() {
+    let said = |phase: &str| {
+        done(&json!({"type": "message", "phase": phase,
+                     "content": [{"type": "output_text", "text": "I look."}]}))
+    };
+    let ends_on_commentary =
+        |stream: &[String]| read_answer(stream.concat().as_bytes()).ends_on_commentary;
+    assert!(ends_on_commentary(&[said("commentary")]));
+    assert!(ends_on_commentary(&[said("a_phase_mike_does_not_know")]));
+    for with_a_final_message in [
+        [said("commentary"), said("final_answer")],
+        [said("final_answer"), said("commentary")],
+        [said("commentary"), done(&answered())],
+    ] {
+        assert!(!ends_on_commentary(&with_a_final_message));
+    }
+    assert!(!ends_on_commentary(&[done(&answered())]));
+    assert!(!ends_on_commentary(&[]));
+}
+
+#[test]
+fn every_message_keeps_the_phase_it_was_sent_with() {
+    let said = |phase: &str, text: &str| {
+        done(&json!({"type": "message", "phase": phase,
+                     "content": [{"type": "output_text", "text": text}]}))
+    };
+    let stream = [
+        said("commentary", "I look at the log."),
+        said("final_answer", "The disk was full."),
+        done(&answered()),
+    ];
+    let phases: Vec<_> = read_answer(stream.concat().as_bytes())
+        .blocks
+        .into_iter()
+        .map(|block| match block {
+            AnswerBlock::Text { phase, .. } => phase,
+            AnswerBlock::Call { name, .. } => Some(name),
+        })
+        .collect();
+    assert_eq!(
+        phases,
+        [
+            Some("commentary".to_owned()),
+            Some("final_answer".to_owned()),
+            None
         ]
     );
 }

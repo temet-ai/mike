@@ -14,6 +14,14 @@ pub struct LessonRetirement {
 }
 
 const OUTCOME_COUNTS: &str = include_str!("outcome_counts.sql");
+const RECEIPT_RECORDS: &str =
+    "SELECT lesson_id, applicable::bigint AS judged, used::bigint AS used,
+                                      0::bigint AS corrected_anyway,
+                                      (told - used)::bigint AS ignored,
+                                      (judged - applicable)::bigint AS not_applicable,
+                                      judged::bigint AS judged_all
+                                 FROM memory.lesson_records_in_use
+                                WHERE lesson_id = ANY($1::bigint[])";
 const RETIRE_BY_OUTCOME: &str = include_str!("retire_by_outcome.sql");
 const SUPERSEDE_CONTRADICTED: &str = include_str!("supersede_contradicted.sql");
 const RETIREMENT: &str = "SELECT retired_at, retired_kind, retired_reason, retired_by_lesson_id
@@ -46,13 +54,10 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             return Ok(Vec::new());
         }
         crate::metrics::time_db("lesson_records", async move {
-            Ok(sqlx::query_file_as!(
-                LessonOutcome,
-                "src/store/persistence/lessons/lesson_records.sql",
-                lesson_ids
-            )
-            .fetch_all(self.pool())
-            .await?)
+            Ok(sqlx::query_as::<_, LessonOutcome>(RECEIPT_RECORDS)
+                .bind(lesson_ids)
+                .fetch_all(self.pool())
+                .await?)
         })
         .await
     }

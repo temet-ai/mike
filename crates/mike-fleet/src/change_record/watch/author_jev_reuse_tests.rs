@@ -28,9 +28,10 @@ fn judged(session: i64) -> Verdict {
     named(session, 0.8)
 }
 
-async fn asked_about(decider: &Decider, facts: &Facts<'_>) -> Option<Verdict> {
-    let answered = ask(decider, &[3, 7], &[*facts]).await;
-    answered.verdicts.first().copied()
+async fn asked_about(decider: &Decider, facts: &Facts<'_>) -> Verdict {
+    let answered = ask(decider, &[3, 7], facts, 1).await;
+    crate::llm::decisions::trace::settled(decider.persist()).await;
+    answered.verdict
 }
 
 #[tokio::test]
@@ -50,8 +51,8 @@ async fn ask_a_second_look_at_the_same_facts_keeps_the_first_answer_without_a_ca
         after: None,
         changed: now_window(),
     };
-    assert_eq!(asked_about(&decider, &facts).await, Some(judged(7)));
-    assert_eq!(asked_about(&decider, &facts).await, Some(judged(7)));
+    assert_eq!(asked_about(&decider, &facts).await, judged(7));
+    assert_eq!(asked_about(&decider, &facts).await, judged(7));
     assert_eq!(times_asked(&server).await, Some(1));
     persist.pool().close().await;
     db.cleanup().await
@@ -79,8 +80,8 @@ async fn ask_a_second_look_with_a_new_edit_asks_again_and_takes_the_new_answer()
         calls: &late,
         ..first
     };
-    assert_eq!(asked_about(&decider, &first).await, Some(judged(7)));
-    assert_eq!(asked_about(&decider, &second).await, Some(judged(3)));
+    assert_eq!(asked_about(&decider, &first).await, judged(7));
+    assert_eq!(asked_about(&decider, &second).await, judged(3));
     assert_eq!(times_asked(&server).await, Some(2));
     persist.pool().close().await;
     db.cleanup().await
@@ -110,11 +111,11 @@ async fn ask_takes_no_answer_given_in_another_mode_or_by_another_model() -> anyh
     };
     asked_about(&shadow, &facts).await;
     assert_eq!(times_asked(&server).await, Some(1));
-    assert_eq!(asked_about(&on, &facts).await, Some(judged(3)));
+    assert_eq!(asked_about(&on, &facts).await, judged(3));
     assert_eq!(times_asked(&server).await, Some(2));
-    assert_eq!(asked_about(&on_newer, &facts).await, Some(judged(3)));
+    assert_eq!(asked_about(&on_newer, &facts).await, judged(3));
     assert_eq!(times_asked(&server).await, Some(3));
-    assert_eq!(asked_about(&on_newer, &facts).await, Some(judged(3)));
+    assert_eq!(asked_about(&on_newer, &facts).await, judged(3));
     assert_eq!(times_asked(&server).await, Some(3));
     persist.pool().close().await;
     db.cleanup().await

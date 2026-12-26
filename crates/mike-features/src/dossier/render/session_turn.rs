@@ -1,9 +1,6 @@
-use super::cut::{char_count, cut, cut_front};
+use super::cut::cut;
 use crate::store::persistence::dossier_view::RecordTurnRow;
 
-pub const STOP_CAP: usize = 3_000;
-pub const SHORT_STOP_CAP: usize = 600;
-pub const MIN_ENDING_STOP_CAP: usize = 200;
 const SHORT_PROMPT_CAP: usize = 200;
 const MACHINE_PROMPT_CAP: usize = 300;
 const TOOLS_LISTED: usize = 10;
@@ -15,20 +12,9 @@ pub enum Detail {
     Short,
 }
 
-impl Detail {
-    pub fn stop_cap(self) -> usize {
-        match self {
-            Detail::Full => STOP_CAP,
-            Detail::Short => SHORT_STOP_CAP,
-        }
-    }
-}
-
 pub struct TurnStyle<'a> {
     pub number: usize,
     pub detail: Detail,
-    pub stop_cap: usize,
-    pub budget: usize,
     pub reaction: Option<&'a str>,
 }
 
@@ -65,46 +51,39 @@ pub fn kind_label(turn: &RecordTurnRow) -> String {
     }
 }
 
-fn prompt_text(turn: &RecordTurnRow, style: &TurnStyle<'_>) -> String {
-    let machine_cap = match style.detail {
+fn prompt_text(turn: &RecordTurnRow, detail: Detail) -> String {
+    if is_operator(turn) || is_a_programs_ask(turn) {
+        return turn.prompt.clone();
+    }
+    let cap = match detail {
         Detail::Full => MACHINE_PROMPT_CAP,
         Detail::Short => SHORT_PROMPT_CAP,
     };
-    if !is_operator(turn) && !is_a_programs_ask(turn) {
-        return cut(&collapse(&turn.prompt), machine_cap);
-    }
-    if style.detail == Detail::Short {
-        return cut(&collapse(&turn.prompt), SHORT_PROMPT_CAP);
-    }
-    let cap = (style.budget / 4).max(1);
-    if char_count(&turn.prompt) > cap {
-        format!(
-            "{} (prompt_chars_total={})",
-            cut(&turn.prompt, cap),
-            char_count(&turn.prompt)
-        )
-    } else {
-        turn.prompt.clone()
-    }
+    cut(&collapse(&turn.prompt), cap)
 }
 
-fn stopped_with(turn: &RecordTurnRow, cap: usize) -> String {
-    let text = |t: &str| cut_front(t, cap);
-    let stop = turn.stop_text.as_deref().filter(|t| !t.trim().is_empty());
-    let last = turn.last_text.as_deref().filter(|t| !t.trim().is_empty());
-    let body = match (stop, last) {
-        (Some(stop), _) => text(stop),
-        (None, Some(last)) => format!(
-            "(the last request wrote no text; last text in the turn:)\n{}",
-            text(last)
-        ),
-        (None, None) => format!(
-            "(no text: stop_reason={}, aborted={}, interrupted={})",
-            turn.stop_reason.as_deref().unwrap_or("unknown"),
-            turn.aborted.unwrap_or(false),
-            turn.interrupted.unwrap_or(false)
-        ),
-    };
+fn may_have_stopped(turn: &RecordTurnRow) -> bool {
+    turn.stop_reason
+        .as_deref()
+        .is_none_or(|why| ["end_turn", "stop_sequence", "max_tokens", "refusal"].contains(&why))
+}
+
+fn stopped_with(turn: &RecordTurnRow) -> String {
+    let closing = turn
+        .stop_text
+        .as_deref()
+        .filter(|text| !text.trim().is_empty() && may_have_stopped(turn));
+    let body = closing.map_or_else(
+        || {
+            format!(
+                "(no closing reply: stop_reason={}, aborted={}, interrupted={})",
+                turn.stop_reason.as_deref().unwrap_or("unknown"),
+                turn.aborted.unwrap_or(false),
+                turn.interrupted.unwrap_or(false)
+            )
+        },
+        str::to_owned,
+    );
     format!("STOPPED WITH:\n{body}")
 }
 
@@ -178,8 +157,8 @@ pub fn render_turn(turn: &RecordTurnRow, style: &TurnStyle<'_>) -> String {
         style.number,
         turn.opened_at.format("%H:%M"),
         kind_label(turn),
-        prompt_text(turn, style),
-        stopped_with(turn, style.stop_cap),
+        prompt_text(turn, style.detail),
+        stopped_with(turn),
     );
     if let Some(reaction) = style.reaction {
         out.push_str(&format!("\nREACTION: {reaction}"));

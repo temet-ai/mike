@@ -58,14 +58,14 @@
 				</span>
 			</div>
 			<p class="tr-lede">
-				This page says what this accuracy run measured and how often the judge gave the right label.
-				In an accuracy run the judge labels {unit} whose right labels are already known, and every answer
-				is compared with that label.
+				This page says what this accuracy run measured and how often the judge agreed with the
+				label. In an accuracy run the judge labels {unit} that AI models labelled beforehand, and every
+				answer is compared with that label.
 			</p>
 			{#if role === 'turn_judge'}
 				<p class="tr-lede">
-					Where the judge's answer and the label differ, one of them is wrong: Review labels opens
-					those turns one at a time, so you can say which label is right.
+					Where the judge's answer and the label differ, at least one of them is wrong: Review
+					labels opens those turns one at a time, so you can choose a label yourself.
 				</p>
 			{/if}
 		</header>

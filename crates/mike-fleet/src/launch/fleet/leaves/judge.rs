@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::checker::{Checked, CheckerQuestion, check};
+use super::proofs::{Proof, Standing};
 use super::{JUDGE_PROMPT, LeafError, LeafModel, parse, require_text};
 use crate::launch::fleet::events::{EventPayload, NewFleetEvent, VerdictRecorded};
 use crate::launch::fleet::floor::Outcome;
@@ -71,6 +72,8 @@ pub struct JudgeInput {
     pub task_brief: String,
     pub shared_with: Vec<SharedTask>,
     pub earlier_verdicts: Vec<EarlierVerdict>,
+    pub proofs: Vec<Proof>,
+    pub exercised: Option<Standing>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -129,6 +132,7 @@ fn user_text(input: &JudgeInput, checked: &[Checked]) -> String {
         "criteria": input.criteria,
         "report": input.report,
         "floor": {"passed": true, "sha": input.floor.sha()},
+        "revision_proofs": input.proofs,
         "diff": input.diffs.join("\n"),
         "open_obligations": input.open_obligations,
         "task_brief": input.task_brief,

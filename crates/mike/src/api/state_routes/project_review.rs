@@ -32,7 +32,7 @@ pub(crate) struct LessonDecision {
     pub revision: i32,
     pub decision: Decision,
     pub decided_in_version: i32,
-    pub sessions_in_14_days: CountsBySession,
+    pub judged_sessions: CountsBySession,
     pub evidence: Vec<i64>,
     pub replaced_by: Option<i64>,
     pub note: Option<String>,
@@ -45,7 +45,7 @@ impl From<LessonEntry> for LessonDecision {
             revision: entry.revision,
             decision: entry.decision,
             decided_in_version: entry.version,
-            sessions_in_14_days: entry.counts.into(),
+            judged_sessions: entry.counts.into(),
             evidence: entry.evidence,
             replaced_by: entry.replacement,
             note: entry.note,
@@ -145,7 +145,7 @@ const HEAD: &str = "WITH work AS (
     SELECT count(*) AS verdicts, min(q.judged_at) AS oldest
       FROM state.project_verdicts_waiting q
      WHERE q.project_id = $1
-       AND q.judged_at >= coalesce((SELECT since FROM work), now() - interval '24 hours')
+       AND q.judged_at >= coalesce((SELECT since FROM work), now() - interval '90 days')
 )
 SELECT c.version, c.created_at, c.model, c.body, w.read_judged_at, w.read_item_id,
        n.verdicts AS waiting, n.oldest

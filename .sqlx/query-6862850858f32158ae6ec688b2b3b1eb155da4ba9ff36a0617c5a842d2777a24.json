@@ -1,0 +1,62 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT state,\n       exit_code,\n       CASE WHEN length(output) > 24000 THEN left(output, 12000) || right(output, 12000)\n            ELSE output END AS \"output!\",\n       finished_at\n  FROM launch.tree_checks\n WHERE run_id = $1\n   AND command = $2\n   AND id < $3\n   AND finished_at IS NOT NULL\n ORDER BY id DESC\n LIMIT $4\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.tree_checks",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "exit_code",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "launch.tree_checks",
+            "name": "exit_code"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "output!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "finished_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "launch.tree_checks",
+            "name": "finished_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      null,
+      true
+    ]
+  },
+  "hash": "6862850858f32158ae6ec688b2b3b1eb155da4ba9ff36a0617c5a842d2777a24"
+}

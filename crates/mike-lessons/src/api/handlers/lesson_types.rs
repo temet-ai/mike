@@ -1,4 +1,5 @@
 use super::*;
+use crate::lesson_evidence::author;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct LessonDto {
@@ -28,6 +29,8 @@ pub struct LessonCreate {
     pub supersedes: Option<i64>,
     #[serde(default)]
     pub topic: Option<String>,
+    #[serde(default)]
+    pub audience: Option<String>,
 }
 
 pub const LESSON_KINDS: &[&str] = &["correction", "convention", "warning", "preference"];
@@ -125,4 +128,41 @@ pub struct CreateLessonResponse {
     pub repo_file: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repo_warning: Option<String>,
+}
+
+fn validate_lesson_create_shape(body: &LessonCreate) -> Result<(), Box<Response>> {
+    if body.project_path.trim().is_empty() {
+        return Err(Box::new(lesson_error(
+            StatusCode::BAD_REQUEST,
+            "`project_path` must be non-empty",
+        )));
+    }
+    if super::lesson_project_guard::ephemeral_project_path(&body.project_path) {
+        return Err(Box::new(lesson_error(
+            StatusCode::BAD_REQUEST,
+            "`project_path` names an ephemeral directory (temp dir, scratchpad, selftest); \
+             a test must not write memory into the running system",
+        )));
+    }
+    if !LESSON_KINDS.contains(&body.kind.as_str()) {
+        return Err(Box::new(lesson_error(
+            StatusCode::BAD_REQUEST,
+            "`kind` must be one of correction|convention|warning|preference",
+        )));
+    }
+    if body.text.trim().is_empty() {
+        return Err(Box::new(lesson_error(
+            StatusCode::BAD_REQUEST,
+            "`text` must be non-empty",
+        )));
+    }
+    Ok(())
+}
+
+pub fn accepted_audience(body: &mut LessonCreate) -> Result<Option<&'static str>, Box<Response>> {
+    let (text, audience) = author::take_audience(&body.text, body.audience.as_deref())
+        .map_err(|why| Box::new(lesson_error(StatusCode::BAD_REQUEST, why)))?;
+    body.text = text;
+    validate_lesson_create_shape(body)?;
+    Ok(audience)
 }

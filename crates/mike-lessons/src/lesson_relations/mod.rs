@@ -5,6 +5,7 @@ pub mod evidence;
 pub mod adjudication;
 pub mod decide;
 pub mod detection;
+pub mod items;
 pub mod reranked;
 pub mod rules;
 pub mod schema;

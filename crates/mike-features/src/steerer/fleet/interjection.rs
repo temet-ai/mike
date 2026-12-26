@@ -78,14 +78,20 @@ pub async fn record(
     let Some(decider) = decider.filter(|_| unclassified) else {
         return Ok(Reading::default());
     };
-    let prior = classifier::prior_turn_end(persist, interjection.session_db_id, request_id)
+    let said = classifier::Said {
+        session_id: interjection.session_db_id,
+        message_id: request_id,
+        text: &interjection.text,
+    };
+    let exchange = classifier::turn_the_message_answers(persist, said)
         .await
+        .exchange()
         .unwrap_or_default();
     let message = Message {
         session_db_id: interjection.session_db_id,
         request_id,
         operator_text: &interjection.text,
-        prior_turn: &prior,
+        exchange: &exchange,
         interjection: Some(&interjection.context),
     };
     let reading = classifier::classify(decider, &message).await;

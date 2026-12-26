@@ -1,8 +1,10 @@
+use super::changes::Cause;
 use crate::store::persistence::PersistError;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct LessonForAudience {
     pub id: i64,
+    pub revision: i32,
     pub project_id: Option<i64>,
     pub kind: String,
     pub text: String,
@@ -16,19 +18,18 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         waiting: &[i64],
     ) -> Result<Vec<LessonForAudience>, PersistError> {
         crate::metrics::time_db("lessons_without_audience", async move {
-            Ok(sqlx::query_as!(
-                LessonForAudience,
-                r#"SELECT l.id, l.project_id, k.code AS "kind!", l.text, l.topic
+            Ok(sqlx::query_as(
+                "SELECT l.id, l.revision, l.project_id, k.code AS kind, l.text, l.topic
                      FROM memory.lessons l
                      JOIN memory.lesson_kinds k ON k.id = l.kind_id
                     WHERE l.audience IS NULL
                       AND l.archived_at IS NULL
                       AND l.id <> ALL($2)
                     ORDER BY (l.retired_at IS NULL) DESC, random()
-                    LIMIT $1"#,
-                limit,
-                waiting
+                    LIMIT $1",
             )
+            .bind(limit)
+            .bind(waiting)
             .fetch_all(&self.pool)
             .await?)
         })
@@ -39,8 +40,11 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         self,
         lesson_id: i64,
         audience: &str,
+        cause: &Cause<'_>,
     ) -> Result<bool, PersistError> {
         crate::metrics::time_db("set_lesson_audience", async move {
+            let mut tx = self.pool.begin().await?;
+            cause.say(&mut tx).await?;
             let result = sqlx::query!(
                 "UPDATE memory.lessons
                     SET audience = $2
@@ -49,8 +53,9 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 lesson_id,
                 audience
             )
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await?;
+            tx.commit().await?;
             Ok(result.rows_affected() > 0)
         })
         .await

@@ -39,6 +39,8 @@ export interface EvalLabelDto {
 	split_reason?: string | null;
 	is_current?: boolean;
 	subject_present?: boolean;
+	/** Its evidence, note and reasons are withheld, because the turn or its reply is left out. */
+	words_are_left_out?: boolean;
 }
 
 export interface LabelListResponse {
@@ -62,14 +64,20 @@ export class LabelWriteError extends Error {
 async function readJson<T>(res: Response, path: string): Promise<T> {
 	if (!res.ok) {
 		let message = `${res.status} ${res.statusText}`;
+		let said = false;
 		try {
 			const body = (await res.json()) as { error?: string };
-			if (body.error) message = body.error;
+			if (body.error) {
+				message = body.error;
+				said = true;
+			}
 		} catch {
 			message = `${res.status} ${res.statusText}`;
 		}
 		if (res.status >= 400 && res.status < 500) throw new LabelWriteError(message, res.status);
-		throw new ApiError(`${path}: ${message}`, res.status, path);
+		// A 503 that says why is written for the person: mike cannot store anything right now.
+		const forThePerson = said && res.status === 503;
+		throw new ApiError(forThePerson ? message : `${path}: ${message}`, res.status, path);
 	}
 	return (await res.json()) as T;
 }

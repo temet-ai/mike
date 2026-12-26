@@ -24,6 +24,8 @@ pub mod state;
 #[cfg(any(test, feature = "test-seams"))]
 mod stepped_clock;
 pub mod terminal;
+#[cfg(any(test, feature = "test-seams"))]
+mod test_programs;
 pub mod tmux;
 pub mod trust;
 pub mod worktree;

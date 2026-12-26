@@ -129,7 +129,9 @@ pub async fn approve_proposal(
         )
             .into_response();
     }
-    super::cross_session_order::record_decision(persist, id, true).await;
+    if crate::api::eval::labels::spa_origin(&headers, &state).is_some() {
+        super::cross_session_order::record_decision(persist, id, true).await;
+    }
     log_approval(persist, &headers, id, &body, &lessons).await;
     Json(json!({"id": id, "status": "approved", "lessons": lessons})).into_response()
 }

@@ -1,6 +1,10 @@
+-- Only what the very request carried that the topic was looked up for. A lookup whose request is not
+-- known gets no label.
 WITH mapped AS (
-    SELECT r.id AS record_id, r.request_id, r.session_id, r.created_at, r.project_id, t.topic
+    SELECT r.id AS record_id, asked_for.request_id, r.project_id, t.topic
       FROM decisions.records r
+      JOIN decisions.attempts a ON a.record_id = r.id
+      JOIN decisions.attempt_requests asked_for ON asked_for.attempt_id = a.id
       CROSS JOIN LATERAL jsonb_array_elements_text(
                COALESCE(r.composed -> 'verdict' -> 'mapped_topics', '[]'::jsonb)
            ) t(topic)
@@ -8,8 +12,6 @@ WITH mapped AS (
        AND r.created_at >= now() - interval '30 days'
        AND r.applied = 'chosen'
        AND r.project_id IS NOT NULL
-       AND (r.request_id IS NOT NULL
-            OR (r.session_id IS NOT NULL AND r.created_at < now() - interval '30 minutes'))
 ),
 supplied AS (
     SELECT m.record_id, si.id AS supplied_item_id
@@ -19,18 +21,6 @@ supplied AS (
         ON si.request_id = m.request_id
        AND si.item_kind = 'lesson'
        AND si.lesson_id = ls.id
-     WHERE m.request_id IS NOT NULL
-    UNION ALL
-    SELECT m.record_id, si.id AS supplied_item_id
-      FROM mapped m
-      JOIN memory.lessons ls ON ls.project_id = m.project_id AND ls.topic = m.topic
-      JOIN memory.supplied_items si
-        ON si.session_id = m.session_id
-       AND si.supplied_at >= m.created_at
-       AND si.supplied_at < m.created_at + interval '30 minutes'
-       AND si.item_kind = 'lesson'
-       AND si.lesson_id = ls.id
-     WHERE m.request_id IS NULL
 ),
 verdicts AS (
     SELECT s.record_id,

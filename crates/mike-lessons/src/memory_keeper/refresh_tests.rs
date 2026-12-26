@@ -30,7 +30,11 @@ fn row(project_id: i64, slug: &str) -> OpenCardRow {
 
 #[test]
 fn build_rows_group_by_project_id() {
-    let snapshot = build(4, vec![row(1, "alpha"), row(1, "beta"), row(2, "gamma")]);
+    let snapshot = build(
+        4,
+        vec![row(1, "alpha"), row(1, "beta"), row(2, "gamma")],
+        Vec::new(),
+    );
     assert_eq!(snapshot.generation, 4);
     assert!(snapshot.loaded);
     let app = snapshot.projects.get(&1);
@@ -42,14 +46,14 @@ fn build_rows_group_by_project_id() {
 
 #[test]
 fn build_linked_sessions_are_deduplicated() {
-    let snapshot = build(1, vec![row(1, "alpha")]);
+    let snapshot = build(1, vec![row(1, "alpha")], Vec::new());
     let entry = snapshot.projects.get(&1).and_then(|p| p.entry("alpha"));
     assert_eq!(entry.map(|e| e.facts.linked_sessions.len()), Some(1));
 }
 
 #[test]
 fn build_writer_ords_pair_each_session_with_its_newest_entry() {
-    let snapshot = build(1, vec![row(1, "alpha")]);
+    let snapshot = build(1, vec![row(1, "alpha")], Vec::new());
     let entry = snapshot.projects.get(&1).and_then(|p| p.entry("alpha"));
     let log = entry.map(|e| e.log.clone()).unwrap_or_default();
     assert_eq!(log.latest_ord, Some(7));

@@ -9,6 +9,7 @@ use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::api::labels_kept::labels_are_kept;
 use crate::eval::labels::SpaOrigin;
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
@@ -18,6 +19,12 @@ use crate::store::persistence::eval_labels::{
 
 pub fn error(status: StatusCode, message: impl Into<String>) -> Response {
     (status, Json(json!({ "error": message.into() }))).into_response()
+}
+
+pub(super) fn keeps_labels(state: &AppState) -> Result<&PersistHandle, Response> {
+    let persist = state.persist().ok_or_else(unavailable)?;
+    labels_are_kept(persist).map_err(|why| error(StatusCode::SERVICE_UNAVAILABLE, why))?;
+    Ok(persist)
 }
 
 pub fn unavailable() -> Response {
@@ -260,15 +267,6 @@ async fn check_review_run(persist: &PersistHandle, body: &GoldBody) -> Result<()
     }
 }
 
-async fn record_prelabel_outcome(persist: &PersistHandle, body: &GoldBody, entries: &[GoldEntry]) {
-    let SubjectBody::Turn { turn_id } = body.subject else {
-        return;
-    };
-    if let Some(reaction) = entries.iter().find(|e| e.axis == "reaction") {
-        super::prelabel::record_human_label(persist, turn_id, &reaction.label).await;
-    }
-}
-
 pub async fn post_gold_labels(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -277,8 +275,9 @@ pub async fn post_gold_labels(
     let Some(origin) = spa_origin(&headers, &state) else {
         return error(StatusCode::FORBIDDEN, GOLD_FORBIDDEN);
     };
-    let Some(persist) = state.persist() else {
-        return unavailable();
+    let persist = match keeps_labels(&state) {
+        Ok(persist) => persist,
+        Err(refused) => return refused,
     };
     let vocab = match persist.eval().eval_vocabulary().await {
         Ok(v) => v,
@@ -302,11 +301,14 @@ pub async fn post_gold_labels(
         holdout_percent: holdout,
         context: body.context.as_deref().unwrap_or("spa"),
         eval_run_id: body.eval_run_id,
+        review: match body.subject {
+            SubjectBody::Turn { turn_id } => Some(super::prelabel::review_of(turn_id)),
+            SubjectBody::SessionEnd { .. } => None,
+        },
     };
     match persist.eval().write_gold_labels(&write).await {
         Ok(labels) => {
             super::projection::project_after_gold(&state, persist, &labels).await;
-            record_prelabel_outcome(persist, &body, &entries).await;
             (StatusCode::CREATED, Json(json!({ "labels": labels }))).into_response()
         }
         Err(e) => write_error(&e),
@@ -327,8 +329,9 @@ pub async fn withdraw_label(
     let Some(origin) = spa_origin(&headers, &state) else {
         return error(StatusCode::FORBIDDEN, GOLD_FORBIDDEN);
     };
-    let Some(persist) = state.persist() else {
-        return unavailable();
+    let persist = match keeps_labels(&state) {
+        Ok(persist) => persist,
+        Err(refused) => return refused,
     };
     let note = body.and_then(|Json(b)| b.note);
     match persist
@@ -354,8 +357,9 @@ pub async fn confirm_label(
     let Some(origin) = spa_origin(&headers, &state) else {
         return error(StatusCode::FORBIDDEN, GOLD_FORBIDDEN);
     };
-    let Some(persist) = state.persist() else {
-        return unavailable();
+    let persist = match keeps_labels(&state) {
+        Ok(persist) => persist,
+        Err(refused) => return refused,
     };
     let note = body.and_then(|Json(b)| b.note);
     match persist

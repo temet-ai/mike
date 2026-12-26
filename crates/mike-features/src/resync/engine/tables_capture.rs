@@ -366,6 +366,7 @@ pub const TABLES_CAPTURE: &[TableSpec] = &[
             "block_type_id",
             "seq_ord",
             "content",
+            "phase",
             "signature",
             "wire_tool_use_id",
             "content_sha256",

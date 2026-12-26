@@ -1,9 +1,13 @@
 pub mod compose;
+pub mod features;
 pub mod questions;
+pub mod rules;
 pub mod state;
 
 #[cfg(test)]
 mod policy_tests;
+#[cfg(test)]
+mod rules_tests;
 #[cfg(test)]
 mod tests;
 
@@ -14,13 +18,16 @@ use serde_json::json;
 
 pub use compose::{PROBE_AT, Verdict, compose};
 pub use questions::{POINT, QUESTION_SET};
+pub use rules::{ObservedWork, Settled, settle};
 pub use state::{Candidate, Reason};
 
 use super::asking::{Asking, Questions, ask_open};
 use crate::llm::decisions::env::DecisionEnv;
 use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionSubject;
-use crate::llm::decisions::reuse::recent_answers;
+use crate::llm::decisions::remembered::{Answerer, Remembered};
+use crate::llm::decisions::trace::{ByRule, ItemEffect, ItemTrace, Trace};
+use crate::point_evidence::numbers::with_numbers;
 use crate::session_state::actors::{self, EVERY_KIND, Inputs, Policy, SessionView, decide};
 use crate::session_state::{KindRule, SessionKind};
 
@@ -30,33 +37,134 @@ const MAX_REMEMBERED: usize = 20_000;
 const MAX_LOOKUPS: usize = 4;
 const REUSE_FOR: Duration = Duration::from_secs(7 * 24 * 3600);
 
-static VERDICTS: LazyLock<crate::bounded_map::BoundedMap<i64, bool>> =
+static RULED: LazyLock<crate::bounded_map::BoundedMap<i64, Settled>> =
     LazyLock::new(|| crate::bounded_map::BoundedMap::new(MAX_REMEMBERED));
 
-pub fn verdict(session_id: i64) -> Option<bool> {
-    VERDICTS.get(&session_id)
+static VERDICTS: LazyLock<Remembered<i64, bool>> =
+    LazyLock::new(|| Remembered::new(MAX_REMEMBERED));
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum Verdicts {
+    #[default]
+    LastGiven,
+    Of(Answerer),
+    Off,
+}
+
+impl Verdicts {
+    pub fn in_force(env: Option<&DecisionEnv>) -> Self {
+        let Some(env) = env else {
+            return Self::LastGiven;
+        };
+        env.answerer(POINT, QUESTION_SET)
+            .map_or(Self::Off, Self::Of)
+    }
+
+    pub fn on(&self, session_id: i64) -> Option<bool> {
+        match self {
+            Self::LastGiven => VERDICTS.last_given(&session_id),
+            Self::Of(answerer) => VERDICTS.get(answerer, &session_id),
+            Self::Off => None,
+        }
+    }
 }
 
 #[cfg(any(test, feature = "test-seams"))]
 pub fn remember_verdict_for_test(session_id: i64, is_probe: bool) {
-    VERDICTS.insert(session_id, is_probe);
+    VERDICTS.put(&Answerer::for_tests("a test"), session_id, is_probe);
 }
 
-fn remember(found: &[Verdict]) {
+fn remember(by: &Answerer, found: &[Verdict]) {
     for v in found {
-        VERDICTS.insert(v.session_id, v.is_probe);
+        VERDICTS.put(by, v.session_id, v.is_probe);
     }
 }
 
-fn pending(candidates: Vec<Candidate>) -> Vec<Candidate> {
+fn pending(by: &Answerer, candidates: Vec<Candidate>) -> Vec<Candidate> {
     candidates
         .into_iter()
-        .filter(|c| !VERDICTS.contains(&c.session_id))
+        .filter(|c| settle(&c.work).is_none() && !VERDICTS.holds(by, &c.session_id))
         .take(GROUP * MAX_CALLS * MAX_LOOKUPS)
         .collect()
 }
 
-struct AskedOf<'a>(&'a Decider);
+pub fn item_key(session_id: i64) -> String {
+    format!("session:{session_id}")
+}
+
+fn subject(group: &[&Candidate]) -> DecisionSubject {
+    let items = group
+        .iter()
+        .map(|c| {
+            let item = ItemTrace {
+                session_id: Some(c.session_id),
+                ..ItemTrace::of(item_key(c.session_id))
+            };
+            (questions::key(c.session_id), item)
+        })
+        .collect();
+    DecisionSubject {
+        session_id: group.first().map(|c| c.session_id),
+        trace: Trace {
+            items,
+            ..Trace::default()
+        },
+        ..DecisionSubject::default()
+    }
+}
+
+pub fn numbered_state(group: &[&Candidate]) -> serde_json::Value {
+    let numbers = group
+        .iter()
+        .map(|c| (questions::key(c.session_id), features::of(&state::item(c))))
+        .collect();
+    with_numbers(state::state(group), numbers)
+}
+
+fn effects(found: &[Verdict]) -> Vec<ItemEffect> {
+    found
+        .iter()
+        .map(|v| ItemEffect {
+            effective: Some(json!(v.is_probe)),
+            destination: Some(item_key(v.session_id)),
+            ..ItemEffect::new(
+                questions::key(v.session_id),
+                "session_class",
+                if v.is_probe { "leave_out" } else { "keep" },
+            )
+        })
+        .collect()
+}
+
+fn note_ruled(decider: &Decider, candidates: &[Candidate]) {
+    for candidate in candidates {
+        let Some(settled) = settle(&candidate.work) else {
+            continue;
+        };
+        if RULED.get(&candidate.session_id) == Some(settled) {
+            continue;
+        }
+        RULED.insert(candidate.session_id, settled);
+        let is_probe = settled == Settled::DeclaredTest;
+        let group = [candidate];
+        let answer = crate::llm::decisions::Answer::Noul {
+            noul: if is_probe { 1.0 } else { 0.0 },
+            confidence: None,
+        };
+        decider.settled_by_rule(
+            QUESTION_SET,
+            &numbered_state(&group),
+            &questions::questions(&group),
+            &subject(&group),
+            ByRule {
+                rule: settled.code(),
+                answers: [(questions::key(candidate.session_id), answer)].into(),
+            },
+        );
+    }
+}
+
+struct AskedOf<'a>(&'a Decider, Answerer);
 
 impl Questions for AskedOf<'_> {
     type Item = Candidate;
@@ -65,20 +173,30 @@ impl Questions for AskedOf<'_> {
     const MAX_CALLS: usize = MAX_CALLS;
 
     async fn stored(&self, group: &[&Candidate]) -> Vec<usize> {
-        let Some((_, asked)) = recent_answers(
-            self.0.persist(),
-            POINT,
-            QUESTION_SET,
-            &state::state(group),
-            REUSE_FOR,
-        )
-        .await
+        let Some(asked) = self
+            .0
+            .reuse(
+                QUESTION_SET,
+                &numbered_state(group),
+                &questions::questions(group),
+                &subject(group),
+                REUSE_FOR,
+            )
+            .await
         else {
             return Vec::new();
         };
         let found = compose(&asked, group);
         if self.0.applies() {
-            remember(&found);
+            remember(&self.1, &found);
+            self.0
+                .mark_items(
+                    &asked,
+                    asked.composed(json!({})),
+                    "chosen",
+                    &effects(&found),
+                )
+                .await;
         }
         let answered = |c: &Candidate| found.iter().any(|v| v.session_id == c.session_id);
         (0..group.len())
@@ -87,7 +205,7 @@ impl Questions for AskedOf<'_> {
     }
 
     async fn ask(&self, group: &[&Candidate]) -> Asked {
-        ask_group(self.0, group).await
+        ask_group(self, group).await
     }
 }
 
@@ -116,27 +234,26 @@ async fn still_open(env: &DecisionEnv, candidates: Vec<Candidate>) -> Vec<Candid
 }
 
 pub async fn fill(env: &DecisionEnv, candidates: Vec<Candidate>) -> Asking {
-    let wanted = still_open(env, pending(candidates)).await;
-    if wanted.is_empty() {
-        return Asking::Unheard;
-    }
     let Some(decider) = env.decider(POINT) else {
         return Asking::Unheard;
     };
+    note_ruled(&decider, &candidates);
+    let answerer = decider.answerer(QUESTION_SET);
+    let wanted = still_open(env, pending(&answerer, candidates)).await;
+    if wanted.is_empty() {
+        return Asking::Unheard;
+    }
     let wanted: Vec<&Candidate> = wanted.iter().collect();
-    ask_open(&AskedOf(&decider), &wanted).await
+    ask_open(&AskedOf(&decider, answerer), &wanted).await
 }
 
-async fn ask_group(decider: &Decider, group: &[&Candidate]) -> Asked {
+async fn ask_group(AskedOf(decider, by): &AskedOf<'_>, group: &[&Candidate]) -> Asked {
     let asked = decider
         .ask(
             QUESTION_SET,
-            state::state(group),
+            numbered_state(group),
             questions::questions(group),
-            DecisionSubject {
-                session_id: group.first().map(|c| c.session_id),
-                ..DecisionSubject::default()
-            },
+            subject(group),
             json!({ "probe_at": PROBE_AT }),
         )
         .await;
@@ -149,18 +266,24 @@ async fn ask_group(decider: &Decider, group: &[&Candidate]) -> Asked {
     let applied = if found.is_empty() || !decider.applies() {
         "none"
     } else {
-        remember(&found);
+        remember(by, &found);
         "chosen"
     };
     let sessions: Vec<_> = found
         .iter()
         .map(|v| json!({ "session_id": v.session_id, "is_probe": v.is_probe }))
         .collect();
+    let effects = if applied == "chosen" {
+        effects(&found)
+    } else {
+        Vec::new()
+    };
     decider
-        .mark(
+        .mark_items(
             &asked,
             asked.composed(json!({ "score": score, "sessions": sessions })),
             applied,
+            &effects,
         )
         .await;
     asked

@@ -148,3 +148,27 @@ fn pick_two_sessions_pushing_from_the_same_place_are_tied_and_no_git_falls_back(
         Pick::NoGit
     );
 }
+
+#[test]
+fn pick_a_push_beside_another_sessions_pull_is_open_unless_the_tip_is_where_it_was_pushed() {
+    let trees = trees();
+    let pushed = run(7, "git push -q origin main", 3);
+    let pulled = run(9, &format!("cd {OTHER} && git pull -q"), 2);
+    let two_trees_hold_it = Moved::Remote { tip: "1111".into() };
+    assert_eq!(
+        pick(
+            &[pushed.clone(), pulled.clone()],
+            &two_trees_hold_it,
+            &trees
+        ),
+        Pick::Tied(vec![7])
+    );
+    assert_eq!(pick(&[pushed], &two_trees_hold_it, &trees), ran(7, 703));
+    let at_home = run(7, &format!("cd {REMINDERS} && git push -q"), 3);
+    let one_tree_holds_it = Moved::Remote { tip: "7c50".into() };
+    assert_eq!(
+        pick(&[at_home, pulled.clone()], &one_tree_holds_it, &trees),
+        ran(7, 703)
+    );
+    assert_eq!(pick(&[pulled], &two_trees_hold_it, &trees), Pick::NoGit);
+}

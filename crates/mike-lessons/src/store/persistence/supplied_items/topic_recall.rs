@@ -11,7 +11,7 @@ pub struct TopicRecall {
 }
 
 impl LessonsDb<'_> {
-    pub(super) async fn topic_recalls(
+    pub(crate) async fn topic_recalls(
         self,
         items: &[i64],
         last_turns: &[i64],

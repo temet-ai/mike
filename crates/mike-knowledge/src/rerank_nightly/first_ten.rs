@@ -3,6 +3,7 @@ use serde_json::Value;
 
 use super::grade::rerank_all;
 use super::search_decide::{self, NoAnswer, SearchJev};
+use crate::llm::decisions::record::DecisionSubject;
 use crate::search_ranking::tuning::GradeCandidate;
 use crate::semantic::KnowledgeState;
 
@@ -32,6 +33,7 @@ pub struct Scored<'a> {
     pub turn_prompt: Option<&'a str>,
     pub used: &'a [String],
     pub event_id: i64,
+    pub subject: DecisionSubject,
 }
 
 pub fn first_ten_references(returned: &Value) -> Vec<String> {

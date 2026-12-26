@@ -76,7 +76,7 @@ describe('labelControl', () => {
 		expect(wordFor('some_new_label')).toBe('Some new label');
 		expect(axisWord('session_end')).toBe('How it ended');
 		expect(axisWord('reaction')).toBe('How you reacted');
-		expect(tierWord('gold')).toBe('Yours');
+		expect(tierWord('gold')).toBe('Unverified review');
 		expect(tierWord('auto_shadow')).toBe('Automatic');
 		expect(splitWord('holdout')).toBe('Measurement only');
 		expect(splitWord('dev')).toBe('');

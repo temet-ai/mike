@@ -17,7 +17,7 @@ fn state_reports_each_candidates_edits_and_whether_the_text_is_in_the_file() {
         after: Some("alpha only"),
         changed: now_window(),
     };
-    let state = state(&[3, 7], &[facts]);
+    let state = state(&[3, 7], &facts);
     let first = &state["candidate_sessions"][0];
     let second = &state["candidate_sessions"][1];
     assert_eq!(first["id"], "s3");
@@ -45,7 +45,7 @@ fn state_with_shell_runs_shows_each_command() {
         after: None,
         changed: now_window(),
     };
-    let state = state(&[3, 7], &[facts]);
+    let state = state(&[3, 7], &facts);
     assert_eq!(
         state["candidate_sessions"][1]["commands_during_the_change"][0],
         "git worktree remove .claude/worktrees/x"
@@ -89,7 +89,7 @@ fn state_leaves_out_what_ran_outside_the_change_window() {
         after: None,
         changed,
     };
-    let state = state(&[3, 7], &[facts]);
+    let state = state(&[3, 7], &facts);
     let sessions = &state["candidate_sessions"];
     assert_eq!(
         sessions[0]["edits_of_the_file"].as_array().map(Vec::len),
@@ -221,47 +221,9 @@ fn overlapping_a_command_still_running_counts_and_a_failed_edit_does_not() {
     };
     assert_eq!(overlapping(&[3, 7, 9], &facts), [7]);
     assert!(has_evidence(&[7], &facts));
-    let shown = state(&[7], &[facts]);
+    let shown = state(&[7], &facts);
     let commands = &shown["candidate_sessions"][0]["commands_during_the_change"];
     assert_eq!(commands, &json!(["sleep 900"]));
-}
-
-#[test]
-fn state_of_several_files_gives_the_commands_once_and_each_edit_its_file() {
-    let first = [edit(3, "alpha")];
-    let second = [edit(7, "beta")];
-    let noise = "echo unrelated\n".repeat(60);
-    let runs = [ShellRun {
-        command: Some(format!("{noise}fmt src/a.rs\n{noise}fmt src/b.rs\n{noise}")),
-        ..run(7)
-    }];
-    let changed = now_window();
-    let file = |path, calls| Facts {
-        path,
-        calls,
-        runs: &runs,
-        after: None,
-        changed,
-    };
-    let state = state(
-        &[3, 7],
-        &[file("src/a.rs", &first), file("src/b.rs", &second)],
-    );
-    assert_eq!(state["changed_files"], json!(["src/a.rs", "src/b.rs"]));
-    let sessions = &state["candidate_sessions"];
-    let edited = |at: usize| sessions[at]["edits_of_the_file"][0]["file"].clone();
-    assert_eq!(
-        (edited(0), edited(1)),
-        (json!("src/a.rs"), json!("src/b.rs"))
-    );
-    assert_eq!(
-        sessions[1]["commands_during_the_change"],
-        json!(["fmt src/a.rs\nfmt src/b.rs"])
-    );
-    assert_eq!(
-        sessions[1]["seen_by_code"],
-        json!({"src/a.rs": Seen::Named.says(), "src/b.rs": Seen::Edited.says()})
-    );
 }
 
 #[test]
@@ -298,4 +260,27 @@ fn has_evidence_a_command_naming_the_checkout_or_the_path_is_true() {
         };
         assert!(has_evidence(&[3, 7], &facts));
     }
+}
+
+#[test]
+fn subject_of_a_question_names_the_edits_and_the_commands_it_shows() {
+    let calls = [edit(3, "alpha"), edit(4, "beta")];
+    let runs = [run(7), run(8)];
+    let file = Facts {
+        path: "src/a.rs",
+        calls: &calls,
+        runs: &runs,
+        after: None,
+        changed: now_window(),
+    };
+    let sources: Vec<(&str, String)> = subject_of(&[3, 7], 5, &file)
+        .trace
+        .sources
+        .into_iter()
+        .map(|source| (source.kind, source.id))
+        .collect();
+    assert_eq!(
+        sources,
+        [("tool_use", "30".to_owned()), ("tool_use", "70".to_owned())]
+    );
 }

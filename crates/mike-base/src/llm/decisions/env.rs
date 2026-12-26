@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use super::point::{Asked, Decider};
+use super::point::{Asked, Decider, point_mode};
+use super::remembered::Answerer;
 use crate::base_state::BaseState;
 use crate::settings::SettingsOverlay;
 use crate::store::persistence::PersistHandle;
@@ -23,6 +24,12 @@ impl DecisionEnv {
 
     pub fn decider(&self, point: &'static str) -> Option<Decider> {
         Decider::for_point(&self.persist, self.toggle_on, &self.overlay, point)
+    }
+
+    pub fn answerer(&self, point: &'static str, question_set: &str) -> Option<Answerer> {
+        let mode = point_mode(self.toggle_on, &self.overlay, point)?;
+        let decider = Decider::with_mode(&self.persist, &self.overlay, point, mode);
+        Some(decider.answerer(question_set))
     }
 
     pub fn persist(&self) -> &PersistHandle {

@@ -78,9 +78,7 @@ impl Codex {
         self.upstream.reset().await;
         Mock::given(method("POST"))
             .respond_with(
-                ResponseTemplate::new(status)
-                    .insert_header("content-type", "text/event-stream")
-                    .set_body_string(stream(answer)),
+                ResponseTemplate::new(status).set_body_raw(stream(answer), "text/event-stream"),
             )
             .mount(&self.upstream)
             .await;

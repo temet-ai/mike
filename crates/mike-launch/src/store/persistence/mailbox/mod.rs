@@ -6,6 +6,7 @@ pub mod recipient_activity;
 pub mod redelivery;
 pub mod reload;
 pub mod reply_attach;
+pub mod reply_origin;
 pub mod reply_to;
 pub mod session_mail_memo;
 pub mod session_reads;
@@ -23,6 +24,7 @@ pub mod unqueued;
 pub mod tests;
 
 pub use capture_delivery::CaptureDeliveryEvidence;
+pub use reply_origin::ReplyOrigin;
 pub use team_comms::{TeamCommsDispatchRow, TeamCommsMessageRow};
 pub use thread_types::{
     ParticipantIdentityRow, ResolveThreadOutcome, ThreadMessageRow, ThreadResolution,

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::record::ExchangeRecord;
+use crate::llm::decisions::asked_for;
 use crate::session_state::FirstSight;
 use crate::session_state::contexts::{ClientCause, ClientEvent, Reporter};
 use crate::state::AppState;
@@ -205,6 +206,9 @@ pub(super) fn record_supply(host: &AppState, given: Given, request: &Intercepted
         request_id,
         context,
     } = given;
+    if let Some(persist) = host.persist() {
+        asked_for::request_captured(persist, request_id, request_id);
+    }
     let original = request.request_body.clone().unwrap_or_default();
     let opens = request.turn_origin == "primary_first";
     host.lesson_hooks().spawn_supply_records(

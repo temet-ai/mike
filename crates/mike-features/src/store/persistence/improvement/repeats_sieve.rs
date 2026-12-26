@@ -77,6 +77,10 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
                           AND length(t.user_prompt) <= 2000
                           AND t.user_prompt NOT LIKE '%[Image: source:%'
                           AND t.user_prompt NOT LIKE '%[Request interrupted by user]%'
+                          AND NOT EXISTS (
+                              SELECT 1 FROM eval.population_exclusions x
+                               WHERE x.session_id = t.session_id AND x.withdrawn_at IS NULL
+                                 AND (x.operator_turn_id IS NULL OR x.operator_turn_id = t.id))
                    ), sieved AS (
                        SELECT typed.*,
                               CASE WHEN length(words) < 400 AND words ~* $2 THEN 'slow_machine'
@@ -90,12 +94,13 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
                    SELECT sieved.id AS "turn_id!", sieved.session_uuid, sieved.created_at AS "created_at!",
                           COALESCE(p.project_path, '') AS "project_path!",
                           sieved.words AS "words!", sieved.kind AS "kind!",
-                          before.ending,
+                          before.ending, before.turn_id AS "answers_turn?",
                           COALESCE(c.chunk_embedding::real[], '{}') AS "embedding!"
                      FROM sieved
                      LEFT JOIN projects.projects p ON p.id = sieved.project_id
                      LEFT JOIN LATERAL (
-                         SELECT CASE WHEN length(b.final_assistant_text) <= 420
+                         SELECT b.id AS turn_id,
+                                CASE WHEN length(b.final_assistant_text) <= 420
                                      THEN b.final_assistant_text
                                      ELSE '…' || regexp_replace(
                                          right(b.final_assistant_text, 420), '^\S*\s+', '') END AS ending
@@ -103,7 +108,12 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
                           WHERE b.session_id = sieved.session_id
                             AND b.created_at < sieved.created_at
                           ORDER BY b.created_at DESC
-                          LIMIT 1) before ON sieved.kind = 'go'
+                          LIMIT 1) before
+                            ON sieved.kind = 'go'
+                           AND NOT EXISTS (
+                               SELECT 1 FROM eval.population_exclusions x
+                                WHERE x.session_id = sieved.session_id AND x.withdrawn_at IS NULL
+                                  AND x.operator_turn_id = before.turn_id)
                      LEFT JOIN (memory.operator_turn_chunks c
                                 JOIN memory.chunk_roles r ON r.id = c.chunk_role_id AND r.code = 'prompt')
                             ON c.turn_id = sieved.id AND c.chunk_idx = 0
@@ -130,6 +140,7 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
                         embedding: r.embedding,
                         kind: Some(AskKind::of_code(&r.kind)?),
                         said_before: r.ending,
+                        answers_turn: r.answers_turn,
                     })
                 })
                 .collect())

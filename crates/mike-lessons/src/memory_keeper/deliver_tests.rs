@@ -51,6 +51,7 @@ fn snapshot_linking_with(sessions: &[Uuid], log: ThreadLog) -> KeeperSnapshot {
             PROJECT,
             Arc::new(ProjectThreads {
                 threads: vec![entry],
+                closed: Vec::new(),
             }),
         )]),
         loaded: true,

@@ -107,6 +107,7 @@
 		font-weight: var(--weight-display);
 		line-height: var(--leading-tight);
 		letter-spacing: var(--track-display);
+		font-variant-numeric: lining-nums;
 		text-wrap: balance;
 	}
 	.pi-lede {

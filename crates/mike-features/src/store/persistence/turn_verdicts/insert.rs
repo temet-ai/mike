@@ -1,3 +1,5 @@
+use uuid::Uuid;
+
 use super::super::PersistError;
 use super::{LegacyStamp, TurnVerdictInsert, VerdictShape};
 
@@ -75,6 +77,8 @@ where
             v.usage.latency_ms,
             projected,
             shape.corrected_by,
+            v.facts.as_ref(),
+            &v.attempts as &[Uuid],
         )
         .fetch_optional(executor)
         .await
@@ -119,6 +123,8 @@ where
             v.usage.completion_tokens,
             v.usage.latency_ms,
             outcome_code,
+            v.facts.as_ref(),
+            &v.attempts as &[Uuid],
         )
         .fetch_optional(executor)
         .await

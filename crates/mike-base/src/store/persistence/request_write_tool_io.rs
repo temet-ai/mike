@@ -128,6 +128,7 @@ struct HeldStreamBlockColumns {
     seq_ords: Vec<i32>,
     block_types: Vec<String>,
     contents: Vec<String>,
+    phases: Vec<Option<String>>,
     signatures: Vec<Option<String>>,
     wire_tool_use_ids: Vec<Option<String>>,
     shas: Vec<String>,
@@ -141,6 +142,7 @@ impl HeldStreamBlockColumns {
             seq_ords: Vec::with_capacity(blocks.len()),
             block_types: Vec::with_capacity(blocks.len()),
             contents: Vec::with_capacity(blocks.len()),
+            phases: Vec::with_capacity(blocks.len()),
             signatures: Vec::with_capacity(blocks.len()),
             wire_tool_use_ids: Vec::with_capacity(blocks.len()),
             shas: Vec::with_capacity(blocks.len()),
@@ -152,6 +154,7 @@ impl HeldStreamBlockColumns {
             cols.block_types.push(b.block_type.clone());
             cols.contents
                 .push(text_sanitize::clean_text(&b.content).into_owned());
+            cols.phases.push(b.phase.clone());
             cols.signatures.push(b.signature.clone());
             cols.wire_tool_use_ids.push(b.wire_tool_use_id.clone());
             cols.shas.push(b.content_sha256.clone());
@@ -227,13 +230,14 @@ async fn insert_blocks(
     sqlx::query!(
         "INSERT INTO responses.stream_blocks
             (request_id, session_id, block_type_id, seq_ord, content,
-             signature, wire_tool_use_id, content_sha256, byte_size, arrived_at)
+             signature, wire_tool_use_id, content_sha256, byte_size, arrived_at, phase)
          SELECT $1, $2, sbt.id, u.seq_ord, u.content,
-                u.signature, u.wire_tool_use_id, u.content_sha256, u.byte_size, u.arrived_at
+                u.signature, u.wire_tool_use_id, u.content_sha256, u.byte_size, u.arrived_at,
+                u.phase
          FROM UNNEST($3::int[], $4::text[], $5::text[], $6::text[],
-                     $7::text[], $8::text[], $9::int[], $10::timestamptz[])
+                     $7::text[], $8::text[], $9::int[], $10::timestamptz[], $11::text[])
               AS u(seq_ord, block_type, content, signature,
-                   wire_tool_use_id, content_sha256, byte_size, arrived_at)
+                   wire_tool_use_id, content_sha256, byte_size, arrived_at, phase)
          JOIN responses.stream_block_types sbt ON sbt.code = u.block_type
          ON CONFLICT (request_id, seq_ord) DO NOTHING",
         request_db_id,
@@ -246,6 +250,7 @@ async fn insert_blocks(
         &cols.shas,
         &cols.byte_sizes,
         &cols.arrived_ats,
+        &cols.phases as &[Option<String>],
     )
     .execute(&mut *conn)
     .await

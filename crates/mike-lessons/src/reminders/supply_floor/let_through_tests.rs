@@ -1,6 +1,6 @@
 use super::super::compose::Supply;
 use super::super::{Candidate, Context, decided, is_held, rows::keep_for_prompt, rows_tests};
-use super::Share;
+use super::{Share, draw, draw_at_a_step};
 
 fn held(ids: &[i64], situations: Vec<(i64, f64)>) -> Supply {
     Supply {
@@ -61,8 +61,9 @@ fn a_held_worked_example_is_never_let_through() {
     };
     let supply = held(&[1, 2], vec![(1, 0.9), (2, 0.9)]);
     let share = Share::percent(100).in_any_situation();
-    let picked = share.picks(("s", 0), &supply, &[example, lesson(2, true)]);
-    assert_eq!(picked, [2]);
+    let lessons = [example, lesson(2, true)];
+    assert_eq!(share.picks(("s", 0), &supply, &lessons), [2]);
+    assert_eq!(share.eligible(&supply, &lessons), [2], "it has no chance");
 }
 
 #[test]
@@ -87,7 +88,6 @@ async fn a_lesson_let_through_goes_out_once_and_counts_as_sent() -> anyhow::Resu
     let session = rows_tests::ready_session(&persist).await?;
     let context = |share| Context {
         session: &session,
-        request_id: 1,
         text: "editing the parser",
         let_through: share,
         ..Context::default()
@@ -120,4 +120,29 @@ fn a_programs_session_can_get_any_held_lesson_but_never_a_topic_line() {
     assert!(share.picks(("s", 0), &supply, &lessons).is_empty());
     let picked = share.in_any_situation().picks(("s", 0), &supply, &lessons);
     assert_eq!(picked, [2, 3]);
+}
+
+#[test]
+fn a_step_draws_only_with_a_share_that_leaves_something_to_compare() {
+    let person = Share::percent(5);
+    assert!(person.admits_at_a_step(false));
+    assert!(
+        !person.admits_at_a_step(true),
+        "its situation has not come up"
+    );
+    assert!(person.in_any_situation().admits_at_a_step(true));
+    for share in [0, 100] {
+        assert!(!Share::percent(share).admits_at_a_step(false), "{share}%");
+    }
+}
+
+#[test]
+fn the_dice_of_a_step_are_not_those_of_the_prompt() {
+    let differ = (1..=50).filter(|id| {
+        let (prompt, step) = (draw("s", 3, *id), draw_at_a_step("s", 3, *id));
+        assert!((0.0..1.0).contains(&step));
+        (prompt < 0.5) != (step < 0.5)
+    });
+    assert!((15..=35).contains(&differ.count()));
+    assert!((draw_at_a_step("s", 3, 7) - draw_at_a_step("s", 3, 7)).abs() < f64::EPSILON);
 }

@@ -7,11 +7,14 @@ trimmed_reason AS (
 tried AS (
     SELECT i.lesson_id, count(*) AS supplied,
            count(*) FILTER (WHERE v.verdict <> 'not_applicable') AS judged,
-           count(*) FILTER (WHERE COALESCE(v.hand_verdict, v.verdict) = 'used') AS used
+           count(*) FILTER (WHERE v.verdict IN ('used', 'came_back')) AS used
       FROM memory.supplied_items i
       JOIN memory.lessons l ON l.id = i.lesson_id AND l.project_id = $1
-      LEFT JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id
-       AND decisions.verdict_writer(v.model, v.hand_verdict IS NOT NULL) <> 'our_model'
+      JOIN requests.requests carrier ON carrier.id = i.request_id
+      LEFT JOIN decisions.independent_supply_verdicts v
+             ON v.supplied_item_id = i.id
+            AND (i.chance >= 1 OR (i.chance IS NULL AND i.decision_known IS NULL))
+            AND NOT eval.is_excluded(i.session_id, carrier.operator_turn_id)
      GROUP BY i.lesson_id
 ),
 active AS (

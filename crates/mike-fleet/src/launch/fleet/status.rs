@@ -4,6 +4,7 @@ use chrono::{DateTime, Utc};
 use super::checks::Missing;
 use super::definition::FleetDefinition;
 use super::events::FleetEvent;
+use super::operator_route::{TAG, still_with_the_coordinator};
 use super::status_tasks::{criteria_status, task_status};
 
 use super::plan::ordered_tasks;
@@ -14,7 +15,6 @@ const SILENT_AFTER_SECONDS: i64 = 1800;
 const VERDICTS_SHOWN: usize = 6;
 const QUIET_AFTER_SECONDS: i64 = 300;
 const OPERATOR_STATUS: &str = "operator";
-const ROUTED_TAG: &str = super::operator_route::TAG;
 const SEATS_AT_WORK: [&str; 2] = ["working", "starting"];
 
 pub fn build(
@@ -90,7 +90,8 @@ fn build_with_evidence(
             at: n.created_at,
             seat: n.seat.clone().unwrap_or_default(),
             title: n.title.clone(),
-            routed: n.tags.iter().any(|tag| tag == ROUTED_TAG),
+            routed: n.tags.iter().any(|tag| tag == TAG)
+                && still_with_the_coordinator(n.created_at, header.now),
         })
         .collect();
     let tree_broken = super::shared_tree::state(&events, header.now);
@@ -122,11 +123,11 @@ fn build_with_evidence(
         needs_operator,
         every_seat_idle_seconds,
         tree_broken,
-        problems: problems_of(recorded),
+        problems: problems_of(recorded, header.now),
     }
 }
 
-fn problems_of(recorded: &[FleetEvent]) -> Vec<ProblemStatus> {
+fn problems_of(recorded: &[FleetEvent], now: DateTime<Utc>) -> Vec<ProblemStatus> {
     let ledger = super::problems::Ledger::from_events(recorded);
     ledger
         .problems()
@@ -147,7 +148,9 @@ fn problems_of(recorded: &[FleetEvent]) -> Vec<ProblemStatus> {
                 .to_string(),
             decisions: problem.decisions.clone(),
             escalated: problem.escalated,
-            routed: problem.routed,
+            routed: problem
+                .routed_at
+                .is_some_and(|at| still_with_the_coordinator(at, now)),
         })
         .collect()
 }

@@ -1,4 +1,5 @@
-import type { Proposal } from '$lib/api/proposals';
+import type { DeclineReason, Proposal } from '$lib/api/proposals';
+import { declinedOutcome } from './declineReasons';
 
 export interface ProposalTarget {
 	/** The file the change belongs in, relative to the project folder. */
@@ -42,13 +43,14 @@ export function proposalTarget(p: Proposal): ProposalTarget {
 	};
 }
 
-/** What happens after the user's decision, in one sentence. */
-export function proposalOutcome(p: Proposal, target: ProposalTarget): string {
+/** What came of the user's decision, in one sentence; `null` while the proposal waits for it. */
+export function proposalOutcome(
+	p: Proposal,
+	target: ProposalTarget,
+	declinedFor: DeclineReason | null = null
+): string | null {
 	if (p.decision === 'accepted') {
 		return `Accepted. mike does not write rule or agent files yet, so add the text above to ${target.path} yourself.`;
 	}
-	if (p.decision === 'declined') return 'Declined. It stays a lesson and is not added to any file.';
-	return p.placement === 'rule'
-		? 'Waiting for your decision. mike never adds a rule to your project on its own.'
-		: 'Waiting for your decision. mike never changes an agent definition on its own.';
+	return p.decision === 'declined' ? declinedOutcome(declinedFor) : null;
 }

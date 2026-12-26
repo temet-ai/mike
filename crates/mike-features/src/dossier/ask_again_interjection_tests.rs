@@ -8,6 +8,7 @@ use super::interjection_kinds;
 use crate::settings::SettingsOverlay;
 use crate::steerer::fleet::interjection_backfill::Tally;
 use crate::store::persistence::dossier_repo::DossierPersist as _;
+use crate::store::persistence::test_support::seed_final_answers;
 
 #[tokio::test]
 async fn the_hourly_pass_fills_the_kind_of_stored_interjections_only() -> anyhow::Result<()> {
@@ -27,11 +28,13 @@ async fn the_hourly_pass_fills_the_kind_of_stored_interjections_only() -> anyhow
     ]) {
         requests.push(f.prompt(session, minute, text).await?);
     }
-    sqlx::query(
-        "UPDATE memory.operator_turns SET final_assistant_text = 'answer to: ' || user_prompt",
+    let answered: Vec<i64> = sqlx::query_scalar(
+        "UPDATE memory.operator_turns SET final_assistant_text = 'answer to: ' || user_prompt
+         RETURNING id",
     )
-    .execute(f.persist.pool())
+    .fetch_all(f.persist.pool())
     .await?;
+    seed_final_answers(f.persist.pool(), &answered).await?;
     let old = f.session(Some("temet_work")).await?;
     f.prompt(old, 0, "Review the other one.").await?;
     let too_old = f.prompt(old, -4 * 24 * 60, "from last week").await?;
@@ -73,9 +76,9 @@ async fn the_hourly_pass_fills_the_kind_of_stored_interjections_only() -> anyhow
     let about_the_branch = asked
         .iter()
         .map(|body| &body["state"])
-        .find(|state| state["operator_message"] == "that was the wrong branch");
+        .find(|state| state["operator_next_message"] == "that was the wrong branch");
     assert_eq!(
-        about_the_branch.map(|state| &state["prior_turn_end"]),
+        about_the_branch.map(|state| &state["assistant_turn_end"]),
         Some(&Value::from(
             "answer to: why are you as a reviewer rerunning the tests"
         ))

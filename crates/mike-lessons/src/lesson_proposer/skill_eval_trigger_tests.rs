@@ -93,9 +93,11 @@ fn batch_input_lists_the_skills_then_numbers_the_messages() {
 fn the_trigger_test_names_the_project_before_the_skills_when_it_has_one() {
     let entries = vec![("a".to_owned(), "first".to_owned())];
     let with_project = trigger::Offer {
+        draft_id: None,
         name: "a",
         entries: &entries,
         project: "Belongs to /work/mike. Top level: docs/\n",
+        made_from: &[],
     };
     let input = trigger::offer_input(&with_project, 0, &["one"]);
     assert!(input.starts_with(

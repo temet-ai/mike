@@ -1,6 +1,6 @@
 use crate::store::persistence::PersistError;
 
-use super::ThreadResolution;
+use super::{ReplyOrigin, ThreadResolution};
 
 impl crate::store::persistence::launch_repo::LaunchDb<'_> {
     pub async fn attach_reply(
@@ -32,19 +32,36 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
             return Ok(false);
         };
         crate::metrics::time_db("mailbox_attach_reply", async move {
-            let attached = sqlx::query!(
+            let attached = sqlx::query(
                 "UPDATE mailbox.messages
-                    SET thread_id = $1, in_reply_to_id = $2
+                    SET thread_id = $1, in_reply_to_id = $2, reply_origin = $4
                   WHERE message_uuid = $3
                     AND thread_id IS NULL
                     AND in_reply_to_id IS NULL",
-                thread_id,
-                in_reply_to_id,
-                message_uuid,
             )
+            .bind(thread_id)
+            .bind(in_reply_to_id)
+            .bind(message_uuid)
+            .bind(ReplyOrigin::Inferred.as_str())
             .execute(&self.pool)
             .await?;
             Ok(attached.rows_affected() > 0)
+        })
+        .await
+    }
+
+    pub async fn note_reply_origin(
+        self,
+        message_uuid: uuid::Uuid,
+        origin: ReplyOrigin,
+    ) -> Result<(), PersistError> {
+        crate::metrics::time_db("mailbox_note_reply_origin", async move {
+            sqlx::query("UPDATE mailbox.messages SET reply_origin = $2 WHERE message_uuid = $1")
+                .bind(message_uuid)
+                .bind(origin.as_str())
+                .execute(&self.pool)
+                .await?;
+            Ok(())
         })
         .await
     }

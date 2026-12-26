@@ -6,6 +6,8 @@ use serde_json::{Value, json};
 use crate::llm::LlmError;
 use crate::store::persistence::operator_turns::JudgeCandidateRow;
 
+pub mod cues;
+pub mod evidence;
 pub mod input_v2;
 #[cfg(test)]
 pub mod input_v2_tests;
@@ -147,7 +149,7 @@ pub fn build_judge_user_message(c: &JudgeCandidateRow) -> String {
         "OPERATOR REQUEST (user prompt):\n\
          {prompt}\n\
          \n\
-         ASSISTANT TURN TEXT (whole turn, in order; cut at the front when long):\n\
+         ASSISTANT'S FINAL ANSWER (cut at the front when long):\n\
          {assistant}\n\
          \n\
          TOOL USE SUMMARY:\n\

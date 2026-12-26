@@ -2,7 +2,9 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use super::audience::of_a_program;
 use super::candidates::{CandidateAsk, ClientHeld, LeaveOut, candidates, newer_present};
+use super::early_draw;
 use super::held::{HeldTag, held_lesson_tags, is_held};
 use super::supply_tally::SupplyTally;
 use super::worked_example::{Now, is_worked_example};
@@ -21,6 +23,19 @@ pub struct DeliveredLesson {
     pub rev: i32,
     #[serde(skip)]
     pub situational: bool,
+}
+
+impl DeliveredLesson {
+    pub fn of(lesson: &InjectableLesson) -> Self {
+        Self {
+            id: lesson.id,
+            kind: lesson.kind.clone(),
+            text: lesson.text.trim().to_owned(),
+            revision: revision(lesson),
+            rev: lesson.revision,
+            situational: lesson.situational,
+        }
+    }
 }
 
 pub struct PromptLessons<'a> {
@@ -132,6 +147,7 @@ pub fn select_counted(request: PromptLessons<'_>) -> PromptSelection {
             LeaveOut::Nothing
         },
         jev_earlier: true,
+        query: request.prompt,
         now: request.now,
     };
     let mut offers = candidates(&ask);
@@ -141,22 +157,28 @@ pub fn select_counted(request: PromptLessons<'_>) -> PromptSelection {
             session: request.session_id,
             query: request.prompt,
             limit: request.limit,
+            program: of_a_program(request.session_id, &request.audience),
             audience: request.audience,
             topic_only: None,
         },
     );
     let mut tally = offers.tally;
+    let room = request.limit.saturating_sub(selection.chosen.len());
+    let draws = early_draw::enrol(
+        (request.session_id, room),
+        request.snapshot.relevance.shares(),
+        &selection.considered,
+    );
+    tally.enrolled(&draws);
+    let drawn = draws
+        .iter()
+        .filter(|one| one.draw.drawn)
+        .map(|one| one.lesson);
     let lessons: Vec<DeliveredLesson> = selection
         .chosen
         .into_iter()
-        .map(|lesson| DeliveredLesson {
-            id: lesson.id,
-            kind: lesson.kind.clone(),
-            text: lesson.text.trim().to_owned(),
-            revision: revision(lesson),
-            rev: lesson.revision,
-            situational: lesson.situational,
-        })
+        .chain(drawn)
+        .map(DeliveredLesson::of)
         .collect();
     tally.supplied = i32::try_from(lessons.len()).unwrap_or(i32::MAX);
     PromptSelection { lessons, tally }
@@ -241,6 +263,7 @@ pub fn topics_for_prompt(request: PromptTopics<'_>) -> Vec<TopicLine> {
             session,
             query: prompt,
             limit,
+            program: of_a_program(session, &audience),
             audience,
             topic_only: Some(&snapshot.topic_withheld),
         },

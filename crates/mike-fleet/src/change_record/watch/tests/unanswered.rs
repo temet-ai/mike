@@ -61,8 +61,8 @@ async fn a_change_the_model_had_no_answer_for_is_named_hours_later_with_its_own_
 }
 
 #[tokio::test]
-async fn files_of_one_burst_are_one_call_and_a_refused_one_stays_open_alone() -> anyhow::Result<()>
-{
+async fn each_file_of_a_burst_is_a_question_of_its_own_and_a_refused_one_stays_open()
+-> anyhow::Result<()> {
     let Some(scene) = two_sessions(1).await? else {
         return Ok(());
     };
@@ -78,8 +78,11 @@ async fn files_of_one_burst_are_one_call_and_a_refused_one_stays_open_alone() ->
     let now = Utc::now();
     assert_eq!(asker.pass(now).await?, Pass::Through);
     let asked = model.asked().await?;
-    assert_eq!(asked.len(), 1);
-    assert_eq!(asked[0]["changed_files"], json!(paths));
+    let about: Vec<&str> = asked
+        .iter()
+        .filter_map(|state| state["changed_file"].as_str())
+        .collect();
+    assert_eq!(about, paths);
     let named = by(scene.editor);
     assert_eq!(
         scene.authors().await?,
@@ -96,26 +99,6 @@ async fn files_of_one_burst_are_one_call_and_a_refused_one_stays_open_alone() ->
     let again = willing.asked().await?;
     assert_eq!(again.len(), 1);
     assert_eq!(again[0]["changed_file"], "src/b.txt");
-    scene.finish().await
-}
-
-#[tokio::test]
-async fn a_file_left_out_of_a_joined_answer_does_not_hold_up_the_others() -> anyhow::Result<()> {
-    let Some(scene) = two_sessions(1).await? else {
-        return Ok(());
-    };
-    let model = Model::with(Script {
-        leaves_out: Some("src/b.txt"),
-        ..Script::picking(scene.editor)
-    })
-    .await;
-    let decide = model.decide(&scene.db.persist)?;
-    let paths = ["src/a.txt", "src/b.txt", "src/c.txt"];
-    scene.files_changed(&paths, decide.clone()).await?;
-    let mut asker = Asker::new(scene.db.persist.clone(), decide);
-    assert_eq!(asker.pass(Utc::now()).await?, Pass::Through);
-    let named = by(scene.editor);
-    assert_eq!(scene.authors().await?, [named.clone(), waiting(), named]);
     scene.finish().await
 }
 

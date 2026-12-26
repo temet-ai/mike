@@ -1,20 +1,28 @@
 use std::collections::BTreeMap;
 
+use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
 use super::state::{Mode, needs_you};
 use crate::llm::decisions::env::{DecisionEnv, head_chars};
-use crate::llm::decisions::proposal_queue::{self, Candidate};
+use crate::llm::decisions::proposal_queue::{
+    self, Candidate, Decided, Place, Shown, Suggested, Verdict,
+};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::lessons::skill_review::SkillFolderRow;
 use crate::store::persistence::lessons::skill_review_writes::SkillReview;
 
 const LABEL: &str = "skill draft";
 const SOURCE: &str = "operator_skill_review";
+pub const KIND: &str = "skill_draft";
 const DESCRIPTION_CHARS: usize = 600;
 
 fn key_for(draft_id: i64) -> String {
-    format!("skill_draft:{draft_id}")
+    format!("{KIND}:{draft_id}")
+}
+
+fn question_key(draft_id: i64) -> String {
+    format!("skill_draft_{draft_id}")
 }
 
 fn item(draft_id: i64, row: &SkillFolderRow) -> Value {
@@ -43,7 +51,7 @@ fn waiting(rows: &[SkillFolderRow], mode: Mode) -> Vec<(i64, &SkillFolderRow)> {
 fn candidate(draft_id: i64, row: &SkillFolderRow) -> Candidate {
     Candidate {
         key: key_for(draft_id),
-        question_key: format!("skill_draft_{draft_id}"),
+        question_key: question_key(draft_id),
         label: LABEL,
         item: item(draft_id, row),
     }
@@ -57,40 +65,41 @@ pub fn spawn_fill(env: Option<DecisionEnv>, rows: &[SkillFolderRow], mode: Mode)
     proposal_queue::spawn_fill(env, candidates);
 }
 
-pub fn cached(rows: &[SkillFolderRow], mode: Mode) -> BTreeMap<i64, f64> {
-    let waiting = waiting(rows, mode);
-    let keys: Vec<String> = waiting.iter().map(|(id, _)| key_for(*id)).collect();
-    let found = proposal_queue::cached(keys.iter().map(String::as_str));
-    waiting
-        .iter()
-        .filter_map(|(id, _)| found.get(&key_for(*id)).map(|a| (*id, *a)))
-        .collect()
+pub fn cached(env: Option<&DecisionEnv>, rows: &[SkillFolderRow], mode: Mode) -> Suggested {
+    let waiting: Vec<Candidate> = waiting(rows, mode)
+        .into_iter()
+        .map(|(id, row)| candidate(id, row))
+        .collect();
+    proposal_queue::cached(env, &waiting)
 }
 
-pub fn order_by_suggestion(
+pub fn arrange(
     rows: &mut [SkillFolderRow],
     suggested: &BTreeMap<i64, f64>,
     mode: Mode,
-) {
-    proposal_queue::order_by_suggestion(rows, suggested, |row| {
-        (!needs_you(row, mode), row.draft_id.unwrap_or(0))
-    });
+    now: DateTime<Utc>,
+) -> Vec<Shown> {
+    proposal_queue::arrange(rows, suggested, now, |row| Place {
+        decided: !needs_you(row, mode) || row.draft_id.is_none(),
+        id: row.draft_id.unwrap_or(0),
+        since: row.drafted_at,
+    })
 }
 
 pub async fn record_review(persist: &PersistHandle, draft_id: i64, review: SkillReview) {
-    let accepted = match review {
-        SkillReview::Approved => true,
-        SkillReview::Rejected => false,
+    let verdict = match review {
+        SkillReview::Approved => Verdict::Accepted,
+        SkillReview::Rejected => Verdict::Rejected,
         SkillReview::Cleared => return,
     };
-    proposal_queue::record_operator_decision(
-        persist,
-        &key_for(draft_id),
-        SOURCE,
-        json!({ "skill_draft_id": draft_id }),
-        accepted,
-    )
-    .await;
+    let decided = Decided {
+        kind: KIND,
+        id: draft_id,
+        question_key: &question_key(draft_id),
+        verdict,
+        label_source: SOURCE,
+    };
+    proposal_queue::record_operator_decision(persist, decided).await;
 }
 
 #[cfg(test)]

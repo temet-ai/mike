@@ -8,6 +8,7 @@ use mike::store::persistence::{LessonRelationDraft, RelationDecisionOutcome};
 use sqlx::postgres::PgPoolOptions;
 
 use super::lesson_retirement::saving_session;
+use super::supplied_sessions::{retired, supply_in_sessions};
 use crate::test_db::TestDb;
 
 async fn seed_two_lessons(handle: &PersistHandle, project_id: i64) -> anyhow::Result<(i64, i64)> {
@@ -225,50 +226,6 @@ pub(super) async fn lesson(
         })
         .await?
         .id)
-}
-
-pub(super) async fn supply_in_sessions(
-    pool: &sqlx::PgPool,
-    project_id: i64,
-    lesson_id: i64,
-    verdicts: &[&str],
-) -> anyhow::Result<()> {
-    for verdict in verdicts {
-        let session = uuid::Uuid::new_v4().to_string();
-        let request_id =
-            test_support::seed_captured_request(pool, &session, project_id, "primary", b"{}")
-                .await?;
-        sqlx::query(
-            "WITH item AS (
-                 INSERT INTO memory.supplied_items
-                        (session_id, request_id, item_kind, lesson_id, route, score, chance, item_text)
-                 SELECT r.session_id, r.id, 'lesson', $2, 'proxy', 1.0, 1.0, l.text
-                   FROM requests.requests r, memory.lessons l
-                  WHERE r.id = $1 AND l.id = $2
-                 RETURNING id)
-             INSERT INTO memory.supplied_item_verdicts
-                    (supplied_item_id, verdict, rationale, model, input_text)
-             SELECT item.id, $3, 'seeded', 'fake-judge', '' FROM item",
-        )
-        .bind(request_id)
-        .bind(lesson_id)
-        .bind(*verdict)
-        .execute(pool)
-        .await?;
-    }
-    Ok(())
-}
-
-pub(super) async fn retired(
-    pool: &sqlx::PgPool,
-    lesson_id: i64,
-) -> anyhow::Result<(Option<String>, Option<String>, Option<i64>)> {
-    Ok(sqlx::query_as(
-        "SELECT retired_kind, retired_reason, retired_by_lesson_id FROM memory.lessons WHERE id = $1",
-    )
-    .bind(lesson_id)
-    .fetch_one(pool)
-    .await?)
 }
 
 async fn found_in_search(

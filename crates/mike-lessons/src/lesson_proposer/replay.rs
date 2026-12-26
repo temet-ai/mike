@@ -1,11 +1,16 @@
+use std::time::Duration;
+
 use super::dedupe::Embedded;
 use super::relate::{self, NewLessonContext, RelateAnswer, WriteTimeVerdict};
-use super::relate_pick::{self, Jev};
+use super::relate_pick::{self, Jev, Proposal, Related};
 use super::{
     ProposerDeps, ProposerReport, WriteOutcome, embedding_for_rule, finish_checks, guidance, write,
 };
-use crate::bounded_map::BoundedMap;
+use crate::lesson_evidence::keys;
+use crate::llm::decisions::point::Asked;
 use crate::llm::decisions::record::DecisionSubject;
+use crate::llm::decisions::remembered::Remembered;
+use crate::llm::decisions::trace;
 use crate::steerer::prod_point::{self, Nudge};
 use crate::store::persistence::lessons::proposals::ProposalSource;
 use crate::store::persistence::lessons::proposals::queue::SavedProposal;
@@ -69,24 +74,24 @@ async fn model_answer(
 
 async fn decided_answer(
     deps: &ProposerDeps<'_>,
-    saved: &SavedProposal,
-    rule: &str,
+    jev: Option<&Jev>,
+    proposal: Proposal<'_>,
     neighbours: &[NeighbourLesson],
     shown: &[GuidanceRow],
-) -> Result<RelateAnswer, String> {
-    let subject = DecisionSubject {
-        session_id: Some(saved.candidate.session_id),
-        operator_turn_id: Some(saved.candidate.operator_turn_id),
-        project_id: Some(saved.candidate.project_id),
-        ..DecisionSubject::default()
-    };
-    let jev = Jev::new(deps.decisions);
-    let decided = match jev.as_ref() {
-        Some(jev) => relate_pick::relate_answer(jev, rule, neighbours, shown, subject).await,
+) -> Result<(RelateAnswer, Option<Asked>), String> {
+    let rule = proposal.rule;
+    if let Some((mut answer, twin)) = relate_pick::repeated_lesson(rule, neighbours) {
+        let asked = jev.and_then(|jev| relate_pick::repeat_settled(jev, proposal, twin));
+        answer.attempt_id = asked.as_ref().and_then(|asked| asked.attempt_id);
+        return Ok((answer, asked));
+    }
+    let decided = match jev {
+        Some(jev) => relate_pick::relate_answer(jev, proposal, neighbours, shown).await,
         None => None,
     };
-    let Some(mut answer) = decided else {
-        return model_answer(deps, rule, neighbours, shown).await;
+    let Some(Related { mut answer, asked }) = decided else {
+        let answer = model_answer(deps, rule, neighbours, shown).await?;
+        return Ok((answer, None));
     };
     if relate_pick::needs_replacement(&answer) {
         answer.replacement = model_answer(deps, rule, neighbours, shown)
@@ -94,7 +99,20 @@ async fn decided_answer(
             .map(|m| m.replacement)
             .unwrap_or_default();
     }
-    Ok(answer)
+    Ok((answer, Some(asked)))
+}
+
+fn proposal_of<'a>(saved: &SavedProposal, rule: &'a str) -> Proposal<'a> {
+    Proposal {
+        key: keys::proposal(&saved.candidate.source),
+        rule,
+        subject: DecisionSubject {
+            session_id: Some(saved.candidate.session_id),
+            operator_turn_id: Some(saved.candidate.operator_turn_id),
+            project_id: Some(saved.candidate.project_id),
+            ..DecisionSubject::default()
+        },
+    }
 }
 
 async fn related_verdict(
@@ -117,13 +135,20 @@ async fn related_verdict(
         .await
         .map_err(|e| e.to_string())?;
     let shown = guidance::closest_to_text(deps, saved.candidate.project_id, rule).await;
-    let answer = decided_answer(deps, saved, rule, &neighbours, &shown).await?;
+    let jev = Jev::new(deps.decisions);
+    let proposal = proposal_of(saved, rule);
+    let key = proposal.key.clone();
+    let (answer, asked) = decided_answer(deps, jev.as_ref(), proposal, &neighbours, &shown).await?;
     let context = NewLessonContext {
         source: saved.candidate.source.clone(),
         source_turn_id: saved.candidate.operator_turn_id,
         max_chars: deps.settings.max_chars,
+        attempt_id: answer.attempt_id,
     };
     let verdict = relate::resolve(&answer, &neighbours, &shown, &context);
+    if let (Some(jev), Some(asked)) = (jev.as_ref(), asked.as_ref()) {
+        relate_pick::note_verdict(jev, (&answer, asked), &verdict, &key, &neighbours).await;
+    }
     for note in &verdict.notes {
         tracing::warn!(
             source = ?saved.candidate.source,
@@ -142,9 +167,19 @@ fn wants_relation(deps: &ProposerDeps<'_>, saved: &SavedProposal, prod: bool) ->
 }
 
 const PROD_ANSWERS_KEPT: usize = 10_000;
+const EFFECTS_WAIT: Duration = Duration::from_secs(5);
 
-static PROD_ANSWERS: std::sync::LazyLock<BoundedMap<ProposalSource, bool>> =
-    std::sync::LazyLock::new(|| BoundedMap::new(PROD_ANSWERS_KEPT));
+static PROD_ANSWERS: std::sync::LazyLock<Remembered<ProposalSource, bool>> =
+    std::sync::LazyLock::new(|| Remembered::new(PROD_ANSWERS_KEPT));
+
+async fn closing_reply(deps: &ProposerDeps<'_>, turn: i64) -> Result<Option<String>, String> {
+    let mut answers = deps
+        .persist
+        .turn_answers(&[turn])
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(answers.remove(&turn))
+}
 
 async fn is_prod_message(
     deps: &ProposerDeps<'_>,
@@ -157,13 +192,20 @@ async fn is_prod_message(
     let Some(message) = candidate.correcting_message.as_deref() else {
         return Ok(Some(false));
     };
-    if let Some(known) = PROD_ANSWERS.get(&candidate.source) {
-        return Ok(Some(known));
-    }
-    let reply = candidate.final_assistant_text.as_deref();
     let decider = deps
         .decisions
         .and_then(|env| env.decider(prod_point::POINT));
+    let answerer = decider
+        .as_ref()
+        .map(|decider| decider.answerer(prod_point::QUESTION_SET));
+    let known = answerer
+        .as_ref()
+        .and_then(|by| PROD_ANSWERS.get(by, &candidate.source));
+    if known.is_some() {
+        return Ok(known);
+    }
+    let reply = closing_reply(deps, candidate.operator_turn_id).await?;
+    let reply = reply.as_deref();
     let earlier = match &decider {
         Some(decider) if decider.applies() => unusable_answers(deps, message, reply).await?,
         _ => UnusableAnswers::default(),
@@ -178,7 +220,9 @@ async fn is_prod_message(
     };
     match prod_point::detect(decider.as_ref(), message, reply, subject).await {
         Nudge::Decided(is_prod) => {
-            PROD_ANSWERS.insert(candidate.source.clone(), is_prod);
+            if let Some(by) = &answerer {
+                PROD_ANSWERS.put(by, candidate.source.clone(), is_prod);
+            }
             Ok(Some(is_prod))
         }
         Nudge::UnusableAnswer if earlier.for_three_days => Ok(Some(prod_point::is_prod(message))),
@@ -198,6 +242,18 @@ async fn unusable_answers(
         .map_err(|e| e.to_string())
 }
 
+async fn confirm_the_nudge_answer(deps: &ProposerDeps<'_>, saved: &SavedProposal, is_prod: bool) {
+    let Some(verdict) = saved.candidate.source.verdict_id() else {
+        return;
+    };
+    let receipt = format!("lesson_proposal:{verdict}");
+    let used = prod_point::used(saved.candidate.operator_turn_id, is_prod, receipt);
+    trace::settled_within(deps.persist, EFFECTS_WAIT).await;
+    if let Err(error) = trace::confirm(deps.persist, &[used]).await {
+        tracing::warn!(%error, verdict, "the use of a nudge answer could not be recorded");
+    }
+}
+
 async fn left_open(deps: &ProposerDeps<'_>, saved: &SavedProposal) -> Result<WriteOutcome, String> {
     deps.persist
         .lessons()
@@ -211,7 +267,8 @@ pub async fn apply_saved(
     deps: &ProposerDeps<'_>,
     saved: &SavedProposal,
 ) -> Result<WriteOutcome, String> {
-    let prod = match is_prod_message(deps, saved).await? {
+    let answered = is_prod_message(deps, saved).await?;
+    let prod = match answered {
         Some(is_prod) => is_prod,
         None if wants_relation(deps, saved, false).is_some() => {
             return left_open(deps, saved).await;
@@ -251,7 +308,12 @@ pub async fn apply_saved(
         generation_id: saved.generation_id.as_deref(),
         similar: &saved.similar,
     };
-    write::decide(deps.persist, deps.settings, deps.decisions, &decision)
+    let outcome = write::decide(deps.persist, deps.settings, deps.decisions, &decision)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    let decided_it = wants_relation(deps, saved, false).is_some();
+    if let Some(is_prod) = answered.filter(|_| decided_it && outcome.is_stored()) {
+        confirm_the_nudge_answer(deps, saved, is_prod).await;
+    }
+    Ok(outcome)
 }

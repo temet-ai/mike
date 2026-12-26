@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use super::DecisionRequest;
 use super::record::{Applied, CallResult, DecisionContext, RecordInsert};
+use super::trace::{Draft, ItemEffect};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const ATTEMPTS: u32 = 5;
@@ -18,25 +19,43 @@ pub struct Unrecorded {
     pub(super) call: CallResult,
     pub(super) asked_at: DateTime<Utc>,
     pub(super) fail_open: bool,
+    pub(super) draft: Draft,
 }
 
 impl Unrecorded {
     pub async fn record(self, composed: Value, applied: &'static str) -> Option<i64> {
+        self.record_items(composed, applied, &[]).await
+    }
+
+    pub async fn record_items(
+        mut self,
+        composed: Value,
+        applied: &'static str,
+        effects: &[ItemEffect],
+    ) -> Option<i64> {
+        self.draft.came_to((&composed, applied), effects);
         let mark = Applied {
             composed,
             applied,
             fail_open: self.fail_open,
         };
+        let record_id = self.stored(&mark).await;
+        self.draft.recorded(record_id);
+        self.draft.finish();
+        record_id
+    }
+
+    async fn stored(&self, mark: &Applied) -> Option<i64> {
         let questions = serde_json::to_value(&self.request.questions).unwrap_or(Value::Null);
         let mut written = None;
         let mut wait = FIRST_WAIT;
         for attempt in 1..ATTEMPTS {
-            match self.write(&questions, &mark, &mut written).await {
+            match self.write(&questions, mark, &mut written).await {
                 Ok(id) => return Some(id),
                 Err(error) => self.retry_after(&error, attempt, &mut wait).await,
             }
         }
-        let last = self.write(&questions, &mark, &mut written).await;
+        let last = self.write(&questions, mark, &mut written).await;
         self.last_attempt(last, written)
     }
 

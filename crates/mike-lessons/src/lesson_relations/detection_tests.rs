@@ -1,6 +1,6 @@
 use super::adjudication::run_adjudicated_pair;
 use super::detection::detect_one_pair;
-use super::rules::{find_artifact_reference, find_resolution_supersession};
+use super::rules::{Names, find_artifact_reference, find_resolution_supersession};
 use super::schema::{AdjudicatorVerdict, ProposerVerdict};
 use super::{KIND_SUPERSEDES, LessonRelationsError, PairOutcome, RelationJudge, STATUS_PROPOSED};
 use crate::llm::LlmError;
@@ -210,12 +210,17 @@ async fn direction_is_unchanged_when_cosine_distance_changes() {
 #[test]
 fn find_artifact_reference_matches_lesson_number_citation() {
     let text = "RESOLVED: the bug described in lesson 20 is fixed by this change.";
-    let Some((quote, start, end)) = find_artifact_reference(text, 20) else {
+    let Some(found) = find_artifact_reference(text, 20) else {
         panic!("must match a bare 'lesson 20' citation");
     };
-    let reextracted: String = text.chars().skip(start).take(end - start).collect();
+    let reextracted: String = text
+        .chars()
+        .skip(found.char_start)
+        .take(found.char_end - found.char_start)
+        .collect();
+    assert_eq!(found.names, Names::TheLesson);
     assert_eq!(
-        reextracted, quote,
+        reextracted, found.quote,
         "citation offsets must index into the source text"
     );
 }
@@ -223,7 +228,32 @@ fn find_artifact_reference_matches_lesson_number_citation() {
 #[test]
 fn find_artifact_reference_matches_hash_citation() {
     let hit = find_artifact_reference("see #20 for the original report", 20);
-    assert!(hit.is_some(), "must match a '#20' citation");
+    assert_eq!(
+        hit.map(|found| found.names),
+        Some(Names::Unclear),
+        "a bare '#20' may be an issue, so the model is asked"
+    );
+}
+
+#[test]
+fn find_artifact_reference_leaves_out_issue_and_pull_request_numbers() {
+    for text in [
+        "fixed in issue #20",
+        "see mike#20",
+        "merged as pull request #20",
+    ] {
+        assert_eq!(find_artifact_reference(text, 20), None, "{text}");
+    }
+}
+
+#[test]
+fn find_artifact_reference_prefers_the_mention_that_names_the_lesson() {
+    let text = "Issue #20 is closed. See #20. This replaces lesson 20.";
+    let found = find_artifact_reference(text, 20);
+    assert_eq!(
+        found.map(|f| (f.names, f.says_it_replaces, f.quote)),
+        Some((Names::TheLesson, true, "lesson 20".to_owned()))
+    );
 }
 
 #[test]

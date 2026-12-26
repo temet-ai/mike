@@ -114,6 +114,8 @@ fn input(floor: Outcome) -> JudgeInput {
         task_brief: String::new(),
         shared_with: Vec::new(),
         earlier_verdicts: Vec::new(),
+        proofs: Vec::new(),
+        exercised: None,
     }
 }
 

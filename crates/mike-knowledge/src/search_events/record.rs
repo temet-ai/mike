@@ -34,6 +34,7 @@ pub struct Draft {
     pub kind_filter: Option<String>,
     pub returned: Value,
     pub rerank_state: &'static str,
+    pub decided_as: Option<Uuid>,
 }
 
 pub struct SearchLog(Draft);
@@ -41,6 +42,11 @@ pub struct SearchLog(Draft);
 impl SearchLog {
     pub fn knowledge(input: &KnowledgeQuery, answer: &Value) -> Self {
         Self(knowledge_draft(input, answer))
+    }
+
+    pub fn decided_as(mut self, search: Option<Uuid>) -> Self {
+        self.0.decided_as = search;
+        self
     }
 
     pub fn delivered_as(mut self, delivered: &Value) -> Self {
@@ -73,6 +79,7 @@ pub fn knowledge_draft(input: &KnowledgeQuery, answer: &Value) -> Draft {
         kind_filter: input.kind.clone(),
         returned,
         rerank_state: state_label(answer["rerank"]["state"].as_str()),
+        decided_as: None,
     }
 }
 
@@ -104,6 +111,7 @@ pub fn turns_draft(query: &str, turns: &[SimilarTurnDto], report: &RerankReport)
         kind_filter: None,
         returned,
         rerank_state: report.state.as_str(),
+        decided_as: None,
     }
 }
 
@@ -138,7 +146,14 @@ pub fn spawn_record(state: &KnowledgeState, asked: Asked, draft: Draft) {
             returned: &draft.returned,
             rerank_state: draft.rerank_state,
         };
-        if let Err(error) = persist.knowledge().record_search_event(&event).await {
+        let stored = match persist.knowledge().record_search_event(&event).await {
+            Ok(id) => match draft.decided_as {
+                Some(search) => persist.knowledge().note_search_decision(id, search).await,
+                None => Ok(()),
+            },
+            Err(error) => Err(error),
+        };
+        if let Err(error) = stored {
             tracing::warn!(tool = draft.tool, error = %error, "search_events: could not record a search");
         }
     });

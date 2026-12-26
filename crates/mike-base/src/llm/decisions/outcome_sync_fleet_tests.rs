@@ -89,7 +89,7 @@ async fn a_merge_suggestion_is_right_once_merged_and_wrong_after_two_weeks_unmer
         env.labels(ids[1]).await?,
         vec![pair("wrong", "operator_merge")]
     );
-    assert_eq!(env.writer(ids[0]).await?, "operator");
+    assert_eq!(env.writer(ids[0]).await?, "unknown");
     assert_eq!(env.writer(ids[1]).await?, "silence");
     assert!(env.labels(ids[2]).await?.is_empty());
     assert_eq!(env.sync().await?, 0);
@@ -106,6 +106,7 @@ async fn a_finished_thread_suggestion_is_right_when_the_thread_moved_on_and_wron
         ("closed", "done"),
         ("stale", "active"),
         ("recent", "active"),
+        ("other", "done"),
     ] {
         sqlx::query!(
             "INSERT INTO work.threads (project_id, slug, title, status, updated_at)
@@ -118,20 +119,27 @@ async fn a_finished_thread_suggestion_is_right_when_the_thread_moved_on_and_wron
         .await?;
     }
     let mut ids = Vec::new();
-    for (slug, age) in [("closed", 1), ("stale", 15), ("recent", 1)] {
+    for (slug, age, suggested) in [
+        ("closed", 1, "done"),
+        ("stale", 15, "done"),
+        ("recent", 1, "done"),
+        ("other", 1, "parked"),
+    ] {
         let mut record = NewRecord::new("thread_status", "suggested")
-            .verdict(json!({"score": 0.9, "slug": slug}));
+            .verdict(json!({"score": 0.9, "slug": slug, "suggested_status": suggested}));
         record.project_id = Some(env.project);
         record.age_days = age;
         ids.push(env.record(record).await?);
     }
-    assert_eq!(env.sync().await?, 2);
+    assert_eq!(env.sync().await?, 3);
     let source = "operator_status_change";
     assert_eq!(env.labels(ids[0]).await?, vec![pair("right", source)]);
     assert_eq!(env.labels(ids[1]).await?, vec![pair("wrong", source)]);
     assert_eq!(env.writer(ids[0]).await?, "session");
     assert_eq!(env.writer(ids[1]).await?, "silence");
     assert!(env.labels(ids[2]).await?.is_empty());
+    assert_eq!(env.labels(ids[3]).await?, vec![pair("wrong", source)]);
+    assert_eq!(env.writer(ids[3]).await?, "session");
     assert_eq!(env.sync().await?, 0);
     env.finish().await
 }

@@ -3,52 +3,6 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::llm::decisions::outcome_sync_support_tests::{Env, NewRecord, pair};
-use crate::store::persistence::test_support::seed_session_turns;
-
-struct Other {
-    id: i64,
-    uuid: Uuid,
-}
-
-async fn other_session(env: &Env) -> anyhow::Result<Other> {
-    let row: (i64, Uuid) = sqlx::query_as(
-        "SELECT id, session_uuid FROM sessions.sessions
-          WHERE project_id = $1 AND id <> $2 ORDER BY id LIMIT 1",
-    )
-    .bind(env.project)
-    .bind(env.session_id)
-    .fetch_one(env.handle.pool())
-    .await?;
-    Ok(Other {
-        id: row.0,
-        uuid: row.1,
-    })
-}
-
-struct Change<'a> {
-    kind: &'a str,
-    session: i64,
-    paths: Vec<String>,
-    author: &'a str,
-    minutes: i64,
-}
-
-async fn change_event(env: &Env, change: Change<'_>) -> anyhow::Result<()> {
-    sqlx::query(
-        "INSERT INTO workspace.change_events
-             (project_id, checkout, at, kind, session_id, paths, subject, detail)
-         VALUES ($1, '/tmp/outcomes-later', $2, $3, $4, $5, 'later', $6)",
-    )
-    .bind(env.project)
-    .bind(Utc::now() + Duration::minutes(change.minutes))
-    .bind(change.kind)
-    .bind(change.session)
-    .bind(change.paths)
-    .bind(json!({"author": change.author}))
-    .execute(env.handle.pool())
-    .await?;
-    Ok(())
-}
 
 async fn run_with_fleet(env: &Env, run: &str, state: &str) -> anyhow::Result<()> {
     sqlx::query("INSERT INTO launch.runs (run_id, backend) VALUES ($1, 'herdr')")
@@ -245,66 +199,6 @@ async fn a_thread_status_suggestion_is_wrong_when_the_thread_got_a_checkpoint_wi
         let expected: Vec<_> = label
             .into_iter()
             .map(|l| pair(l, "thread_kept_moving"))
-            .collect();
-        assert_eq!(env.labels(*id).await?, expected);
-    }
-    assert_eq!(env.sync().await?, 0);
-    env.finish().await
-}
-
-#[tokio::test]
-async fn session_judge_is_scored_by_whether_the_settled_session_shipped() -> anyhow::Result<()> {
-    let Some(env) = Env::boot(0).await? else {
-        return Ok(());
-    };
-    let other = other_session(&env).await?;
-    seed_session_turns(env.handle.pool(), &other.uuid.to_string(), env.project, 1).await?;
-    sqlx::query(
-        "UPDATE memory.operator_turns
-            SET outcome_source = 'frustration_close',
-                outcome_id = (SELECT id FROM memory.turn_outcomes WHERE code = 'abandoned')
-          WHERE session_id = $1",
-    )
-    .bind(other.id)
-    .execute(env.handle.pool())
-    .await?;
-    change_event(
-        &env,
-        Change {
-            kind: "push",
-            session: env.session_id,
-            paths: Vec::new(),
-            author: "shell",
-            minutes: -30,
-        },
-    )
-    .await?;
-    let cases = [
-        (env.session_id, "success", Some("right")),
-        (env.session_id, "failure", Some("wrong")),
-        (other.id, "failure", Some("right")),
-        (other.id, "success", Some("wrong")),
-        (env.session_id, "partial", None),
-    ];
-    let mut ids = Vec::new();
-    for (session, outcome, _) in cases {
-        let mut record = NewRecord::new("session_judge", "sent")
-            .verdict(json!({"score": 0.9, "outcome": outcome}));
-        record.session_id = Some(session);
-        ids.push(env.record(record).await?);
-    }
-    assert_eq!(env.sync().await?, 0);
-    sqlx::query(
-        "UPDATE sessions.sessions SET last_seen = now() - interval '3 hours' WHERE project_id = $1",
-    )
-    .bind(env.project)
-    .execute(env.handle.pool())
-    .await?;
-    assert_eq!(env.sync().await?, 4);
-    for (id, (_, _, label)) in ids.iter().zip(cases) {
-        let expected: Vec<_> = label
-            .into_iter()
-            .map(|l| pair(l, "session_shipped"))
             .collect();
         assert_eq!(env.labels(*id).await?, expected);
     }

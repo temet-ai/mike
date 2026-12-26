@@ -3,7 +3,8 @@
 	import { expect, userEvent, within } from 'storybook/test';
 	import RelationsSection from './RelationsSection.svelte';
 	import { RELATIONS_PER_PAGE } from './listPages';
-	import type { LessonRelation } from '$lib/api/memoryFeedback';
+	import type { LessonRelation, RightKind } from '$lib/api/memoryFeedback';
+	import { confirmedResult, rejectedResult } from './relationWords';
 
 	function relation(n: number, over: Partial<LessonRelation> = {}): LessonRelation {
 		return {
@@ -34,6 +35,9 @@
 		};
 	}
 
+	const REFUSED = 'relation 3 was already decided';
+	const top = (card: Element): number => card.getBoundingClientRect().top;
+
 	const { Story } = defineMeta({
 		title: 'Memory/RelationsSection',
 		component: RelationsSection,
@@ -42,14 +46,29 @@
 </script>
 
 <script lang="ts">
+	import { SvelteMap } from 'svelte/reactivity';
+
 	let page = $state(1);
 	let relations = $state(Array.from({ length: 12 }, (_, i) => relation(i + 1)));
 	const shown = $derived(
 		relations.slice((page - 1) * RELATIONS_PER_PAGE, page * RELATIONS_PER_PAGE)
 	);
 
-	function confirm(decided: LessonRelation): void {
-		relations = relations.map((r) => (r.id === decided.id ? { ...r, status: 'confirmed' } : r));
+	const results = new SvelteMap<number, string>();
+	let decideErrors = $state<Record<number, string>>({});
+
+	function decide(id: number, status: 'confirmed' | 'rejected', result: string): void {
+		const decided = { status, decided_at: new Date().toISOString() };
+		relations = relations.map((r) => (r.id === id ? { ...r, ...decided } : r));
+		results.set(id, result);
+	}
+	function confirm(relation: LessonRelation): void {
+		decide(relation.id, 'confirmed', confirmedResult(relation));
+	}
+	/** The third relation is refused, the others are taken. */
+	function reject(relation: LessonRelation, rightKind?: RightKind): void {
+		if (relation.id === 3) decideErrors = { 3: REFUSED };
+		else decide(relation.id, 'rejected', rejectedResult(relation, rightKind));
 	}
 </script>
 
@@ -77,6 +96,30 @@
 		}
 		await userEvent.click(canvas.getAllByRole('button', { name: 'Confirm' })[0]!);
 		await expect(canvas.getByText('confirmed')).toBeInTheDocument();
+		await expect(canvas.getByText('Confirmed. Nothing else changes.')).toBeInTheDocument();
+
+		const cards = canvas.getAllByRole('article');
+		const tops = cards.map(top);
+		const second = within(cards[1]!);
+		await expect(second.getByText('Lesson 202 · 17 Jun')).toBeInTheDocument();
+		const reasons = second.getByRole('group', { name: 'Reject, because lesson 102' });
+		await expect(within(reasons).getAllByRole('button')).toHaveLength(4);
+		await userEvent.click(within(reasons).getByRole('button', { name: 'says the same again' }));
+		await expect(
+			second.getByText(
+				'Rejected, because lesson 102 says the same as lesson 202. No new relation is made.'
+			)
+		).toBeInTheDocument();
+		await expect(second.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
+		await expect(cards[1]).toHaveFocus();
+
+		const third = within(cards[2]!);
+		await userEvent.click(third.getByRole('button', { name: 'is unrelated' }));
+		await expect(third.getByRole('alert')).toHaveTextContent(REFUSED);
+		const picked = third.getByRole('button', { name: /^is unrelated\s?, chosen$/ });
+		await expect(picked).toHaveFocus();
+		await expect(getComputedStyle(picked).textTransform).toBe('none');
+		await expect(cards.map(top)).toEqual(tops);
 
 		await userEvent.click(next);
 		seen.push(...shownIds());
@@ -97,7 +140,9 @@
 					page = next;
 				}}
 				onConfirm={confirm}
-				onReject={() => {}}
+				onReject={reject}
+				{results}
+				{decideErrors}
 			/>
 		</div>
 	{/snippet}

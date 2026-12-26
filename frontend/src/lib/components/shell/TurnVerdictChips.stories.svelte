@@ -48,7 +48,7 @@
 		}),
 		turn(2, {
 			outcome: 'shipped',
-			outcome_source: 'operator',
+			outcome_source: 'review',
 			reaction: 'accepted',
 			delivery: 'shipped'
 		}),
@@ -72,7 +72,7 @@
 		);
 		await expect(sources).toEqual([
 			'judge',
-			'operator',
+			'unverified review',
 			'no verdict',
 			'legacy',
 			'pending',

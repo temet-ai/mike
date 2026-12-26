@@ -34,16 +34,6 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
         )
         .await
     }
-    pub async fn fetch_judge_digest(
-        self,
-        session_db_id: i64,
-    ) -> Result<Vec<judge::JudgeDigestRow>, PersistError> {
-        crate::metrics::time_db(
-            "fetch_judge_digest",
-            judge::fetch_judge_digest(&self.pool, session_db_id),
-        )
-        .await
-    }
     pub async fn insert_session_verdict(
         self,
         params: judge::SessionVerdictInsert<'_>,

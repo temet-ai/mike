@@ -186,6 +186,8 @@ fn kind_lower_rule_never_overwrites_higher() {
     assert!(!KindRule::Flow.supersedes(Some(KindRule::Lane)));
     assert!(!KindRule::Probe.supersedes(Some(KindRule::ProbeRejected)));
     assert!(KindRule::ProbeRejected.supersedes(Some(KindRule::Probe)));
+    assert!(KindRule::ProbeRejected.supersedes(Some(KindRule::JevProbe)));
+    assert!(!KindRule::JevProbe.supersedes(Some(KindRule::ProbeRejected)));
     assert!(!KindRule::JevProbe.supersedes(Some(KindRule::Probe)));
     assert!(KindRule::LegacyClass.supersedes(Some(KindRule::None)));
     assert!(KindRule::None.supersedes(None));

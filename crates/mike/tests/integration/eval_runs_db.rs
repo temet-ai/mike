@@ -87,9 +87,20 @@ async fn gold_label(
         None
     };
     Ok(sqlx::query_scalar(
-        "INSERT INTO eval.labels (subject_kind, subject_id, operator_turn_id, session_id, session_uuid, axis,
-                                  label, tier, method, split, source, import_batch_id)
-         SELECT 'turn', t.id, t.id, t.session_id, s.session_uuid, 'reaction', $2, $3, $4, 'dev', 'test', $5
+        "WITH typed AS (UPDATE memory.operator_turns SET opened_by = 'operator' WHERE id = $1),
+         prompts AS (
+             INSERT INTO memory.turn_facts
+                    (operator_turn_id, session_id, builder_version, built_at, max_request_id,
+                     prompt_kind, prompt_kind_at_close, next_state, next_state_at_close, text_chars,
+                     text_cut_at, aborted, interrupted, close_cause, ended_on, ended_on_version)
+             SELECT id, session_id, 'test', now(), start_request_id, 'genuine', 'genuine', 'pending',
+                    'pending', 0, 0, false, false, 'next_prompt', 'none', 'test'
+               FROM memory.operator_turns WHERE id = $1
+             ON CONFLICT (operator_turn_id) DO UPDATE SET prompt_kind = 'genuine')
+         INSERT INTO eval.labels (subject_kind, subject_id, operator_turn_id, session_id, session_uuid, axis,
+                                  label, tier, method, split, source, import_batch_id, provenance)
+         SELECT 'turn', t.id, t.id, t.session_id, s.session_uuid, 'reaction', $2, $3, $4, 'dev', 'test', $5,
+                jsonb_build_object('quote_turn_id', t.id)
            FROM memory.operator_turns t JOIN sessions.sessions s ON s.id = t.session_id
           WHERE t.id = $1
          RETURNING id",
@@ -112,6 +123,7 @@ fn default_filter(labels_as_of: chrono::DateTime<Utc>) -> LabelSetFilter {
             "double_blind_adjudicated".to_owned(),
             "operator_click".to_owned(),
             "operator_confirmed_relay".to_owned(),
+            "operator_confirmed_relay".to_owned(),
             "relayed_quote".to_owned(),
         ],
         holdout_batch: None,
@@ -119,14 +131,18 @@ fn default_filter(labels_as_of: chrono::DateTime<Utc>) -> LabelSetFilter {
 }
 
 #[tokio::test]
-async fn load_label_set_prefers_gold_and_excludes_single_model_labels() -> anyhow::Result<()> {
+async fn load_label_set_prefers_a_proven_label_and_leaves_out_a_click_and_a_single_model()
+-> anyhow::Result<()> {
     let Some(f) = fixture().await? else {
         return Ok(());
     };
     let a = turn(&f, 301).await?;
     let b = turn(&f, 302).await?;
     gold_label(&f, a, "accepted", "double_blind_adjudicated", "seed").await?;
-    let gold = gold_label(&f, a, "corrected", "operator_click", "gold").await?;
+    let gold = gold_label(&f, a, "corrected", "operator_confirmed_relay", "gold").await?;
+    let c = turn(&f, 303).await?;
+    let agreed = gold_label(&f, c, "accepted", "double_blind_adjudicated", "seed").await?;
+    gold_label(&f, c, "corrected", "operator_click", "gold").await?;
     gold_label(&f, b, "corrected", "single_model", "seed").await?;
     let as_of = crate::seed::database_now(f.handle.pool()).await?;
     let set = f
@@ -134,10 +150,17 @@ async fn load_label_set_prefers_gold_and_excludes_single_model_labels() -> anyho
         .eval()
         .load_eval_label_set(&default_filter(as_of))
         .await?;
-    assert_eq!(set.len(), 1);
-    assert_eq!(set[0].operator_turn_id, a);
-    assert_eq!(set[0].reaction_label_id, gold);
-    assert_eq!(set[0].reaction_label, "corrected");
+    let found: Vec<_> = set
+        .iter()
+        .map(|one| {
+            (
+                one.operator_turn_id,
+                one.reaction_label_id,
+                one.reaction_label.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(found, [(a, gold, "corrected"), (c, agreed, "accepted")]);
     Ok(())
 }
 

@@ -11,7 +11,10 @@
 	const source = $derived(verdictSource(turn));
 	// Only the sources that differ from the usual judged row get a chip of their own.
 	const showSource = $derived(
-		source === 'operator' || source === 'frustration close' || source === 'legacy'
+		source === 'operator' ||
+			source === 'unverified review' ||
+			source === 'frustration close' ||
+			source === 'legacy'
 	);
 	const HISTORY_TIP = ' Opens the verdict history.';
 

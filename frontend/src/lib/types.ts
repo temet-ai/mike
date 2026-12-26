@@ -1457,7 +1457,7 @@ export interface OperatorTurnDto {
 	outcome_bundle_id?: number | null;
 	reaction?: string | null;
 	delivery?: string | null;
-	outcome_source?: 'judge' | 'operator' | 'frustration_close' | 'no_verdict' | string | null;
+	outcome_source?: 'judge' | 'operator' | 'review' | 'frustration_close' | 'no_verdict' | string | null;
 	counts_as_correction?: boolean;
 	live_verdict_id?: number | null;
 	outcome_projection_version?: number | null;

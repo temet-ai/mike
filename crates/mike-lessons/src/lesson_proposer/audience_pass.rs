@@ -7,17 +7,24 @@ use super::ProposerDeps;
 use super::heard::{FAILURES_BEFORE_STOP, Heard, heard};
 use super::maintenance::{self, Reservation};
 use crate::lesson_cache::LessonAudience;
+use crate::lesson_evidence::asking::{Features, Item, about, lesson_source, with_features};
+use crate::lesson_evidence::{keys, wording};
 use crate::llm::decisions::Question;
 use crate::llm::decisions::point::{Asked, Decider, choice};
 use crate::llm::decisions::record::DecisionSubject;
+use crate::llm::decisions::trace::ItemEffect;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::lessons::audience::LessonForAudience;
+use crate::store::persistence::lessons::changes::Cause;
 use crate::store::persistence::lessons::maintenance_budget::MaintenancePass;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 
 pub const POINT: &str = "lesson_audience";
 pub const QUESTION_SET: &str = "lesson_audience_v1";
 pub const AUDIENCES_PER_TICK: i64 = 10;
+pub const MIN_ANY: f64 = 0.6;
+const NOT_SURE: &str = "not_sure_enough_to_widen";
+const CONSUMER: &str = "lesson_audience";
 
 const OPTIONS: &[(&str, &str)] = &[
     (
@@ -46,7 +53,7 @@ pub trait Asker: Send + Sync {
         true
     }
 
-    async fn mark(&self, _asked: &Asked, _decided: Value) {}
+    async fn mark(&self, _asked: &Asked, _decided: Value, _effects: &[ItemEffect]) {}
 
     async fn reserve(&self) -> Reservation {
         Reservation::Reserved
@@ -63,13 +70,18 @@ struct JevAsker<'a> {
 #[async_trait::async_trait]
 impl Asker for JevAsker<'_> {
     async fn ask(&self, lessons: &[LessonForAudience]) -> Asked {
+        let items = items(lessons);
+        let sources = lessons
+            .iter()
+            .map(|l| lesson_source(l.id, Some(l.revision)))
+            .collect();
         self.decider
             .ask(
                 QUESTION_SET,
-                state(lessons),
+                with_features(state(lessons), &items),
                 questions(lessons),
-                DecisionSubject::default(),
-                json!({}),
+                about(DecisionSubject::default(), None, &items, sources),
+                json!({ "min_any": MIN_ANY }),
             )
             .await
     }
@@ -78,10 +90,12 @@ impl Asker for JevAsker<'_> {
         self.decider.applies()
     }
 
-    async fn mark(&self, asked: &Asked, decided: Value) {
+    async fn mark(&self, asked: &Asked, decided: Value, effects: &[ItemEffect]) {
         let nothing_decided = decided.as_object().is_none_or(serde_json::Map::is_empty);
         let applied = if nothing_decided { "none" } else { "chosen" };
-        self.decider.mark(asked, decided, applied).await;
+        self.decider
+            .mark_items(asked, decided, applied, effects)
+            .await;
     }
 
     async fn reserve(&self) -> Reservation {
@@ -128,9 +142,53 @@ pub fn questions(lessons: &[LessonForAudience]) -> BTreeMap<String, Question> {
         .collect()
 }
 
-pub fn audience_of(asked: &Asked, lesson_id: i64) -> Option<LessonAudience> {
-    let (code, _) = asked.choice(&key(lesson_id))?;
-    LessonAudience::from_code(Some(code))
+fn features(lesson: &LessonForAudience) -> Features {
+    let mut found = wording::features(&lesson.text);
+    for kind in ["correction", "convention", "warning", "preference"] {
+        let is = f64::from(u8::from(lesson.kind == kind));
+        found.insert(format!("kind_{kind}"), json!(is));
+    }
+    found
+}
+
+pub fn items(lessons: &[LessonForAudience]) -> Vec<Item> {
+    lessons
+        .iter()
+        .map(|lesson| {
+            Item::new(key(lesson.id), keys::lesson(lesson.id, lesson.revision))
+                .revision(lesson.revision)
+                .group(keys::family(lesson.id))
+                .features(features(lesson))
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Decided {
+    pub audience: LessonAudience,
+    pub narrowed: bool,
+}
+
+pub fn audience_of(asked: &Asked, lesson_id: i64) -> Option<Decided> {
+    let (code, p) = asked.choice(&key(lesson_id))?;
+    let answered = LessonAudience::from_code(Some(code))?;
+    let narrowed = answered == LessonAudience::Any && p < MIN_ANY;
+    Some(Decided {
+        audience: if narrowed {
+            LessonAudience::Operator
+        } else {
+            answered
+        },
+        narrowed,
+    })
+}
+
+fn effect(lesson_id: i64, decided: &Decided) -> ItemEffect {
+    let mut effect = ItemEffect::new(key(lesson_id), CONSUMER, decided.audience.code());
+    effect.effective = Some(json!(decided.audience.code()));
+    effect.overridden_by = decided.narrowed.then(|| NOT_SURE.to_owned());
+    effect.destination = Some(format!("lesson:{lesson_id}"));
+    effect
 }
 
 pub async fn run_pass(deps: &ProposerDeps<'_>) -> AudienceReport {
@@ -209,12 +267,14 @@ async fn ask(
         return Some(heard);
     }
     let mut decided = serde_json::Map::new();
+    let mut effects = Vec::new();
     for lesson in lessons {
-        if let Some(audience) = store_one(persist, lesson.id, &asked, report).await {
-            decided.insert(lesson.id.to_string(), json!(audience.code()));
+        if let Some(stored) = store_one(persist, lesson.id, &asked, report).await {
+            decided.insert(lesson.id.to_string(), json!(stored.audience.code()));
+            effects.push(effect(lesson.id, &stored));
         }
     }
-    asker.mark(&asked, Value::Object(decided)).await;
+    asker.mark(&asked, Value::Object(decided), &effects).await;
     Some(heard)
 }
 
@@ -243,14 +303,21 @@ async fn store_one(
     lesson_id: i64,
     asked: &Asked,
     report: &mut AudienceReport,
-) -> Option<LessonAudience> {
-    let Some(audience) = audience_of(asked, lesson_id) else {
+) -> Option<Decided> {
+    let Some(decided) = audience_of(asked, lesson_id) else {
         log_left_open(lesson_id);
         return None;
     };
     let stored = persist
         .lessons()
-        .set_lesson_audience(lesson_id, audience.code())
+        .set_lesson_audience(
+            lesson_id,
+            decided.audience.code(),
+            &Cause::of(
+                if decided.narrowed { NOT_SURE } else { POINT },
+                asked.attempt_id,
+            ),
+        )
         .await;
     if let Err(error) = stored {
         log_store_failed(lesson_id, &error);
@@ -258,7 +325,7 @@ async fn store_one(
         return None;
     }
     report.decided += 1;
-    Some(audience)
+    Some(decided)
 }
 
 fn log_store_failed(lesson_id: i64, error: &crate::store::persistence::PersistError) {

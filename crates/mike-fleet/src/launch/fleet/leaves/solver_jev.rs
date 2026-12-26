@@ -6,15 +6,28 @@ use serde_json::{Value, json};
 
 use super::pass::{Solver, solve_with};
 use super::{Dossier, LeafError, LeafModel, brief, parse, require_text};
+use crate::launch::fleet::learned::outcome::{self, acting_on, came_to, overruled};
+use crate::launch::fleet::learned::{self, learning};
 use crate::launch::fleet::problems::{Decision, DecisionKind};
 use crate::llm::decisions::Question;
 use crate::llm::decisions::point::{Asked, Decider, choice};
 use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::decisions::text::tail_chars;
+use crate::llm::decisions::trace::Trace;
 
 pub const POINT: &str = "problem_solver";
-pub const QUESTION_SET: &str = "problem_solver_v1";
-const ACTION: &str = "action";
+pub const QUESTION_SET: &str = "problem_solver_v2";
+pub const ACTION: &str = "action";
+pub const NEEDS_AUTHORITY: &str = "needs_authority";
+pub const ACT_FROM: f64 = 0.5;
+const PRIVILEGED: [DecisionKind; 5] = [
+    DecisionKind::WaiveObligation,
+    DecisionKind::AmendRuling,
+    DecisionKind::AcceptSubstituteProof,
+    DecisionKind::DisregardReceipt,
+    DecisionKind::ChangeSetting,
+];
+const CHECK_EVENTS: [&str; 3] = ["check_finished", "floor_failed", "verdict_recorded"];
 const DETAIL_CHARS: usize = 1500;
 const EVENT_CHARS: usize = 300;
 const EVENTS_PER_TASK: usize = 6;
@@ -71,11 +84,64 @@ struct QuestionText {
     question: String,
 }
 
-pub fn questions() -> BTreeMap<String, Question> {
-    let options: Vec<(&str, &str)> = MEANINGS
+fn tried_here(dossier: &Dossier) -> Vec<DecisionKind> {
+    let task = dossier
+        .tasks
+        .first()
+        .map_or("-", |trail| trail.task.as_str());
+    let here = [
+        format!("{} {task}: ", dossier.trigger),
+        format!("{} -: ", dossier.trigger),
+    ];
+    dossier
+        .earlier_decisions
         .iter()
+        .filter_map(|line| {
+            here.iter()
+                .find_map(|start| line.strip_prefix(start.as_str()))
+        })
+        .filter_map(DecisionKind::parse)
+        .collect()
+}
+
+pub fn not_offered(dossier: &Dossier) -> Vec<(DecisionKind, &'static str)> {
+    let tried = tried_here(dossier);
+    let has_a_check = dossier
+        .tasks
+        .iter()
+        .flat_map(|trail| &trail.recent)
+        .any(|line| CHECK_EVENTS.iter().any(|event| line.contains(event)));
+    DecisionKind::ALL
+        .into_iter()
+        .filter(|kind| *kind != DecisionKind::Escalate)
+        .filter_map(|kind| {
+            let why = if PRIVILEGED.contains(&kind) {
+                "it needs authority this question does not have"
+            } else if tried.contains(&kind) {
+                "it was tried on this problem and did not hold"
+            } else if kind == DecisionKind::RerunTargeted && !has_a_check {
+                "no check of these tasks has run"
+            } else if kind == DecisionKind::InstructSeats && dossier.tasks.is_empty() {
+                "no task, so no seat to instruct"
+            } else {
+                return None;
+            };
+            Some((kind, why))
+        })
+        .collect()
+}
+
+pub fn questions(dossier: &Dossier) -> BTreeMap<String, Question> {
+    let left_out = not_offered(dossier);
+    let mut options: Vec<(&str, &str)> = MEANINGS
+        .iter()
+        .filter(|(kind, _)| !left_out.iter().any(|(out, _)| out == kind))
         .map(|(kind, meaning)| (kind.as_str(), *meaning))
         .collect();
+    options.push((
+        NEEDS_AUTHORITY,
+        "Only a waiver, a changed ruling, a substitute proof, a dropped receipt or a changed setting would help. Those are not decided here.",
+    ));
     BTreeMap::from([(
         ACTION.to_owned(),
         choice(
@@ -102,6 +168,10 @@ pub fn state(dossier: &Dossier) -> Value {
         "trigger": dossier.trigger,
         "detail": tail_chars(&dossier.detail, DETAIL_CHARS),
         "earlier_decisions": dossier.earlier_decisions,
+        "not_offered": not_offered(dossier)
+            .iter()
+            .map(|(kind, why)| format!("{}: {why}", kind.as_str()))
+            .collect::<Vec<_>>(),
         "decisions_before_the_operator": dossier.decisions_before_the_operator,
         "tasks": tasks,
     })
@@ -112,7 +182,9 @@ pub fn compose(asked: &Asked) -> Option<(DecisionKind, f64)> {
         return None;
     }
     let (picked, probability) = asked.choice(ACTION)?;
-    DecisionKind::parse(picked).map(|kind| (kind, probability))
+    DecisionKind::parse(picked)
+        .filter(|kind| *kind == DecisionKind::Escalate || probability >= ACT_FROM)
+        .map(|kind| (kind, probability))
 }
 
 pub fn picked_decision(dossier: &Dossier, kind: DecisionKind, probability: f64) -> Decision {
@@ -165,6 +237,16 @@ async fn write_question(model: &dyn LeafModel, dossier: &Dossier) -> Result<Stri
     Ok(answer.question)
 }
 
+pub fn reached(asked: &Asked) -> Option<&'static str> {
+    let is_handed_on = asked
+        .choice(ACTION)
+        .is_some_and(|(picked, _)| picked == NEEDS_AUTHORITY);
+    if is_handed_on {
+        return Some(NEEDS_AUTHORITY);
+    }
+    compose(asked).map(|(kind, _)| kind.as_str())
+}
+
 pub struct JevSolver<M: LeafModel> {
     pub model: M,
     pub decider: Decider,
@@ -188,14 +270,24 @@ impl<M: LeafModel> JevSolver<M> {
 #[async_trait]
 impl<M: LeafModel> Solver for JevSolver<M> {
     async fn solve(&self, dossier: &Dossier) -> Result<Decision, LeafError> {
+        let problem = format!("problem:{}", dossier.problem_id);
+        let facts = state(dossier);
+        let known = BTreeMap::from([(ACTION.to_owned(), learned::solver::features(&facts))]);
+        let subject = DecisionSubject {
+            trace: Trace {
+                subject_key: Some(problem.clone()),
+                ..Trace::default()
+            },
+            ..DecisionSubject::default()
+        };
         let asked = self
             .decider
             .ask(
                 QUESTION_SET,
-                state(dossier),
-                questions(),
-                DecisionSubject::default(),
-                json!({}),
+                learning(facts, known),
+                questions(dossier),
+                subject,
+                json!({"act_from": ACT_FROM}),
             )
             .await;
         let composed = compose(&asked);
@@ -206,13 +298,23 @@ impl<M: LeafModel> Solver for JevSolver<M> {
         };
         let applied = if decision.is_some() { "chosen" } else { "none" };
         let kind = composed.map(|(kind, _)| kind.as_str());
+        let said = reached(&asked).filter(|kind| decision.is_some() || *kind == NEEDS_AUTHORITY);
+        let unwritten = self.decider.applies() && composed.is_some() && decision.is_none();
+        let effect = overruled(
+            unwritten.then_some("its_question_was_not_written"),
+            acting_on(
+                said.map(str::to_owned),
+                came_to(ACTION, (outcome::PROBLEM, problem), applied),
+            ),
+        );
         self.decider
-            .mark(
+            .mark_items(
                 &asked,
                 asked.composed(
                     json!({"score": score, "problem_id": dossier.problem_id, "decision": kind}),
                 ),
                 applied,
+                &[effect],
             )
             .await;
         match decision {

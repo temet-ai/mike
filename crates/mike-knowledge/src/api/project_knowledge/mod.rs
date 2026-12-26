@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::search_events::used_order::by_expected_use;
 use crate::search_events::{Asked, SearchLog};
 use crate::semantic::KnowledgeState;
 use crate::store::persistence::project_knowledge::{
@@ -124,8 +125,15 @@ async fn answer_search(
         ..input
     };
     let found = retrieve_page(&state, &input).await?;
-    let mut log = SearchLog::knowledge(&input, &found.answer);
     let mut answer = found.answer;
+    let decided_as = if input.recent || input.offset.unwrap_or(0) > 0 {
+        None
+    } else {
+        let env = state.decision_env();
+        by_expected_use(env.as_ref(), (&input.query, asked.caller), &mut answer)
+            .map(|ordered| ordered.record(&state))
+    };
+    let mut log = SearchLog::knowledge(&input, &answer).decided_as(decided_as);
     if detail.is_best() {
         best_shape::best_only(&mut answer, &found.passages);
         log = log.delivered_as(&answer);

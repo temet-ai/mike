@@ -217,9 +217,7 @@ semantic.tagger_min_score
 session_judge.batch_size
 session_judge.live_bundle_id
 session_judge.max_attempts_per_day
-session_judge.max_chars_per_turn
 session_judge.max_output_tokens
-session_judge.max_turns_in_prompt
 session_judge.min_session_age_secs
 session_judge.model
 session_judge.poll_interval_secs

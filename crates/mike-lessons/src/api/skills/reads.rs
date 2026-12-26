@@ -3,6 +3,7 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use uuid::Uuid;
@@ -10,6 +11,7 @@ use uuid::Uuid;
 use super::order;
 use super::state::{Mode, SkillState, needs_you, skill_state};
 use super::{error, persist_failed, unavailable};
+use crate::llm::decisions::proposal_queue;
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::lessons::skill_review::{SkillFolderRow, SkillProjectRow};
@@ -81,9 +83,12 @@ pub async fn list_folders(
         Ok(mut rows) => {
             let mut suggested = BTreeMap::new();
             if params.sort.as_deref() == Some("suggested") {
-                order::spawn_fill(state.decision_env(), &rows, mode);
-                suggested = order::cached(&rows, mode);
-                order::order_by_suggestion(&mut rows, &suggested, mode);
+                let env = state.decision_env();
+                let found = order::cached(env.as_ref(), &rows, mode);
+                order::spawn_fill(env, &rows, mode);
+                let shown = order::arrange(&mut rows, &found.accept, mode, Utc::now());
+                suggested = proposal_queue::visible_guesses(&shown);
+                proposal_queue::spawn_record(persist, order::KIND, shown, found.attempts);
             }
             Json(FoldersResponse {
                 project: params.project,

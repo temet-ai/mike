@@ -5,18 +5,24 @@ use tokio::time::Instant;
 
 use super::super::effort_queue::{self, MAX_TRIES, Reply};
 use super::super::{FleetDecisions, Mode, Point};
-use super::{Label, answered, compose, decided_by, observe, questions, settle_by_tools, state};
+use super::{
+    LABEL_AT, Label, answered, compose, decided_by, observe, questions, settle_by_tools, state,
+    step_key,
+};
 use crate::base_state::BaseState;
 use crate::launch::fleet::definition::FleetDefinition;
+use crate::launch::fleet::learned::outcome::{self, acting_on, came_to};
+use crate::launch::fleet::learned::{self, learning};
 use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionSubject;
+use crate::llm::decisions::trace::{ItemEffect, ItemTrace, Trace, passed_over};
 use crate::observability::spans::spawn_detached;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::fleet::FleetRow;
 use crate::store::persistence::fleet::effort::{Labelled, Unlabelled};
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 
-const LAST_PASS: Duration = Duration::from_secs(10);
+pub(super) const LAST_PASS: Duration = Duration::from_secs(10);
 const OUT_OF_TIME: &str = "the last pass over the effort labels ran out of time";
 
 #[derive(Clone, Copy)]
@@ -44,6 +50,35 @@ fn was_sent(asked: &Asked) -> bool {
     asked.error.is_none() || asked.record_id.is_some()
 }
 
+fn traced(step: &Unlabelled) -> (String, ItemTrace) {
+    let item = ItemTrace {
+        request_id: Some(step.request_id),
+        ..ItemTrace::of(format!("request:{}", step.request_id))
+    };
+    (step_key(step.request_id), item)
+}
+
+fn effects(asked: &Asked, steps: &[Unlabelled]) -> Vec<ItemEffect> {
+    let found = answered(asked, steps);
+    steps
+        .iter()
+        .map(|step| {
+            let id = step.request_id;
+            let label = found.iter().find(|(of, _, _)| *of == id);
+            let action = match label {
+                Some((_, _, p)) if *p >= LABEL_AT => "labelled",
+                Some(_) => "unsure",
+                None => "none",
+            };
+            let said = label
+                .filter(|(_, _, p)| *p >= LABEL_AT)
+                .map(|(_, label, _)| label.as_str().to_owned());
+            let place = (outcome::EFFORT, format!("request:{id}"));
+            acting_on(said, came_to(&step_key(id), place, action))
+        })
+        .collect()
+}
+
 async fn answer_until(
     decider: &Decider,
     steps: &[Unlabelled],
@@ -52,9 +87,15 @@ async fn answer_until(
 ) -> Asked {
     let subject = DecisionSubject {
         fleet_run_id: Some(fleet_id),
+        trace: Trace {
+            items: steps.iter().map(traced).collect(),
+            ..Trace::default()
+        },
         ..DecisionSubject::default()
     };
     let (caller, state, questions) = (decider.clone(), state(steps), questions(steps));
+    let known = learned::effort::by_question(&state, questions.keys());
+    let state = learning(state, known);
     let call = async move {
         caller
             .ask(super::QUESTION_SET, state, questions, subject, json!({}))
@@ -85,7 +126,12 @@ async fn ask(
         (sum / chosen.len() as f64, "labelled")
     };
     decider
-        .mark(&asked, asked.composed(json!({"score": score})), applied)
+        .mark_items(
+            &asked,
+            asked.composed(json!({"score": score})),
+            applied,
+            &effects(&asked, steps),
+        )
         .await;
     asked
 }
@@ -120,6 +166,7 @@ async fn ask_next(
         .await
         .unwrap_or_default();
     let (settled, steps) = settle_by_tools(persist, steps).await;
+    passed_over(persist, decider.point, "the_tools_settle_it", settled);
     let steps = effort_queue::with(run, |queue| queue.pick(steps, limits.max_tries));
     if steps.is_empty() {
         return Round {
@@ -176,19 +223,10 @@ pub async fn label_rest(
     persist: &PersistHandle,
     fleet: (&str, i64),
 ) -> usize {
-    label_rest_within(LAST_PASS, decisions, (mode, persist), fleet).await
-}
-
-pub(super) async fn label_rest_within(
-    time: Duration,
-    decisions: Option<&FleetDecisions>,
-    (mode, persist): (Mode, &PersistHandle),
-    fleet: (&str, i64),
-) -> usize {
     let Some(decider) = applying(decisions, mode) else {
         return 0;
     };
-    let until = Instant::now() + time;
+    let until = Instant::now() + LAST_PASS;
     let limits = Limits {
         max_tries: MAX_TRIES + 1,
         until: Some(until),

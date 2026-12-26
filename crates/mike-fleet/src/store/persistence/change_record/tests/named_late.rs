@@ -37,7 +37,6 @@ async fn waiting_change_with_a_finding(
             edits_from: at,
             shells_from: at,
             changed_at: at,
-            ref_home: None,
             ask_after: at,
         })
         .await?;

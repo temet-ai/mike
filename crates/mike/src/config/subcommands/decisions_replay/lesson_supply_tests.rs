@@ -2,7 +2,8 @@ use std::sync::Mutex;
 
 use serde_json::json;
 
-use super::jev::{Jev, Reply};
+use super::jev::{Jev, Reply, Source};
+use super::kept::Keeps;
 use super::lesson_supply::{Supply, replay};
 use super::lesson_supply_counts::Row;
 use super::stub_tests::{Mode, Stub, at};
@@ -34,7 +35,7 @@ impl Jev for Noting {
         self.stub.model()
     }
 
-    async fn ask(&self, request: &DecisionRequest) -> Reply {
+    async fn ask(&self, source: Source, request: &DecisionRequest) -> Reply {
         let task = request.state["task"]
             .as_str()
             .unwrap_or_default()
@@ -48,9 +49,9 @@ impl Jev for Noting {
             return Reply::Failed("timeout".to_owned());
         }
         if unmet {
-            return Stub::new(Mode::Answer(0.1)).ask(request).await;
+            return Stub::new(Mode::Answer(0.1)).ask(source, request).await;
         }
-        self.stub.ask(request).await
+        self.stub.ask(source, request).await
     }
 }
 
@@ -128,7 +129,7 @@ async fn lesson_supply_replay_counts_keep_long_and_unasked_pairs_in_both_totals(
     .collect();
 
     let jev = Noting::new();
-    let (report, lines) = replay(supplies, &jev).await;
+    let (report, lines) = replay(supplies, &jev, Keeps::Digest).await;
 
     assert_eq!(
         report.used,
@@ -163,6 +164,10 @@ async fn lesson_supply_replay_counts_keep_long_and_unasked_pairs_in_both_totals(
     );
     assert!(tasks.contains(&"y".repeat(1_499)));
     assert_eq!(lines.len(), 10, "one line for each supply looked at");
+    let written = serde_json::Value::Array(lines).to_string();
+    for text in ["release build", "START", "cargo clean"] {
+        assert!(!written.contains(text), "{text}");
+    }
 }
 
 #[tokio::test]
@@ -172,7 +177,7 @@ async fn lesson_supply_replay_counts_a_pair_once_and_as_used_when_any_supply_was
         supply(1, "used", "the release build"),
         supply(1, "used", "outside the release"),
     ];
-    let (report, _) = replay(supplies, &Noting::new()).await;
+    let (report, _) = replay(supplies, &Noting::new(), Keeps::Digest).await;
     assert_eq!((report.used.total, report.used.given), (1, 1));
     assert_eq!(report.not_applicable.total, 0);
 }
@@ -183,7 +188,7 @@ async fn lesson_supply_replay_counts_pairs_not_reached_after_a_stop_as_unconfirm
         .map(|n| supply(n, "used", "the release build"))
         .collect();
     let failing = Stub::new(Mode::Fail);
-    let (report, _) = replay(supplies, &failing).await;
+    let (report, _) = replay(supplies, &failing, Keeps::Digest).await;
     assert_eq!(failing.calls(), 10);
     assert_eq!((report.used.total, report.used.failed), (12, 12));
     assert!(

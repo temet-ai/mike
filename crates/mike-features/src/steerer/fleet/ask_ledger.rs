@@ -138,14 +138,21 @@ async fn refine_kind_with_jev(
     let Some(decider) = decider else {
         return;
     };
-    let Some(prior) = classifier::prior_turn_end(ph, session_db_id, raw_id).await else {
-        return;
+    let said = classifier::Said {
+        session_id: session_db_id,
+        message_id: raw_id,
+        text,
+    };
+    let exchange = match classifier::turn_the_message_answers(ph, said).await {
+        classifier::Answers::Turn(exchange) => exchange,
+        classifier::Answers::NoTurn => return,
+        classifier::Answers::Unclear => return classifier::left_open(decider, said),
     };
     let message = classifier::Message {
         session_db_id,
         request_id: raw_id,
         operator_text: text,
-        prior_turn: &prior,
+        exchange: &exchange,
         interjection: None,
     };
     if let Some(classified) = classifier::classify(decider, &message).await.ask {

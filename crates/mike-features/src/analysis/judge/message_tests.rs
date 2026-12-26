@@ -64,7 +64,7 @@ fn user_message_contains_all_sections() {
     };
     let msg = build_judge_user_message(&c);
     assert!(msg.contains("OPERATOR REQUEST"));
-    assert!(msg.contains("ASSISTANT TURN TEXT"));
+    assert!(msg.contains("ASSISTANT'S FINAL ANSWER"));
     assert!(msg.contains("TOOL USE SUMMARY"));
     assert!(msg.contains("Fix the bug in lib.rs"));
     assert!(msg.contains("I have fixed the bug."));

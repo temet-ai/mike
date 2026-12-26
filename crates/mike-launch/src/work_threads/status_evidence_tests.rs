@@ -1,0 +1,129 @@
+use super::*;
+use crate::llm::decisions::learning::origin_there;
+use crate::store::persistence::launch_repo::LaunchPersist as _;
+use crate::store::persistence::test_support::{acquire_ephemeral_db, seed_project};
+use crate::store::persistence::work_threads::{CheckpointInput, MetaUpdate, StateFields};
+
+fn kept(ended_as: Option<&str>, hours: i64) -> KeptState {
+    let at = DateTime::UNIX_EPOCH;
+    KeptState {
+        thread: ThreadIdentity {
+            id: 4,
+            slug: "a-thread".to_owned(),
+            title: Some("A thread".to_owned()),
+            goal: None,
+            status: Some("done".to_owned()),
+            branch: None,
+            worktree: None,
+            last_session_uuid: None,
+            source_path: None,
+            parse_error: None,
+            created_at: at,
+            updated_at: at,
+        },
+        kept: sqlx::types::Json(Kept {
+            tldr: "Shipped.".to_owned(),
+            where_we_are: "Shipped.".to_owned(),
+            next_up: String::new(),
+            blockers: String::new(),
+            open_questions: String::new(),
+            updated_at: at,
+        }),
+        ended_as: ended_as.map(str::to_owned),
+        known_at: at + Duration::hours(hours),
+        event: "thread_log:9".to_owned(),
+        origins: sqlx::types::Json(vec![origin_there("thread_log", 9)]),
+    }
+}
+
+#[test]
+fn a_status_set_with_the_state_settles_both_questions() {
+    let done = targets(&kept(Some("done"), 0));
+    assert_eq!(done, [(FINISHED, true), (PARKED, false)]);
+    let parked = targets(&kept(Some("parked"), 0));
+    assert_eq!(parked, [(FINISHED, false), (PARKED, true)]);
+}
+
+#[test]
+fn work_that_went_on_later_than_a_day_leaves_open_whether_it_was_parked() {
+    let soon = targets(&kept(None, 2));
+    assert_eq!(soon, [(FINISHED, false), (PARKED, false)]);
+    assert_eq!(targets(&kept(None, 48)), [(FINISHED, false)]);
+}
+
+#[test]
+fn an_example_does_not_show_the_status_it_is_about() {
+    let examples = examples_of(&kept(Some("done"), 0));
+    let axes: Vec<&str> = examples.iter().map(|one| one.axis.as_str()).collect();
+    assert_eq!(axes, [FINISHED], "nothing says that it is parked");
+    let ask = examples[0].ask.clone().unwrap_or_default();
+    assert_eq!(ask[THIS_QUESTION], FINISHED);
+    assert_eq!(ask["state"]["_learning"][FINISHED], examples[0].features);
+    assert_eq!(ask["state"]["current_status"], Value::Null);
+    assert_eq!(examples[0].features["no_next_step"], 1.0);
+    assert_eq!(examples[0].group_key, "thread:4");
+}
+
+async fn checkpoint(
+    persist: &PersistHandle,
+    project: i64,
+    (tldr, next_up): (&str, &str),
+    status: &str,
+) -> anyhow::Result<()> {
+    let files: Vec<String> = Vec::new();
+    let input = CheckpointInput {
+        slug: "a-thread",
+        tldr,
+        state: StateFields {
+            where_we_are: tldr,
+            next_up,
+            blockers: "",
+            open_questions: "",
+            decisions: "",
+            files: &files,
+        },
+        session_uuid: None,
+        commit_sha: None,
+        contribution: None,
+        meta: MetaUpdate {
+            title: Some("A thread"),
+            status: Some(status),
+            ..MetaUpdate::default()
+        },
+    };
+    persist
+        .launch()
+        .checkpoint_work_thread(project, &input)
+        .await
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn sync_reads_what_the_thread_became_and_a_second_run_adds_nothing() -> anyhow::Result<()> {
+    let Some(db) = acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let persist = db.persist().await?;
+    let project = seed_project(persist.pool(), "/src/evidence").await?;
+    checkpoint(&persist, project, ("Started.", "Build it"), "active").await?;
+    checkpoint(&persist, project, ("Built.", "Merge it"), "active").await?;
+    checkpoint(&persist, project, ("Merged and deployed.", ""), "done").await?;
+    let first = sync(&persist).await?;
+    assert_eq!((first.added, first.revised), (2, 0), "{first:?}");
+    let again = sync(&persist).await?;
+    assert_eq!((again.written(), again.unchanged), (0, 2), "{again:?}");
+    let finished: Vec<(String, String)> = sqlx::query_as(
+        "SELECT source, target FROM decisions.learning_examples
+          WHERE point = $1 AND axis = $2 ORDER BY decided_at",
+    )
+    .bind(POINT)
+    .bind(FINISHED)
+    .fetch_all(persist.pool())
+    .await?;
+    let expected = [(WORK_CONTINUED, "false"), (STATUS_WITH_STATE, "true")];
+    let expected = expected.map(|(source, target)| (source.to_owned(), target.to_owned()));
+    assert_eq!(finished, expected);
+    persist.pool().close().await;
+    db.cleanup().await
+}

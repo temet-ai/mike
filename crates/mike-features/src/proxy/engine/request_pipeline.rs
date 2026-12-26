@@ -8,6 +8,7 @@ use crate::compose_prompt;
 use crate::error::ProxyError;
 use crate::feature_toggles::ResolvedToggles;
 use crate::injected_replay::attempts::AwaitedAnswer;
+use crate::llm::decisions::asked_for::{self, AskedFor};
 use crate::state::AppState;
 use crate::store::models::RequestId;
 
@@ -57,7 +58,11 @@ pub async fn run_request_pipeline(
         injected_reminders,
         awaited_answer,
         held,
-    } = shape_request(state, &accepted, request_id).await;
+    } = asked_for::within(
+        AskedFor::Request(request_id),
+        shape_request(state, &accepted, request_id),
+    )
+    .await;
     let AcceptedRequest {
         parts,
         body_bytes,

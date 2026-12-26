@@ -29,7 +29,7 @@ async fn a_later_answer_corrects_the_directive_and_the_probe_kind_of_the_word_ru
 
     f.build(&[probe, told], Some(&env)).await?;
     assert_eq!(f.kind(probe).await?, kind("print", "probe"));
-    let word_rule = vec![row("push allow", "open", None)];
+    let word_rule = vec![row("push allow", "withdrawn", None)];
     assert_eq!(f.directives(told).await?, word_rule);
 
     assert_eq!(f.pass(&env).await?, vec![probe, told]);
@@ -62,10 +62,10 @@ async fn a_later_answer_gives_back_what_the_word_rule_closed_and_keeps_what_it_c
     assert_eq!(
         f.directives(session).await?,
         vec![
-            row("push forbid", "superseded", None),
+            row("push forbid", "open", None),
             row("commit allow", "open", None),
-            row("push allow", "open", None),
-            row("merge allow", "open", None),
+            row("push allow", "withdrawn", None),
+            row("merge allow", "withdrawn", None),
         ]
     );
 
@@ -110,11 +110,16 @@ async fn a_point_that_is_switched_off_leaves_the_word_rule_as_it_is() -> anyhow:
     let session = f.session(None).await?;
     f.prompt(session, 0, READ_AS_A_PROBE).await?;
     f.prompt(session, 1, PUSH_BACK).await?;
+    f.prompt(session, 2, COMMIT).await?;
     f.build(&[session], Some(&env)).await?;
     assert_eq!(f.kind(session).await?, kind("print", "probe"));
     assert_eq!(
         f.directives(session).await?,
-        vec![row("push allow", "open", None)]
+        vec![
+            row("push allow", "withdrawn", None),
+            row("commit allow", "open", None),
+        ],
+        "only words that leave no doubt allow something while nobody answers"
     );
     assert_eq!(f.undecided(&env).await?, Vec::<i64>::new());
     assert_eq!(
@@ -142,7 +147,7 @@ async fn an_answer_nobody_can_use_is_no_answer() -> anyhow::Result<()> {
         assert_eq!(f.kind(probe).await?, kind("print", "probe"));
         assert_eq!(
             f.directives(told).await?,
-            vec![row("push allow", "open", None)]
+            vec![row("push allow", "withdrawn", None)]
         );
         directive_point::forget_answers_for_test();
         assert_eq!(f.pass(&env).await?, vec![probe, told]);
@@ -161,7 +166,7 @@ async fn an_answer_nobody_can_use_is_no_answer() -> anyhow::Result<()> {
 #[tokio::test]
 async fn a_rejected_directive_is_stored_so_the_word_rule_cannot_write_it_afterwards()
 -> anyhow::Result<()> {
-    let Some(f) = Fixture::with_the_decider_down().await? else {
+    let Some(f) = Fixture::for_its_own_sessions().await? else {
         return Ok(());
     };
     f.comes_back();
@@ -277,7 +282,7 @@ async fn a_prohibition_outlives_sentences_that_are_answered_an_hour_apart() -> a
     .await?;
     f.build(&[session], Some(&env)).await?;
     let word_rule = vec![
-        row("push allow", "open", None),
+        row("push allow", "withdrawn", None),
         row("push forbid", "open", None),
     ];
     assert_eq!(f.directives(session).await?, word_rule);
@@ -313,7 +318,7 @@ async fn a_directive_in_force_quotes_the_sentence_that_gave_it() -> anyhow::Resu
     f.prompt(session, 1, text).await?;
     f.build(&[session], Some(&env)).await?;
     let quote = |text: &str| vec![("push allow".to_owned(), text.to_owned())];
-    assert_eq!(f.quoted(session).await?, quote("Please push"));
+    assert_eq!(f.quoted(session).await?, quote("Then push"));
     f.comes_back();
     f.pass(&env).await?;
     assert_eq!(f.quoted(session).await?, quote("Then push"));
@@ -321,8 +326,32 @@ async fn a_directive_in_force_quotes_the_sentence_that_gave_it() -> anyhow::Resu
 }
 
 #[tokio::test]
+async fn a_conditional_grant_leaves_the_earlier_prohibition_in_force() -> anyhow::Result<()> {
+    let Some(f) = Fixture::for_its_own_sessions().await? else {
+        return Ok(());
+    };
+    let session = f.session(None).await?;
+    f.prompt(session, 0, NO_PUSH).await?;
+    f.prompt(session, 1, "please push once the checks are green")
+        .await?;
+    f.build(&[session], None).await?;
+    assert_eq!(
+        f.directives(session).await?,
+        vec![
+            row("push forbid", "open", None),
+            row("push allow", "open", None),
+        ]
+    );
+    f.prompt(session, 2, "please push it now").await?;
+    f.build(&[session], None).await?;
+    let forbid = f.directives(session).await?.into_iter().next();
+    assert_eq!(forbid, Some(row("push forbid", "superseded", None)));
+    f.cleanup().await
+}
+
+#[tokio::test]
 async fn a_later_prohibition_opens_a_withdrawn_one_again() -> anyhow::Result<()> {
-    let Some(f) = Fixture::with_the_decider_down().await? else {
+    let Some(f) = Fixture::for_its_own_sessions().await? else {
         return Ok(());
     };
     f.comes_back();

@@ -1,5 +1,6 @@
 use super::*;
-use crate::llm::decisions::Answer;
+use crate::llm::decisions::learning::example::options_in;
+use crate::llm::decisions::learning::reading::THIS_QUESTION;
 
 fn correction(id: i64) -> CorrectionForTagging {
     CorrectionForTagging {
@@ -59,6 +60,7 @@ fn compose_known_pattern_is_tagged_and_none_or_unknown_is_not() {
         .map(|c| Unit {
             correction: c,
             text: "fix it".to_owned(),
+            done: String::new(),
             anchors: vec![(anchor(10, "wrong-file"), "an example".to_owned())],
         })
         .collect();
@@ -81,6 +83,7 @@ fn compose_one_refused_question_keeps_the_answers_of_the_others() {
         .map(|c| Unit {
             correction: c,
             text: String::new(),
+            done: String::new(),
             anchors: vec![(anchor(10, "wrong-file"), String::new())],
         })
         .collect();
@@ -115,6 +118,7 @@ fn compose_failed_answer_leaves_the_anchor_rows_alone() {
     let units = vec![Unit {
         correction: &c,
         text: String::new(),
+        done: String::new(),
         anchors: vec![(anchor(10, "wrong-file"), String::new())],
     }];
     assert!(compose(&Asked::failed_with("timeout"), &units).is_empty());
@@ -126,6 +130,7 @@ fn apply_sets_the_pattern_and_the_matching_anchor() {
     let units = vec![Unit {
         correction: &c,
         text: String::new(),
+        done: String::new(),
         anchors: vec![
             (anchor(10, "other"), String::new()),
             (anchor(11, "wrong-file"), String::new()),
@@ -147,6 +152,7 @@ fn questions_offer_the_anchor_patterns_and_none() -> anyhow::Result<()> {
     let units = vec![Unit {
         correction: &c,
         text: "t".to_owned(),
+        done: String::new(),
         anchors: vec![
             (anchor(10, "a"), String::new()),
             (anchor(11, "a"), String::new()),
@@ -169,6 +175,7 @@ fn questions_define_each_pattern_by_its_own_example_corrections() -> anyhow::Res
     let units = vec![Unit {
         correction: &c,
         text: "t".to_owned(),
+        done: String::new(),
         anchors: vec![
             (
                 anchor(10, "wrong-file"),
@@ -201,4 +208,95 @@ fn questions_define_each_pattern_by_its_own_example_corrections() -> anyhow::Res
     let bare = criteria.get("no-text").map(String::as_str).unwrap_or("");
     assert!(bare.contains("no-text pattern"));
     Ok(())
+}
+
+#[test]
+fn every_pattern_on_offer_has_its_numbers_so_a_fitted_model_and_a_blind_answer_fit_the_question() {
+    let c = correction(1);
+    let units = vec![Unit {
+        correction: &c,
+        text: "not that file".to_owned(),
+        done: String::new(),
+        anchors: vec![
+            (anchor(10, "wrong-file"), "the other file".to_owned()),
+            (anchor(11, "too-much-built"), String::new()),
+            (anchor(12, ""), "no pattern yet".to_owned()),
+        ],
+    }];
+    let Some(Question::Choice { criteria, .. }) = questions(&units).remove(&question_key(1)) else {
+        panic!("expected a choice question");
+    };
+    let (key, numbers) = numbers(&units).remove(0);
+    assert_eq!(key, question_key(1));
+    let named = numbers.as_object().cloned().unwrap_or_default();
+    assert!(options_in(named.keys()).into_iter().eq(criteria.keys()));
+}
+
+#[test]
+fn a_tag_is_acted_on_from_the_cut_off_of_the_tagger_and_none_at_any_chance() {
+    let said =
+        |answer: Answer| effective_tag(&BTreeMap::from([(question_key(12), answer)]), &Value::Null);
+    assert_eq!(
+        said(pick("wrong-file", 0.51)).as_deref(),
+        Some("wrong-file")
+    );
+    assert_eq!(said(pick("wrong-file", 0.49)).as_deref(), Some(NONE_KEY));
+    assert_eq!(said(pick(NONE_KEY, 0.3)).as_deref(), Some(NONE_KEY));
+    assert_eq!(said(Answer::Refusal), None);
+}
+
+#[test]
+fn a_group_of_corrections_is_read_for_the_one_it_was_kept_for() {
+    let group = BTreeMap::from([
+        (question_key(12), pick("wrong-file", 0.9)),
+        (question_key(31), pick("too-much-built", 0.9)),
+    ]);
+    let ask = json!({ THIS_QUESTION: question_key(31) });
+    assert_eq!(
+        effective_tag(&group, &ask).as_deref(),
+        Some("too-much-built")
+    );
+    assert_eq!(effective_tag(&group, &json!({})), None);
+}
+
+#[test]
+fn a_question_names_whose_corrections_it_shows() {
+    let item = |id, turn, request, session| {
+        let said = ItemText {
+            id,
+            text: "said".to_owned(),
+            session_id: session,
+            operator_turn_id: turn,
+            request_id: request,
+        };
+        (id, said)
+    };
+    let said = Said {
+        texts: HashMap::from([
+            item(1, Some(40), Some(90), Some(3)),
+            item(10, Some(41), None, Some(4)),
+            item(11, None, None, Some(5)),
+            item(12, Some(99), None, Some(9)),
+        ]),
+        done: HashMap::new(),
+    };
+    let c = correction(1);
+    let shown = |id| (anchor(id, "wrong-file"), String::new());
+    let units = [Unit {
+        correction: &c,
+        text: String::new(),
+        done: String::new(),
+        anchors: vec![shown(10), shown(11), shown(13)],
+    }];
+    let named = said.sources(&units);
+    let named: Vec<(&str, &str)> = named.iter().map(|s| (s.kind, s.id.as_str())).collect();
+    assert_eq!(
+        named,
+        [
+            ("request", "90"),
+            ("session", "5"),
+            ("turn", "40"),
+            ("turn", "41")
+        ]
+    );
 }

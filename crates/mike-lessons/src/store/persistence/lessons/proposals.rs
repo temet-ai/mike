@@ -2,6 +2,7 @@ pub mod finish_checks;
 pub mod interjections;
 pub mod queue;
 pub mod source;
+pub mod withdrawn;
 pub mod worked_examples;
 
 use chrono::{DateTime, Utc};
@@ -435,6 +436,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         lesson_id: i64,
         api_reason: &str,
         note: Option<&str>,
+        decided_by: &str,
     ) -> Result<(), ProposalError> {
         crate::metrics::time_db("reject_lesson_candidate", async move {
             let mut tx = self.pool.begin().await.map_err(PersistError::from)?;
@@ -461,7 +463,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             .execute(&mut *tx)
             .await?;
             let subject_key = lesson_id.to_string();
-            let source_json = change_source_json("operator");
+            let source_json = change_source_json(decided_by);
             append_change_in(
                 &mut tx,
                 &NewChange {

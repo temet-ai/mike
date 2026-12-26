@@ -1,5 +1,5 @@
-use super::{TwinDecision, kept_after_comparison};
 use crate::lesson_proposer::relate::Relation;
+use crate::lesson_proposer::shape_twins::{TwinDecision, kept_after_comparison};
 use crate::store::persistence::lessons::shape_apply::RewrittenRule;
 
 fn rule(text: &str) -> RewrittenRule {

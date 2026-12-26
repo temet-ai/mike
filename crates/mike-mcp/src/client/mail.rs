@@ -59,6 +59,7 @@ impl InspectClient {
                 "in_reply_to".to_string(),
                 Value::String(in_reply_to.to_string()),
             );
+            body.insert("reply_origin".to_string(), Value::from("sender"));
         }
         if let Some(subject) = options.subject {
             body.insert("subject".to_string(), Value::String(subject.to_string()));
@@ -96,6 +97,7 @@ impl InspectClient {
                 "in_reply_to".to_string(),
                 Value::String(in_reply_to.to_string()),
             );
+            body.insert("reply_origin".to_string(), Value::from("sender"));
         }
         if let Some(context) = options.context {
             body.insert("context".to_string(), Value::Array(context.to_vec()));

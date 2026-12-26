@@ -62,8 +62,8 @@ fn compose_failed_answer_gives_the_off_path() {
 }
 
 #[test]
-fn cite_of_finds_the_lesson_id_and_jev_decides_whether_it_is_one() {
-    let p = pair("plain", "see lesson #10 for the earlier rule");
+fn cite_of_finds_a_bare_number_and_the_model_decides_whether_it_is_a_lesson() {
+    let p = pair("plain", "see #10 for the earlier rule");
     let cite = cite_of(&p);
     assert_eq!(
         cite.as_ref().map(|c| (c.from_lesson_id, c.to_lesson_id)),
@@ -95,7 +95,52 @@ fn cite_of_finds_the_lesson_id_and_jev_decides_whether_it_is_one() {
     ]));
     assert!(matches!(
         compose(&real_cite, &p, cite.as_ref()),
-        Some(PairDecision::Cites(_))
+        Some(PairDecision::Cites {
+            kind: KIND_REFINES,
+            from_lesson_id: 20,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn a_lesson_named_by_its_id_takes_the_answered_relation_and_is_not_asked_about_the_number() {
+    let p = pair("plain", "see lesson 10 for the earlier rule");
+    let cite = cite_of(&p);
+    assert!(!questions(&p, cite.as_ref()).contains_key(CITES_KEY));
+    assert_eq!(settled_by_the_text(&p, cite.as_ref()), None);
+    assert!(matches!(
+        compose(&relation(KIND_CONTRADICTS, 0.8), &p, cite.as_ref()),
+        Some(PairDecision::Cites {
+            kind: KIND_CONTRADICTS,
+            from_lesson_id: 20,
+            to_lesson_id: 10,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn the_text_settles_a_declared_replacement_and_a_repeat() {
+    let replaced = pair("plain", "This replaces lesson 10: use the script.");
+    let cite = cite_of(&replaced);
+    assert!(matches!(
+        settled_by_the_text(&replaced, cite.as_ref()),
+        Some(PairDecision::Cites {
+            kind: KIND_SUPERSEDES,
+            from_lesson_id: 20,
+            to_lesson_id: 10,
+            ..
+        })
+    ));
+    let repeated = pair("Use the script.", "use the script");
+    assert!(matches!(
+        settled_by_the_text(&repeated, None),
+        Some(PairDecision::Relation {
+            kind: KIND_RECURS,
+            from_lesson_id: 20,
+            ..
+        })
     ));
 }
 

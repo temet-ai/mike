@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use crate::llm::decisions::Question;
 
 pub const POINT: &str = "session_judge";
-pub const QUESTION_SET: &str = "session_judge_v2";
+pub const QUESTION_SET: &str = "session_judge_v3";
 
 pub const OUTCOME: &str = "outcome";
 pub const QUALITY: &str = "quality";
@@ -21,7 +21,7 @@ pub fn questions() -> BTreeMap<String, Question> {
         (
             OUTCOME.to_owned(),
             crate::llm::decisions::point::choice(
-                "Judging by how the session ends in session_end, set against the operator's latest asks in recent_asks (first_ask is only where the session began), which outcome describes the session?",
+                "exchanges holds the whole session in order: each message and the reply that closed its turn. Judging by how the last exchanges end, set against everything the operator asked for in the session, with the recorded facts in ledger, which outcome describes the session?",
                 &[
                     (
                         "success",
@@ -49,7 +49,7 @@ pub fn questions() -> BTreeMap<String, Question> {
         (
             QUALITY.to_owned(),
             Question::Score {
-                instructions: "How much of what the operator asked for in recent_asks does session_end show as done and working?".to_owned(),
+                instructions: "How much of what the operator asked for in exchanges do the closing replies show as done and working?".to_owned(),
                 criteria: QUALITY_LEVELS.iter().map(|c| (*c).to_owned()).collect(),
             },
         ),

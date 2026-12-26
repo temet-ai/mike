@@ -3,6 +3,7 @@ use chrono::Duration;
 use super::context_tests::{WHOLE, tether};
 use super::tests::Fixture;
 use super::{SuppliedLesson, SuppliedTopic};
+use crate::lesson_cache::assignment::SentBy;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 
 fn topic() -> [SuppliedTopic; 1] {
@@ -17,6 +18,8 @@ impl Fixture {
     async fn supply(&self, request: i64, supplies: i32) -> anyhow::Result<(u64, u64)> {
         let lessons = tether(self.lessons[0]).map(|lesson| SuppliedLesson {
             supplies: Some(supplies),
+            sent_by: SentBy::NoDecision,
+            as_sent: None,
             ..lesson
         });
         let repo = self.handle.lessons();

@@ -33,7 +33,7 @@
 		await expect(canvasElement.textContent).toContain('160 of 200');
 		await expect(canvasElement.textContent).toContain('162 of 200');
 		await expect(c.getByTestId('differ').textContent?.replace(/\s+/g, ' ')).toContain(
-			"The judge's answer and the label differ on 40 turns for how you reacted and 38 turns for what was delivered. You have reviewed 0 of 78."
+			"The judge's answer and the label differ on 40 turns for how you reacted and 38 turns for what was delivered. 0 of 78 are reviewed."
 		);
 
 		const review = c.getByRole('link', { name: 'Review labels' }) as HTMLAnchorElement;

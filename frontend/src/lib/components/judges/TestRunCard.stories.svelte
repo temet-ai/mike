@@ -11,6 +11,7 @@
 		textOutsideCode
 	} from '$lib/test-support/judgesFixtures';
 
+	let unverified = $state(0);
 	const BUNDLE_14 = BUNDLES.find((b) => b.id === 14) ?? null;
 
 	const { Story } = defineMeta({
@@ -50,6 +51,12 @@
 			'200 turns set aside for measuring accuracy, labelled up to 28 Sep 2026'
 		);
 		await expect(canvasElement.textContent).toContain('agreed on 160 of 200');
+		await expect(c.queryByTestId('unverified')).toBeNull();
+		unverified = 93;
+		await expect(await c.findByTestId('unverified')).toHaveTextContent(
+			"93 turns. Don't compare this score with newer runs"
+		);
+		unverified = 0;
 		await expect(canvasElement.textContent).toContain('80%');
 		await expect(canvasElement.textContent).toContain('40 differ from the label · 0 reviewed');
 
@@ -71,4 +78,8 @@
 
 		await expect(textOutsideCode(canvasElement)).not.toMatch(WORDING_BANNED);
 	}}
-/>
+>
+	{#snippet template(args)}
+		<TestRunCard {...args} run={{ ...args.run, unverified_reviews: unverified }} />
+	{/snippet}
+</Story>

@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT ON (r.check_receipt_id)\n       r.check_receipt_id AS \"receipt!\",\n       r.composed -> 'verdict' ->> 'triage' AS \"answer!\"\n  FROM decisions.records r\n WHERE r.point = 'fleet_triage'\n   AND r.mode = 'on'\n   AND r.question_set = $2\n   AND r.check_receipt_id = ANY ($1)\n   AND r.composed -> 'verdict' ->> 'triage' IS NOT NULL\n ORDER BY r.check_receipt_id, r.id DESC\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "receipt!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "decisions.records",
+            "name": "check_receipt_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "answer!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      null
+    ]
+  },
+  "hash": "a5059323498e5261301d19a12948d144ae9dbd0a6e858d2975966df8c01f3aaa"
+}

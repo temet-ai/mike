@@ -8,7 +8,7 @@ use crate::lesson_proposer::{ProposerDeps, ProposerSettings};
 use crate::llm::limiter::CallLimiter;
 use crate::llm::{LlmRole, OpenRouterClient};
 use crate::project_review::review::{Desk, ModelReviewer, Outcome};
-use crate::project_review::test_support::{claim, make_due};
+use crate::project_review::test_support::{claim, make_due, only_guessed, verdicts_in};
 use crate::semantic::SemanticConfig;
 
 fn client(server: &MockServer) -> anyhow::Result<OpenRouterClient> {
@@ -103,21 +103,73 @@ async fn unchanged_evidence_makes_no_call() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn a_review_does_not_wait_for_verdicts_by_our_own_model() -> anyhow::Result<()> {
+async fn only_receipts_reach_a_review_and_no_verdict_of_a_model_or_check_by_hand()
+-> anyhow::Result<()> {
     let w = World::new().await?;
-    let project = w.project("ours").await?;
+    let project = w.project("/review/receipts").await?;
     let lesson = w
-        .lesson(project, "Drain the queue before a restart.")
+        .lesson(project, "Never run the whole test suite before a push.")
         .await?;
-    w.judged((project, lesson), "ignored", 3, 30).await?;
-    let ours = w.judged((project, lesson), "ignored", 2, 20).await?;
+    let settled = w.judged((project, lesson), "ignored", 3, 30).await?;
+    for (model, by_hand) in [
+        ("local/qwen3-4b-decisions-2", None),
+        ("claude/sonnet", None),
+        ("typesafe/jev-1", None),
+        ("test-model", None),
+        ("claude/sonnet", Some("ignored")),
+    ] {
+        let guessed = w.judged((project, lesson), "ignored", 20, 25).await?;
+        only_guessed(&w.persist, &guessed, model, by_hand).await?;
+        assert_eq!(w.waiting(project).await?, 3, "{model} {by_hand:?}");
+    }
+    make_due(&w.persist, project).await?;
+    let claimed = claim(&w.persist, w.executor).await?;
+    assert!(claimed.is_none(), "guesses make no review due");
+
     sqlx::query(
-        "UPDATE memory.supplied_item_verdicts SET model = 'local/qwen3-4b-decisions-2'
-          WHERE supplied_item_id = ANY($1)",
+        "INSERT INTO memory.supplied_item_verdicts
+                (supplied_item_id, verdict, rationale, model, input_text, hand_verdict,
+                 hand_checked_by, hand_checked_at)
+         SELECT id, 'used', 'a guess', 'claude/sonnet', '',
+                CASE WHEN id = $2 THEN 'used' END, CASE WHEN id = $2 THEN 'someone' END,
+                CASE WHEN id = $2 THEN now() END
+           FROM unnest($1::bigint[]) AS s(id)",
     )
-    .bind(&ours)
+    .bind(&settled)
+    .bind(settled[0])
     .execute(w.persist.pool())
     .await?;
-    assert_eq!(w.waiting(project).await?, 3);
+    let left_out = "a receipt that a check by hand contradicts is not read";
+    assert_eq!(w.waiting(project).await?, 2, "{left_out}");
+
+    w.judged((project, lesson), "not_applicable", 20, 15)
+        .await?;
+    w.accepted(project).await?;
+    let request = w.local.last();
+    assert_eq!(verdicts_in(&request).len(), 22);
+    let counts = "judged 22, used 0, corrected 0, ignored 2, not applicable 20";
+    assert!(request.contains(counts), "{request}");
+    let why = "The lesson forbids cargo test --workspace, and the session ran it after that.";
+    assert!(request.contains(why) && !request.contains("a guess"));
+    assert_a_first_review_reads_ninety_days(&w).await?;
     w.finish().await
+}
+
+async fn assert_a_first_review_reads_ninety_days(w: &World) -> anyhow::Result<()> {
+    const DAY: i32 = 24 * 60;
+    let project = w.project("/review/rare").await?;
+    let lesson = w.lesson(project, "Tag the image before a push.").await?;
+    for (sessions, days) in [(5, 100), (12, 60), (8, 20)] {
+        w.judged((project, lesson), "not_applicable", sessions, days * DAY)
+            .await?;
+    }
+    assert_eq!(w.waiting(project).await?, 20);
+    w.accepted(project).await?;
+    let request = w.local.last();
+    assert_eq!(verdicts_in(&request).len(), 20);
+    assert!(
+        request.contains("By session: judged 25, used 0"),
+        "every session counts, however long ago: {request}"
+    );
+    Ok(())
 }

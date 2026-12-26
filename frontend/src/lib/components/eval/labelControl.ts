@@ -29,7 +29,7 @@ export const AXIS_WORDS: Record<string, string> = {
 };
 
 export const TIER_WORDS: Record<string, string> = {
-	gold: 'Yours',
+	gold: 'Unverified review',
 	relayed: 'Relayed',
 	auto_shadow: 'Automatic',
 	seed: 'Model'

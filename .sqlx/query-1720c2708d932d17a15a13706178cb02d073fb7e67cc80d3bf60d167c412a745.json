@@ -1,0 +1,61 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.task_id,\n       COALESCE(u.input ->> 'command', w.description, '') AS \"command!\",\n       w.kind = 'agent' AS \"is_agent!\",\n       GREATEST(w.launched_at, again.at) AS \"launched_at!\",\n       w.finished_at\n  FROM agents.work_items w\n  LEFT JOIN tools.uses u ON u.wire_tool_use_id = w.wire_tool_use_id\n  LEFT JOIN LATERAL (\n        SELECT max(m.created_at) AS at\n          FROM tools.uses m\n          JOIN requests.requests q ON q.id = m.request_id\n         WHERE w.kind = 'agent'\n           AND w.finished_at IS NULL\n           AND m.session_id = w.session_id\n           AND m.created_at > w.launched_at\n           AND m.tool_name = 'SendMessage'\n           AND m.input ->> 'to' = w.task_id\n           AND q.claude_code_agent_id IS NULL\n       ) again ON true\n WHERE w.session_id = $1\n   AND (w.kind = 'bash' OR (w.kind = 'agent' AND w.owner_agent_id IS NULL))\n ORDER BY w.launched_at DESC\n LIMIT 200\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "task_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "agents.work_items",
+            "name": "task_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "command!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "is_agent!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "launched_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "finished_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "agents.work_items",
+            "name": "finished_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null,
+      true
+    ]
+  },
+  "hash": "1720c2708d932d17a15a13706178cb02d073fb7e67cc80d3bf60d167c412a745"
+}

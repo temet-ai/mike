@@ -9,8 +9,8 @@ use crate::analysis::EmbeddingService;
 use crate::circuit_breaker::CircuitBreaker;
 use crate::dossier::view::types::AsOf;
 use crate::judge_worker::session_poll::digest::outcome_code_to_id;
-use crate::judge_worker::session_poll::jev::SessionJev;
 use crate::judge_worker::session_poll::jev::live::{self as jev_live, ModelView};
+use crate::judge_worker::session_poll::jev::{self, SessionJev};
 use crate::judge_worker::session_poll::verdict_write::{
     refresh_vector_post_verdict, write_knowledge, write_overview,
 };
@@ -214,9 +214,10 @@ impl LivePoll<'_> {
             LlmCallContext::for_session(Some(c.session_db_id), POLICY.actor)
                 .with_turn(Some(c.end_turn_id)),
         );
+        let now = jev::database_clock(self.persist).await;
         let subject = SessionSubject {
             session_db_id: c.session_db_id,
-            as_of: AsOf::knowledge(Utc::now()),
+            as_of: AsOf::knowledge(now.unwrap_or_else(Utc::now)),
         };
         let previous_end_turn = ok_or_warn(
             self.persist
@@ -234,9 +235,8 @@ impl LivePoll<'_> {
         };
         breaker.record(true, Instant::now());
         let decided = self.apply_jev(c.session_db_id, &mut judged).await;
-        if self.store(cfg, c, &judged, previous_end_turn).await {
-            self.mark_jev(decided.as_ref()).await;
-        }
+        let verdict = self.store(cfg, c, &judged, previous_end_turn).await;
+        self.mark_jev(decided.as_ref(), verdict).await;
         true
     }
 
@@ -246,7 +246,7 @@ impl LivePoll<'_> {
         c: &V3Candidate,
         judged: &SessionJudgementV3,
         previous_end_turn: Option<i64>,
-    ) -> bool {
+    ) -> Option<i64> {
         use super::super::session_poll::effects;
         let row = verdict_row(judged, cfg, c.session_db_id, "live", Some(self.bundle_id));
         if let Some(job) = crate::scoped_work::execution::current() {
@@ -263,7 +263,7 @@ impl LivePoll<'_> {
             self.after_store(c, judged, verdict_id, previous_end_turn)
                 .await;
         }
-        stored.is_some()
+        stored
     }
 
     pub(super) async fn apply_jev(
@@ -272,14 +272,14 @@ impl LivePoll<'_> {
         judged: &mut SessionJudgementV3,
     ) -> Option<(SessionJev, ModelView)> {
         let decider = self.jev?;
-        let jev = jev_live::decide_live(decider, self.persist, session_db_id, judged).await?;
+        let jev = jev::decide(decider, session_db_id, judged.as_of).await?;
         let before = jev_live::apply_live(judged, &jev.decision);
         Some((jev, before))
     }
 
-    async fn mark_jev(&self, decided: Option<&(SessionJev, ModelView)>) {
+    async fn mark_jev(&self, decided: Option<&(SessionJev, ModelView)>, verdict: Option<i64>) {
         if let (Some(decider), Some((jev, before))) = (self.jev, decided) {
-            jev_live::mark_live(decider, jev, before).await;
+            jev_live::mark_live(decider, jev, before, verdict).await;
         }
     }
 

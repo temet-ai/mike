@@ -1,9 +1,11 @@
 use super::*;
 use crate::lesson_cache::marks::LessonOutcome;
 use crate::lesson_cache::scores::chosen_choice;
-use crate::lesson_cache::use_probability::{UseInputs, UseRecord, UseWeights};
+use crate::lesson_cache::selection_model::{
+    Cut, Cuts, FEATURES, INPUTS, Keep, Priors, SelectionCall, SelectionModel, UseRecord,
+};
 
-const ONE_WORD_OF_MANY: &str = "why does the nightly solar report show wrong cache totals";
+const QUERY: &str = "cache invalidation";
 
 fn snapshot(texts: &[&str]) -> LessonSnapshot {
     let lessons = texts
@@ -13,213 +15,291 @@ fn snapshot(texts: &[&str]) -> LessonSnapshot {
     LessonSnapshot::from_pairs([(1, lessons)])
 }
 
-fn select<'a>(
-    cache: &LessonRelevance,
-    lessons: &'a LessonSnapshot,
-    (session, query): (&str, &str),
-) -> Selection<'a> {
+fn ask<'q>(session: &'q str, query: &'q str, limit: usize) -> Ask<'q> {
+    Ask {
+        session,
+        query,
+        limit,
+        audience: SessionAudience::Operator,
+        topic_only: None,
+        program: false,
+    }
+}
+
+fn select<'a>(cache: &LessonRelevance, lessons: &'a LessonSnapshot, ask: Ask<'_>) -> Selection<'a> {
     let candidates: Vec<_> = lessons.for_project(Some(1)).iter().collect();
-    cache.select_counted(
-        &candidates,
-        Ask {
-            session,
-            query,
-            limit: 5,
-            audience: SessionAudience::Operator,
-            topic_only: None,
-        },
-    )
+    cache.select_counted(&candidates, ask)
 }
 
 fn ids(selection: &Selection<'_>) -> Vec<i64> {
     selection.chosen.iter().map(|lesson| lesson.id).collect()
 }
 
-#[test]
-fn request_with_only_weak_candidates_gets_no_lesson() {
-    let lessons = snapshot(&[
-        "Clear the cache after a rename",
-        "Name branches after their issue",
-        "Ask before a paid call",
-        "Keep commits small",
-    ]);
+fn with_fit(fit: ActiveSelection, provable: &[i64]) -> LessonRelevance {
     let cache = LessonRelevance::default();
-    let selection = select(&cache, &lessons, ("only-weak", ONE_WORD_OF_MANY));
-    assert_eq!(ids(&selection), Vec::<i64>::new());
-    assert_eq!((selection.below_floor, selection.unlikely), (3, 1));
-    let floor = selection.floor;
-    assert!(selection.best_score.is_some_and(|best| Some(best) >= floor));
-    let best = selection.best_probability.map(f64::from);
-    assert!(best.is_some_and(|best| best < UseCalibration::BUILT_IN.floor));
+    cache.replace_model(Some(fit));
+    cache.replace_provable(provable.iter().copied().collect());
+    cache
+}
+
+fn left(selection: &Selection<'_>, at: LeftAt) -> Vec<i64> {
+    selection
+        .considered
+        .iter()
+        .filter(|one| one.left_at == at)
+        .map(|one| one.placed.lesson.id)
+        .collect()
+}
+
+fn by_words_match(hold_below: Option<f64>, keep_from: Option<f64>) -> ActiveSelection {
+    let mut applicable = vec![0.0; INPUTS];
+    let mut used = vec![0.0; INPUTS];
+    for (at, name) in FEATURES.iter().enumerate() {
+        match *name {
+            "one" => (applicable[at], used[at]) = (-4.0, 20.0),
+            "words_match" => applicable[at] = 8.0,
+            _ => {}
+        }
+    }
+    let cut = Cut {
+        hold_below,
+        keep: keep_from.map(|from| Keep {
+            from,
+            ..Keep::default()
+        }),
+    };
+    let cuts = Cuts {
+        warm: cut,
+        cold: cut,
+    };
+    ActiveSelection {
+        fit_id: 7,
+        learnt_until: chrono::DateTime::UNIX_EPOCH,
+        model: SelectionModel::new(applicable, Some(used), Priors::EVEN, cuts),
+    }
 }
 
 #[test]
-fn strong_candidate_passes_and_relative_cut_limits_count() {
+fn without_a_fit_every_lesson_over_the_match_floor_is_left_to_be_asked_about() {
+    let lessons = snapshot(&["cache invalidation", "cache invalidation order"]);
+    let cache = LessonRelevance::default();
+    let selection = select(&cache, &lessons, ask("no-fit", QUERY, 5));
+    assert_eq!(ids(&selection), vec![1, 2]);
+    assert_eq!((selection.unlikely, selection.best_probability), (0, None));
+    let choice = chosen_choice("no-fit", 1);
+    assert_eq!(choice.and_then(|choice| choice.selection), None);
+    let inputs = choice.and_then(|choice| choice.inputs);
+    assert!(inputs.is_some_and(|inputs| inputs.words_match > 0.99));
+}
+
+#[test]
+fn a_fit_in_force_leaves_out_what_it_holds_and_keeps_the_order_of_the_rest() {
     let lessons = snapshot(&[
+        "cache invalidation after moving a customer record between two teams",
         "cache invalidation",
         "cache invalidation order",
-        "invalidation of a certificate that a customer sent to the wrong team last week",
     ]);
-    let cache = LessonRelevance::default();
-    let selection = select(&cache, &lessons, ("strong", "cache invalidation"));
-    assert_eq!(ids(&selection), vec![1, 2]);
-    assert_eq!((selection.below_floor, selection.unlikely), (1, 0));
-}
-
-#[test]
-fn request_with_an_empty_query_gets_no_lesson() {
-    let lessons = snapshot(&["cache invalidation"]);
-    let selection = select(&LessonRelevance::default(), &lessons, ("empty", ""));
-    assert_eq!(ids(&selection), Vec::<i64>::new());
-    assert_eq!((selection.below_floor, selection.floor), (1, None));
-}
-
-#[test]
-fn probability_falls_as_fan_rises() {
-    let inputs = |fan| UseInputs {
-        score: 0.6,
-        fan: Some(fan),
-        ..UseInputs::default()
-    };
-    let found: Vec<f64> = [1, 2, 5, 40]
-        .map(|fan| UseWeights::BUILT_IN.probability(&inputs(fan)))
-        .to_vec();
-    assert!(
-        found.windows(2).all(|pair| pair[0] > pair[1]),
-        "each larger fan lowers it: {found:?}"
+    let cache = with_fit(by_words_match(Some(0.2), Some(0.9)), &[1, 2, 3]);
+    let selection = select(&cache, &lessons, ask("fit", "cache invalidation", 5));
+    assert_eq!(ids(&selection), vec![2, 3]);
+    let held_or_below = [
+        left(&selection, LeftAt::Unlikely),
+        left(&selection, LeftAt::BelowFloor),
+    ];
+    assert_eq!(held_or_below.concat(), vec![1]);
+    let made = |id| chosen_choice("fit", id).and_then(|choice| choice.selection);
+    assert_eq!(made(2).map(|found| found.call), Some(SelectionCall::Keep));
+    assert_eq!(made(3).map(|found| found.call), Some(SelectionCall::Ask));
+    assert_eq!(made(2).map(|found| found.fit), Some(7));
+    assert_eq!(
+        selection.best_probability,
+        made(2)
+            .and_then(|found| found.useful)
+            .map(|useful| useful as f32)
     );
 }
 
 #[test]
-fn chosen_lesson_remembers_the_fan_and_probability_the_floor_saw() {
-    let lessons = snapshot(&["Reuse cargo results", "Reuse cargo caches", "Blue grounds"]);
-    let cache = LessonRelevance::default();
-    cache.replace_calibration(UseCalibration {
-        id: Some(7),
-        ..UseCalibration::BUILT_IN
-    });
-    let selection = select(&cache, &lessons, ("remembers", "reuse cargo"));
-    assert_eq!(ids(&selection), vec![1, 2]);
-    let estimate = chosen_choice("remembers", 1).and_then(|choice| choice.estimate);
-    assert_eq!(estimate.map(|e| (e.fan, e.calibration)), Some((2, Some(7))));
-    let probability = estimate.map(|e| e.probability as f32);
-    assert_eq!(probability, selection.best_probability);
-}
-
-#[test]
-fn adopted_floor_decides_what_passes() {
+fn a_withdrawn_fit_returns_to_the_rule_at_the_next_prompt() {
     let lessons = snapshot(&["cache invalidation"]);
-    let cache = LessonRelevance::default();
-    cache.replace_calibration(UseCalibration {
-        id: Some(1),
-        floor: 0.99,
-        ..UseCalibration::BUILT_IN
-    });
-    let selection = select(&cache, &lessons, ("raised-floor", "cache invalidation"));
-    assert_eq!((selection.chosen.len(), selection.unlikely), (0, 1));
-}
-
-#[tokio::test]
-async fn lesson_often_not_applicable_is_less_likely_than_one_without_a_record() {
-    let lessons = snapshot(&["Run cargo test alpha", "Run cargo test beta"]);
-    let cache = LessonRelevance::default();
-    cache
-        .replace_outcomes(vec![LessonOutcome {
-            lesson_id: 1,
-            judged_all: 30,
-            not_applicable: 30,
-            ..LessonOutcome::default()
-        }])
-        .await;
-    let selection = select(&cache, &lessons, ("not-applicable", "cargo test"));
-    assert_eq!(selection.below_floor, 0);
-    let probability = |lesson: i64| {
-        chosen_choice("not-applicable", lesson)
-            .and_then(|choice| choice.estimate)
-            .map(|estimate| estimate.probability)
-    };
-    let (beside, unknown) = (probability(1), probability(2));
-    assert!(
-        beside.is_some() && beside < unknown,
-        "{beside:?} {unknown:?}"
-    );
+    let cache = with_fit(by_words_match(Some(1.0), None), &[1, 2, 3]);
+    assert_eq!(cache.fit_in_force(), Some(7));
+    let held = select(&cache, &lessons, ask("held-by-fit", QUERY, 5));
+    assert_eq!((ids(&held).len(), held.unlikely), (0, 1));
+    cache.replace_model(None);
+    let asked = select(&cache, &lessons, ask("after-withdrawal", QUERY, 5));
+    assert_eq!((ids(&asked), asked.unlikely), (vec![1], 0));
 }
 
 #[test]
-fn use_record_without_history_adds_nothing_to_the_probability() {
-    let values = UseInputs::default().values();
-    assert!(values[2].abs() < f64::EPSILON && values[3].abs() < f64::EPSILON);
-    let ignored = UseRecord {
-        judged: 12,
-        applicable: 12,
-        used: 0,
-    };
-    let inputs = UseInputs {
-        record: ignored,
-        ..UseInputs::default()
-    };
-    assert!(inputs.values()[2] < 0.0 && inputs.values()[3] > 0.0);
-}
-
-#[test]
-fn only_lesson_of_a_project_passes_on_shared_words_without_an_embedder() {
-    let lessons = snapshot(&["always use make targets"]);
-    let query = "Always use make targets and do not touch sweep_at_startup";
-    let selection = select(&LessonRelevance::default(), &lessons, ("one-lesson", query));
-    assert_eq!(ids(&selection), vec![1]);
-    let choice = chosen_choice("one-lesson", 1).and_then(|choice| choice.estimate);
-    assert_eq!(choice.map(|e| e.by_words), Some(true));
-}
-
-#[tokio::test]
-async fn score_from_vectors_is_not_marked_as_shared_words() {
-    let lessons = snapshot(&["Reuse verification evidence"]);
-    let cache = LessonRelevance::default();
-    {
-        let mut state = cache.state.lock().await;
-        state
-            .queries
-            .insert(fingerprint("avoid duplicate checks"), vec![1.0, 0.0]);
-        state.documents.insert(1, vec![1.0, 0.0]);
-    }
-    let selection = select(&cache, &lessons, ("by-meaning", "avoid duplicate checks"));
-    assert_eq!(ids(&selection), vec![1]);
-    let choice = chosen_choice("by-meaning", 1).and_then(|choice| choice.estimate);
-    assert_eq!(choice.map(|e| e.by_words), Some(false));
-}
-
-#[test]
-fn lesson_offered_as_a_topic_line_is_not_held_to_the_floor() {
+fn a_lesson_offered_as_a_topic_line_is_not_held_by_the_fit() {
     let mut lessons = snapshot(&["cache invalidation"]);
     for lesson in lessons.by_project.values_mut().flatten() {
         lesson.topic = Some("caching".to_owned());
     }
-    let cache = LessonRelevance::default();
-    cache.replace_calibration(UseCalibration {
-        floor: 0.99,
-        ..UseCalibration::BUILT_IN
-    });
-    let candidates: Vec<_> = lessons.for_project(Some(1)).iter().collect();
+    let cache = with_fit(by_words_match(Some(1.0), None), &[1, 2, 3]);
     let withheld = HashSet::from([1]);
-    let chosen = |session, topic_only| {
-        let ask = Ask {
-            session,
-            query: "cache invalidation",
-            limit: 5,
-            audience: SessionAudience::Operator,
-            topic_only,
-        };
-        let selection = cache.select_counted(&candidates, ask);
-        (selection.chosen.len(), selection.best_probability.is_some())
+    let as_topic = Ask {
+        topic_only: Some(&withheld),
+        ..ask("as-topic", QUERY, 5)
     };
-    assert_eq!(chosen("as-text", None), (0, true));
-    assert_eq!(chosen("as-topic", Some(&withheld)), (1, false));
+    let selection = select(&cache, &lessons, as_topic);
+    assert_eq!(
+        (ids(&selection), selection.best_probability),
+        (vec![1], None)
+    );
+    assert_eq!(
+        ids(&select(&cache, &lessons, ask("as-text", QUERY, 5))),
+        Vec::<i64>::new()
+    );
 }
 
 #[test]
-fn choice_saved_before_the_probability_still_reads() -> Result<(), serde_json::Error> {
-    let saved = serde_json::json!({ "rule": "text", "situation": null });
+fn every_lesson_over_the_floor_and_the_nearest_below_it_are_reported_with_where_they_left() {
+    let lessons = snapshot(&[
+        "cache invalidation",
+        "cache invalidation order",
+        "invalidation of a certificate that a customer sent to the wrong team last week",
+        "Ask before a paid call",
+    ]);
+    let selection = select(
+        &LessonRelevance::default(),
+        &lessons,
+        ask("considered", QUERY, 1),
+    );
+    assert_eq!(left(&selection, LeftAt::Chosen), vec![1]);
+    assert_eq!(left(&selection, LeftAt::OverBudget), vec![2]);
+    assert_eq!(left(&selection, LeftAt::BelowFloor), vec![3, 4]);
+    assert_eq!((selection.over_budget, selection.below_floor), (1, 2));
+}
+
+#[test]
+fn request_with_an_empty_query_gets_no_lesson_and_considers_none() {
+    let lessons = snapshot(&["cache invalidation"]);
+    let selection = select(&LessonRelevance::default(), &lessons, ask("empty", "", 5));
+    assert_eq!(ids(&selection), Vec::<i64>::new());
+    assert_eq!((selection.below_floor, selection.floor), (1, None));
+    assert!(selection.considered.is_empty());
+}
+
+#[tokio::test]
+async fn inputs_hold_the_record_and_both_matches_when_vectors_are_there() {
+    let lessons = snapshot(&["Reuse verification evidence"]);
+    let cache = LessonRelevance::default();
+    cache
+        .replace_outcomes(vec![LessonOutcome {
+            lesson_id: 1,
+            judged: 4,
+            used: 3,
+            ignored: 0,
+            judged_all: 6,
+            ..LessonOutcome::default()
+        }])
+        .await;
+    let query = "avoid duplicate checks";
+    {
+        let mut state = cache.state.lock().await;
+        state.queries.insert(fingerprint(query), vec![1.0, 0.0]);
+        state.documents.insert(1, vec![1.0, 0.0]);
+        let now = StateNow::of(&[1.0, 0.0], &[vec![0.0, 1.0]]);
+        state.states.note("vectors", fingerprint(query), now);
+    }
+    select(&cache, &lessons, ask("vectors", query, 5));
+    let choice = chosen_choice("vectors", 1);
+    let inputs = choice.and_then(|choice| choice.inputs).unwrap_or_default();
+    let record = UseRecord {
+        judged: 6,
+        applicable: 4,
+        told: 3,
+        used: 3,
+    };
+    assert_eq!(inputs.record, record);
+    let near = |found: Option<f64>, wanted: f64| found.is_some_and(|x| (x - wanted).abs() < 1e-6);
+    assert!(near(inputs.prompt_match, 1.0), "{inputs:?}");
+    assert!(near(inputs.recent_match, 0.5_f64.sqrt()), "{inputs:?}");
+    assert_eq!(choice.and_then(|choice| choice.by_words), Some(false));
+}
+
+#[test]
+fn choice_saved_by_an_earlier_mike_still_reads() -> Result<(), serde_json::Error> {
+    let saved = serde_json::json!({
+        "rule": "text",
+        "situation": null,
+        "estimate": { "probability": 0.2, "fan": 3, "by_words": false, "calibration": 3 },
+    });
     let choice: crate::lesson_cache::Choice = serde_json::from_value(saved)?;
-    assert_eq!(choice.estimate, None);
+    assert_eq!((choice.selection, choice.inputs), (None, None));
     Ok(())
+}
+
+#[test]
+fn a_fit_decides_nothing_about_a_lesson_that_can_only_show_one_answer() {
+    let lessons = snapshot(&["cache invalidation", "cache invalidation order"]);
+    let hold_all = by_words_match(Some(1.0), None);
+    let cache = with_fit(hold_all, &[1]);
+    let selection = select(&cache, &lessons, ask("one-sided", QUERY, 5));
+    assert_eq!(ids(&selection), vec![2]);
+    assert_eq!(left(&selection, LeftAt::Unlikely), vec![1]);
+    let other = chosen_choice("one-sided", 2);
+    assert_eq!(other.map(|choice| choice.selection), Some(None));
+    assert!(other.is_some_and(|choice| choice.inputs.is_some()));
+}
+
+#[tokio::test]
+async fn a_fit_on_trial_is_timed_in_a_prompt_and_changes_nothing() {
+    use crate::lesson_cache::fit_cost::{FitCost, counted};
+    use std::sync::Arc;
+
+    let lessons = snapshot(&["cache invalidation", "cache invalidation order"]);
+    let cache = LessonRelevance::default();
+    cache.replace_provable([1, 2].into());
+    cache.replace_candidate(Some(by_words_match(Some(1.0), None)));
+    assert_eq!(
+        (cache.fit_in_force(), cache.fit_on_trial()),
+        (None, Some(7))
+    );
+    let cost = Arc::new(FitCost::default());
+    let tried = counted(Arc::clone(&cost), async {
+        let found = select(&cache, &lessons, ask("on-trial", QUERY, 5));
+        (ids(&found), found.unlikely)
+    })
+    .await;
+    assert_eq!(tried, (vec![1, 2], 0), "in force it would hold both");
+    let chosen = chosen_choice("on-trial", 1);
+    assert_eq!(chosen.and_then(|choice| choice.selection), None);
+    assert_eq!(
+        cost.read().map(|tried| (tried.fit, tried.settles)),
+        Some((7, true)),
+        "it holds both"
+    );
+
+    let outside = FitCost::default();
+    select(&cache, &lessons, ask("outside", QUERY, 5));
+    assert_eq!(outside.read(), None);
+    cache.replace_candidate(None);
+    let without = Arc::new(FitCost::default());
+    counted(Arc::clone(&without), async {
+        select(&cache, &lessons, ask("none-on-trial", QUERY, 5));
+    })
+    .await;
+    assert_eq!(without.read(), None);
+}
+
+#[tokio::test]
+async fn a_fit_in_force_is_timed_too_while_none_is_on_trial() {
+    use crate::lesson_cache::fit_cost::{FitCost, counted};
+    use std::sync::Arc;
+
+    let lessons = snapshot(&["cache invalidation"]);
+    let cache = with_fit(by_words_match(None, None), &[1]);
+    let cost = Arc::new(FitCost::default());
+    counted(Arc::clone(&cost), async {
+        select(&cache, &lessons, ask("in-force-timed", QUERY, 5));
+    })
+    .await;
+    assert_eq!(
+        cost.read().map(|tried| (tried.fit, tried.settles)),
+        Some((7, false)),
+        "it has no opinion"
+    );
 }

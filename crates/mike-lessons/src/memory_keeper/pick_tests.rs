@@ -4,8 +4,10 @@ use anyhow::Result;
 use chrono::{Duration, TimeZone};
 use uuid::Uuid;
 
+use super::super::snapshot::{ThreadEntry, ThreadLog};
 use super::*;
 use crate::llm::decisions::Answer;
+use crate::llm::decisions::learning::example::options_in;
 use crate::memory_keeper::resolve::{SessionFacts, Signal};
 
 fn candidates() -> Vec<Pick> {
@@ -203,7 +205,7 @@ fn questions_ask_which_threads_work_the_message_continues_and_whether_it_is_abou
 }
 
 #[tokio::test]
-async fn decide_without_a_decider_returns_the_code_resolution_unchanged() {
+async fn decide_without_a_decider_leaves_the_choice_to_the_code() {
     let threads = vec![thread("migration-work")];
     let input = ResolveInput {
         prompt: Some("what's the status of the migration"),
@@ -216,10 +218,9 @@ async fn decide_without_a_decider_returns_the_code_resolution_unchanged() {
         threads: &threads,
         now: chrono::Utc.timestamp_opt(1_794_225_600, 0).unwrap(),
     };
-    let today = Resolution::One(candidates().remove(0));
-    let decided = decide(None, &input, today.clone()).await;
-    assert_eq!(decided.resolution, today);
-    assert_eq!(decided.record_id, None);
+    let decided = decide(None, &input, &ProjectThreads::default()).await;
+    assert_eq!(decided.resolution, None);
+    assert!(decided.outcome.is_none());
 }
 
 #[test]
@@ -248,4 +249,102 @@ fn questions_label_a_thread_by_its_title_even_when_the_goal_is_long() -> Result<
     assert!(label.starts_with("migration-work title: g"));
     assert_eq!(label.chars().count(), LABEL_CHARS);
     Ok(())
+}
+
+#[test]
+fn a_thread_named_in_the_message_is_picked_without_a_model_and_a_closed_one_gives_no_card() {
+    let threads = vec![thread("migration-work"), thread("ui-polish")];
+    let input = |prompt| ResolveInput {
+        prompt: Some(prompt),
+        session: SessionFacts {
+            session_uuid: Uuid::from_u128(1),
+            cwd: None,
+            branch: None,
+            recent_turn_text: Vec::new(),
+        },
+        threads: &threads,
+        now: chrono::Utc.timestamp_opt(1_794_225_600, 0).unwrap(),
+    };
+    let closed = vec!["old-plan".to_owned()];
+    let of = |message: &'static str| by_name(&input(message), &closed, message);
+    assert!(matches!(
+        of("read ui-polish and carry on"),
+        Some((Resolution::One(pick), "open_thread_named")) if pick.slug == "ui-polish"
+    ));
+    assert_eq!(
+        of("add a finding to the thread old-plan"),
+        Some((Resolution::None, "closed_thread_named"))
+    );
+    assert_eq!(of("carry on with the migration"), None);
+}
+
+#[test]
+fn what_mike_would_have_done_is_what_the_live_choice_does_with_the_same_answers() {
+    let ask = json!({ "state": { "candidate_threads": [
+        { "slug": "migration-work" }, { "slug": "ui-polish" }
+    ] } });
+    let of = |key: &str, p: f64, about: f64| {
+        effective_thread(&answered_about(key, p, about).answers, &ask)
+    };
+    assert_eq!(of("ui-polish", 0.8, 0.9).as_deref(), Some("ui-polish"));
+    assert_eq!(of("ui-polish", 0.8, 0.6).as_deref(), Some(NONE_KEY));
+    assert_eq!(of("ui-polish", 0.3, 0.9).as_deref(), Some(NONE_KEY));
+    assert_eq!(effective_thread(&BTreeMap::new(), &ask), None);
+    let about = effective_about(&answered("ui-polish", 0.9).answers, &ask);
+    assert_eq!(about.as_deref(), Some("true"));
+}
+
+#[test]
+fn every_thread_on_offer_has_its_numbers_so_a_fitted_model_and_a_blind_answer_fit_the_question()
+-> Result<()> {
+    let threads = vec![thread("migration-work"), thread("ui-polish")];
+    let input = ResolveInput {
+        prompt: Some("carry on"),
+        session: SessionFacts {
+            session_uuid: Uuid::from_u128(1),
+            cwd: None,
+            branch: None,
+            recent_turn_text: Vec::new(),
+        },
+        threads: &threads,
+        now: chrono::Utc.timestamp_opt(1_794_225_600, 0).unwrap(),
+    };
+    let facts = state(&input, "carry on", &candidates());
+    let ties = ties(&candidates());
+    let Some(Question::Choice { criteria, .. }) =
+        questions(&candidates(), &threads).remove(QUESTION)
+    else {
+        anyhow::bail!("expected a choice question");
+    };
+    let choice = of_the_choice(&facts, &ties);
+    let named = choice.as_object().cloned().unwrap_or_default();
+    assert!(options_in(named.keys()).into_iter().eq(criteria.keys()));
+    let any = of_any(&facts, &ties);
+    let plain = any.as_object().cloned().unwrap_or_default();
+    assert!(!plain.is_empty() && options_in(plain.keys()).is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_choice_names_the_threads_whose_cards_it_shows() {
+    let entry = |id, slug: &str| ThreadEntry {
+        thread_id: id,
+        facts: thread(slug),
+        text: std::sync::Arc::from("a card"),
+        content_hash: "hash".to_owned(),
+        stale_text: None,
+        state_at: None,
+        log: ThreadLog::default(),
+    };
+    let project = ProjectThreads {
+        threads: vec![
+            entry(21, "migration-work"),
+            entry(22, "ui-polish"),
+            entry(23, "not-offered"),
+        ],
+        closed: Vec::new(),
+    };
+    let named = threads_shown(&project, &candidates());
+    let named: Vec<(&str, &str)> = named.iter().map(|s| (s.kind, s.id.as_str())).collect();
+    assert_eq!(named, [("thread", "21"), ("thread", "22")]);
 }

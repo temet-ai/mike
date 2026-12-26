@@ -5,7 +5,9 @@ use chrono::{DateTime, Utc};
 
 use super::BUILDER_VERSION;
 use super::classify_step::group_streams;
+use crate::dossier::probe_point::{ObservedWork, Verdicts};
 use crate::store::persistence::prompt_stream::{StreamSource, StreamWindow};
+use crate::store::persistence::reply_links::Links;
 use crate::store::persistence::turn_facts::{
     BashUseRecord, SessionRecord, StopFacts, TextFacts, TurnFactsRow, TurnRecord,
 };
@@ -18,6 +20,9 @@ pub struct Loaded {
     pub existing: HashMap<i64, TurnFactsRow>,
     pub sessions: HashMap<i64, SessionRecord>,
     pub max_ids: HashMap<i64, i64>,
+    pub work: HashMap<i64, ObservedWork>,
+    pub probe_verdicts: Verdicts,
+    pub links: Links,
 }
 
 #[derive(Default)]
@@ -79,13 +84,32 @@ pub async fn load_batch(
         .map(|turn| turn.turn_id)
         .collect();
     let max_ids = persist.dossier().load_max_request_ids(&closed).await?;
+    let links = persist.dossier().links_in_force(session_ids).await?;
     Ok(Loaded {
         streams: group_streams(&rows),
         turns,
         existing,
         sessions,
         max_ids: max_ids.into_iter().collect(),
+        work: HashMap::new(),
+        probe_verdicts: Verdicts::default(),
+        links,
     })
+}
+
+pub async fn load_work(
+    persist: &PersistHandle,
+    session_ids: &[i64],
+    now: DateTime<Utc>,
+) -> Result<HashMap<i64, ObservedWork>, PersistError> {
+    let work = persist
+        .dossier()
+        .load_observed_work(session_ids, now)
+        .await?;
+    Ok(work
+        .into_iter()
+        .map(|work| (work.session_id, work))
+        .collect())
 }
 
 pub fn max_request_id(loaded: &Loaded, turn: &TurnRecord) -> i64 {

@@ -2,7 +2,7 @@ use sqlx::PgConnection;
 
 const SURVIVOR: &str =
     "INSERT INTO state.project_work (project_id, purpose, read_judged_at, read_item_id)
- SELECT $2, 'memory_review', now() - interval '24 hours', 0
+ SELECT $2, 'memory_review', now() - interval '90 days', 0
   WHERE EXISTS (SELECT 1 FROM state.project_work w
                  WHERE w.project_id = $1 AND w.purpose = 'memory_review' AND w.closed_at IS NULL)
  ON CONFLICT (project_id, purpose) DO NOTHING";

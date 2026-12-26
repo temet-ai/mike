@@ -1,3 +1,4 @@
+use crate::store::persistence::dossier_repo::DossierPersist as _;
 use crate::store::persistence::steerer_repo::SteererPersist as _;
 use serde::Serialize;
 
@@ -14,6 +15,7 @@ pub const OPERATOR_MIN_SCOPES: i64 = 3;
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct ProposerReport {
     pub repeated_directive: u64,
+    pub expired: u64,
     pub operator_rollups: u64,
     pub sources_unavailable: Vec<String>,
 }
@@ -37,7 +39,14 @@ pub async fn run_proposer_pass(
     rollup_id: i64,
 ) -> Result<ProposerReport, PersistError> {
     let p = params(settings, rollup_id);
-    let mut report = ProposerReport::default();
+    let expired = persist
+        .dossier()
+        .expire_unsupported_directive_proposals(i64::from(p.min_sessions))
+        .await?;
+    let mut report = ProposerReport {
+        expired,
+        ..ProposerReport::default()
+    };
     if settings.source_enabled("repeated_directive") {
         report.repeated_directive = persist.steerer().propose_repeated_directives(&p).await?;
     }

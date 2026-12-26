@@ -4,6 +4,7 @@ use chrono::Utc;
 use serde_json::{Value, json};
 
 use super::jev::{Jev, Reply};
+use super::kept::Keeps;
 use super::point::{Judged, ReplayPoint};
 use crate::llm::decisions::point::Asked;
 use crate::llm::decisions::{Answer, DecisionRequest};
@@ -32,7 +33,11 @@ pub(super) struct Replayed {
     pub stopped: Option<String>,
 }
 
-pub(super) async fn replay<P: ReplayPoint>(items: &[P::Item], jev: &impl Jev) -> Replayed {
+pub(super) async fn replay<P: ReplayPoint>(
+    items: &[P::Item],
+    jev: &impl Jev,
+    keeps: Keeps,
+) -> Replayed {
     let mut outcomes = Vec::with_capacity(items.len());
     let mut failures = 0;
     for item in items {
@@ -42,8 +47,8 @@ pub(super) async fn replay<P: ReplayPoint>(items: &[P::Item], jev: &impl Jev) ->
             state: prepared.state,
             questions: prepared.questions,
         };
-        let reply = jev.ask(&request).await;
-        let outcome = outcome::<P>(item, &request, reply);
+        let reply = jev.ask(P::source(item), &request).await;
+        let outcome = outcome::<P>(item, &request, reply, keeps);
         failures = if outcome.failed { failures + 1 } else { 0 };
         outcomes.push(outcome);
         if failures >= FAILURES_IN_A_ROW {
@@ -59,7 +64,7 @@ pub(super) async fn replay<P: ReplayPoint>(items: &[P::Item], jev: &impl Jev) ->
     }
 }
 
-fn header<P: ReplayPoint>(item: &P::Item, request: &DecisionRequest) -> Value {
+fn header<P: ReplayPoint>(item: &P::Item, request: Value) -> Value {
     let id = P::item_id(item);
     json!({
         "schema": SCHEMA,
@@ -83,8 +88,13 @@ fn header<P: ReplayPoint>(item: &P::Item, request: &DecisionRequest) -> Value {
     })
 }
 
-fn outcome<P: ReplayPoint>(item: &P::Item, request: &DecisionRequest, reply: Reply) -> Outcome {
-    let mut line = header::<P>(item, request);
+fn outcome<P: ReplayPoint>(
+    item: &P::Item,
+    request: &DecisionRequest,
+    reply: Reply,
+    keeps: Keeps,
+) -> Outcome {
+    let mut line = header::<P>(item, keeps.request(request));
     match reply {
         Reply::Answered {
             model,

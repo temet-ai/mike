@@ -273,6 +273,7 @@ fn status(record: &ExchangeRecord, finished: &Finished) -> RequestStatus {
 fn stop_reason(summary: &ResponsesSummary, answer: &Answer) -> Option<&'static str> {
     match summary.state.as_deref() {
         Some("completed") if answer.waits_for_tools() => Some("tool_use"),
+        Some("completed") if answer.ends_on_commentary => Some("pause_turn"),
         Some("completed") => Some("end_turn"),
         Some("incomplete") => Some("max_tokens"),
         _ => None,
@@ -285,14 +286,15 @@ fn stream_blocks(answer: &Answer, finished: &Finished) -> Vec<HeldStreamBlock> {
         .iter()
         .zip(0_i32..)
         .map(|(block, seq_ord)| {
-            let (block_type, content, call) = match block {
-                AnswerBlock::Text(text) => ("text", text.as_str(), None),
-                AnswerBlock::Call { id, .. } => ("tool_use", "", Some(id.clone())),
+            let (block_type, content, phase, call) = match block {
+                AnswerBlock::Text { text, phase } => ("text", text.as_str(), phase.clone(), None),
+                AnswerBlock::Call { id, .. } => ("tool_use", "", None, Some(id.clone())),
             };
             HeldStreamBlock {
                 seq_ord,
                 block_type: block_type.into(),
                 content: content.into(),
+                phase,
                 signature: None,
                 wire_tool_use_id: call,
                 content_sha256: hex::encode(Sha256::digest(content.as_bytes())),
@@ -307,7 +309,7 @@ fn tool_calls(answer: &Answer) -> Vec<ToolCall> {
         .blocks
         .iter()
         .filter_map(|block| match block {
-            AnswerBlock::Text(_) => None,
+            AnswerBlock::Text { .. } => None,
             AnswerBlock::Call {
                 id, name, input, ..
             } => Some(ToolCall {

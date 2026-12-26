@@ -46,7 +46,13 @@ fn thread(thread_id: i64, slug: &str, me: Uuid, others_ord: Option<i64>) -> Thre
 fn snapshot(threads: Vec<ThreadEntry>) -> KeeperSnapshot {
     KeeperSnapshot {
         generation: 1,
-        projects: HashMap::from([(PROJECT, Arc::new(ProjectThreads { threads }))]),
+        projects: HashMap::from([(
+            PROJECT,
+            Arc::new(ProjectThreads {
+                threads,
+                closed: Vec::new(),
+            }),
+        )]),
         loaded: true,
     }
 }

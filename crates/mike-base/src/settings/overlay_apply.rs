@@ -56,12 +56,6 @@ fn apply_worker_identity_row(
         "session_judge.min_session_age_secs" => {
             set_optional_u64(&mut overlay.session_judge_min_session_age_secs, key, value);
         }
-        "session_judge.max_turns_in_prompt" => {
-            set_optional_usize(&mut overlay.session_judge_max_turns_in_prompt, key, value);
-        }
-        "session_judge.max_chars_per_turn" => {
-            set_i64(&mut overlay.session_judge_max_chars_per_turn, key, value);
-        }
         _ => return false,
     }
     true
@@ -294,17 +288,6 @@ pub fn set_optional_f32(field: &mut Option<f32>, key: &str, value: &serde_json::
         tracing::warn!(
             key,
             "settings: expected float for {key}, got {value}; keeping default"
-        );
-    }
-}
-
-pub fn set_optional_usize(field: &mut Option<usize>, key: &str, value: &serde_json::Value) {
-    if let Some(n) = value.as_u64() {
-        *field = Some(n as usize);
-    } else {
-        tracing::warn!(
-            key,
-            "settings: expected int for {key}, got {value}; keeping default"
         );
     }
 }

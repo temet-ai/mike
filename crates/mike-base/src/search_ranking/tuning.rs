@@ -156,12 +156,36 @@ pub fn verdict(before: &Evaluation, after: &Evaluation, min_gain: f64) -> Result
     ))
 }
 
+fn no_loss(before: f64, after: f64) -> Result<(), String> {
+    if after < before - TOLERANCE {
+        return Err(format!(
+            "the share of results the grader calls relevant in the top {TOP_N} would drop from {before:.4} to {after:.4}"
+        ));
+    }
+    Ok(())
+}
+
 pub fn tune(grades: &[Grade], start: &RankingConfig, window: usize, min_gain: f64) -> Vec<Attempt> {
+    tune_without_loss(grades, &[], start, window, min_gain)
+}
+
+pub fn tune_without_loss(
+    grades: &[Grade],
+    may_not_lose: &[Grade],
+    start: &RankingConfig,
+    window: usize,
+    min_gain: f64,
+) -> Vec<Attempt> {
     let kinds = used_kinds(grades);
     let mut config = start.clone();
     let mut attempts = Vec::new();
     for key in RANKING_KEYS {
-        if let Some(attempt) = tune_setting(key, grades, (&config, window, min_gain), &kinds) {
+        if let Some(attempt) = tune_setting(
+            key,
+            (grades, may_not_lose),
+            (&config, window, min_gain),
+            &kinds,
+        ) {
             if attempt.kept {
                 config.apply(key, &attempt.after);
             }
@@ -180,11 +204,12 @@ fn used_kinds(grades: &[Grade]) -> BTreeSet<String> {
 
 fn tune_setting(
     key: &'static str,
-    grades: &[Grade],
+    (grades, may_not_lose): (&[Grade], &[Grade]),
     (config, window, min_gain): (&RankingConfig, usize, f64),
     kinds: &BTreeSet<String>,
 ) -> Option<Attempt> {
     let before = evaluate(grades, config, window);
+    let held = evaluate(may_not_lose, config, window).overall;
     let before_value = config.value(key)?;
     let mut best_kept: Option<(Value, Evaluation, String)> = None;
     let mut best_rejected: Option<(Value, Evaluation, String)> = None;
@@ -192,7 +217,10 @@ fn tune_setting(
         let mut trial = config.clone();
         trial.apply(key, &value);
         let after = evaluate(grades, &trial, window);
-        let (slot, reason) = match verdict(&before, &after, min_gain) {
+        let kept_up = || evaluate(may_not_lose, &trial, window).overall;
+        let judged = verdict(&before, &after, min_gain)
+            .and_then(|reason| no_loss(held, kept_up()).map(|()| reason));
+        let (slot, reason) = match judged {
             Ok(reason) => (&mut best_kept, reason),
             Err(reason) => (&mut best_rejected, reason),
         };

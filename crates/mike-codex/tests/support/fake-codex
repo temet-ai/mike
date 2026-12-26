@@ -1,0 +1,5 @@
+#!/bin/sh
+[ "$1" = app-server ] || exit 64
+exec 3>&1
+exec 1>&2
+exec "${0%/*}/server" --exact fake_app_server --ignored --nocapture

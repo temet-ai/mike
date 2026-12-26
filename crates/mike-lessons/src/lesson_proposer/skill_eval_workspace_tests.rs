@@ -7,6 +7,7 @@ fn files(names: &[&str]) -> Vec<String> {
 
 fn material(skill_md: &str) -> Material {
     Material {
+        draft_id: 7,
         name: "database-migrations".to_owned(),
         description: "Ship a migration safely.".to_owned(),
         skill_md: skill_md.to_owned(),

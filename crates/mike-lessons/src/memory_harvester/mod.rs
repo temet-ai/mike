@@ -10,6 +10,7 @@ use std::borrow::Cow;
 
 use parser::UpdateTag;
 
+use crate::lesson_evidence::author;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::lessons::NewLessonWrite;
 
@@ -106,8 +107,9 @@ async fn write_harvested_lesson(
         })
         .await
     {
-        Ok(Some(_)) => {
+        Ok(Some(lesson)) => {
             result.lessons_written += 1;
+            author::keep_audience(persist, lesson.id, tag.audience, ctx.session_id).await;
         }
         Ok(None) => {
             debug_lesson_dedup_hit(ctx.project_id, &tag.topic);

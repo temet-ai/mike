@@ -2,6 +2,7 @@ use anyhow::Result;
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
+use super::jev::Source;
 use super::labelled::{self, Labelled};
 use super::point::{Judged, Prepared, ReplayPoint};
 use crate::launch::fleet::leaves::check_output::excerpt;
@@ -21,6 +22,7 @@ const OUTPUT_AS_OF: &str = "SELECT r.content FROM tools.uses u \
        JOIN tools.results r ON r.tool_use_id = u.id \
       WHERE u.tool_name = 'Bash' AND u.input->>'command' ILIKE '%' || $1 || '%' \
         AND u.created_at <= $2 AND u.created_at >= $2 - interval '24 hours' \
+        AND u.session_id IN (SELECT s.session_id FROM decisions.replay_sessions_of(ARRAY[$3::bigint]) s) \
       ORDER BY u.id DESC LIMIT 1";
 
 pub(super) struct Ready {
@@ -79,6 +81,7 @@ async fn output_as_of(persist: &PersistHandle, record: &Labelled, command: &str)
     let row: Option<(Value,)> = sqlx::query_as(OUTPUT_AS_OF)
         .bind(command.trim())
         .bind(record.created_at)
+        .bind(record.record_id)
         .fetch_optional(persist.pool())
         .await
         .ok()
@@ -128,6 +131,10 @@ impl ReplayPoint for LeafJudge {
     const POINT: &'static str = POINT;
     const QUESTION_SET: &'static str = QUESTION_SET;
     const OUTCOME_SOURCE: &'static str = labelled::SOURCE;
+
+    fn source(item: &Ready) -> Source {
+        Source::Record(item.record.record_id)
+    }
 
     fn item_id(item: &Ready) -> String {
         item.record.record_id.to_string()

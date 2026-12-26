@@ -42,7 +42,7 @@ pub struct NewMove<'a> {
     pub source: &'a str,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow)]
 pub struct DecisionMove {
     #[serde(skip)]
     pub point: String,

@@ -2,11 +2,11 @@ use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use serde_json::json;
 
 use super::adjudication::{run_adjudicated_pair, run_rule_based_pair};
-use super::decide::{self, Cite, Decided, cite_of};
+use super::decide::{self, Cite, Decided, DecidedBy, PairDecision, cite_of, cited_as};
 use super::evidence::{EvidenceBundle, EvidenceBundleParams};
 use super::rules::find_resolution_supersession;
 use super::{
-    DETECTOR_VERSION, DetectedRelation, KIND_SUPERSEDES, LessonRelationsError, METHOD_ADJUDICATED,
+    DETECTOR_VERSION, DetectedRelation, LessonRelationsError, METHOD_ADJUDICATED,
     METHOD_ARTIFACT_REFERENCE, NoAnswer, PairOutcome, RelationJudge, STATUS_CONTESTED,
     STATUS_PROPOSED,
 };
@@ -37,17 +37,29 @@ pub async fn detect_one_pair(
 ) -> Result<PairOutcome, LessonRelationsError> {
     let decided = match judge.jev() {
         Some(jev) => match decide::decide(jev, pair).await {
-            Decided::Answered(decision, record_id) => {
-                return apply_decision(persist, jev, pair, (decision, record_id), dry_run).await;
+            Decided::Answered(decision, by) => {
+                return apply_decision(persist, jev, pair, (decision, by), dry_run).await;
             }
             other => other,
         },
         None => Decided::NotUsed,
     };
     if decided == Decided::NotUsed
-        && let Some(citation) = cite_of(pair)
+        && let Some(citation) = cite_of(pair).filter(|cite| cite.certain)
+        && let PairDecision::Cites {
+            cite,
+            from_lesson_id,
+            to_lesson_id,
+            kind,
+        } = cited_as(&citation, None, pair)
     {
-        return insert_artifact_reference(persist, pair, citation, dry_run)
+        let citation = Citation {
+            cite,
+            ends: (from_lesson_id, to_lesson_id),
+            kind,
+            by: DecidedBy::default(),
+        };
+        return insert_artifact_reference(persist, pair, &citation, dry_run)
             .await
             .map(PairOutcome::Related);
     }
@@ -112,14 +124,25 @@ async fn apply_decision(
     persist: &PersistHandle,
     jev: &decide::PairJev,
     pair: &CandidateLessonPair,
-    decided: (decide::PairDecision, Option<i64>),
+    decided: (decide::PairDecision, DecidedBy),
     dry_run: bool,
 ) -> Result<PairOutcome, LessonRelationsError> {
-    let (decision, record_id) = decided;
+    let (decision, by) = decided;
     match decision {
         decide::PairDecision::Unrelated(_) => Ok(PairOutcome::NoRelation),
-        decide::PairDecision::Cites(cite) => {
-            insert_artifact_reference(persist, pair, cite, dry_run)
+        decide::PairDecision::Cites {
+            cite,
+            from_lesson_id,
+            to_lesson_id,
+            kind,
+        } => {
+            let citation = Citation {
+                cite,
+                ends: (from_lesson_id, to_lesson_id),
+                kind,
+                by,
+            };
+            insert_artifact_reference(persist, pair, &citation, dry_run)
                 .await
                 .map(PairOutcome::Related)
         }
@@ -140,7 +163,7 @@ async fn apply_decision(
             });
             let mut evidence = serde_json::to_value(&bundle).unwrap_or_else(|_| json!({}));
             if let Some(map) = evidence.as_object_mut() {
-                map.insert("decision_record_id".to_owned(), json!(record_id));
+                by.note_in(map);
                 map.insert("jev_probability".to_owned(), json!(probability));
             }
             let rationale =
@@ -176,10 +199,22 @@ async fn apply_decision(
     }
 }
 
+struct Citation {
+    cite: Cite,
+    ends: (i64, i64),
+    kind: &'static str,
+    by: DecidedBy,
+}
+
 async fn insert_artifact_reference(
     persist: &PersistHandle,
     pair: &CandidateLessonPair,
-    citation: Cite,
+    Citation {
+        cite: citation,
+        ends: (from_lesson_id, to_lesson_id),
+        kind,
+        by,
+    }: &Citation,
     dry_run: bool,
 ) -> Result<DetectedRelation, LessonRelationsError> {
     let bundle = EvidenceBundle::build(EvidenceBundleParams {
@@ -191,22 +226,25 @@ async fn insert_artifact_reference(
         lesson_b_created_at: pair.lesson_b_created_at,
         cosine_distance: pair.distance,
     });
-    let evidence_json = serde_json::to_value(ArtifactReferenceEvidence {
+    let mut evidence_json = serde_json::to_value(ArtifactReferenceEvidence {
         bundle: &bundle,
         citation_quote: &citation.quote,
         citation_char_start: citation.char_start,
         citation_char_end: citation.char_end,
     })
     .unwrap_or_else(|_| json!({}));
+    if let Some(evidence) = evidence_json.as_object_mut() {
+        by.note_in(evidence);
+    }
     let rationale = format!(
         "lesson {} explicitly cites lesson {}: {:?}",
         citation.from_lesson_id, citation.to_lesson_id, citation.quote
     );
 
     let detected = DetectedRelation {
-        from_lesson_id: citation.from_lesson_id,
-        to_lesson_id: citation.to_lesson_id,
-        kind: KIND_SUPERSEDES.to_string(),
+        from_lesson_id: *from_lesson_id,
+        to_lesson_id: *to_lesson_id,
+        kind: (*kind).to_owned(),
         status: STATUS_PROPOSED,
     };
 
@@ -214,9 +252,9 @@ async fn insert_artifact_reference(
         persist
             .lessons()
             .insert_lesson_relation(&LessonRelationDraft {
-                from_lesson_id: citation.from_lesson_id,
-                to_lesson_id: citation.to_lesson_id,
-                kind: KIND_SUPERSEDES,
+                from_lesson_id: *from_lesson_id,
+                to_lesson_id: *to_lesson_id,
+                kind,
                 method: METHOD_ARTIFACT_REFERENCE,
                 status: STATUS_PROPOSED,
                 candidate_distance: Some(pair.distance),
