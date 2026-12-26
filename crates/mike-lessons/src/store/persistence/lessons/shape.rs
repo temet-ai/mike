@@ -143,7 +143,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                     AND f.resolution IS NULL
                     AND f.shape = 'status'
                     AND COALESCE(l.topic, '') NOT LIKE 'verifier:%'
-                    AND (src.code = 'operator'
+                    AND (src.code IN ('operator', 'directive')
                          OR EXISTS (
                              SELECT 1 FROM config.change_log c
                               WHERE c.subject_kind = 'lesson_decision'
@@ -166,7 +166,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                         lk.code AS kind, ls.code AS stage, src.code AS source,
                         l.project_id, l.session_id, s.session_uuid AS "session_uuid?",
                         l.audience_role,
-                        (src.code = 'operator'
+                        (src.code IN ('operator', 'directive')
                          OR EXISTS (
                              SELECT 1 FROM config.change_log c
                               WHERE c.subject_kind = 'lesson_decision'

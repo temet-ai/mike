@@ -53,6 +53,16 @@ async fn persons_lesson_stays_in_use_when_the_rule_and_the_model_call_it_a_statu
         .lessons()
         .approve_lesson_candidate(approved, None, "operator")
         .await?;
+    let directive = fx
+        .lesson_from("directive", "From 2026-12-20 ask before you push to main.")
+        .await?;
+    sqlx::query(
+        "UPDATE memory.lessons l SET stage_id = s.id FROM memory.lesson_stages s
+          WHERE l.id = $1 AND s.code = 'daily'",
+    )
+    .bind(directive)
+    .execute(fx.handle.pool())
+    .await?;
     let judged = fx
         .lesson_from("judge", "Merged today, nothing left.")
         .await?;
@@ -62,8 +72,8 @@ async fn persons_lesson_stays_in_use_when_the_rule_and_the_model_call_it_a_statu
 
     let report = shape_pass::run_pass(&bench.deps()).await;
 
-    assert_eq!(report.kept, 2, "{report:?}");
-    for lesson in [recorded, approved] {
+    assert_eq!(report.kept, 3, "{report:?}");
+    for lesson in [recorded, approved, directive] {
         let finding = fx.handle.lessons().shape_finding(lesson).await?;
         assert_eq!(finding.and_then(|f| f.resolution).as_deref(), Some("kept"));
         assert!(!fx.is_archived(lesson).await?);
@@ -76,7 +86,9 @@ async fn persons_lesson_stays_in_use_when_the_rule_and_the_model_call_it_a_statu
         .await?;
     let ids: Vec<i64> = injected.iter().map(|lesson| lesson.id).collect();
     assert!(
-        ids.contains(&recorded) && ids.contains(&approved),
+        [recorded, approved, directive]
+            .iter()
+            .all(|id| ids.contains(id)),
         "{ids:?}"
     );
     fx.db.cleanup().await

@@ -217,10 +217,10 @@ async fn no_rule(
     work: &ShapeWork,
     reason: &str,
 ) {
-    if work.shape == STATUS_SHAPE {
-        retire(deps, report, work, reason).await;
-    } else if work.by_person {
+    if work.by_person {
         keep_as_written(deps, report, work, NO_RULE_FOR_LONG_TEXT).await;
+    } else if work.shape == STATUS_SHAPE {
+        retire(deps, report, work, reason).await;
     } else {
         fail(deps, report, work, NO_RULE_FOR_LONG_TEXT).await;
     }
