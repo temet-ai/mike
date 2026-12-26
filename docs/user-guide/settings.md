@@ -367,7 +367,9 @@ and its effect rather than treating the conversation as read-only.
 ### Verify the result and the recovery limit
 
 For an internal repair, **batched** means committed for batch processing, **landed** means merged, **deployed** means the running build
-contains that merge, and **healthy** needs the problem's subsequent check to heal it.
+contains that merge, and **healthy** means a later run of the check passed and the problem has stayed away for
+24 hours since. If it comes back before that, more than six hours after the deployment, the repair becomes
+**ineffective** and Wright investigates the cause again, starting from what it found the first time.
 A successful merge alone does not prove the live fault is fixed. For follow-ups, an issue closed as not planned or duplicate becomes **dropped**; other
 closed issues become **fixed**, possibly with a linked PR recorded. This path does not
 independently verify the PR's merge status. Read the resolution and check the live result
