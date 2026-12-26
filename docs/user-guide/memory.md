@@ -110,6 +110,16 @@ command says so and saves the choice for the next start. Each preset is also a c
 [setup](setup.md), and every switch is at <http://localhost:9990/settings>. See
 [Settings](settings.md).
 
+With **Decisions** on, mike asks its decision model whether a lesson would help with the prompt, and holds
+back the ones that would not. It sends 5 in 100 of the held lessons anyway, picked at random, to learn
+whether holding them was right. The setting `decision_labels.let_through_percent` changes that share, and
+0 stops it.
+
+A session that starts as a copy of another one is not given the lessons that its copied history already
+holds.
+
+Codex sessions get lessons too; see [Codex sessions](codex.md#lessons).
+
 Proxy-delivered lessons and recall ride the request as context; they do not wake an idle
 Remote Control session. Other features, such as a steerer or session mail, have different
 delivery rules. For a proxy-added lesson, the stored original remains unchanged and the
@@ -525,7 +535,7 @@ judge](judge.md) for the providers.
 | A lesson that opens with "When ..." or that mike reworded is never given | The decision model did not say that the prompt comes to its situation, or **Decisions** is off or its model cannot be reached | [Switch decisions on](decisions.md#switch-decisions-on), then use a prompt whose work comes to that situation |
 | An old rule still appears in a lesson list but is not injected | It may be retired, superseded or not yet eligible for delivery | Inspect its metadata; storing and listing a rule does not guarantee automatic delivery |
 | A running session ignores a delivery-setting change | Delivery settings apply to new sessions | Start a new session |
-| Recall adds nothing | The topic written in the tag has no lessons | Check the topic with `list_lessons` and use the same words |
+| Recall answers **Nothing is stored for the topic** | The topic written in the tag has no lessons. mike names up to three of the nearest topics that have some | Use one of those names, or check the topic with `list_lessons` |
 | A `<mem:update>` tag stores nothing | The tag was malformed or the harvester is off | Check the tag has `topic="…"` and a closing `</mem:update>`, and the **Harvester** switch |
 | **No memory decisions recorded yet** | Consolidation has not changed anything | Nothing to do; it fills as lessons accumulate |
 | Skills or Proposals page is empty | No project has enough lessons, or no provider | Record lessons, set up a provider, switch on `judge_lessons` and **Steerer** |

@@ -64,6 +64,29 @@ Capture and session identity do not require hook installation or hook trust.
 Unrelated hooks and native Codex approval settings remain yours. The proxy is the
 capture and injection boundary.
 
+## Lessons
+
+A Codex session gets the project's [lessons](memory.md) on the same terms as a Claude Code session, in
+builds that contain [PR #1076](https://github.com/temet-ai/mike/pull/1076). Two switches have to be on
+in <http://localhost:9990/settings>: **Inject lessons** and **Lessons delivered by the mike mod**
+(`mod_lesson_delivery`), which covers Codex although it is named after the Claude Code mod. With **Recall from
+project memory** on, the session also gets the project's list of memory topics.
+
+When you send a prompt, mike looks for lessons that fit it and adds them to the request. This takes at
+most three seconds; after that the prompt goes on without them. Requests in the middle of a turn do not
+wait. mike does not give a lesson again while the session still has it.
+
+Codex can use the same two tags as Claude in an answer:
+
+- `<mem:update topic="…" kind="correction">…</mem:update>` stores a lesson, when the **Harvester**
+  switch is on.
+- `<mem:recall topic="…"/>` asks for the lessons of a topic. They come with your next prompt.
+
+A Codex subagent gets no lessons.
+
+With the [judge](judge.md) on, mike labels the turns of a Codex session as well. Prompts that a program
+sent, such as `codex exec` in a script, count as that program's and not as yours.
+
 ## Mail and context
 
 Codex can send mail with `send_session_message` without supplying `from`.
@@ -113,6 +136,7 @@ is not visible through this route.
 | The session has no captures | Check that mike is running and that `~/.codex/config.toml` sets `openai_base_url` to `http://127.0.0.1:9987/codex`. Restart Codex, then send a prompt. |
 | Codex cannot connect to `127.0.0.1:9987` | The sidecar is not running. Start mike, or run the installer with `--unroute` to use Codex without it. |
 | Mail cannot resolve the Codex thread to a Mike session | Check that model traffic goes through Mike and that captures appear. After updating Mike MCP, reconnect that server or start a new session. |
+| No lessons in a Codex session | Switch on **Inject lessons** and **Lessons delivered by the mike mod**, then send a prompt that fits a stored lesson. The outgoing request in the session's capture list shows what mike added. |
 | A body is marked interrupted | The connection ended before the complete body arrived; the received bytes are retained. |
 | A body downloads instead of displaying text | It contains binary or encoded data; the download preserves it. |
 

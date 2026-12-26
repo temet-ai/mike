@@ -2,7 +2,7 @@
 title: Getting Started
 status: active
 created: 2026-07-07
-updated: 2026-12-22
+updated: 2026-12-26
 summary: One correct path from a fresh clone to a captured Claude Code request, with prerequisites, database options, security expectations, and what each process does once the stack is up.
 ---
 
@@ -50,13 +50,14 @@ stored value.
 
 ### Optional, and off by default
 
-Neither of these does anything until you enable the feature that uses it. Both change what
+None of these does anything until you enable the feature that uses it. Each can change what
 leaves your machine.
 
 | Prerequisite | What enabling it gets you | What it costs |
 |---|---|---|
 | **Embedding server** | Semantic ranking for recall and lesson dedup. Any server speaking the OpenAI-shaped `/embeddings` API works; the default URL is `http://127.0.0.1:7997` (Infinity) and Ollama's OpenAI-compatible endpoint also qualifies. Without it, recall falls back to Postgres text search. | If you point `embedding.url` at a remote or hosted endpoint, the text being embedded leaves your machine. A local server does not. |
 | **OpenRouter API key** | The LLM features: steerer fleet, session judge, per-turn judge worker, the offline `mike eval run` judge runs, lesson-relation detection. | These send captured conversation text to `openrouter.ai`. All of them are off by default, and all of them are inert without a key. |
+| **Decision model server** | [Decisions](user-guide/decisions.md#switch-decisions-on): mike's own small model answers narrow questions, such as whether a lesson fits a prompt. | A model file and llama.cpp on a machine of yours, and the time that machine spends. No key. The text a question needs goes to `local_answers.url`, which is this machine unless you name another. |
 
 Full table of every optional feature with its class and default: [`FEATURES.md`](FEATURES.md).
 
