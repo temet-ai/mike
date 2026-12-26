@@ -9,6 +9,7 @@ use crate::llm::decisions::record::DecisionSubject;
 use crate::steerer::prod_point::{self, Nudge};
 use crate::store::persistence::lessons::proposals::ProposalSource;
 use crate::store::persistence::lessons::proposals::queue::SavedProposal;
+use crate::store::persistence::lessons::unusable_answers::UnusableAnswers;
 use crate::store::persistence::lessons::write_time::{NeighbourLesson, NeighbourSearch};
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::project_knowledge::GuidanceRow;
@@ -145,54 +146,56 @@ const PROD_ANSWERS_KEPT: usize = 10_000;
 static PROD_ANSWERS: std::sync::LazyLock<BoundedMap<ProposalSource, bool>> =
     std::sync::LazyLock::new(|| BoundedMap::new(PROD_ANSWERS_KEPT));
 
-async fn ask_whether_prod(deps: &ProposerDeps<'_>, saved: &SavedProposal) -> Nudge {
-    let candidate = &saved.candidate;
-    if candidate.source.verdict_id().is_none() {
-        return Nudge::Decided(false);
-    }
-    let Some(message) = candidate.correcting_message.as_deref() else {
-        return Nudge::Decided(false);
-    };
-    if let Some(known) = PROD_ANSWERS.get(&candidate.source) {
-        return Nudge::Decided(known);
-    }
-    let decider = deps
-        .decisions
-        .and_then(|env| env.decider(prod_point::POINT));
-    let answer = prod_point::detect(
-        decider.as_ref(),
-        message,
-        candidate.final_assistant_text.as_deref(),
-        DecisionSubject {
-            session_id: Some(candidate.session_id),
-            operator_turn_id: Some(candidate.operator_turn_id),
-            ..DecisionSubject::default()
-        },
-    )
-    .await;
-    if let Nudge::Decided(is_prod) = answer {
-        PROD_ANSWERS.insert(candidate.source.clone(), is_prod);
-    }
-    answer
-}
-
-const UNUSABLE_ANSWERS_BEFORE_THE_LENGTH_RULE: i64 = 5;
-
-async fn prod_after_unusable_answers(
+async fn is_prod_message(
     deps: &ProposerDeps<'_>,
     saved: &SavedProposal,
 ) -> Result<Option<bool>, String> {
     let candidate = &saved.candidate;
-    let message = candidate.correcting_message.as_deref().unwrap_or_default();
-    let state = prod_point::state(message, candidate.final_assistant_text.as_deref());
-    let found = deps
-        .persist
+    if candidate.source.verdict_id().is_none() {
+        return Ok(Some(false));
+    }
+    let Some(message) = candidate.correcting_message.as_deref() else {
+        return Ok(Some(false));
+    };
+    if let Some(known) = PROD_ANSWERS.get(&candidate.source) {
+        return Ok(Some(known));
+    }
+    let reply = candidate.final_assistant_text.as_deref();
+    let decider = deps
+        .decisions
+        .and_then(|env| env.decider(prod_point::POINT));
+    let earlier = match &decider {
+        Some(decider) if decider.applies() => unusable_answers(deps, message, reply).await?,
+        _ => UnusableAnswers::default(),
+    };
+    if earlier.waits {
+        return Ok(None);
+    }
+    let subject = DecisionSubject {
+        session_id: Some(candidate.session_id),
+        operator_turn_id: Some(candidate.operator_turn_id),
+        ..DecisionSubject::default()
+    };
+    match prod_point::detect(decider.as_ref(), message, reply, subject).await {
+        Nudge::Decided(is_prod) => {
+            PROD_ANSWERS.insert(candidate.source.clone(), is_prod);
+            Ok(Some(is_prod))
+        }
+        Nudge::UnusableAnswer if earlier.for_three_days => Ok(Some(prod_point::is_prod(message))),
+        Nudge::UnusableAnswer | Nudge::NoAnswer => Ok(None),
+    }
+}
+
+async fn unusable_answers(
+    deps: &ProposerDeps<'_>,
+    message: &str,
+    reply: Option<&str>,
+) -> Result<UnusableAnswers, String> {
+    deps.persist
         .lessons()
-        .unusable_answers_to(prod_point::POINT, &state)
+        .unusable_answers_to(prod_point::POINT, &prod_point::state(message, reply))
         .await
-        .map_err(|e| e.to_string())?;
-    Ok((found.times >= UNUSABLE_ANSWERS_BEFORE_THE_LENGTH_RULE)
-        .then(|| prod_point::is_prod(message)))
+        .map_err(|e| e.to_string())
 }
 
 async fn left_open(deps: &ProposerDeps<'_>, saved: &SavedProposal) -> Result<WriteOutcome, String> {
@@ -208,24 +211,18 @@ pub async fn apply_saved(
     deps: &ProposerDeps<'_>,
     saved: &SavedProposal,
 ) -> Result<WriteOutcome, String> {
-    let nudge = ask_whether_prod(deps, saved).await;
-    let answer_matters = wants_relation(deps, saved, false).is_some();
-    if nudge == Nudge::NoAnswer && answer_matters {
-        return left_open(deps, saved).await;
-    }
+    let prod = match is_prod_message(deps, saved).await? {
+        Some(is_prod) => is_prod,
+        None if wants_relation(deps, saved, false).is_some() => {
+            return left_open(deps, saved).await;
+        }
+        None => false,
+    };
     deps.persist
         .lessons()
         .touch_lesson_proposal(&saved.candidate.source)
         .await
         .map_err(|e| e.to_string())?;
-    let prod = match nudge {
-        Nudge::Decided(is_prod) => is_prod,
-        _ if !answer_matters => false,
-        _ => match prod_after_unusable_answers(deps, saved).await? {
-            Some(is_prod) => is_prod,
-            None => return Ok(WriteOutcome::AwaitingAnswer),
-        },
-    };
     let rule = wants_relation(deps, saved, prod);
     let embedded = embedding_for_rule(deps.embedding, rule.as_deref()).await;
     if let (Some(rule), Some(embedded), Some(_)) = (

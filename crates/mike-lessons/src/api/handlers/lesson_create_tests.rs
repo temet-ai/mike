@@ -142,23 +142,11 @@ async fn create_lesson_without_a_project_writes_nothing_on_the_sentinel() -> any
     db.cleanup().await
 }
 
-fn turn_on(state: &AppState, decisions: bool) {
-    state
-        .steerer_openrouter_key
-        .store(std::sync::Arc::new(Some(secrecy::SecretString::new(
-            "sk-test".into(),
-        ))));
-    let mut toggles = (*state.in_force.toggles()).clone();
-    toggles.judge_lessons = true;
-    toggles.decisions = decisions;
-    state.in_force.set_toggles(toggles);
-}
-
-async fn record_status_worded(state: &AppState) -> anyhow::Result<(i64, bool, String)> {
+async fn record(state: &AppState, text: &str) -> anyhow::Result<(i64, bool, String)> {
     let body = serde_json::from_value(json!({
         "project_path": "create-lesson-shape",
         "kind": "convention",
-        "text": "Committed migrations are never edited.",
+        "text": text,
     }))?;
     let created = create_lesson(State(state.clone()), Json(body)).await;
     let Ok((_, Json(created))) = created else {
@@ -171,7 +159,7 @@ async fn record_status_worded(state: &AppState) -> anyhow::Result<(i64, bool, St
 }
 
 #[tokio::test]
-async fn create_lesson_worded_like_a_status_is_injected_and_unread_while_the_point_is_on()
+async fn create_lesson_worded_like_a_status_is_injected_as_the_person_wrote_it()
 -> anyhow::Result<()> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
@@ -180,21 +168,30 @@ async fn create_lesson_worded_like_a_status_is_injected_and_unread_while_the_poi
     test_support::seed_project(handle.pool(), "create-lesson-shape").await?;
     let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     state.persist = Some(handle.clone());
-    turn_on(&state, false);
+    let mut toggles = (*state.in_force.toggles()).clone();
+    toggles.judge_lessons = true;
+    state.in_force.set_toggles(toggles);
 
-    let (word_rule, held, _) = record_status_worded(&state).await?;
+    let mut recorded = Vec::new();
+    for text in [
+        "Committed migrations are never edited.",
+        "Since 2026-12-01 deploy with scripts/ship, never by hand.",
+        "Build from d723bc97ab or later, older ones lose mail.",
+    ] {
+        let (id, held, message) = record(&state, text).await?;
+        assert!(!held, "{text}");
+        assert!(message.contains("injected as written"), "{message}");
+        let finding = handle.lessons().shape_finding(id).await?;
+        assert_eq!(finding.and_then(|f| f.resolution).as_deref(), Some("kept"));
+        recorded.push(id);
+    }
+    let too_long = "Verify every claim against the running system. ".repeat(20);
+    let (_, held, _) = record(&state, &too_long).await?;
     assert!(held);
-    let finding = handle.lessons().shape_finding(word_rule).await?;
-    assert_eq!(finding.map(|f| f.shape).as_deref(), Some("status"));
 
-    turn_on(&state, true);
-    let (unread, held, message) = record_status_worded(&state).await?;
-
-    assert!(!held);
-    assert!(message.contains("injected as written"), "{message}");
-    assert_eq!(handle.lessons().shape_finding(unread).await?, None);
     let injected = handle.lessons().list_project_injectable_lessons().await?;
-    let ids: Vec<i64> = injected.iter().map(|lesson| lesson.id).collect();
-    assert_eq!(ids, vec![unread]);
+    let mut ids: Vec<i64> = injected.iter().map(|lesson| lesson.id).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, recorded);
     db.cleanup().await
 }

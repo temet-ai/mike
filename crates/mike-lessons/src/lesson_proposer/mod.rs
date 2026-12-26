@@ -38,6 +38,10 @@ pub mod maintenance_tests;
 #[cfg(test)]
 mod no_answer_tests;
 #[cfg(test)]
+mod own_failure_tests;
+#[cfg(test)]
+mod people_tests;
+#[cfg(test)]
 mod tests;
 
 use chrono::Utc;

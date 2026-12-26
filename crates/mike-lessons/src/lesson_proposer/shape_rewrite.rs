@@ -96,6 +96,7 @@ mod tests {
             session_id: None,
             session_uuid: None,
             audience_role: None,
+            by_person: false,
         }
     }
 

@@ -24,18 +24,17 @@ fn question_key(id: i64) -> String {
     format!("lesson_{id}")
 }
 
-fn may_state_a_rule(text: &str, topic: Option<&str>, shape: Shape) -> bool {
+pub fn is_worded_like_a_status(topic: Option<&str>, shape: Shape) -> bool {
     let verifier = topic.is_some_and(|t| t.starts_with(VERIFIER_TOPIC_PREFIX));
-    shape == Shape::Status && !verifier && opens_with_status_word(text)
+    shape == Shape::Status && !verifier
 }
 
 pub fn waits_for_an_answer(
     decisions: Option<&DecisionEnv>,
-    text: &str,
     topic: Option<&str>,
     assessment: &Assessment,
 ) -> bool {
-    may_state_a_rule(text, topic, assessment.shape)
+    is_worded_like_a_status(topic, assessment.shape)
         && decisions
             .and_then(|env| env.decider(POINT))
             .is_some_and(|decider| decider.applies())
@@ -48,7 +47,7 @@ pub fn candidates<'a>(
     rows.iter()
         .filter(|row| {
             findings.iter().any(|(id, a)| {
-                *id == row.id && may_state_a_rule(&row.text, row.topic.as_deref(), a.shape)
+                *id == row.id && is_worded_like_a_status(row.topic.as_deref(), a.shape)
             })
         })
         .collect()
@@ -81,7 +80,7 @@ pub fn state(group: &[&UncheckedLesson]) -> Value {
                 "id": row.id,
                 "topic": row.topic,
                 "text": head_chars(&row.text, TEXT_CHARS),
-                "opens_with_status_word": true,
+                "opens_with_status_word": opens_with_status_word(&row.text),
             }))
             .collect::<Vec<_>>(),
     })
@@ -141,7 +140,7 @@ impl Gate<'_> {
     }
 
     async fn ask_together(&mut self, group: &[&UncheckedLesson]) {
-        if self.ask(group).await == Heard::Unreadable && group.len() > 1 {
+        if self.ask(group).await.is_the_calls_own_failure() && group.len() > 1 {
             self.failures_in_a_row -= 1;
             for lesson in group {
                 if self.may_ask() {

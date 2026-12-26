@@ -5155,8 +5155,8 @@ Added in `20261005000000_learning_proposal_queue.sql`. One durable replay job pe
 because embedding is unavailable, the immutable proposer inputs and the wire response are saved here as
 `awaiting_embedding` and replayed once `next_attempt_at` is due (back-off `15 * 2^n` s capped at 1 h,
 `retry_count` capped at 16), ending `applied`; a job whose nudge question (`prod_detect`) got no answer keeps
-that status without a back-off and only moves behind the others through `updated_at` (#1050), while a refused or
-unreadable answer uses the back-off and the fifth ends the asking; a job whose verdict is no longer in
+that status without a back-off and only moves behind the others through `updated_at` (#1050), also while
+the question waits after a refused or unreadable answer; three days of those end the asking; a job whose verdict is no longer in
 `memory.lesson_eligible_corrections_v` becomes `rejected`; a job from an interjection or a find has no such check. A find that is not
 about the same kind of step as a lesson or another session's find waits as `awaiting_repeat` with its rule's
 embedding, and becomes `applied` when a later find of another session, in any project, makes a lesson of both.

@@ -177,20 +177,27 @@ async fn a_status_text_with_no_rule_in_it_is_retired_but_an_over_length_one_is_n
         "long_term",
     )
     .await?;
+    sqlx::query(
+        "UPDATE memory.lessons l SET source_id = s.id FROM memory.lesson_sources s
+          WHERE s.code = 'harvester' AND l.id = $1",
+    )
+    .bind(status)
+    .execute(f.handle.pool())
+    .await?;
     let long = flagged_lesson(&f, &LONG.repeat(14), None, "long_term").await?;
     let rig = Rig::new(scripted(Shape::NoRule), ProposerSettings::default()).await?;
 
     let report = run_tick(&rig.deps(&f.handle)).await;
 
     assert_eq!(report.shape.retired, 1, "{report:?}");
-    assert_eq!(report.shape.failed, 1);
+    assert_eq!((report.shape.failed, report.shape.kept), (0, 1));
     assert_eq!(
         archived_reason(&f, status).await?.as_deref(),
         Some("not_a_lesson")
     );
     assert_eq!(archived_reason(&f, long).await?, None);
     let finding = f.handle.lessons().shape_finding(long).await?;
-    assert_eq!(finding.map(|r| r.attempts), Some(1));
+    assert_eq!(finding.and_then(|r| r.resolution).as_deref(), Some("kept"));
     f.db.cleanup().await?;
     Ok(())
 }

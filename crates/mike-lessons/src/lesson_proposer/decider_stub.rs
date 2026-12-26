@@ -34,7 +34,7 @@ pub(crate) fn refusal() -> Value {
 pub(crate) const LEFT_OUT: Value = Value::Null;
 
 fn reply(request: &Request, answer: impl Fn(&str, &Value) -> Value) -> ResponseTemplate {
-    let asked: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
+    let asked = body_of(request);
     let answers: Map<String, Value> = asked["questions"]
         .as_object()
         .into_iter()
@@ -49,12 +49,39 @@ fn reply(request: &Request, answer: impl Fn(&str, &Value) -> Value) -> ResponseT
     }))
 }
 
+fn body_of(request: &Request) -> Value {
+    serde_json::from_slice(&request.body).unwrap_or(Value::Null)
+}
+
 impl StubDecider {
-    pub(crate) async fn failing() -> Self {
+    pub(crate) async fn refusing_more_than_one_question(
+        answer: impl Fn(&str, &Value) -> Value + Send + Sync + 'static,
+    ) -> Self {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/alpha/decisions"))
-            .respond_with(ResponseTemplate::new(500))
+            .respond_with(move |request: &Request| {
+                let asked = body_of(request);
+                if asked["questions"].as_object().map_or(0, Map::len) > 1 {
+                    ResponseTemplate::new(413)
+                } else {
+                    reply(request, &answer)
+                }
+            })
+            .mount(&server)
+            .await;
+        Self { server }
+    }
+
+    pub(crate) async fn failing() -> Self {
+        Self::failing_with(500).await
+    }
+
+    pub(crate) async fn failing_with(status: u16) -> Self {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/alpha/decisions"))
+            .respond_with(ResponseTemplate::new(status))
             .mount(&server)
             .await;
         Self { server }
@@ -135,11 +162,31 @@ impl StubDecider {
     }
 }
 
+pub(crate) const EMBEDDER: &str = "test-embedder";
+
+pub(crate) async fn embedder(vector: Vec<f32>) -> (MockServer, EmbeddingService) {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/embeddings"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "data": [{ "embedding": vector }] })),
+        )
+        .mount(&server)
+        .await;
+    let service = EmbeddingService::new(&EmbeddingConfig {
+        enabled: true,
+        url: server.uri(),
+        model: EMBEDDER.to_owned(),
+        ..EmbeddingConfig::default()
+    });
+    (server, service)
+}
+
 pub(crate) struct Bench {
     pub(crate) env: DecisionEnv,
     pub(crate) embedding: EmbeddingService,
     pub(crate) settings: ProposerSettings,
-    llm: OpenRouterClient,
+    pub(crate) llm: OpenRouterClient,
     semantic: SemanticConfig,
 }
 

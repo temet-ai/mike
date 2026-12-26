@@ -27,6 +27,7 @@ pub struct ShapeWork {
     pub session_id: Option<i64>,
     pub session_uuid: Option<uuid::Uuid>,
     pub audience_role: Option<String>,
+    pub by_person: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,6 +130,34 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .await
     }
 
+    pub async fn keep_status_worded_lessons_of_people(self) -> Result<u64, PersistError> {
+        crate::metrics::time_db("keep_status_worded_lessons_of_people", async move {
+            Ok(sqlx::query!(
+                "UPDATE memory.lesson_shape_findings f
+                    SET resolution = 'kept',
+                        resolved_at = now(),
+                        last_error = COALESCE(f.last_error, 'kept: a person recorded or approved this lesson')
+                   FROM memory.lessons l
+                   JOIN memory.lesson_sources src ON src.id = l.source_id
+                  WHERE l.id = f.lesson_id
+                    AND f.resolution IS NULL
+                    AND f.shape = 'status'
+                    AND COALESCE(l.topic, '') NOT LIKE 'verifier:%'
+                    AND (src.code = 'operator'
+                         OR EXISTS (
+                             SELECT 1 FROM config.change_log c
+                              WHERE c.subject_kind = 'lesson_decision'
+                                AND c.subject_key = l.id::text
+                                AND c.new_value ->> 'stage' = 'daily'
+                                AND c.new_value ->> 'decided_by' = 'operator'))",
+            )
+            .execute(&self.pool)
+            .await?
+            .rows_affected())
+        })
+        .await
+    }
+
     pub async fn claim_shape_work(self, limit: i64) -> Result<Vec<ShapeWork>, PersistError> {
         crate::metrics::time_db("claim_shape_work", async move {
             Ok(sqlx::query_as!(
@@ -136,7 +165,14 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 r#"SELECT f.lesson_id, l.text, l.topic, f.shape, f.detail, f.attempts,
                         lk.code AS kind, ls.code AS stage, src.code AS source,
                         l.project_id, l.session_id, s.session_uuid AS "session_uuid?",
-                        l.audience_role
+                        l.audience_role,
+                        (src.code = 'operator'
+                         OR EXISTS (
+                             SELECT 1 FROM config.change_log c
+                              WHERE c.subject_kind = 'lesson_decision'
+                                AND c.subject_key = l.id::text
+                                AND c.new_value ->> 'stage' = 'daily'
+                                AND c.new_value ->> 'decided_by' = 'operator')) AS "by_person!"
                    FROM memory.lesson_shape_findings f
                    JOIN memory.lessons l ON l.id = f.lesson_id AND l.archived_at IS NULL
                    JOIN memory.lesson_kinds lk ON lk.id = l.kind_id
@@ -154,6 +190,26 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             )
             .fetch_all(&self.pool)
             .await?)
+        })
+        .await
+    }
+
+    pub async fn keep_lesson_as_written(
+        self,
+        lesson_id: i64,
+        why: &str,
+    ) -> Result<(), PersistError> {
+        crate::metrics::time_db("keep_lesson_as_written", async move {
+            sqlx::query!(
+                "UPDATE memory.lesson_shape_findings
+                    SET resolution = 'kept', resolved_at = now(), last_error = $2
+                  WHERE lesson_id = $1 AND resolution IS NULL",
+                lesson_id,
+                why,
+            )
+            .execute(&self.pool)
+            .await?;
+            Ok(())
         })
         .await
     }

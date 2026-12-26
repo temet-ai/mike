@@ -244,7 +244,7 @@ pub(super) fn shape_at_write(
     max_chars: usize,
 ) -> Option<Assessment> {
     let assessment = assess(text, None, max_chars);
-    let waits = shape_gate::waits_for_an_answer(decisions, text, None, &assessment);
+    let waits = shape_gate::waits_for_an_answer(decisions, None, &assessment);
     (!waits).then_some(assessment)
 }
 

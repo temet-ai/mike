@@ -11,14 +11,14 @@ use crate::store::persistence::{PersistHandle, test_support};
 const STATUS_WORDED_RULE: &str = "Done means the tests pass on the pushed commit.";
 const PLAIN_RULE: &str = "Run cargo fmt before pushing.";
 
-struct Fixture {
-    db: test_support::TestDbHandle,
-    handle: PersistHandle,
+pub(super) struct Fixture {
+    pub(super) db: test_support::TestDbHandle,
+    pub(super) handle: PersistHandle,
     project_id: i64,
 }
 
 impl Fixture {
-    async fn new() -> anyhow::Result<Option<Self>> {
+    pub(super) async fn new() -> anyhow::Result<Option<Self>> {
         let Some(db) = test_support::acquire_ephemeral_db().await? else {
             return Ok(None);
         };
@@ -31,7 +31,7 @@ impl Fixture {
         }))
     }
 
-    async fn lesson(&self, text: &str) -> anyhow::Result<i64> {
+    pub(super) async fn lesson(&self, text: &str) -> anyhow::Result<i64> {
         let row = self
             .handle
             .lessons()
@@ -73,7 +73,7 @@ impl Fixture {
         )
     }
 
-    async fn audience(&self, id: i64) -> anyhow::Result<Option<String>> {
+    pub(super) async fn audience(&self, id: i64) -> anyhow::Result<Option<String>> {
         Ok(
             sqlx::query_scalar("SELECT audience FROM memory.lessons WHERE id = $1")
                 .bind(id)
@@ -82,12 +82,12 @@ impl Fixture {
         )
     }
 
-    async fn shape(&self, id: i64) -> anyhow::Result<Option<String>> {
+    pub(super) async fn shape(&self, id: i64) -> anyhow::Result<Option<String>> {
         let finding = self.handle.lessons().shape_finding(id).await?;
         Ok(finding.map(|found| found.shape))
     }
 
-    async fn maintenance_calls(&self) -> anyhow::Result<i64> {
+    pub(super) async fn maintenance_calls(&self) -> anyhow::Result<i64> {
         let spent: Option<i64> = sqlx::query_scalar(
             "SELECT maintenance_consumed FROM memory.lesson_proposer_daily_budget
               WHERE day = (now() AT TIME ZONE 'UTC')::date",

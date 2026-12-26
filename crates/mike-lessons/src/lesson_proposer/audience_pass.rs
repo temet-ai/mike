@@ -149,9 +149,8 @@ pub async fn decide_batch(persist: &PersistHandle, asker: &dyn Asker) -> Audienc
     if lessons.is_empty() {
         return report;
     }
-    if ask(persist, asker, &lessons, &mut report).await == Some(Heard::Unreadable)
-        && lessons.len() > 1
-    {
+    let joined = ask(persist, asker, &lessons, &mut report).await;
+    if joined.is_some_and(Heard::is_the_calls_own_failure) && lessons.len() > 1 {
         ask_one_by_one(persist, asker, &lessons, &mut report).await;
     }
     if !report.budget_exhausted {
@@ -202,7 +201,7 @@ async fn ask(
     }
     let asked = asker.ask(lessons).await;
     let heard = heard(&asked);
-    if heard == Heard::Nothing {
+    if heard.cost_no_answer() {
         asker.give_back().await;
     }
     if let Some(error) = asked.error.as_deref() {

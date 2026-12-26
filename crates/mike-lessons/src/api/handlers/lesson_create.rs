@@ -35,42 +35,35 @@ pub async fn create_lesson(
         resolve_lesson_provenance(handle, body.source_turn_id, body.session_id.as_deref()).await?;
 
     let max_chars = lesson_shape_limit(handle).await;
-    let hold = state.in_force.toggles().judge_lessons;
     let assessment = crate::lesson_shape::assess(&body.text, body.topic.as_deref(), max_chars);
-    let asked_later = hold
-        && shape_gate::waits_for_an_answer(
-            state.decision_env().as_ref(),
-            &body.text,
-            body.topic.as_deref(),
+    let worded_like_a_status =
+        shape_gate::is_worded_like_a_status(body.topic.as_deref(), assessment.shape);
+    let next = match state.in_force.toggles().judge_lessons {
+        false => ShapeNext::ProposerOff,
+        true if worded_like_a_status => ShapeNext::LeftAsRecorded,
+        true => ShapeNext::Held,
+    };
+    let row = handle
+        .lessons()
+        .create_lesson_with_shape(
+            NewLessonWrite {
+                project_id,
+                kind: &body.kind,
+                text: &body.text,
+                topic: body.topic.as_deref(),
+                source_turn_id: resolved_source_turn_id,
+                agent_id,
+                session_db_id,
+                request_id: None,
+            },
             &assessment,
-        );
-    let new = NewLessonWrite {
-        project_id,
-        kind: &body.kind,
-        text: &body.text,
-        topic: body.topic.as_deref(),
-        source_turn_id: resolved_source_turn_id,
-        agent_id,
-        session_db_id,
-        request_id: None,
-    };
-    let created = if asked_later {
-        handle.lessons().create_lesson_with_topic(new).await
-    } else {
-        handle
-            .lessons()
-            .create_lesson_with_shape(new, &assessment, hold)
-            .await
-    };
-    let row = created.map_err(|e| {
-        tracing::warn!(error = %e, "create_lesson: insert failed");
-        persist_error_response(e)
-    })?;
-    let next = match (asked_later, hold) {
-        (true, _) => ShapeNext::AskedLater,
-        (false, true) => ShapeNext::Held,
-        (false, false) => ShapeNext::ProposerOff,
-    };
+            next == ShapeNext::Held,
+        )
+        .await
+        .map_err(|e| {
+            tracing::warn!(error = %e, "create_lesson: insert failed");
+            persist_error_response(e)
+        })?;
 
     if let Some(supersedes_id) = supersedes {
         insert_supersedes_relation(handle, row.id, supersedes_id).await?;

@@ -72,7 +72,7 @@ pub struct LessonShapeDto {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShapeNext {
-    AskedLater,
+    LeftAsRecorded,
     Held,
     ProposerOff,
 }
@@ -88,8 +88,8 @@ impl LessonShapeDto {
         }
         let detail = &assessment.detail;
         let message = match next {
-            ShapeNext::AskedLater => format!(
-                "Stored and injected as written, though it reads like a status note: {detail}. A model decides on the lesson proposer's next pass whether it states a rule. If it doesn't, the proposer rewrites or archives it, so open it with the instruction if it is meant as a rule."
+            ShapeNext::LeftAsRecorded => format!(
+                "Stored and injected as written, but it reads like a status note: {detail}. mike leaves a recorded lesson as it is. If it is meant as a rule, record it again as one durable rule that supersedes this one; if it only reports what happened, delete it with delete_lesson."
             ),
             ShapeNext::Held => format!(
                 "Stored, but held at the raw stage and not injected: {detail}. It is promoted once it is rewritten as one durable rule (the imperative, the trigger, what to do, at most {max_chars} characters). The lesson proposer rewrites it on its next pass, or record a corrected lesson that supersedes this one."

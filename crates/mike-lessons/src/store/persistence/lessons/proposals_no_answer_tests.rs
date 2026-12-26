@@ -1,10 +1,9 @@
 use serde_json::json;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::{Fixture, OTHER_SESSION, fixture, seed_verdict, unit_embedding};
-use crate::analysis::{EmbeddingConfig, EmbeddingService};
-use crate::lesson_proposer::decider_stub::{Bench, StubDecider, noul, pick, refusal};
+use crate::lesson_proposer::decider_stub::{
+    Bench, StubDecider, embedder, let_the_wait_after_unusable_answers_pass, noul, pick, refusal,
+};
 use crate::lesson_proposer::dedupe::Embedded;
 use crate::lesson_proposer::{
     ProposedLesson, ProposerReport, WriteOutcome, replay, shape_pass, write,
@@ -73,25 +72,6 @@ async fn judged_lessons(fx: &Fixture) -> anyhow::Result<Vec<String>> {
     .await?)
 }
 
-async fn embedder() -> (MockServer, EmbeddingService) {
-    let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/embeddings"))
-        .respond_with(
-            ResponseTemplate::new(200)
-                .set_body_json(json!({ "data": [{ "embedding": unit_embedding() }] })),
-        )
-        .mount(&server)
-        .await;
-    let service = EmbeddingService::new(&EmbeddingConfig {
-        enabled: true,
-        url: server.uri(),
-        model: "test-embedder".to_owned(),
-        ..EmbeddingConfig::default()
-    });
-    (server, service)
-}
-
 #[tokio::test]
 async fn prod_detect_without_an_answer_keeps_the_short_correction_queued_until_one_comes()
 -> anyhow::Result<()> {
@@ -101,7 +81,7 @@ async fn prod_detect_without_an_answer_keeps_the_short_correction_queued_until_o
     save_proposals(&fx).await?;
     let decider = StubDecider::failing().await;
     let mut bench = Bench::new(decider.env(&fx.handle)?)?;
-    let (_server, embedding) = embedder().await;
+    let (_server, embedding) = embedder(unit_embedding()).await;
     bench.embedding = embedding;
 
     let mut report = ProposerReport::default();
@@ -203,16 +183,15 @@ async fn prod_detect_switched_off_keeps_the_length_rule() -> anyhow::Result<()> 
     fx.db.cleanup().await
 }
 
-async fn make_due(fx: &Fixture) -> anyhow::Result<()> {
-    sqlx::query("UPDATE memory.lesson_proposal_jobs SET next_attempt_at = now()")
-        .execute(fx.handle.pool())
-        .await?;
-    Ok(())
+async fn retry(bench: &Bench) -> ProposerReport {
+    let mut report = ProposerReport::default();
+    replay::retry_pending(&bench.deps(), &mut report).await;
+    assert_eq!(report.errors, 0, "{report:?}");
+    report
 }
 
 #[tokio::test]
-async fn prod_detect_refused_waits_longer_each_time_and_ends_with_the_length_rule()
--> anyhow::Result<()> {
+async fn prod_detect_refused_for_three_days_ends_with_the_length_rule() -> anyhow::Result<()> {
     let Some(fx) = fixture(0.9, "resolved", true).await? else {
         return Ok(());
     };
@@ -220,21 +199,18 @@ async fn prod_detect_refused_waits_longer_each_time_and_ends_with_the_length_rul
     let decider = StubDecider::answering(|_, _| refusal()).await;
     let bench = Bench::new(decider.env(&fx.handle)?)?;
 
-    for refused in 1..5 {
-        let mut report = ProposerReport::default();
-        replay::retry_pending(&bench.deps(), &mut report).await;
-        assert_eq!(report.awaiting_answer, 1, "{report:?}");
-        assert_eq!(job(&fx).await?, ("awaiting_embedding".to_owned(), refused));
-        let due = fx.handle.lessons().pending_lesson_proposals(10).await?;
-        assert!(due.is_empty());
-        make_due(&fx).await?;
+    for day in 1..=3 {
+        assert_eq!(retry(&bench).await.awaiting_answer, 1);
+        assert_eq!(decider.calls().await, day);
+        assert_eq!(retry(&bench).await.awaiting_answer, 1);
+        assert_eq!(decider.calls().await, day);
+        assert_eq!(job(&fx).await?.0, "awaiting_embedding");
+        let_the_wait_after_unusable_answers_pass(&fx.handle).await?;
     }
-    let mut report = ProposerReport::default();
-    replay::retry_pending(&bench.deps(), &mut report).await;
 
-    assert_eq!(report.evidence_only, 1, "{report:?}");
+    assert_eq!(retry(&bench).await.evidence_only, 1);
     assert_eq!(job(&fx).await?.0, "rejected");
-    assert_eq!(decider.calls().await, 5);
+    assert_eq!(decider.calls().await, 4);
     fx.db.cleanup().await
 }
 

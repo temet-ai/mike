@@ -6,7 +6,7 @@ use crate::lesson_proposer::decider_stub::{StubDecider, noul, pick, refusal};
 use crate::llm::LlmError;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 struct SilentJudge;
 
@@ -201,5 +201,87 @@ async fn lesson_relation_pair_with_a_number_is_judged_once_when_the_models_find_
     assert_eq!(says_unrelated.proposals.load(Ordering::SeqCst), 1);
     assert!(relations_from(&handle, b).await?.is_empty());
     assert!(is_judged(&handle, a).await?);
+    db.cleanup().await
+}
+
+struct StopsAt<'a> {
+    asked: AtomicUsize,
+    last: usize,
+    reached: &'a tokio::sync::Notify,
+}
+
+impl RelationJudge for StopsAt<'_> {
+    async fn propose(&self, prompt: &str) -> Result<ProposerVerdict, LlmError> {
+        if self.asked.fetch_add(1, Ordering::SeqCst) == self.last {
+            self.reached.notify_one();
+            std::future::pending::<()>().await;
+        }
+        judge().propose(prompt).await
+    }
+
+    async fn adjudicate(&self, _prompt: &str) -> Result<AdjudicatorVerdict, LlmError> {
+        Err(LlmError::Timeout)
+    }
+
+    fn proposer_model(&self) -> &str {
+        "stub/proposer"
+    }
+
+    fn adjudicator_model(&self) -> &str {
+        "stub/adjudicator"
+    }
+}
+
+async fn alike_lessons(handle: &PersistHandle, project: i64, count: i32) -> anyhow::Result<()> {
+    sqlx::query(
+        "INSERT INTO memory.lessons (project_id, kind_id, text, stage_id, source_id, embedding, embedded_at, embedding_model)
+         SELECT l.project_id, l.kind_id, 'Alike rule ' || n, l.stage_id, l.source_id, l.embedding, now(), l.embedding_model
+           FROM generate_series(1, $2) AS n
+          CROSS JOIN (SELECT * FROM memory.lessons WHERE project_id = $1 ORDER BY id LIMIT 1) l",
+    )
+    .bind(project)
+    .bind(count)
+    .execute(handle.pool())
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn lesson_relation_run_that_is_cut_off_keeps_every_twenty_judged_pairs() -> anyhow::Result<()>
+{
+    let Some(db) = acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = db.persist().await?;
+    let (project, _, _) = queued_pair(&handle).await?;
+    sqlx::query("DELETE FROM memory.lesson_pair_candidates")
+        .execute(handle.pool())
+        .await?;
+    alike_lessons(&handle, project, 6).await?;
+    let reached = tokio::sync::Notify::new();
+    let judge = StopsAt {
+        asked: AtomicUsize::new(0),
+        last: 20,
+        reached: &reached,
+    };
+    let scope = CandidateScope {
+        model: "test",
+        distance_threshold: 0.2,
+    };
+
+    let projects = [project];
+    tokio::select! {
+        ended = run_detection_on_model(&handle, &judge, scope, &projects, false, &[]) => {
+            anyhow::bail!("the run ended by itself: {:?}", ended.map(|report| report.candidate_pairs_considered));
+        }
+        () = reached.notified() => {}
+    }
+
+    let judged: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM memory.lesson_pair_candidates WHERE judged_at IS NOT NULL",
+    )
+    .fetch_one(handle.pool())
+    .await?;
+    assert_eq!(judged, 20);
     db.cleanup().await
 }
