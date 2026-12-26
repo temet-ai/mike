@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use reqwest::redirect::Policy;
 use thiserror::Error;
@@ -16,12 +16,18 @@ pub enum Unavailable {
     Unreachable(#[from] reqwest::Error),
     #[error("the local model's server answered {0}")]
     ServerError(reqwest::StatusCode),
+    #[error("the local model's server runs {runs}, and local_answers.model is set to {set}")]
+    AnotherModel { runs: String, set: String },
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct Timed {
-    pub answer: LocalAnswer,
-    pub latency_ms: i32,
+impl Unavailable {
+    pub fn may_be_the_turn(&self) -> bool {
+        match self {
+            Self::Unreachable(error) => error.is_timeout() && !error.is_connect(),
+            Self::ServerError(_) => true,
+            Self::AnotherModel { .. } => false,
+        }
+    }
 }
 
 pub fn refused_address(url: &str) -> Option<String> {
@@ -45,12 +51,11 @@ pub async fn ask(
     http: &reqwest::Client,
     settings: &LocalAnswerSettings,
     turn: &WaitingTurn,
-) -> Result<Timed, Unavailable> {
+) -> Result<LocalAnswer, Unavailable> {
     let url = format!(
         "{}/v1/chat/completions",
         settings.url.trim().trim_end_matches('/')
     );
-    let asked = Instant::now();
     let response = http
         .post(url)
         .json(&prompt::request(turn, &settings.model))
@@ -61,15 +66,18 @@ pub async fn ask(
         return Err(Unavailable::ServerError(status));
     }
     let body = response.text().await?;
-    let latency_ms = i32::try_from(asked.elapsed().as_millis()).unwrap_or(i32::MAX);
-    let answer = if status.is_success() {
-        reply::answer(&body)
-    } else {
-        LocalAnswer::Unusable {
+    if !status.is_success() {
+        return Ok(LocalAnswer::Unusable {
             error: format!("HTTP {}: {body}", status.as_u16()),
-        }
-    };
-    Ok(Timed { answer, latency_ms })
+        });
+    }
+    match reply::model(&body) {
+        Some(runs) if runs != settings.model => Err(Unavailable::AnotherModel {
+            runs,
+            set: settings.model.clone(),
+        }),
+        _ => Ok(reply::answer(&body)),
+    }
 }
 
 #[cfg(test)]

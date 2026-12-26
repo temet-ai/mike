@@ -50,7 +50,7 @@ impl PartSettings for LocalAnswerSettings {
                 "qwen3-4b-turn-judge-1",
                 NAME_CHARS,
                 "Name of the local model",
-                "The name each answer is stored under. A new name has the turns of the last day answered again.",
+                "The name its server gives the model, stored with each answer. While the server gives another name, no answer is stored. A new name has the turns of the last day answered again.",
             ),
         }
     }

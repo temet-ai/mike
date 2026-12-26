@@ -129,20 +129,24 @@ Every point also has up to 50 `claude_review` labels from a one-time check on 14
 
 A small model on one of the operator's machines answers one of the turn judge's questions too: was the turn corrected. Its answers are only compared with Jev's. The verdict of a turn does not use them.
 
+`scripts/install-local-judge <model.gguf> <name>` installs the model and its on-demand service on the machine named in the setting.
+
 The `local_answers` worker (`crates/mike-lessons/src/local_answers/`) looks once a minute for turns of the last 24 hours that Jev judged live, that the operator asked, and that have a next message. It asks the model about the ones it has not answered, oldest first and at most 40 a minute, and stores each answer in `decisions.local_answers`. It sends no request when no turn is waiting, so the model's server can stop when it is idle.
 
 - When the server cannot be reached, takes longer than 60 seconds or answers with a 5xx status, nothing is stored. The worker waits two minutes, then twice as long after each further failure, up to 30 minutes, and takes the turns up again while they are under 24 hours old.
+- A turn that ends three times in a row in a 5xx status or a timeout is stored as an error, and the worker goes on with the next turn. A server that cannot be reached does not count towards the three.
+- When the reply names another model than `local_answers.model`, nothing is stored. The worker's record says which model runs and which name is set, and it waits as after any other failure.
 - A 4xx status, or a reply without a probability for yes or no, is stored as an error. That turn is not asked again under the same question and model name.
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `local_answers.machine` | empty | The name of the machine that runs the model, as `mike machine list` gives it. Only the mike on that machine asks. Empty turns it off |
 | `local_answers.url` | `http://127.0.0.1:11437` | Where the server listens. The worker refuses an address that is not a loopback address, because it sends the text of the turn |
-| `local_answers.model` | `qwen3-4b-turn-judge-1` | The name stored with each answer |
+| `local_answers.model` | `qwen3-4b-turn-judge-1` | The name stored with each answer. It must be the name the server gives its model, which is the `<name>` of the install script |
 
-A changed setting counts from the worker's next minute. The prompt in `prompt.rs` is the exact text the model was tuned on, so changing a word of it needs a new model.
+A changed setting counts from the worker's next minute, even while it waits after a failure. The prompt in `prompt.rs` is the exact text the model was tuned on, so changing a word of it needs a new model.
 
-The decisions page compares the two in the opened row of the turn judge. The query is `crates/mike-base/src/llm/decisions/sql/weekly_local.sql`. It counts only turns that the local model answered, for Jev as well, and takes the truth from labels Jev did not write: the operator's reaction (`operator_gold_axes`), else Claude's (`second_answer`). Second answers from before 26 December 2026 do not name a reaction and are left out. The turns Jev was unsure about are counted apart, against `sonnet_rejudge`.
+The decisions page compares the two in the opened row of the turn judge. The query is `crates/mike-base/src/llm/decisions/sql/weekly_local.sql`. It counts only the model of the newest answer, and only the turns that model answered, for Jev as well. Answers of earlier models stay in the table. It takes the truth from labels Jev did not write: the operator's reaction (`operator_gold_axes`), else Claude's (`second_answer`). Second answers from before 26 December 2026 do not name a reaction and are left out. The turns Jev was unsure about are counted apart, against `sonnet_rejudge`.
 
 This query lists the turns on which the two differ:
 

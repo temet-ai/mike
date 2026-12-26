@@ -1,13 +1,23 @@
 -- Jev beside the local model on one question, was the turn corrected, over the turns both answered:
--- one row per point, answerer and week of the decision. The truth is a reaction that Jev did not
--- write: the operator's own, else Claude's second answer. The turns Jev was unsure about have Claude's
--- answer from the time of judging, counted apart because it covers no other turns.
-WITH answers AS (
-    SELECT DISTINCT ON (a.record_id, a.model) a.record_id, a.model, a.yes, a.latency_ms
+-- one row per point, answerer and week of the decision. Only the model of the newest answer counts,
+-- so that both rows are over the same turns. The answers of earlier models stay in the table. The
+-- truth is a reaction that Jev did not write: the operator's own, else Claude's second answer. The
+-- turns Jev was unsure about have Claude's answer from the time of judging, counted apart because it
+-- covers no other turns.
+WITH newest AS (
+    SELECT a.model
       FROM decisions.local_answers a
+     WHERE a.error IS NULL
+     ORDER BY a.answered_at DESC, a.id DESC
+     LIMIT 1
+),
+answers AS (
+    SELECT DISTINCT ON (a.record_id) a.record_id, a.model, a.yes, a.latency_ms
+      FROM decisions.local_answers a
+      JOIN newest n ON n.model = a.model
       JOIN decisions.records r ON r.id = a.record_id
      WHERE a.error IS NULL AND r.created_at >= $1
-     ORDER BY a.record_id, a.model, a.answered_at DESC, a.id DESC
+     ORDER BY a.record_id, a.answered_at DESC, a.id DESC
 ),
 judged AS (
     SELECT r.id, r.point, date_trunc('week', r.created_at)::date AS week, r.latency_ms,

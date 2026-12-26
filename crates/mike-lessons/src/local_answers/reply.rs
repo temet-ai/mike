@@ -26,6 +26,12 @@ fn probability_of_yes(reply: &Value) -> Option<f64> {
     (both > 0.0 && both.is_finite()).then(|| yes / both)
 }
 
+pub fn model(body: &str) -> Option<String> {
+    let reply: Value = serde_json::from_str(body).ok()?;
+    let name = reply["model"].as_str()?;
+    (!name.trim().is_empty()).then(|| name.to_owned())
+}
+
 pub fn answer(body: &str) -> LocalAnswer {
     let probability = serde_json::from_str(body)
         .ok()

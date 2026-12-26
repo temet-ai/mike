@@ -98,6 +98,9 @@ async fn seen(env: &Env, given: Seen) -> anyhow::Result<()> {
         .bind(record)
         .execute(env.handle.pool())
         .await?;
+    store
+        .insert_local_answer(record, QUESTION, "small-0", &said(true), 70)
+        .await?;
     if let Some(yes) = given.local {
         store
             .insert_local_answer(record, QUESTION, MODEL, &said(yes), 90)
@@ -119,6 +122,11 @@ async fn a_week_counts_jev_and_the_local_model_on_the_same_turns() -> anyhow::Re
     let corrected = json!({"reaction": "corrected"});
     let accepted = json!({"reaction": "accepted"});
     let turns = [
+        Seen {
+            jev: "corrected",
+            local: None,
+            labels: vec![("second_answer", corrected.clone())],
+        },
         Seen {
             jev: "accepted",
             local: Some(true),
@@ -150,11 +158,6 @@ async fn a_week_counts_jev_and_the_local_model_on_the_same_turns() -> anyhow::Re
             jev: "accepted",
             local: Some(true),
             labels: vec![("second_answer", json!({"answers": {}}))],
-        },
-        Seen {
-            jev: "corrected",
-            local: None,
-            labels: vec![("second_answer", corrected)],
         },
     ];
     for given in turns {

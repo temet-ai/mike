@@ -4,7 +4,7 @@ use serde_json::json;
 use tokio::time::{MissedTickBehavior, interval};
 use uuid::Uuid;
 
-use super::ask::{ask, client, refused_address};
+use super::ask::{Unavailable, ask, client, refused_address};
 use super::part::LocalAnswerSettings;
 use super::prompt::QUESTION;
 use crate::circuit_breaker::CircuitBreaker;
@@ -21,6 +21,7 @@ const TICK_INTERVAL: Duration = Duration::from_secs(60);
 const TURNS_PER_TICK: i64 = 40;
 const FIRST_COOLDOWN: Duration = Duration::from_secs(120);
 const LONGEST_COOLDOWN: Duration = Duration::from_secs(30 * 60);
+const FAILURES_PER_TURN: u32 = 3;
 
 pub static ROLE: RoleSpec = RoleSpec {
     name: "local_answers",
@@ -46,7 +47,7 @@ pub fn spawn_local_answers(state: &AppState) {
     let shutdown = state.shutdown();
     state.tracker().spawn(async move {
         let record = find_or_open(Some(&persist), WORKER).await;
-        let mut breaker = breaker();
+        let mut asker = Asker::new(http, LocalAnswerSettings::in_force(&state.in_force));
         let mut ticker = interval(TICK_INTERVAL);
         ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
         loop {
@@ -55,28 +56,18 @@ pub fn spawn_local_answers(state: &AppState) {
                 () = shutdown.cancelled() => break,
                 _ = ticker.tick() => {}
             }
-            let settings = LocalAnswerSettings::in_force(&state.in_force);
+            asker.follow(LocalAnswerSettings::in_force(&state.in_force));
             tokio::select! {
                 biased;
                 () = shutdown.cancelled() => break,
-                () = tick(&persist, &record, &http, &settings, &mut breaker) => {}
+                () = tick(&persist, &record, &mut asker) => {}
             }
         }
     });
 }
 
-pub(super) fn breaker() -> CircuitBreaker {
-    CircuitBreaker::new(1, FIRST_COOLDOWN, LONGEST_COOLDOWN)
-}
-
-async fn tick(
-    persist: &PersistHandle,
-    record: &WorkerRecord,
-    http: &reqwest::Client,
-    settings: &LocalAnswerSettings,
-    breaker: &mut CircuitBreaker,
-) {
-    if let Err(refusal) = admitted(persist, settings).await {
+async fn tick(persist: &PersistHandle, record: &WorkerRecord, asker: &mut Asker) {
+    if let Err(refusal) = admitted(persist, &asker.settings).await {
         if refusal.skip != Skip::DisabledSetting && record.last_refusal().as_ref() != Some(&refusal)
         {
             tracing::warn!(
@@ -87,12 +78,12 @@ async fn tick(
         record.refused(refusal);
         return;
     }
-    if breaker.should_skip(Instant::now()) {
+    if asker.breaker.should_skip(Instant::now()) {
         record.skipped(Skip::BreakerOpen);
         return;
     }
     record.started();
-    let pass = run_pass(persist, http, settings, breaker).await;
+    let pass = asker.run_pass(persist).await;
     let ran = Ran::scheduled(pass.stored() == 0, DueReason::Scheduled);
     record.ran_with(pass.result(), ran).await;
 }
@@ -113,7 +104,7 @@ async fn admitted(persist: &PersistHandle, settings: &LocalAnswerSettings) -> Re
     persist.worker_role_admission(&ROLE, TICK_INTERVAL).await
 }
 
-pub(super) fn on_the_named_machine(
+fn on_the_named_machine(
     machine: &str,
     named: Option<Uuid>,
     here: Option<Uuid>,
@@ -132,10 +123,10 @@ pub(super) fn on_the_named_machine(
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(super) struct Pass {
-    pub answered: usize,
-    pub unusable: usize,
-    pub error: Option<String>,
+struct Pass {
+    answered: usize,
+    unusable: usize,
+    error: Option<String>,
 }
 
 impl Pass {
@@ -160,55 +151,93 @@ impl Pass {
     }
 }
 
-pub(super) async fn run_pass(
-    persist: &PersistHandle,
-    http: &reqwest::Client,
-    settings: &LocalAnswerSettings,
-    breaker: &mut CircuitBreaker,
-) -> Pass {
-    let mut pass = Pass::default();
-    if let Err(error) = answer_waiting(persist, http, settings, breaker, &mut pass).await {
-        tracing::warn!(%error, "local_answers: the database refused a step");
-        pass.error = Some(error.to_string());
-    }
-    pass
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Failing {
+    record_id: i64,
+    times: u32,
 }
 
-async fn answer_waiting(
-    persist: &PersistHandle,
-    http: &reqwest::Client,
-    settings: &LocalAnswerSettings,
-    breaker: &mut CircuitBreaker,
-    pass: &mut Pass,
-) -> Result<(), PersistError> {
-    let store = crate::llm::decisions::store(persist);
-    let model = settings.model.as_str();
-    let waiting = store
-        .turns_waiting_for_local_answer(QUESTION, model, TURNS_PER_TICK)
-        .await?;
-    for turn in waiting {
-        let asked = ask(http, settings, &turn).await;
-        breaker.record(asked.is_ok(), Instant::now());
-        let timed = match asked {
-            Ok(timed) => timed,
-            Err(error) => {
-                tracing::warn!(%error, "local_answers: no answer; trying again later");
-                pass.error = Some(error.to_string());
-                return Ok(());
-            }
-        };
-        store
-            .insert_local_answer(
-                turn.record_id,
-                QUESTION,
-                model,
-                &timed.answer,
-                timed.latency_ms,
-            )
-            .await?;
-        pass.count(&timed.answer);
+struct Asker {
+    http: reqwest::Client,
+    settings: LocalAnswerSettings,
+    breaker: CircuitBreaker,
+    failing: Option<Failing>,
+}
+
+impl Asker {
+    fn new(http: reqwest::Client, settings: LocalAnswerSettings) -> Self {
+        Self {
+            http,
+            settings,
+            breaker: CircuitBreaker::new(1, FIRST_COOLDOWN, LONGEST_COOLDOWN),
+            failing: None,
+        }
     }
-    Ok(())
+
+    fn follow(&mut self, settings: LocalAnswerSettings) {
+        if settings != self.settings {
+            *self = Self::new(self.http.clone(), settings);
+        }
+    }
+
+    async fn run_pass(&mut self, persist: &PersistHandle) -> Pass {
+        let mut pass = Pass::default();
+        if let Err(error) = self.answer_waiting(persist, &mut pass).await {
+            tracing::warn!(%error, "local_answers: the database refused a step");
+            pass.error = Some(error.to_string());
+        }
+        pass
+    }
+
+    async fn answer_waiting(
+        &mut self,
+        persist: &PersistHandle,
+        pass: &mut Pass,
+    ) -> Result<(), PersistError> {
+        let store = crate::llm::decisions::store(persist);
+        let model = self.settings.model.clone();
+        let waiting = store
+            .turns_waiting_for_local_answer(QUESTION, &model, TURNS_PER_TICK)
+            .await?;
+        for turn in waiting {
+            let asked = Instant::now();
+            let reply = ask(&self.http, &self.settings, &turn).await;
+            let latency_ms = i32::try_from(asked.elapsed().as_millis()).unwrap_or(i32::MAX);
+            self.breaker.record(reply.is_ok(), Instant::now());
+            let answer = match reply {
+                Ok(answer) => answer,
+                Err(error) => {
+                    tracing::warn!(%error, record = turn.record_id, "local_answers: no answer");
+                    let Some(given_up) = self.given_up(turn.record_id, &error) else {
+                        pass.error = Some(error.to_string());
+                        return Ok(());
+                    };
+                    given_up
+                }
+            };
+            store
+                .insert_local_answer(turn.record_id, QUESTION, &model, &answer, latency_ms)
+                .await?;
+            self.failing = None;
+            pass.count(&answer);
+        }
+        Ok(())
+    }
+
+    fn given_up(&mut self, record_id: i64, error: &Unavailable) -> Option<LocalAnswer> {
+        if !error.may_be_the_turn() {
+            return None;
+        }
+        let before = self
+            .failing
+            .filter(|failing| failing.record_id == record_id)
+            .map_or(0, |failing| failing.times);
+        let times = before + 1;
+        self.failing = Some(Failing { record_id, times });
+        (times >= FAILURES_PER_TURN).then(|| LocalAnswer::Unusable {
+            error: format!("failed {times} times in a row: {error}"),
+        })
+    }
 }
 
 #[cfg(test)]
