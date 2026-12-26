@@ -129,7 +129,9 @@ impl LocalModel {
                     .to_owned(),
             ));
         }
-        if let Some(together) = Together::of(point, request) {
+        if let Some(together) =
+            Together::of(point, request).filter(|asked| asked.measured_in(&self.corrections))
+        {
             match self.all_at_once(&together, lane).await {
                 Err(LlmError::Schema(why)) => {
                     tracing::warn!(%why, point, "decisions: the questions are asked one by one");
@@ -160,11 +162,9 @@ impl LocalModel {
             .into_iter()
             .map(|(key, yes)| {
                 let answer = Answer::Noul {
-                    noul: self.corrections.yes(
-                        together::POINT,
-                        &format!("{}{key}", together::MEASURED_AS),
-                        yes,
-                    ),
+                    noul: self
+                        .corrections
+                        .yes(together::POINT, &together::measured_as(&key), yes),
                     confidence: None,
                 };
                 let raw = json!({ "yes": yes });

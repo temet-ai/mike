@@ -4,15 +4,19 @@ use serde_json::{Value, json};
 
 use super::fit;
 use super::prompt;
+use super::routes::Corrections;
 use crate::llm::LlmError;
 use crate::llm::decisions::{DecisionRequest, NoulCriteria, Question, schema_error};
 
-pub const MEASURED_AS: &str = "together_";
 pub const POINT: &str = "lesson_supply";
 const KINDS: [(&str, &str); 2] = [("lesson_", "Fit"), ("situation_", "Situation")];
 const MOST_QUESTIONS: usize = 26;
 const STATE_CHARS: usize = 5_000;
 const LESSON_CHARS: usize = 1_500;
+
+pub fn measured_as(key: &str) -> String {
+    format!("together_{key}")
+}
 
 pub struct Together {
     pub keys: Vec<String>,
@@ -90,6 +94,12 @@ impl Together {
             user,
             grammar: format!("root ::= {}\na ::= \"yes\" | \"no\"", grammar.join(" ")),
         })
+    }
+
+    pub fn measured_in(&self, corrections: &Corrections) -> bool {
+        self.keys
+            .iter()
+            .all(|key| corrections.has(POINT, &measured_as(key)))
     }
 
     pub fn request(&self, model: &str, slot: u8) -> Value {
@@ -205,6 +215,16 @@ mod tests {
                 .read(&reply(vec![letter, token(" yes", 0.9)]))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn they_are_asked_together_only_with_numbers_measured_for_that() {
+        let Some(asked) = Together::of(POINT, &request()) else {
+            panic!("the lessons can be asked together");
+        };
+        assert!(asked.measured_in(&Corrections::of_setting("built-in")));
+        let without = r#"{"lesson_supply":{"lesson_*":{"b":0.5},"situation_*":{"b":0.5}}}"#;
+        assert!(!asked.measured_in(&Corrections::of_setting(without)));
     }
 
     #[test]
