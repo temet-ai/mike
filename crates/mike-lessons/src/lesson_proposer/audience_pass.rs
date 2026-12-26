@@ -33,9 +33,15 @@ const OPTIONS: &[(&str, &str)] = &[
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
 pub struct AudienceReport {
     pub decided: u64,
-    pub defaulted: u64,
+    pub unanswered: u64,
     pub failed: u64,
     pub budget_exhausted: bool,
+}
+
+impl AudienceReport {
+    fn got_no_answer(&self) -> bool {
+        self.unanswered > 0 && self.decided + self.failed == 0
+    }
 }
 
 #[async_trait::async_trait]
@@ -72,7 +78,9 @@ impl Asker for JevAsker {
     }
 
     async fn mark(&self, asked: &Asked, decided: Value) {
-        self.decider.mark(asked, decided, "applied").await;
+        let nothing_decided = decided.as_object().is_none_or(serde_json::Map::is_empty);
+        let applied = if nothing_decided { "none" } else { "chosen" };
+        self.decider.mark(asked, decided, applied).await;
     }
 }
 
@@ -121,10 +129,14 @@ pub async fn run_pass(deps: &ProposerDeps<'_>) -> AudienceReport {
         return AudienceReport::default();
     };
     let asker = JevAsker { decider };
-    decide_batch(deps.persist, &asker, || {
+    let report = decide_batch(deps.persist, &asker, || {
         maintenance::reserve(deps, MaintenancePass::Audience)
     })
-    .await
+    .await;
+    if report.got_no_answer() {
+        maintenance::give_back(deps, MaintenancePass::Audience).await;
+    }
+    report
 }
 
 pub async fn decide_batch<R, F>(
@@ -152,7 +164,7 @@ where
     let asked = asker.ask(&lessons).await;
     if let Some(error) = asked.error.as_deref() {
         log_question_failed(error, lessons.len());
-        report.failed = lessons.len() as u64;
+        report.unanswered = lessons.len() as u64;
         return report;
     }
     let mut decided = serde_json::Map::new();
@@ -186,9 +198,11 @@ async fn store_one(
     asked: &Asked,
     report: &mut AudienceReport,
 ) -> Option<LessonAudience> {
-    let answered = audience_of(asked, lesson_id);
-    let decided = answered.is_some();
-    let audience = answered.unwrap_or(LessonAudience::Operator);
+    let Some(audience) = audience_of(asked, lesson_id) else {
+        log_left_open(lesson_id);
+        report.unanswered += 1;
+        return None;
+    };
     let stored = persist
         .lessons()
         .set_lesson_audience(lesson_id, audience.code())
@@ -198,12 +212,7 @@ async fn store_one(
         report.failed += 1;
         return None;
     }
-    if decided {
-        report.decided += 1;
-    } else {
-        log_defaulted(lesson_id);
-        report.defaulted += 1;
-    }
+    report.decided += 1;
     Some(audience)
 }
 
@@ -211,10 +220,10 @@ fn log_store_failed(lesson_id: i64, error: &crate::store::persistence::PersistEr
     tracing::warn!(%error, lesson_id, "lesson_proposer: lesson audience could not be stored");
 }
 
-fn log_defaulted(lesson_id: i64) {
+fn log_left_open(lesson_id: i64) {
     tracing::info!(
         lesson_id,
-        "lesson_proposer: the audience answer left this lesson out; it is set to operator"
+        "lesson_proposer: the audience answer left this lesson out; it is asked about again"
     );
 }
 

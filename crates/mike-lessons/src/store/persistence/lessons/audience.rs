@@ -22,7 +22,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                      JOIN memory.lesson_kinds k ON k.id = l.kind_id
                     WHERE l.audience IS NULL
                       AND l.archived_at IS NULL
-                    ORDER BY (l.retired_at IS NULL) DESC, l.id
+                    ORDER BY (l.retired_at IS NULL) DESC, random()
                     LIMIT $1"#,
                 limit
             )

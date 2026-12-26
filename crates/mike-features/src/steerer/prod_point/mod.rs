@@ -68,21 +68,21 @@ pub async fn detect(
     message: &str,
     previous_reply: Option<&str>,
     subject: DecisionSubject,
-) -> bool {
+) -> Option<bool> {
     let regex_answer = is_prod(message);
     let Some(decider) = decider else {
-        return regex_answer;
+        return Some(regex_answer);
     };
     if message.trim().is_empty() {
-        return regex_answer;
+        return Some(regex_answer);
     }
     let key = cache::NudgeCache::key(message, reply_tail(previous_reply));
     if let Some(is_prod) = cache::SHARED.get(key, Instant::now()) {
-        return is_prod;
+        return Some(is_prod);
     }
     if let Some(is_prod) = recorded_answer(decider, message, previous_reply).await {
         cache::SHARED.put(key, is_prod, Instant::now());
-        return is_prod;
+        return Some(is_prod);
     }
     let asked = decider
         .ask(
@@ -103,8 +103,10 @@ pub async fn detect(
     decider
         .mark(&asked, asked.composed(composed), applied)
         .await;
-    if let Some(v) = used {
-        cache::SHARED.put(key, v.is_prod, Instant::now());
+    if !decider.applies() {
+        return Some(regex_answer);
     }
-    used.map_or(regex_answer, |v| v.is_prod)
+    let answer = used?.is_prod;
+    cache::SHARED.put(key, answer, Instant::now());
+    Some(answer)
 }

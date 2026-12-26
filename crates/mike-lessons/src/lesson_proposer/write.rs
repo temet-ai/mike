@@ -21,6 +21,7 @@ pub enum WriteOutcome {
     AwaitingEmbedding,
     SessionHasNoProject,
     AwaitingRepeat,
+    AwaitingAnswer,
     Created { lesson_id: i64, promoted: bool },
     Reinforced { lesson_id: i64, promoted: bool },
 }

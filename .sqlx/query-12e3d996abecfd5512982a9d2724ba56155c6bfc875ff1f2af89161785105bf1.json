@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE memory.lesson_proposer_daily_budget\n                    SET maintenance_consumed = maintenance_consumed - 1\n                  WHERE day = (NOW() AT TIME ZONE 'UTC')::date\n                    AND maintenance_consumed > 0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "12e3d996abecfd5512982a9d2724ba56155c6bfc875ff1f2af89161785105bf1"
+}

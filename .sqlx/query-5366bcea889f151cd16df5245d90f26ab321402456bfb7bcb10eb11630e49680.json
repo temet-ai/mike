@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT l.id, l.project_id, k.code AS \"kind!\", l.text, l.topic\n                     FROM memory.lessons l\n                     JOIN memory.lesson_kinds k ON k.id = l.kind_id\n                    WHERE l.audience IS NULL\n                      AND l.archived_at IS NULL\n                    ORDER BY (l.retired_at IS NULL) DESC, l.id\n                    LIMIT $1",
+  "query": "SELECT l.id, l.project_id, k.code AS \"kind!\", l.text, l.topic\n                     FROM memory.lessons l\n                     JOIN memory.lesson_kinds k ON k.id = l.kind_id\n                    WHERE l.audience IS NULL\n                      AND l.archived_at IS NULL\n                    ORDER BY (l.retired_at IS NULL) DESC, random()\n                    LIMIT $1",
   "describe": {
     "columns": [
       {
@@ -72,5 +72,5 @@
       true
     ]
   },
-  "hash": "5c15c937ba8e9cac554d16e197e11caaeab9ebb191fa6ecc8f58561eae2592b2"
+  "hash": "5366bcea889f151cd16df5245d90f26ab321402456bfb7bcb10eb11630e49680"
 }

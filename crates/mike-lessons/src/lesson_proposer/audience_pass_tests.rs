@@ -20,10 +20,13 @@ impl Stub {
     }
 
     fn asked(&self) -> Vec<i64> {
-        self.asked
+        let mut asked = self
+            .asked
             .lock()
             .map(|asked| asked.clone())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        asked.sort_unstable();
+        asked
     }
 }
 
@@ -45,6 +48,31 @@ impl Asker for Stub {
                         confidence: Some(0.9),
                     },
                 ))
+            })
+            .collect();
+        Asked {
+            answers,
+            expected: lessons.len(),
+            ..Asked::default()
+        }
+    }
+}
+
+struct AnswersOneTopic;
+
+#[async_trait::async_trait]
+impl Asker for AnswersOneTopic {
+    async fn ask(&self, lessons: &[LessonForAudience]) -> Asked {
+        let answers = lessons
+            .iter()
+            .filter(|lesson| lesson.topic.as_deref() == Some("answered"))
+            .map(|lesson| {
+                let answer = Answer::Choice {
+                    choice: "any".to_owned(),
+                    probabilities: BTreeMap::new(),
+                    confidence: None,
+                };
+                (key(lesson.id), answer)
             })
             .collect();
         Asked {
@@ -161,15 +189,42 @@ async fn audience_pass_budget_refusal_stops_before_asking() -> anyhow::Result<()
 }
 
 #[tokio::test]
-async fn audience_pass_lesson_the_answer_leaves_out_is_set_to_operator() -> anyhow::Result<()> {
+async fn audience_pass_lesson_the_answer_leaves_out_stays_open() -> anyhow::Result<()> {
     let Some(fx) = Fixture::new().await? else {
         return Ok(());
     };
     let lesson = fx.lesson("Keep the brief short.").await?;
     let stub = Stub::new(|_| None);
     let report = decide_batch(&fx.handle, &stub, || async { Reservation::Reserved }).await;
-    assert_eq!(report.defaulted, 1);
-    assert_eq!(fx.audience(lesson).await?.as_deref(), Some("operator"));
+    assert_eq!((report.decided, report.unanswered), (0, 1));
+    assert_eq!(fx.audience(lesson).await?, None);
+    fx.db.cleanup().await
+}
+
+#[tokio::test]
+async fn audience_pass_lessons_never_answered_do_not_keep_the_others_waiting() -> anyhow::Result<()>
+{
+    let Some(fx) = Fixture::new().await? else {
+        return Ok(());
+    };
+    let batch = usize::try_from(AUDIENCES_PER_TICK)?;
+    for n in 0..batch {
+        fx.lesson(&format!("Never answered {n}.")).await?;
+    }
+    let behind = fx.lesson("Run the tests once.").await?;
+    sqlx::query("UPDATE memory.lessons SET topic = 'answered' WHERE id = $1")
+        .bind(behind)
+        .execute(fx.handle.pool())
+        .await?;
+    let stub = AnswersOneTopic;
+    let mut passes = 0;
+    while fx.audience(behind).await?.is_none() {
+        assert!(passes < 100, "the lesson behind a full batch had no turn");
+        decide_batch(&fx.handle, &stub, || async { Reservation::Reserved }).await;
+        passes += 1;
+    }
+    let open = fx.handle.lessons().lessons_without_audience(100).await?;
+    assert_eq!(open.len(), batch);
     fx.db.cleanup().await
 }
 

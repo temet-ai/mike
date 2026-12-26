@@ -1,10 +1,10 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use serde_json::{Value, json};
 
 use super::ProposerDeps;
 use crate::lesson_shape::{Assessment, Shape, opens_with_status_word};
-use crate::llm::decisions::env::{Pace, head_chars};
+use crate::llm::decisions::env::head_chars;
 use crate::llm::decisions::point::{Asked, noul};
 use crate::llm::decisions::{Question, record::DecisionSubject};
 use crate::store::persistence::lessons::shape::UncheckedLesson;
@@ -73,9 +73,6 @@ pub fn state(group: &[&UncheckedLesson]) -> Value {
 }
 
 pub fn compose(asked: &Asked, group: &[&UncheckedLesson]) -> Vec<(i64, f64)> {
-    if asked.failed() {
-        return Vec::new();
-    }
     group
         .iter()
         .filter_map(|row| {
@@ -83,6 +80,16 @@ pub fn compose(asked: &Asked, group: &[&UncheckedLesson]) -> Vec<(i64, f64)> {
             (p >= MIN_RULE).then_some((row.id, p))
         })
         .collect()
+}
+
+pub fn answered<'a>(
+    asked: &'a Asked,
+    group: &'a [&UncheckedLesson],
+) -> impl Iterator<Item = i64> + 'a {
+    group
+        .iter()
+        .map(|row| row.id)
+        .filter(|id| asked.noul(&question_key(*id)).is_some())
 }
 
 pub fn applied_score(asked: &Asked, group: &[&UncheckedLesson]) -> f64 {
@@ -108,15 +115,16 @@ fn cleared(assessment: &Assessment, p: f64) -> Assessment {
 pub async fn clear_false_status(
     deps: &ProposerDeps<'_>,
     rows: &[UncheckedLesson],
-    findings: &mut [(i64, Assessment)],
+    findings: &mut Vec<(i64, Assessment)>,
 ) {
     let Some(decider) = deps.decisions.and_then(|e| e.decider(POINT)) else {
         return;
     };
     let wanted = candidates(rows, findings);
-    let mut pace = Pace::new(MAX_CALLS);
+    let mut open: HashSet<i64> = wanted.iter().map(|row| row.id).collect();
+    let mut answers_left = MAX_CALLS;
     for group in wanted.chunks(GROUP) {
-        if !pace.may_ask() {
+        if answers_left == 0 {
             break;
         }
         let asked = decider
@@ -128,7 +136,10 @@ pub async fn clear_false_status(
                 json!({ "min_rule": MIN_RULE }),
             )
             .await;
-        pace.spent(&asked);
+        let settled: Vec<i64> = answered(&asked, group).collect();
+        if !settled.is_empty() {
+            answers_left -= 1;
+        }
         let rules = compose(&asked, group);
         let score = applied_score(&asked, group);
         let applied = if rules.is_empty() { "none" } else { "chosen" };
@@ -143,11 +154,17 @@ pub async fn clear_false_status(
         if !decider.applies() {
             continue;
         }
+        for id in settled {
+            open.remove(&id);
+        }
         for (id, p) in rules {
             if let Some((_, assessment)) = findings.iter_mut().find(|(fid, _)| *fid == id) {
                 *assessment = cleared(assessment, p);
             }
         }
+    }
+    if decider.applies() {
+        findings.retain(|(id, _)| !open.contains(id));
     }
 }
 

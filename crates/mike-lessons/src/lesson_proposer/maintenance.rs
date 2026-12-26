@@ -32,6 +32,17 @@ pub async fn reserve(deps: &ProposerDeps<'_>, pass: MaintenancePass) -> Reservat
     }
 }
 
+pub async fn give_back(deps: &ProposerDeps<'_>, pass: MaintenancePass) {
+    if let Err(error) = deps
+        .persist
+        .lessons()
+        .return_lesson_maintenance_call()
+        .await
+    {
+        tracing::warn!(%error, pass = pass.code(), "lesson_proposer: the maintenance call of an unanswered question could not be given back");
+    }
+}
+
 pub async fn note_refusal(deps: &ProposerDeps<'_>, pass: MaintenancePass, reason: RefusalReason) {
     let cap = deps.settings.maintenance_max_per_day;
     match deps

@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
 
@@ -46,8 +46,7 @@ const RELATIONS: &[(&str, &str)] = &[
 pub struct PairJev {
     decider: Decider,
     model: String,
-    left: AtomicUsize,
-    tripped: AtomicBool,
+    answers_left: AtomicUsize,
 }
 
 impl PairJev {
@@ -56,8 +55,7 @@ impl PairJev {
         Some(Self {
             decider: env.decider(POINT)?,
             model: env.model(),
-            left: AtomicUsize::new(max_calls),
-            tripped: AtomicBool::new(false),
+            answers_left: AtomicUsize::new(max_calls),
         })
     }
 
@@ -65,13 +63,20 @@ impl PairJev {
         &self.model
     }
 
-    fn take(&self) -> bool {
-        if self.tripped.load(Ordering::Relaxed) {
-            return false;
+    fn may_ask(&self) -> bool {
+        self.answers_left.load(Ordering::Relaxed) > 0
+    }
+
+    fn answered(&self) {
+        self.answers_left.fetch_sub(1, Ordering::Relaxed);
+    }
+
+    fn unanswered(&self) -> Decided {
+        if self.decider.applies() {
+            Decided::Unanswered
+        } else {
+            Decided::NotUsed
         }
-        self.left
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
-            .is_ok()
     }
 }
 
@@ -94,6 +99,13 @@ pub enum PairDecision {
         probability: f64,
     },
     Unrelated(f64),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Decided {
+    Answered(PairDecision, Option<i64>),
+    Unanswered,
+    NotUsed,
 }
 
 fn kind_code(code: &str) -> Option<&'static str> {
@@ -223,19 +235,17 @@ pub fn too_far(pair: &CandidateLessonPair, cite: Option<&Cite>) -> bool {
     cite.is_none() && pair.distance > MAX_DISTANCE
 }
 
-pub async fn decide(
-    jev: &PairJev,
-    pair: &CandidateLessonPair,
-) -> Option<(PairDecision, Option<i64>)> {
+pub async fn decide(jev: &PairJev, pair: &CandidateLessonPair) -> Decided {
     let cite = cite_of(pair);
     if too_far(pair, cite.as_ref()) {
-        return jev
-            .decider
-            .applies()
-            .then_some((PairDecision::Unrelated(1.0), None));
+        return if jev.decider.applies() {
+            Decided::Answered(PairDecision::Unrelated(1.0), None)
+        } else {
+            Decided::NotUsed
+        };
     }
-    if !jev.take() {
-        return None;
+    if !jev.may_ask() {
+        return jev.unanswered();
     }
     let asked = jev
         .decider
@@ -247,10 +257,10 @@ pub async fn decide(
             json!({ "min_cites": MIN_CITES, "min_relation": MIN_RELATION }),
         )
         .await;
-    if asked.failed() {
-        jev.tripped.store(true, Ordering::Relaxed);
-    }
     let decision = compose(&asked, pair, cite.as_ref());
+    if decision.is_some() {
+        jev.answered();
+    }
     jev.decider
         .mark(
             &asked,
@@ -258,9 +268,10 @@ pub async fn decide(
             applied(decision.as_ref()),
         )
         .await;
-    decision
-        .filter(|_| jev.decider.applies())
-        .map(|d| (d, asked.record_id))
+    match decision.filter(|_| jev.decider.applies()) {
+        Some(decision) => Decided::Answered(decision, asked.record_id),
+        None => jev.unanswered(),
+    }
 }
 
 pub struct JevJudge<'a, J> {

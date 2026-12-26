@@ -30,6 +30,25 @@ async fn maintenance_counter_is_atomic_apart_from_the_proposer_counter() -> anyh
 }
 
 #[tokio::test]
+async fn maintenance_call_given_back_can_be_reserved_again_and_never_adds_one() -> anyhow::Result<()>
+{
+    let Some(db) = test_support::acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = db.persist().await?;
+    let lessons = || handle.lessons();
+    assert!(lessons().reserve_lesson_maintenance_call(1).await?);
+    assert!(!lessons().reserve_lesson_maintenance_call(1).await?);
+    for _ in 0..2 {
+        lessons().return_lesson_maintenance_call().await?;
+    }
+    assert!(lessons().reserve_lesson_maintenance_call(1).await?);
+    assert!(!lessons().reserve_lesson_maintenance_call(1).await?);
+    db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn maintenance_reservation_fails_when_the_store_is_unreachable() -> anyhow::Result<()> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());

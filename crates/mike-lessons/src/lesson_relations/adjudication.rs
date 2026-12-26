@@ -6,7 +6,7 @@ use super::rules::shared_subject_tokens;
 use super::schema::{AdjudicatorVerdict, ProposerVerdict};
 use super::{
     DETECTOR_VERSION, DetectedRelation, KIND_SUPERSEDES, LessonRelationsError, METHOD_ADJUDICATED,
-    RelationJudge, STATUS_CONTESTED, STATUS_PROPOSED,
+    NoAnswer, PairOutcome, RelationJudge, STATUS_CONTESTED, STATUS_PROPOSED,
 };
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::lesson_relations::{CandidateLessonPair, LessonRelationDraft};
@@ -42,36 +42,36 @@ fn build_bundle(pair: &CandidateLessonPair) -> EvidenceBundle {
 pub async fn run_adjudicated_pair(
     judge: &impl RelationJudge,
     pair: &CandidateLessonPair,
-) -> Option<(EvidenceBundle, ProposerVerdict, AdjudicatorVerdict)> {
+) -> Result<Option<(EvidenceBundle, ProposerVerdict, AdjudicatorVerdict)>, NoAnswer> {
     let bundle = build_bundle(pair);
     let prompt = bundle.to_prompt();
 
     let proposal = call_proposer(judge, &prompt, pair).await?;
     if !proposal_is_actionable(&proposal, pair, &bundle) {
-        return None;
+        return Ok(None);
     }
 
     let adjudicator_prompt = build_adjudicator_prompt(&prompt, &bundle, &proposal);
     let verdict = call_adjudicator(judge, &adjudicator_prompt, pair).await?;
 
-    Some((bundle, proposal, verdict))
+    Ok(Some((bundle, proposal, verdict)))
 }
 
 async fn call_proposer(
     judge: &impl RelationJudge,
     prompt: &str,
     pair: &CandidateLessonPair,
-) -> Option<ProposerVerdict> {
+) -> Result<ProposerVerdict, NoAnswer> {
     match judge.propose(prompt).await {
-        Ok(v) => Some(v),
+        Ok(v) => Ok(v),
         Err(e) => {
             tracing::warn!(
                 error = %e,
                 lesson_a_id = pair.lesson_a_id,
                 lesson_b_id = pair.lesson_b_id,
-                "lesson_relations: proposer call failed — skipping pair"
+                "lesson_relations: proposer call failed; the pair stays open"
             );
-            None
+            Err(NoAnswer)
         }
     }
 }
@@ -175,17 +175,17 @@ async fn call_adjudicator(
     judge: &impl RelationJudge,
     adjudicator_prompt: &str,
     pair: &CandidateLessonPair,
-) -> Option<AdjudicatorVerdict> {
+) -> Result<AdjudicatorVerdict, NoAnswer> {
     match judge.adjudicate(adjudicator_prompt).await {
-        Ok(v) => Some(v),
+        Ok(v) => Ok(v),
         Err(e) => {
             tracing::warn!(
                 error = %e,
                 lesson_a_id = pair.lesson_a_id,
                 lesson_b_id = pair.lesson_b_id,
-                "lesson_relations: adjudicator call failed — skipping pair"
+                "lesson_relations: adjudicator call failed; the pair stays open"
             );
-            None
+            Err(NoAnswer)
         }
     }
 }
@@ -197,7 +197,7 @@ pub async fn run_rule_based_pair(
     from_lesson_id: i64,
     to_lesson_id: i64,
     dry_run: bool,
-) -> Result<Option<DetectedRelation>, LessonRelationsError> {
+) -> Result<PairOutcome, LessonRelationsError> {
     let bundle = build_bundle(pair);
     let shared_tokens = shared_subject_tokens(&pair.lesson_a_text, &pair.lesson_b_text);
     let rationale = format!(
@@ -212,17 +212,8 @@ pub async fn run_rule_based_pair(
         base = bundle.to_prompt(),
     );
 
-    let verdict = match judge.adjudicate(&adjudicator_prompt).await {
-        Ok(v) => v,
-        Err(e) => {
-            tracing::warn!(
-                error = %e,
-                lesson_a_id = pair.lesson_a_id,
-                lesson_b_id = pair.lesson_b_id,
-                "lesson_relations: adjudicator call failed for a rule-based proposal — skipping pair"
-            );
-            return Ok(None);
-        }
+    let Ok(verdict) = call_adjudicator(judge, &adjudicator_prompt, pair).await else {
+        return Ok(PairOutcome::Unanswered);
     };
 
     let adjudicator_agrees = super::claim_stands(&verdict, from_lesson_id, to_lesson_id);
@@ -266,5 +257,5 @@ pub async fn run_rule_based_pair(
             .await?;
     }
 
-    Ok(Some(detected))
+    Ok(PairOutcome::Related(detected))
 }

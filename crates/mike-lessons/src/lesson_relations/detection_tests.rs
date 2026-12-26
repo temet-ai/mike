@@ -2,7 +2,7 @@ use super::adjudication::run_adjudicated_pair;
 use super::detection::detect_one_pair;
 use super::rules::{find_artifact_reference, find_resolution_supersession};
 use super::schema::{AdjudicatorVerdict, ProposerVerdict};
-use super::{KIND_SUPERSEDES, LessonRelationsError, RelationJudge, STATUS_PROPOSED};
+use super::{KIND_SUPERSEDES, LessonRelationsError, PairOutcome, RelationJudge, STATUS_PROPOSED};
 use crate::llm::LlmError;
 use crate::store::persistence::lesson_relations::CandidateLessonPair;
 
@@ -146,7 +146,7 @@ fn claim_stands_only_when_it_holds_and_the_direction_matches() {
 #[tokio::test]
 async fn lesson_29_supersedes_lesson_20_never_the_reverse() {
     let pair = lessons_20_and_29(0.1052);
-    let Some((bundle, proposal, verdict)) =
+    let Ok(Some((bundle, proposal, verdict))) =
         run_adjudicated_pair(&StubJudge { a_id: 20, b_id: 29 }, &pair).await
     else {
         panic!("the 29/20 pair must yield a proposal");
@@ -182,7 +182,7 @@ async fn lesson_29_supersedes_lesson_20_never_the_reverse() {
 
 #[tokio::test]
 async fn direction_is_unchanged_when_cosine_distance_changes() {
-    let Some((_, near, _)) = run_adjudicated_pair(
+    let Ok(Some((_, near, _))) = run_adjudicated_pair(
         &StubJudge { a_id: 20, b_id: 29 },
         &lessons_20_and_29(0.1052),
     )
@@ -190,7 +190,7 @@ async fn direction_is_unchanged_when_cosine_distance_changes() {
     else {
         panic!("near pair must yield a proposal");
     };
-    let Some((_, far, _)) = run_adjudicated_pair(
+    let Ok(Some((_, far, _))) = run_adjudicated_pair(
         &StubJudge { a_id: 20, b_id: 29 },
         &lessons_20_and_29(0.4073),
     )
@@ -256,7 +256,8 @@ async fn detector_decides_29_supersedes_20_from_evidence() -> anyhow::Result<()>
     let persist = db.persist().await?;
     let (judge, pair) = lesson_29_supersedes_20_fixture(0.1052);
 
-    let Some(detected) = detect_one_pair(&persist, &judge, &pair, true).await? else {
+    let PairOutcome::Related(detected) = detect_one_pair(&persist, &judge, &pair, true).await?
+    else {
         panic!("a related pair with an agreeing adjudicator must produce a detected relation");
     };
     assert_eq!(detected.kind, KIND_SUPERSEDES);
@@ -285,7 +286,8 @@ async fn direction_is_unchanged_when_candidate_distance_is_not_the_real_measured
     let persist = db.persist().await?;
     let (judge, pair) = lesson_29_supersedes_20_fixture(0.42);
 
-    let Some(detected) = detect_one_pair(&persist, &judge, &pair, true).await? else {
+    let PairOutcome::Related(detected) = detect_one_pair(&persist, &judge, &pair, true).await?
+    else {
         panic!("a related pair with an agreeing adjudicator must produce a detected relation");
     };
     assert_eq!(

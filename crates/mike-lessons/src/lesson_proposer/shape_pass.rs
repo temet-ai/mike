@@ -31,6 +31,7 @@ const NO_RULE_FOR_LONG_TEXT: &str = "the model returned no rule for an over-leng
 #[derive(Debug, Default, Clone, PartialEq, Serialize)]
 pub struct ShapeReport {
     pub checked: u64,
+    pub unanswered: u64,
     pub flagged: u64,
     pub rewritten: u64,
     pub replacements: u64,
@@ -87,7 +88,7 @@ async fn claim(deps: &ProposerDeps<'_>) -> Vec<ShapeWork> {
         })
 }
 
-async fn unchecked(deps: &ProposerDeps<'_>) -> Vec<(i64, Assessment)> {
+async fn unchecked(deps: &ProposerDeps<'_>, report: &mut ShapeReport) -> Vec<(i64, Assessment)> {
     let rows = deps
         .persist
         .lessons()
@@ -109,11 +110,12 @@ async fn unchecked(deps: &ProposerDeps<'_>) -> Vec<(i64, Assessment)> {
         })
         .collect();
     super::shape_gate::clear_false_status(deps, &rows, &mut findings).await;
+    report.unanswered += (rows.len() - findings.len()) as u64;
     findings
 }
 
 async fn scan(deps: &ProposerDeps<'_>, report: &mut ShapeReport) {
-    let findings = unchecked(deps).await;
+    let findings = unchecked(deps, report).await;
     match deps
         .persist
         .lessons()

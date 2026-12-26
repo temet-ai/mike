@@ -144,16 +144,16 @@ const PROD_ANSWERS_KEPT: usize = 10_000;
 static PROD_ANSWERS: std::sync::LazyLock<BoundedMap<ProposalSource, bool>> =
     std::sync::LazyLock::new(|| BoundedMap::new(PROD_ANSWERS_KEPT));
 
-async fn is_prod_message(deps: &ProposerDeps<'_>, saved: &SavedProposal) -> bool {
+async fn is_prod_message(deps: &ProposerDeps<'_>, saved: &SavedProposal) -> Option<bool> {
     let candidate = &saved.candidate;
     if candidate.source.verdict_id().is_none() {
-        return false;
+        return Some(false);
     }
     let Some(message) = candidate.correcting_message.as_deref() else {
-        return false;
+        return Some(false);
     };
     if let Some(known) = PROD_ANSWERS.get(&candidate.source) {
-        return known;
+        return Some(known);
     }
     let decider = deps
         .decisions
@@ -168,21 +168,34 @@ async fn is_prod_message(deps: &ProposerDeps<'_>, saved: &SavedProposal) -> bool
             ..DecisionSubject::default()
         },
     )
-    .await;
+    .await?;
     PROD_ANSWERS.insert(candidate.source.clone(), answer);
-    answer
+    Some(answer)
+}
+
+async fn left_open(deps: &ProposerDeps<'_>, saved: &SavedProposal) -> Result<WriteOutcome, String> {
+    deps.persist
+        .lessons()
+        .leave_lesson_proposal_open(&saved.candidate.source)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(WriteOutcome::AwaitingAnswer)
 }
 
 pub async fn apply_saved(
     deps: &ProposerDeps<'_>,
     saved: &SavedProposal,
 ) -> Result<WriteOutcome, String> {
+    let answered = is_prod_message(deps, saved).await;
+    if answered.is_none() && wants_relation(deps, saved, false).is_some() {
+        return left_open(deps, saved).await;
+    }
     deps.persist
         .lessons()
         .touch_lesson_proposal(&saved.candidate.source)
         .await
         .map_err(|e| e.to_string())?;
-    let prod = is_prod_message(deps, saved).await;
+    let prod = answered.unwrap_or(false);
     let rule = wants_relation(deps, saved, prod);
     let embedded = embedding_for_rule(deps.embedding, rule.as_deref()).await;
     if let (Some(rule), Some(embedded), Some(_)) = (

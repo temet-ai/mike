@@ -12,6 +12,8 @@ pub mod schema;
 #[cfg(test)]
 pub mod detection_tests;
 #[cfg(test)]
+mod no_answer_tests;
+#[cfg(test)]
 pub mod reranked_tests;
 
 pub use reranked::run_detection_on_reranked;
@@ -128,6 +130,16 @@ pub struct DetectedRelation {
     pub status: &'static str,
 }
 
+#[derive(Debug, Clone)]
+pub enum PairOutcome {
+    Related(DetectedRelation),
+    NoRelation,
+    Unanswered,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoAnswer;
+
 #[derive(Debug, Clone, Default)]
 pub struct DetectionReport {
     pub candidate_pairs_considered: usize,
@@ -186,7 +198,7 @@ pub async fn run_detection_on_model(
         report.candidate_pairs_considered += pairs.len();
 
         for pair in &pairs {
-            if let Some(detected) =
+            if let PairOutcome::Related(detected) =
                 detection::detect_one_pair(persist, judge, pair, dry_run).await?
             {
                 debug_assert_relation_invariants(&detected);

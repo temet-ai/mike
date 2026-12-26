@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::purpose::{
     plan_moves as plan_moves_by_words, same_purpose, shares_a_word, sorted_by_project,
 };
-use crate::llm::decisions::env::{DecisionEnv, Pace, head_chars};
+use crate::llm::decisions::env::{DecisionEnv, head_chars};
 use crate::llm::decisions::point::{Asked, Decider, noul};
 use crate::llm::decisions::reuse::recent_answers;
 use crate::llm::decisions::{Question, record::DecisionSubject};
@@ -157,13 +157,18 @@ async fn reused(decider: &Decider, state: &Value, count: usize) -> Option<Option
     compose(&asked, count)
 }
 
+struct Pass<'d> {
+    decider: &'d Decider,
+    answers_left: usize,
+    samples: Samples,
+}
+
 async fn survivor_for<'a>(
-    decider: &Decider,
-    pace: &mut Pace,
+    pass: &mut Pass<'_>,
     survivors: &[&'a SkillPurpose],
     topic: &SkillPurpose,
-    samples: &mut Samples,
 ) -> Option<&'a SkillPurpose> {
+    let decider = pass.decider;
     let candidates: Vec<&'a SkillPurpose> = survivors
         .iter()
         .copied()
@@ -173,11 +178,11 @@ async fn survivor_for<'a>(
     if candidates.is_empty() {
         return None;
     }
-    let by_words = || {
+    let without_answer = || {
         candidates
             .iter()
             .copied()
-            .find(|s| same_purpose(&s.topic, &topic.topic))
+            .find(|s| !decider.applies() && same_purpose(&s.topic, &topic.topic))
     };
     let key = verdict_key(topic, &candidates);
     if decider.applies()
@@ -185,26 +190,28 @@ async fn survivor_for<'a>(
     {
         return found.and_then(|name| candidates.iter().copied().find(|c| c.topic == name));
     }
-    load_samples(decider, samples, topic, &candidates).await;
-    let facts = state(topic, &candidates, samples);
+    load_samples(decider, &mut pass.samples, topic, &candidates).await;
+    let facts = state(topic, &candidates, &pass.samples);
     if decider.applies()
         && let Some(found) = reused(decider, &facts, candidates.len()).await
     {
         return settled(key, found, &candidates);
     }
-    if !pace.may_ask() {
-        return by_words();
+    if pass.answers_left == 0 {
+        return without_answer();
     }
-    let verdict = ask_verdict(decider, pace, facts, topic, &candidates).await;
+    let verdict = ask_verdict(decider, facts, topic, &candidates).await;
+    if verdict.is_some() {
+        pass.answers_left -= 1;
+    }
     match verdict {
         Some(found) if decider.applies() => settled(key, found, &candidates),
-        _ => by_words(),
+        _ => without_answer(),
     }
 }
 
 async fn ask_verdict(
     decider: &Decider,
-    pace: &mut Pace,
     facts: Value,
     topic: &SkillPurpose,
     candidates: &[&SkillPurpose],
@@ -221,7 +228,6 @@ async fn ask_verdict(
             json!({ "min_same": MIN_SAME }),
         )
         .await;
-    pace.spent(&asked);
     let verdict = compose(&asked, candidates.len());
     let score = match verdict {
         Some(Some((_, p))) => p,
@@ -251,14 +257,17 @@ pub async fn plan_moves(
     let Some(decider) = env.and_then(|e| e.decider(POINT)) else {
         return plan_moves_by_words(purposes);
     };
-    let mut pace = Pace::new(MAX_CALLS);
-    let mut samples = Samples::new();
+    let mut pass = Pass {
+        decider: &decider,
+        answers_left: MAX_CALLS,
+        samples: Samples::new(),
+    };
     let mut plan = BTreeMap::new();
     for (project_id, topics) in sorted_by_project(purposes) {
         let mut survivors: Vec<&SkillPurpose> = Vec::new();
         let mut moves = Vec::new();
         for topic in topics {
-            match survivor_for(&decider, &mut pace, &survivors, topic, &mut samples).await {
+            match survivor_for(&mut pass, &survivors, topic).await {
                 Some(survivor) => moves.push(TopicMove {
                     from: topic.topic.clone(),
                     to: survivor.topic.clone(),

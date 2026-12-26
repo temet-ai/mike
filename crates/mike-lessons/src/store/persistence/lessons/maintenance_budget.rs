@@ -66,6 +66,21 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .await
     }
 
+    pub async fn return_lesson_maintenance_call(self) -> Result<(), PersistError> {
+        crate::metrics::time_db("return_lesson_maintenance_call", async move {
+            sqlx::query!(
+                "UPDATE memory.lesson_proposer_daily_budget
+                    SET maintenance_consumed = maintenance_consumed - 1
+                  WHERE day = (NOW() AT TIME ZONE 'UTC')::date
+                    AND maintenance_consumed > 0"
+            )
+            .execute(&self.pool)
+            .await?;
+            Ok(())
+        })
+        .await
+    }
+
     pub async fn record_maintenance_refusal(
         self,
         pass: MaintenancePass,

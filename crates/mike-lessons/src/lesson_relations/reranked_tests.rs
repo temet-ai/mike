@@ -9,7 +9,7 @@ use crate::llm::LlmError;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
-struct CountingJudge {
+pub(super) struct CountingJudge {
     proposals: AtomicUsize,
 }
 
@@ -44,13 +44,13 @@ impl RelationJudge for CountingJudge {
     }
 }
 
-fn judge() -> CountingJudge {
+pub(super) fn judge() -> CountingJudge {
     CountingJudge {
         proposals: AtomicUsize::new(0),
     }
 }
 
-async fn queued_pair(handle: &PersistHandle) -> anyhow::Result<(i64, i64, i64)> {
+pub(super) async fn queued_pair(handle: &PersistHandle) -> anyhow::Result<(i64, i64, i64)> {
     let project = handle
         .knowledge()
         .define_knowledge_project("reranked pairs", Uuid::new_v4())

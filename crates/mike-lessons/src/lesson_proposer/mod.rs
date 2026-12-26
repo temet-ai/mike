@@ -30,7 +30,11 @@ pub mod topics;
 pub mod write;
 
 #[cfg(test)]
+pub mod decider_stub;
+#[cfg(test)]
 pub mod maintenance_tests;
+#[cfg(test)]
+mod no_answer_tests;
 #[cfg(test)]
 mod tests;
 
@@ -162,6 +166,7 @@ pub struct ProposerReport {
     pub awaiting_embedding: u64,
     pub awaiting_project: u64,
     pub awaiting_repeat: u64,
+    pub awaiting_answer: u64,
     pub budget_exhausted: bool,
     pub promoted: u64,
     pub errors: u64,
@@ -178,6 +183,7 @@ impl ProposerReport {
             WriteOutcome::AwaitingEmbedding => self.awaiting_embedding += 1,
             WriteOutcome::SessionHasNoProject => self.awaiting_project += 1,
             WriteOutcome::AwaitingRepeat => self.awaiting_repeat += 1,
+            WriteOutcome::AwaitingAnswer => self.awaiting_answer += 1,
             WriteOutcome::Created { promoted, .. } => {
                 self.created += 1;
                 self.promoted += u64::from(promoted);
