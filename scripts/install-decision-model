@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/install-decision-model [--lan]    install the model that answers mike's decision points, and its on-demand units
+# scripts/install-decision-model [--lan]    install d1-2B, a published model that can answer mike's decision points
 # scripts/install-decision-model --remove   stop the units and delete them (the model and llama.cpp stay)
 #
 # The model is d1-2B of Liquid AI, taken from the publisher's own page; llama.cpp is the project's own
@@ -13,6 +13,7 @@ name=d1-2b
 model_file=d1-2B-Q4_K_M.gguf
 model_from="https://huggingface.co/LiquidAI/d1-2B-GGUF/resolve/929bede74eacc1f46df9785207e979717818c639/${model_file}"
 model_sha=cffbc50726df43a4e398253e160e3ea1f36ae9c8707082eabe1744016f97220a
+licence="https://huggingface.co/LiquidAI/d1-2B-GGUF/blob/main/LICENSE"
 release=b13721
 release_file="llama-${release}-bin-ubuntu-vulkan-x64.tar.gz"
 release_from="https://github.com/ggml-org/llama.cpp/releases/download/${release}/${release_file}"
@@ -56,6 +57,11 @@ proxyd=/usr/lib/systemd/systemd-socket-proxyd
 
 llama="${data}/llama.cpp/${release}"
 model="${data}/models/${model_file}"
+cat <<NOTICE
+The model is ${model_file} of Liquid AI, under the LFM Open License v1.0. You may use it for anything, work
+included, while you or your company have less than 10 million US dollars of revenue a year. From 10 million on,
+the licence does not cover commercial use. The text: ${licence}
+NOTICE
 mkdir -p "${data}/models" "${data}/llama.cpp" "${units}"
 fetch "${model_from}" "${model_sha}" "${model}"
 if [[ ! -x "${llama}/llama-server" ]]; then
@@ -79,3 +85,4 @@ systemctl --user daemon-reload
 stop_units
 systemctl --user enable --now "${unit}.socket"
 printf 'installed %s; it listens on %s and starts on the first request\n' "${name}" "${listen}"
+printf 'to let it answer, set local_answers.url to its address and local_answers.model to %s\n' "${name}"

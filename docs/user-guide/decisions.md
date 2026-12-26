@@ -27,9 +27,10 @@ Continue the example from [Quickstart](quickstart.md). In the `docs` session Cla
 second on the install page, and you wrote "Put Homebrew first on the install page."
 
 With the [judge](judge.md) on, mike labels the turn where Claude put Homebrew second. The **Turn
-judge** point gives the model that turn and your next message and asks yes or no questions. Two of them
-are whether your message names something the turn got wrong and whether it asks for the same thing
-again. mike's own code turns the answers into the label, here a turn you corrected.
+judge** point gives the model that turn and your next message and asks five short questions. Two of them
+are what your message does with the turn (corrects it, accepts it, or moves on to something else) and
+how much of what you asked was done. mike's own code turns the answers into the label, here a turn you
+corrected.
 
 1. Open **Judge** and check that **Labelling** reads **On**.
 2. Open the `docs` session a little later and find the turn before your correction. Its label says
@@ -41,13 +42,25 @@ again. mike's own code turns the answers into the label, here a turn you correct
 
 ## Switch decisions on
 
-1. Start the model's server. mike does not come with the model file yet, so you need one of your
-   own, in the `.gguf` format that llama.cpp reads. From a checkout on a Linux machine,
-   `scripts/install-local-judge <model.gguf> qwen3-4b-decisions-2` installs it, and it listens on
-   `http://127.0.0.1:11437`. The name must be the one in the setting `local_answers.model`, or its
-   answers do not count. For a server on another machine, add `--lan` to that command there, set
-   `local_answers.url` to its address and switch on `semantic.allow_remote_embedding`. No key is
-   needed.
+1. Install a model. On a Linux machine with a graphics card that has 2 GB of memory free, run this in
+   a checkout of mike:
+
+   ```bash
+   scripts/install-decision-model
+   ```
+
+   It downloads the model d1-2B (1.1 GB) and llama.cpp, the program that runs it (30 MB), and sets up
+   a service on `http://127.0.0.1:11439`. The model loads at the first question, in about 15 seconds,
+   and leaves the graphics card again after 30 minutes without one. No key is needed.
+
+   Then tell mike about it. Open **Settings**, then **Steering**, and in the **Decisions** section set
+   **Address of the local model** to `http://127.0.0.1:11439` and **Name of the local model** to
+   `d1-2b`. While the name differs from the one the server gives, its answers do not count.
+
+   For a server on another machine, run the command there with `--lan`, set the address here
+   to that machine's, such as `http://my-server:11439`, and switch on
+   `semantic.allow_remote_embedding`. The port has no password, so use it only on a network you
+   trust.
 2. Open **Settings**, then **Steering**, and switch on **Enabled** in the **Decisions** section.
 3. Look at the **Decision points** table. A point that has not made a call in the last eight weeks
    reads **no calls**.
@@ -86,6 +99,27 @@ the fleet's definition, under its `decisions` keys: `stop_check`, `wake_check`, 
 `commit_message` and `effort`, each `off`, `shadow` or `on`. A worker can override them for
 itself. See [Write a fleet definition](fleets/definition.md). The switch on the Steering page
 still turns all of them off at once.
+
+## Which model answers
+
+The model you install with the command above is [d1-2B](https://huggingface.co/LiquidAI/d1-2B-GGUF).
+Liquid AI made it for questions of this kind and publishes it. The command takes the file
+`d1-2B-Q4_K_M.gguf` from there and refuses it when its checksum is not the expected one.
+
+**Licence.** The [LFM Open License v1.0](https://huggingface.co/LiquidAI/d1-2B-GGUF/blob/main/LICENSE)
+lets you use the model for any purpose, work included, while you or your company have less than 10 million
+US dollars of revenue a year. From 10 million on, it does not cover commercial use. The command says so
+before it downloads anything.
+
+**What it does well and badly.** It answers most points in 50 to 250 milliseconds on an NVIDIA RTX 2080
+Super. In a test on 26 December 2026 it recognised in 94% of 88 clear cases whether a message corrects
+or accepts a turn. It is weak at one thing you will notice: whether a lesson fits what you asked. There it
+agreed with a larger model in 67% of 290 cases, and always saying no would have given 70%. You can switch
+that point, **Lesson supply floor**, off; see [Set a mode for one point](#set-a-mode-for-one-point).
+
+mike's author runs another model of his own, which is not published. mike's own defaults still name that
+one, so the two settings above are needed. To use any other model, start its server yourself and set the
+same two settings. They count from the next question.
 
 ## See how well each point does
 
@@ -158,7 +192,7 @@ performed for this guide or confirmation that an installed release includes the 
 
 ## What it costs and how it is limited
 
-A call costs nothing but the time of the machine that runs the model. Background calls go one at a
+A call costs nothing but the time of the machine that runs the model, and the memory of its graphics card while the model is loaded: about 1.6 GB for d1-2B. Background calls go one at a
 time, so that a session's question does not wait behind them. `local_answers.model` names the model
 and `local_answers.url` says where it listens. Settings are listed in [Settings](settings.md).
 
