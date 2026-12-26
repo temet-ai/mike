@@ -10,4 +10,4 @@ Every seat of a fleet works under these rules; your brief says what your seat do
 
 - Never ask the operator with `AskUserQuestion`: the fleet stops behind it. Write a note with `status: "operator"`, titled with what you need from him in his words, and carry on; mike raises it as NEEDS YOU. Set it `answered` when it is settled.
 - Never run `/goal` or `/goal clear`.
-- Never kill a process by name. Close a seat with `mike spawn kill --session <id>`.
+- Never kill a process by name.
