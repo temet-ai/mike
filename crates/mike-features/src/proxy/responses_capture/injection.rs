@@ -31,7 +31,7 @@ pub(super) async fn prepare(
     let Some(host) = &state.host else {
         return Ok(());
     };
-    let Some(session) = eligible_session(record) else {
+    let Some(session) = eligible_session(record).map(|id| id.to_string()) else {
         return Ok(());
     };
     let (path, info) = match inspect(record).await {
@@ -72,7 +72,7 @@ async fn write_context(
     }
 }
 
-fn eligible_session(record: &ExchangeRecord) -> Option<String> {
+pub(super) fn eligible_session(record: &ExchangeRecord) -> Option<uuid::Uuid> {
     if record.method != "POST"
         || !record
             .path
@@ -87,7 +87,7 @@ fn eligible_session(record: &ExchangeRecord) -> Option<String> {
     {
         return None;
     }
-    record.correlation.session_uuid.map(|id| id.to_string())
+    record.correlation.session_uuid
 }
 
 async fn inspect(record: &ExchangeRecord) -> Result<Option<(PathBuf, RequestInfo)>, String> {
@@ -106,7 +106,7 @@ async fn inspect(record: &ExchangeRecord) -> Result<Option<(PathBuf, RequestInfo
     })
 }
 
-async fn decoded_request(record: &ExchangeRecord) -> Result<PathBuf, String> {
+pub(super) async fn decoded_request(record: &ExchangeRecord) -> Result<PathBuf, String> {
     let encoding = record
         .request_body_encoding
         .as_deref()
