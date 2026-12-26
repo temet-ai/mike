@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 use crate::lesson_cache::LessonSnapshot;
 use crate::lesson_proposer::purpose::words;
 use crate::store::persistence::lessons::LessonRow;
+use crate::wire::system_reminder::{Producer, block};
 use mike_base::bounded_map::BoundedMap;
 
 const NEAREST: usize = 3;
@@ -44,8 +45,16 @@ impl Untold {
         Self { topics, lines }
     }
 
-    pub fn lines(&self) -> &[String] {
-        &self.lines
+    pub fn is_empty(&self) -> bool {
+        self.lines.is_empty()
+    }
+
+    pub fn before(&self, lessons: Option<String>) -> Option<String> {
+        let told = (!self.is_empty()).then(|| block(Producer::Recall, &self.lines.join("\n")));
+        match (told, lessons) {
+            (Some(told), Some(lessons)) => Some(format!("{told}\n{lessons}")),
+            (told, lessons) => told.or(lessons),
+        }
     }
 
     pub fn told(self, session: &str) -> Vec<String> {

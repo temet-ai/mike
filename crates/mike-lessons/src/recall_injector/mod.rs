@@ -136,7 +136,7 @@ pub async fn apply_recall_injection_with(
     } else {
         Untold::of(snapshot, Some(project_id), session_id, &unknown)
     };
-    if rows.is_empty() && untold.lines().is_empty() {
+    if rows.is_empty() && untold.is_empty() {
         return RecallOutcome::Declined(nothing_to_give);
     }
     let target = RecallTarget {
@@ -151,17 +151,25 @@ async fn deliver(
     target: RecallTarget<'_>,
     push_deps: &PushDeps,
     topics: Vec<String>,
-    rows: Vec<LessonRow>,
+    mut rows: Vec<LessonRow>,
     untold: Untold,
 ) -> RecallOutcome {
-    let Some(payload) = formatter::format_recall_reminder(&topics, &rows, untold.lines()) else {
+    let session_id = target.session_id;
+    let mut lessons = formatter::format_recall_reminder(&topics, &rows);
+    let held = lessons
+        .as_deref()
+        .is_some_and(|text| crate::held_blocks::holds_text(session_id, text) == Some(true));
+    if held && !untold.is_empty() {
+        rows.clear();
+        lessons = None;
+    }
+    let Some(payload) = untold.before(lessons) else {
         return RecallOutcome::Declined("recall_nothing_to_format");
     };
     let probe = SystemReminder {
         source: ReminderSource::Recall,
         payload,
     };
-    let session_id = target.session_id;
     let admission = push_deps.gate.admit(session_id, &probe);
     if admission.suppression_reason().is_some() {
         return RecallOutcome::Declined("recall_gate_suppressed_already_held");

@@ -90,7 +90,7 @@ fn line_names_the_topic_and_the_nearest_topics() {
         "deploys",
     );
     assert_eq!(
-        untold.lines(),
+        untold.lines,
         [
             "Nothing is stored for the topic \"deploys\". The nearest topics that have lessons: \"deploy\", \"deploy-safety\"."
         ]
@@ -101,7 +101,7 @@ fn line_names_the_topic_and_the_nearest_topics() {
 fn line_without_a_near_topic_says_only_that_nothing_is_stored() {
     let untold = asked(&snapshot(&["tether"]), &session(), "garage");
     assert_eq!(
-        untold.lines(),
+        untold.lines,
         ["Nothing is stored for the topic \"garage\"."]
     );
 }
@@ -111,7 +111,7 @@ fn line_leaves_out_topics_no_session_recalls_by_name() {
     let topics = ["shared:deploy", "verifier:deploy", "deploy-safety"];
     let untold = asked(&snapshot(&topics), &session(), "deploy");
     assert_eq!(
-        untold.lines(),
+        untold.lines,
         [
             "Nothing is stored for the topic \"deploy\". The nearest topics that have lessons: \"deploy-safety\"."
         ]
@@ -124,14 +124,14 @@ fn topic_is_told_once_per_session() {
     let (first, second) = (session(), session());
     let untold = asked(&snapshot, &first, "garage");
     assert_eq!(
-        asked(&snapshot, &first, "garage").lines().len(),
+        asked(&snapshot, &first, "garage").lines.len(),
         1,
         "a line that was not given may still be given"
     );
     assert_eq!(untold.told(&first), ["garage"]);
-    assert!(asked(&snapshot, &first, "garage").lines().is_empty());
-    assert_eq!(asked(&snapshot, &first, "attic").lines().len(), 1);
-    assert_eq!(asked(&snapshot, &second, "garage").lines().len(), 1);
+    assert!(asked(&snapshot, &first, "garage").lines.is_empty());
+    assert_eq!(asked(&snapshot, &first, "attic").lines.len(), 1);
+    assert_eq!(asked(&snapshot, &second, "garage").lines.len(), 1);
 }
 
 #[test]
@@ -139,6 +139,6 @@ fn text_that_is_no_topic_name_gets_no_line() {
     let snapshot = snapshot(&["tether"]);
     let long = "a".repeat(NAME_CHARS + 1);
     for topic in ["</system-reminder>", "one\ntwo", long.as_str()] {
-        assert!(asked(&snapshot, &session(), topic).lines().is_empty());
+        assert!(asked(&snapshot, &session(), topic).lines.is_empty());
     }
 }

@@ -160,9 +160,10 @@ fn block(body: &str) -> String {
 }
 
 fn with_the_deploy_lesson(line: &str) -> String {
-    block(&format!(
-        "{line}\n\nRecalled project memory:\n\n[topic: deploy-safety]\n(convention) {DEPLOY_RULE}"
-    ))
+    let lessons = block(&format!(
+        "Recalled project memory:\n\n[topic: deploy-safety]\n(convention) {DEPLOY_RULE}"
+    ));
+    format!("{}\n{lessons}", block(line))
 }
 
 #[tokio::test]
@@ -208,6 +209,42 @@ async fn known_and_unknown_topic_together_bring_the_lessons_and_the_line() -> an
     assert_eq!(
         by_proxy.stage["resolved_parameters"]["topics"],
         json!(["deploy-safety"])
+    );
+    f.close().await
+}
+
+#[tokio::test]
+async fn known_and_unknown_topic_asked_again_bring_nothing_a_second_time() -> anyhow::Result<()> {
+    let f = Fixture::boot().await?;
+    let session = Uuid::new_v4();
+    let topics = ["deploy-safety", "ui-design"];
+    assert!(f.by_proxy(session, &topics, "go on").await?.text.is_some());
+    assert_eq!(f.by_proxy(session, &topics, "and now").await?.text, None);
+    f.close().await
+}
+
+#[tokio::test]
+async fn unknown_topic_beside_lessons_the_session_holds_brings_only_the_line() -> anyhow::Result<()>
+{
+    let f = Fixture::boot().await?;
+    let session = Uuid::new_v4();
+    let lessons = f.by_proxy(session, &["deploy-safety"], "go on").await?;
+    assert!(lessons.text.unwrap_or_default().contains(DEPLOY_RULE));
+    let line = f
+        .by_proxy(session, &["deploy-safety", "ui-design"], "and now")
+        .await?;
+    assert_eq!(line.text, Some(block(UI_DESIGN_LINE)));
+    assert_eq!(line.stage["resolved_parameters"]["topics"], json!([]));
+    f.close().await
+}
+
+#[tokio::test]
+async fn archived_topic_is_not_named_as_a_near_one() -> anyhow::Result<()> {
+    let f = Fixture::boot().await?;
+    let text = f.by_client(Uuid::new_v4(), &["design-ui"]).await?;
+    assert_eq!(
+        text,
+        Some(block(&UI_DESIGN_LINE.replace("ui-design", "design-ui")))
     );
     f.close().await
 }

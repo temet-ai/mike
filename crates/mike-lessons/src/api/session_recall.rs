@@ -67,7 +67,7 @@ pub async fn post_session_recall(
             };
             let snapshot = state.lesson_cache.load();
             let untold = Untold::of(&snapshot, project, &id, &recalled.unknown);
-            let answer = recalled.answer(untold.lines());
+            let answer = recalled.answer(&untold);
             untold.told(&id);
             answer
         }

@@ -1,7 +1,7 @@
 use uuid::Uuid;
 
 use super::topic::{self, NearMissContext};
-use super::unknown_topic::{has_rows, without_rows};
+use super::unknown_topic::{Untold, has_rows, without_rows};
 use super::{RecallInjectorConfig, formatter, list_rows, order_by_requested_topics, recall_topics};
 use crate::llm::decisions::env::DecisionEnv;
 use crate::store::persistence::PersistHandle;
@@ -21,13 +21,10 @@ pub struct Recalled {
 }
 
 impl Recalled {
-    pub fn answer(&self, unknown: &[String]) -> RecallAnswer {
-        match formatter::format_recall_reminder(&self.topics, &self.rows, unknown) {
-            Some(text) => RecallAnswer {
-                lesson_ids: self.rows.iter().map(|row| row.id).collect(),
-                text: Some(text),
-            },
-            None => RecallAnswer::default(),
+    pub fn answer(&self, untold: &Untold) -> RecallAnswer {
+        RecallAnswer {
+            lesson_ids: self.rows.iter().map(|row| row.id).collect(),
+            text: untold.before(formatter::format_recall_reminder(&self.topics, &self.rows)),
         }
     }
 }
@@ -46,7 +43,7 @@ pub async fn answer_recall(
 ) -> RecallAnswer {
     recall(persist, project_id, topics, cfg, None)
         .await
-        .answer(&[])
+        .answer(&Untold::default())
 }
 
 pub async fn recall(
