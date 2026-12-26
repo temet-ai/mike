@@ -11,6 +11,8 @@ use uuid::Uuid;
 
 use super::report_judge::{ReportToJudge, judge_report};
 use super::tests::Canned;
+use crate::launch::fleet::check::CheckRequest;
+use crate::launch::fleet::check_run::{baseline, requested};
 use crate::launch::fleet::commit_tests::scratch_repo;
 use crate::launch::fleet::definition::FleetDefinition;
 use crate::launch::fleet::events::{
@@ -141,6 +143,33 @@ impl Fixture {
         })
     }
 
+    async fn receipt(
+        &self,
+        run: &str,
+        (command, commit): (&str, Option<&str>),
+        (exit, output): (i32, &str),
+    ) -> anyhow::Result<i64> {
+        let request: CheckRequest = serde_json::from_value(json!({
+            "session": self.seat, "command": command, "commit": commit
+        }))?;
+        let focus = requested(&self.def, run, &request)
+            .map_err(anyhow::Error::msg)?
+            .ok_or_else(|| anyhow::anyhow!("a command has its own receipts"))?;
+        let (_, ledger) = baseline::request(&focus.def, &focus.ledger, &request)
+            .await
+            .map_err(anyhow::Error::msg)?;
+        let id = self
+            .persist
+            .fleet()
+            .begin_tree_check(&ledger, &self.sha, command, "rust-P1")
+            .await?;
+        self.persist
+            .fleet()
+            .finish_tree_check(id, Some(exit), output, None)
+            .await?;
+        Ok(id)
+    }
+
     async fn verdicts(&self) -> anyhow::Result<Vec<FleetEvent>> {
         Ok(self
             .persist
@@ -265,6 +294,63 @@ async fn the_judge_is_given_every_commit_of_the_task_and_none_of_a_peers() -> an
         "{asked}"
     );
     assert_eq!(at("work of P2"), None, "{asked}");
+    f.db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_judge_is_given_the_cited_receipts_of_commands_and_none_of_another_run()
+-> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let long = format!("{}\n12 tests run: 12 passed", "Compiling\n".repeat(900));
+    let shared = f
+        .receipt(&f.run, ("cargo test -p one", None), (0, &long))
+        .await?;
+    let at_commit = f
+        .receipt(
+            &f.run,
+            ("cargo test -p two", Some(&f.sha)),
+            (100, "1 failed"),
+        )
+        .await?;
+    let foreign = f
+        .receipt(
+            &format!("{}-again", f.run),
+            ("cargo test -p three", None),
+            (0, "not this run"),
+        )
+        .await?;
+    let mut report = f.report();
+    report.exercised = Some(Exercised {
+        command: "cargo test -p one".into(),
+        exit: Some(0),
+        output_ref: format!("receipt {shared}"),
+    });
+    report.unestablished = vec![format!("see receipt {at_commit} and receipt {foreign}")];
+    let model = Canned::new(vec![f.answer("pass", Value::Null)]);
+    let floor = Outcome::Passed { sha: f.sha.clone() };
+    judge_report(&model, &f.persist, &f.def, &report, floor).await?;
+    let asked: Value = serde_json::from_str(&model.user(0))?;
+    let cited = asked["report"]["cited_receipts"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(cited.len(), 2, "{cited:?}");
+    assert_eq!(cited[0]["receipt"], shared);
+    assert_eq!(cited[0]["command"], "cargo test -p one");
+    assert_eq!(cited[0]["exit_code"], 0);
+    let tail = cited[0]["output_tail"].as_str().unwrap_or_default();
+    assert!(tail.ends_with("12 tests run: 12 passed"), "{tail}");
+    assert_eq!(tail.chars().count(), 2_000);
+    assert_eq!(
+        cited[1],
+        json!({
+            "receipt": at_commit, "command": "cargo test -p two",
+            "exit_code": 100, "output_tail": "1 failed"
+        })
+    );
     f.db.cleanup().await?;
     Ok(())
 }

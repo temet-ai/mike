@@ -2,6 +2,7 @@ use chrono::{Duration, Utc};
 use serde_json::Value;
 
 use super::judge::CitedReceipt;
+use crate::launch::fleet::check_run::base_run;
 use crate::llm::decisions::text::tail_chars;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::fleet::TreeCheckRow;
@@ -63,7 +64,7 @@ pub async fn cited_receipts(persist: &PersistHandle, run: &str, cited: &str) -> 
     let mut out = Vec::new();
     for id in cited_receipt_ids(cited).into_iter().take(MAX_CITED) {
         match persist.fleet().tree_check(id).await {
-            Ok(Some(row)) if row.run_id == run => out.push(cited_receipt(&row)),
+            Ok(Some(row)) if base_run(&row.run_id) == run => out.push(cited_receipt(&row)),
             Ok(_) => {}
             Err(err) => {
                 tracing::warn!(%run, id, error = %err, "leaf judge: could not read a cited receipt");
