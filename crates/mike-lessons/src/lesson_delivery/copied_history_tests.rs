@@ -22,6 +22,7 @@ use crate::pipeline::held::{self, BindOutcome};
 use crate::reminders::supply_floor;
 use crate::reminders::supply_floor::rows_tests::reply;
 use crate::state::AppState;
+use crate::state_store::{WORKER_READ_BUDGET, prime_session};
 use crate::store::models::RequestId;
 use crate::store::persistence::supplied_items::tests::Fixture;
 use mike_base::session_state::contexts::{ClientCause, ClientEvent};
@@ -86,6 +87,8 @@ impl World {
     }
 
     async fn asks(&self, session: Uuid, prompt: &str) -> anyhow::Result<Vec<i64>> {
+        let primed = prime_session(&session.to_string(), WORKER_READ_BUDGET).await;
+        anyhow::ensure!(primed.known(), "the session's state did not load");
         let mut given = ask(&self.state, session, prompt).await?;
         given.sort_unstable();
         Ok(given)
