@@ -44,182 +44,182 @@ points![
     (
         "turn_judge",
         "Turn judge",
-        "Jev answers the turn judge's atomic questions (correct, accept, redirect, abandon, backed by a check) and code composes the label."
+        "The decision model answers the turn judge's atomic questions (correct, accept, redirect, abandon, backed by a check) and code composes the label."
     ),
     (
         "correction_classifier",
         "Correction classifier",
-        "Jev decides whether the operator's message corrects the previous turn."
+        "The decision model decides whether the operator's message corrects the previous turn."
     ),
     (
         "session_judge",
         "Session judge",
-        "Jev picks the session outcome and scores its quality."
+        "The decision model picks the session outcome and scores its quality."
     ),
     (
         "lesson_supply",
         "Lesson supply floor",
-        "Jev decides whether a lesson would change what the session does next before it is supplied."
+        "The decision model decides whether a lesson would change what the session does next before it is supplied."
     ),
     (
         "thread_pick",
         "Thread pick",
-        "Jev picks which work thread a prompt continues, or none."
+        "The decision model picks which work thread a prompt continues, or none."
     ),
     (
         "recall_topic",
         "Recall topic",
-        "Jev maps a typed recall topic to a catalog topic, or none."
+        "The decision model maps a typed recall topic to a catalog topic, or none."
     ),
     (
         "lesson_shape",
         "Lesson shape",
-        "Jev decides whether a lesson states a rule a later session can act on."
+        "The decision model decides whether a lesson states a rule a later session can act on."
     ),
     (
         "topic_assign",
         "Topic assigner",
-        "Jev picks an existing topic for a new lesson, or new."
+        "The decision model picks an existing topic for a new lesson, or new."
     ),
     (
         "lesson_relation",
         "Lesson relations",
-        "Jev classifies how two lessons relate."
+        "The decision model classifies how two lessons relate."
     ),
     (
         "lesson_relate",
         "Write-time relate",
-        "Jev decides how a proposed lesson relates to its nearest existing lessons."
+        "The decision model decides how a proposed lesson relates to its nearest existing lessons."
     ),
     (
         "lesson_audience",
         "Lesson audience",
-        "Jev decides whether a lesson is for the session a person works in or for any session."
+        "The decision model decides whether a lesson is for the session a person works in or for any session."
     ),
     (
         "topic_merge",
         "Topic merge",
-        "Jev decides whether two topics cover the same area of work."
+        "The decision model decides whether two topics cover the same area of work."
     ),
     (
         "semantic_tag",
         "Semantic tagger",
-        "Jev picks the correction pattern a turn matches, or none."
+        "The decision model picks the correction pattern a turn matches, or none."
     ),
     (
         "supply_verdict",
         "Supply verdict",
-        "Jev decides whether a supplied memory item was used, corrected anyway or ignored."
+        "The decision model decides whether a supplied memory item was used, corrected anyway or ignored."
     ),
     (
         "search_grade",
         "Search grade",
-        "Jev decides whether a search result answers its query."
+        "The decision model decides whether a search result answers its query."
     ),
     (
         "repeats_group",
         "Repeats grouping",
-        "Jev decides whether two requests restate the same ask."
+        "The decision model decides whether two requests restate the same ask."
     ),
     (
         "skill_trigger",
         "Skill trigger eval",
-        "Jev picks which skill, if any, a message should load."
+        "The decision model picks which skill, if any, a message should load."
     ),
     (
         "proposal_order",
         "Proposal queue order",
-        "Jev orders the proposal queue by its accept, reject or duplicate guess; it never accepts."
+        "The decision model orders the proposal queue by its accept, reject or duplicate guess; it never accepts."
     ),
     (
         "label_prelabel",
         "Label pre-labelling",
-        "Jev pre-labels turns so only uncertain ones go to review."
+        "The decision model pre-labels turns so only uncertain ones go to review."
     ),
     (
         "probe_session",
         "Probe session",
-        "Jev decides whether a session is a probe."
+        "The decision model decides whether a session is a probe."
     ),
     (
         "directive",
         "Directive authorise or forbid",
-        "Jev decides whether a sentence authorises, forbids or neither for an action class."
+        "The decision model decides whether a sentence authorises, forbids or neither for an action class."
     ),
     (
         "prod_detect",
         "Prod detection",
-        "Jev decides whether an operator message only nudges the session to continue."
+        "The decision model decides whether an operator message only nudges the session to continue."
     ),
     (
         "diagnostic_phrase",
         "Diagnostic phrases",
-        "Jev decides whether a matched phrase excuses skipped work."
+        "The decision model decides whether a matched phrase excuses skipped work."
     ),
     (
         "weasel_after",
         "Weasel words after the stream",
-        "Jev decides whether a matched weasel word is used as one."
+        "The decision model decides whether a matched weasel word is used as one."
     ),
     (
         "gate_blame",
         "Gate blame",
-        "Jev picks the commit or seat a failing gate belongs to."
+        "The decision model picks the commit or seat a failing gate belongs to."
     ),
     (
         "code_finding_keep",
         "Code finding reasons",
-        "Jev decides whether a session's reason for keeping flagged code is good enough."
+        "The decision model decides whether a session's reason for keeping flagged code is good enough."
     ),
     (
         "change_author",
         "Change author",
-        "Jev picks the session that made an unattributed change."
+        "The decision model picks the session that made an unattributed change."
     ),
     (
         "blocked_dialog",
         "Blocked dialog",
-        "Jev names the dialog a launched session is blocked on."
+        "The decision model names the dialog a launched session is blocked on."
     ),
     (
         "needs_operator",
         "Needs operator",
-        "Jev decides whether a raised question needs the operator."
+        "The decision model decides whether a raised question needs the operator."
     ),
     (
         "problem_solver",
         "Problem solver pick",
-        "Jev picks the fleet problem solver's action."
+        "The decision model picks the fleet problem solver's action."
     ),
     (
         "leaf_judge",
         "Fleet leaf judge",
-        "Jev answers one question per criterion for a fleet leaf."
+        "The decision model answers one question per criterion for a fleet leaf."
     ),
     (
         "mail_reply_link",
         "Mail reply linkage",
-        "Jev picks which inbox message a reply answers."
+        "The decision model picks which inbox message a reply answers."
     ),
     (
         "project_merge",
         "Project merge suggestion",
-        "Jev suggests projects that are the same; it never merges."
+        "The decision model suggests projects that are the same; it never merges."
     ),
     (
         "thread_status",
         "Thread status suggestion",
-        "Jev suggests when a work thread looks finished or parked."
+        "The decision model suggests when a work thread looks finished or parked."
     ),
     (
         "docs_agent",
         "Docs agent",
-        "Jev decides which doc categories a change touches."
+        "The decision model decides which doc categories a change touches."
     ),
     (
         "log_group",
         "Log grouping",
-        "Jev decides whether two log lines are the same problem."
+        "The decision model decides whether two log lines are the same problem."
     ),
 ];
 
@@ -297,7 +297,7 @@ fn fixed_entries() -> Vec<SettingMeta> {
             ..base(
                 RATE_KEY,
                 "Decisions per minute",
-                "Decisions have their own limiter, apart from the shared LLM limiter; past this rate a decision behaves as if decisions were off.",
+                "The points Jev answers have their own limiter, apart from the shared LLM limiter; past this rate such a point behaves as if decisions were off.",
             )
         },
         SettingMeta {
@@ -308,7 +308,7 @@ fn fixed_entries() -> Vec<SettingMeta> {
             ..base(
                 HOURLY_KEY,
                 "Decisions per hour",
-                "The hourly ceiling of the decisions limiter.",
+                "The most calls the points Jev answers may make in an hour; past it such a point behaves as if decisions were off.",
             )
         },
         SettingMeta {
@@ -319,7 +319,7 @@ fn fixed_entries() -> Vec<SettingMeta> {
             ..base(
                 DAILY_SPEND_KEY,
                 "Decisions daily spend ceiling (USD)",
-                "Once Jev calls have cost this much today (UTC), every decision point takes its off path and the call is recorded as refused_spend. 0 turns the ceiling off.",
+                "Once Jev calls have cost this much today (UTC), every point Jev answers takes its off path and the call is recorded as refused_spend. 0 turns the ceiling off.",
             )
         },
         SettingMeta {
@@ -327,8 +327,8 @@ fn fixed_entries() -> Vec<SettingMeta> {
             max_len: Some(120),
             ..base(
                 MODEL_KEY,
-                "Decisions model",
-                "The Jev model asked at every decision point, on OpenRouter's Decisions endpoint.",
+                "Jev model",
+                "The Jev model, on OpenRouter's Decisions endpoint. It is asked at the points named in decisions.jev_points, and at none while that says none.",
             )
         },
         SettingMeta {
@@ -357,7 +357,7 @@ fn fixed_entries() -> Vec<SettingMeta> {
             ..base(
                 CLAUDE_PLAN_SHARE_KEY,
                 "Claude plan left to sessions (percent used)",
-                "Once a point has left Jev, mike's background work on Claude (decision points, turn and supply verdicts, lesson proposals and relations) stops when this share of the plan's five-hour or weekly limit is used, and goes on when it is lower again. What a session, a fleet or the steerer waits for goes on.",
+                "Once a point has left Jev, mike's background work on Claude (turn and supply verdicts, second answers, lesson proposals and relations) stops when this share of the plan's five-hour or weekly limit is used, and goes on when it is lower again. What a session, a fleet or the steerer waits for goes on.",
             )
         },
         SettingMeta {
@@ -368,7 +368,7 @@ fn fixed_entries() -> Vec<SettingMeta> {
             ..base(
                 TIMEOUT_MS_KEY,
                 "Decision timeout (ms)",
-                "How long a decision waits for Jev; past it the point behaves as if decisions were off.",
+                "How long a point that Jev answers waits for it; past it the point behaves as if decisions were off. mike's own model does not use this setting: it gets 2.5 seconds when a prompt waits for the answer, and otherwise 3, 20 or 30 seconds, depending on the point.",
             )
         },
     ]

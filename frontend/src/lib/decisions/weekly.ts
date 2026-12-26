@@ -196,7 +196,7 @@ function holdLines(holds: readonly LessonHoldsWeek[], weeks: readonly string[]):
 			key: 'held-sent',
 			kind: 'text',
 			label: 'Held lessons sent anyway',
-			tip: 'Lessons Jev held back that were sent anyway, to see whether holding them was right.',
+			tip: 'Lessons held back that were sent anyway, to see whether holding them was right.',
 			rows: [{ answerer: null, cells: weeks.map((week) => countOrBlank(at(week)?.let_through)) }]
 		},
 		{
@@ -270,8 +270,8 @@ function localLines(answers: readonly LocalAnswerWeek[], weeks: readonly string[
 		lines.push({
 			key: 'local-unsure',
 			kind: 'rate',
-			label: 'Right on corrections, Jev unsure',
-			tip: "The same question, over the turns Jev was unsure about, checked against Claude's answer. The line 'Right when Jev was unsure' above counts Jev's whole verdict on a turn.",
+			label: 'Right on corrections, judge unsure',
+			tip: "The same question, over the turns the turn judge was unsure about, checked against Claude's answer. The line 'Right when the judge was unsure' above counts its whole verdict on a turn.",
 			rows: rates((a, week) => unsureRate(week, a?.unsure_right ?? 0, a?.unsure ?? 0)).filter(
 				({ cells }) => cells.some((cell) => cell.total > 0)
 			)
@@ -340,7 +340,7 @@ export function detailLines(
 		lines.push({
 			key: 'unsure',
 			kind: 'rate',
-			label: 'Right when Jev was unsure',
+			label: 'Right when the judge was unsure',
 			rows: rates((e, week) => unsureRate(week, e?.unsure_right ?? 0, e?.unsure ?? 0))
 		});
 	for (const { writer, label, tip } of WRITER_LINES) {

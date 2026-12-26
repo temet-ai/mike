@@ -10,7 +10,7 @@
 	const { chance, show = true }: Props = $props();
 
 	const TIP =
-		"Jev's guess at the chance you accept this. It only orders the list; nothing is accepted for you.";
+		'A guess at the chance you accept this. It only orders the list; nothing is accepted for you.';
 </script>
 
 {#if show}

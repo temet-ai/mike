@@ -63,10 +63,10 @@ export const FEATURE_COPY: Record<string, FeatureCopy> = {
 		find: 'disclaimer permission laundering not from your user mid-turn message wrapper'
 	},
 	decisions: {
-		label: 'Jev decisions',
+		label: 'Decisions',
 		description:
-			"Asks Jev narrow questions at mike's decision points. Each point has its own mode below.",
-		find: 'jev typesafe openrouter shadow'
+			"Asks the decision model narrow questions at mike's decision points. Each point has its own mode below.",
+		find: 'jev typesafe openrouter local model shadow'
 	},
 	side_calls: {
 		label: 'Side calls',

@@ -38,8 +38,8 @@
 			'decisions.model',
 			'string',
 			'typesafe/jev-1.14',
-			'Decision model',
-			'The OpenRouter model that answers every decision point.',
+			'Jev model',
+			'The OpenRouter model that answers the points in decisions.jev_points.',
 			{
 				max_len: 256
 			}
@@ -49,7 +49,7 @@
 			'int',
 			3000,
 			'Timeout (ms)',
-			'How long mike waits for Jev before acting as if the layer were off.',
+			'How long a point that Jev answers waits for it before mike acts as if the layer were off.',
 			{
 				min_i64: 200,
 				max_i64: 30000
@@ -82,7 +82,7 @@
 			'float',
 			5,
 			'Daily spend ceiling (USD)',
-			"Once today's decision spend reaches this many dollars, every decision point takes its off path until midnight UTC. 0 means no ceiling.",
+			"Once today's decision spend reaches this many dollars, every point Jev answers takes its off path until midnight UTC. 0 means no ceiling.",
 			{ min_f64: 0, max_f64: 1000 }
 		),
 		setting(
@@ -111,7 +111,7 @@
 	args={{ features: FEATURES, settings: SETTINGS, onToggleFeature, onSaveSetting }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByText('Jev decisions')).toBeVisible();
+		await expect(canvas.getByText('Enabled')).toBeVisible();
 		const hourly = canvas.getByText('Calls per hour');
 		const ceiling = canvas.getByText('Daily spend ceiling (USD)');
 		await expect(ceiling).toBeVisible();

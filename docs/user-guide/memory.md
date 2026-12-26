@@ -86,7 +86,7 @@ To check the example end to end:
 2. Ask something relevant, such as "Review the order of installation methods in install.md."
    mike selects lessons against the conversation; a stored lesson is not guaranteed to
    appear on the first request or on an unrelated question. If Claude stored the lesson as
-   "When writing install pages, ...", it also needs **Jev decisions**; see
+   "When writing install pages, ...", it also needs **Decisions**; see
    [Lessons that open with a situation](#lessons-that-open-with-a-situation).
 3. Open that session's request ([Read a session](reading-sessions.md)). For proxy-delivered
    lessons, look for the correction in **Sent** and the lesson entry in **Transformations**;
@@ -246,7 +246,7 @@ situation. Otherwise the lesson is left out, and mike asks again at your next pr
 for every text that mike reworded, as described below. Lessons that are plain rules do not wait for
 this answer.
 
-To have these lessons given, add an OpenRouter key and switch on **Jev decisions**, as in
+To have these lessons given, add an OpenRouter key and switch on **Decisions**, as in
 [Switch decisions on](decisions.md#switch-decisions-on), and leave the **Lesson supply floor** point
 on **On**. `mike features recommended` does not switch decisions on. Without a key, with
 decisions off, or with that point on **Off** or **Shadow**, these lessons are not given for any
@@ -261,7 +261,7 @@ With the lesson calls on (`judge_lessons`, off in a fresh install), mike reviews
 project about once a day, and only when at least 20 new verdicts say what became of them. A lesson
 that reached ten or more sessions in two weeks and was used in a tenth of them or fewer may be
 rewritten so that it opens with the situation it applies to. The new text is given only for a prompt
-that comes to that situation, so it needs **Jev decisions** on. It keeps the record of the text it
+that comes to that situation, so it needs **Decisions** on. It keeps the record of the text it
 replaced when mike works out how likely it is to be useful, and the next review compares the two. At
 most two lessons of a project are reworded in one review, and never one that you wrote yourself.
 
@@ -506,7 +506,7 @@ These are the defaults before any preset is applied.
 | Project knowledge text search | Available with the database | Results enter the requesting session's next request | Yes, when Claude Code sends those tool results to Anthropic |
 | Embedding | Off in a fresh configuration | No | Text goes to the configured server when enabled; the default address is local |
 | Session lessons (**Inject lessons**) | Off | Yes, adds lesson context | Yes, in the request to Anthropic |
-| Session lessons that open with a situation (**Inject lessons** and **Jev decisions**) | Off | Yes, adds lesson context | Yes, in the request to Anthropic, and to OpenRouter for the question |
+| Session lessons that open with a situation (**Inject lessons** and **Decisions**) | Off | Yes, adds lesson context | Yes, in the request to Anthropic, and to OpenRouter for the question |
 | Recall (**Recall from project memory**) | Off | Yes, adds lesson context | Yes, in the request to Anthropic |
 | Subagent lessons (**Agent lessons**) | Off | Yes, adds lesson context | Yes, in the request to Anthropic |
 | Diagnostic reminders (**Project reminders**) | Off | Yes, adds a reminder block | Yes, in the request to Anthropic |
@@ -522,7 +522,7 @@ judge](judge.md) for the providers.
 | What you see | Why | What to do |
 |---|---|---|
 | Lessons are stored but no delivery is visible | Delivery may be off, the project or persona scope may differ, or no eligible lesson matched | Check **Inject lessons**, the project path, the lesson's stage and scope, then use a relevant prompt in a new session; inspect delivery evidence rather than whether Claude mentions the rule |
-| A lesson that opens with "When ..." or that mike reworded is never given | Jev did not say that the prompt comes to its situation, or **Jev decisions** is off or has no OpenRouter key | [Switch decisions on](decisions.md#switch-decisions-on), then use a prompt whose work comes to that situation |
+| A lesson that opens with "When ..." or that mike reworded is never given | Jev did not say that the prompt comes to its situation, or **Decisions** is off or has no OpenRouter key | [Switch decisions on](decisions.md#switch-decisions-on), then use a prompt whose work comes to that situation |
 | An old rule still appears in a lesson list but is not injected | It may be retired, superseded or not yet eligible for delivery | Inspect its metadata; storing and listing a rule does not guarantee automatic delivery |
 | A running session ignores a delivery-setting change | Delivery settings apply to new sessions | Start a new session |
 | Recall adds nothing | The topic written in the tag has no lessons | Check the topic with `list_lessons` and use the same words |

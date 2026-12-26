@@ -4,15 +4,15 @@ Open **Settings** in the left navigation, then **Steering**. The **Decisions** s
 
 ## What a decision point is
 
-At a number of places mike has to answer a small question before it acts: is this nudge worth sending, does this message correct the previous turn, does this mail need to wake the seat now. A decision point is one of those places. At each one a small model called Jev answers a narrow, typed question, and mike's own code decides what to do with the answer. Jev never writes the nudge or takes the action itself.
+At a number of places mike has to answer a small question before it acts: is this nudge worth sending, does this message correct the previous turn, does this mail need to wake the seat now. A decision point is one of those places. At each one a small model, the decision model, answers a narrow, typed question, and mike's own code decides what to do with the answer. The decision model never writes the nudge or takes the action itself.
 
 Every call is recorded, with the question, the answer, how long it took and what it cost. When the call fails, times out or is refused, mike acts as it would with decisions off. A failed call never blocks a session.
 
 ## The switch
 
-The **Jev decisions** switch in the Decisions section turns the whole layer on or off. It applies to the next decision with no restart. With the switch off, no decision point calls Jev, whatever its own mode says.
+The **Enabled** switch in the Decisions section turns the whole layer on or off. It applies to the next decision with no restart. With the switch off, no decision point calls the decision model, whatever its own mode says.
 
-The layer is also off when there is no OpenRouter key, because Jev runs on OpenRouter. Where mike shows **off: no OpenRouter key**, add a key under **Settings**, then **Integrations**. Where it shows **off: the decisions toggle is off**, turn the switch on. The two reasons look alike in the lists but are fixed in different places.
+The setting **Points Jev answers** says which model answers a point: mike's own model, which needs no key, or Jev, an outside model on OpenRouter. When Jev answers every point, the layer is also off without an OpenRouter key. Where mike shows **off: no OpenRouter key**, add a key under **Settings**, then **Integrations**. Where it shows **off: the decisions toggle is off**, turn the switch on. The two reasons look alike in the lists but are fixed in different places.
 
 ## Modes
 
@@ -20,7 +20,7 @@ Each decision point has its own mode.
 
 - **On**: the answer is acted on.
 - **Shadow**: the answer is recorded and compared with what happened, but mike does not act on it. Use it to watch a new point before trusting it.
-- **Off**: the point does not call Jev.
+- **Off**: the point does not call the decision model.
 
 To change a mode, click the point's row in the Decision points table and use the **Mode** selector. A point that is on shows no mode in its row; the others show **off** or **shadow** after the name. The five fleet points are the exception. Their mode comes from the fleet's definition, so the opened row shows **set per fleet** instead of a selector.
 

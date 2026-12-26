@@ -43,7 +43,7 @@ again. mike's own code turns the answers into the label, here a turn you correct
 
 1. Add an OpenRouter key under **Settings**, then **Integrations**. Jev runs on OpenRouter, so
    there is nothing to call without one.
-2. Open **Settings**, then **Steering**, and switch on **Jev decisions** in the **Decisions**
+2. Open **Settings**, then **Steering**, and switch on **Enabled** in the **Decisions**
    section.
 3. Look at the **Decision points** table. A point that has not made a call in the last eight weeks
    reads **no calls**.
@@ -169,7 +169,7 @@ the time one call may take, and `decisions.model` names the model. Settings are 
 | You see | What it means | What to do |
 |---|---|---|
 | **off: no OpenRouter key** | No key is set | Add one under Settings, Integrations |
-| **off: the decisions toggle is off** | The switch is off | Switch on **Jev decisions** |
+| **off: the decisions toggle is off** | The switch is off | Switch on **Enabled** in the **Decisions** section |
 | A row reading **no calls** | No calls in the last eight weeks | Wait for the point to come up, or check it is not set to **Off** |
 | A high **Failed** share in an opened row | Calls are timing out or being refused | Check the key and the limits above; mike is using the old path meanwhile |
 | **set per fleet** in an opened row | The mode comes from a fleet definition | Change it in the definition |

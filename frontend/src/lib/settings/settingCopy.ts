@@ -248,7 +248,7 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 	},
 	'decisions_loop.enabled': {
 		description:
-			'Hourly: score the Jev decision points against their labels and file a finding for one below its bar.',
+			'Hourly: score the decision points against their labels and file a finding for one below its bar.',
 		hint: 'Runs scripts/decisions-loop when no run finished in the last 24 hours. Findings go to the jev-decisions thread. It reads and writes the capture database only and makes no model call. One machine per database runs it.'
 	},
 	'kit_reviews.enabled': {
@@ -419,7 +419,7 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 	},
 	'decisions.daily_spend_ceiling_usd': {
 		description:
-			'Most Jev calls may cost in a day starting 02:00 SAST, in USD. Past it decisions are skipped. 0 means no limit.'
+			'Most Jev calls may cost in a day starting 02:00 SAST, in USD. Past it the points Jev answers are skipped. 0 means no limit.'
 	},
 	'judge_lessons.auto_promote_min_evidence': {
 		description:

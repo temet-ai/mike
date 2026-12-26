@@ -38,7 +38,7 @@
 
 	const feature = $derived(features.find((f) => f.key === DECISIONS_FEATURE) ?? null);
 	const rows = $derived(decisionsSettings(settings));
-	const copy = FEATURE_COPY[DECISIONS_FEATURE] ?? { label: 'Jev decisions', description: '' };
+	const description = FEATURE_COPY[DECISIONS_FEATURE]?.description ?? '';
 </script>
 
 <SettingsSection title="Decisions" id="decisions" testId="decisions-settings">
@@ -50,8 +50,8 @@
 	{#if feature !== null}
 		<FeatureToggleRow
 			name={DECISIONS_FEATURE}
-			label={copy.label}
-			description={copy.description}
+			label="Enabled"
+			{description}
 			enabled={feature.enabled}
 			loading={rowLoading[DECISIONS_FEATURE] ?? false}
 			error={rowError[DECISIONS_FEATURE] ?? null}

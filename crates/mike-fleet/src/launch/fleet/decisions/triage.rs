@@ -57,7 +57,7 @@ pub fn compose(asked: &Asked) -> Option<(Triage, f64)> {
         Triage {
             action,
             reason: format!(
-                "Jev's reading of the output, {:.0}% sure",
+                "the decision model's reading of the output, {:.0}% sure",
                 probability * 100.0
             ),
             by: "jev",

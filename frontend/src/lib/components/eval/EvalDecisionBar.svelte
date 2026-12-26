@@ -62,7 +62,7 @@ height never changes with it.
 	);
 	const suggestionText = $derived(
 		suggestion
-			? `Jev suggests ${wordFor(suggestion.label)}, ${Math.round(suggestion.probability * 100)}%`
+			? `Suggested: ${wordFor(suggestion.label)}, ${Math.round(suggestion.probability * 100)}%`
 			: '—'
 	);
 	const pending = $derived(note.trim() !== '');
@@ -155,7 +155,7 @@ height never changes with it.
 			<span class="machine eb-ask">Which is right?</span>
 			{#if suggests}
 				<Tooltip
-					text="Jev's guess at how you reacted. It is a suggestion only; no answer is chosen for you."
+					text="A guess at how you reacted. It is a suggestion only; no answer is chosen for you."
 				>
 					{#snippet child({ props })}
 						<span {...props} class="eb-suggest" data-testid="prelabel-suggestion">

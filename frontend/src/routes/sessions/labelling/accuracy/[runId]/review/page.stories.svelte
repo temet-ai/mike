@@ -465,7 +465,7 @@
 			expect(c.getByTestId('review-progress').textContent).toMatch(/of\s+4\s+reviewed/)
 		);
 		await waitFor(() =>
-			expect(c.getByTestId('prelabel-suggestion').textContent).toBe('Jev suggests Redirected, 55%')
+			expect(c.getByTestId('prelabel-suggestion').textContent).toBe('Suggested: Redirected, 55%')
 		);
 		await expect(
 			canvasElement.querySelectorAll('[data-testid="decision-bar"] button[aria-pressed="true"]')

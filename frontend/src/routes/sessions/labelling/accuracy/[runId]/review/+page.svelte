@@ -770,7 +770,7 @@
 				</div>
 				<div class="jd-tools">
 					<Tooltip
-						text="Hides the turns Jev is confident about. Turns Jev has not looked at yet stay in the list."
+						text="Hides the turns with a suggestion of 80% or more. Turns without a suggestion stay in the list."
 					>
 						{#snippet child({ props })}
 							<label class="jd-switch" {...props}>

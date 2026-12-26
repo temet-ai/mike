@@ -34,14 +34,14 @@ impl PartSettings for LabelSettings {
                 10,
                 0..=MOST_PER_DAY,
                 "Second answers per point and day",
-                "How many of Jev's answers a day, at each decision point whose answers nothing else checks, the lesson judge's Claude model answers again from the same stored facts. Its answer is the label Jev is scored on. One is asked an hour at each point, so 24 is the most a day. 0 asks none. It works only while the decisions toggle is on.",
+                "How many of the decision model's answers a day, at each decision point whose answers nothing else checks, the lesson judge's Claude model answers again from the same stored facts. Claude's answer is the label the decision model is scored on. One is asked an hour at each point, so 24 is the most a day. 0 asks none. It works only while the decisions toggle is on.",
             ),
             let_through_percent: from.int(
                 "decision_labels.let_through_percent",
                 5,
                 0..=100,
                 "Held lessons sent anyway (%)",
-                "How many in a hundred of the lessons Jev holds back go to the session anyway, picked at random, so that mike learns whether holding them was right. Each one is marked, and the Claude judge says whether the session used it. A lesson whose situation has not come up is never sent this way. 0 sends none.",
+                "How many in a hundred of the lessons mike holds back go to the session anyway, picked at random, so that mike learns whether holding them was right. Each one is marked, and its supply verdict says whether the session used it. A lesson whose situation has not come up is never sent this way. 0 sends none.",
             ),
         }
     }

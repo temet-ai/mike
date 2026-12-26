@@ -121,7 +121,7 @@ pub fn picked_decision(dossier: &Dossier, kind: DecisionKind, probability: f64) 
         kind,
         decided_by: "problem_solver".to_owned(),
         reason: format!(
-            "Jev picked {} from the dossier, {:.0}% sure; trigger {}.",
+            "The decision model picked {} from the dossier, {:.0}% sure; trigger {}.",
             kind.as_str(),
             probability * 100.0,
             dossier.trigger

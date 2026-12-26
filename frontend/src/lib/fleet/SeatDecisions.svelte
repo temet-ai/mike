@@ -28,11 +28,11 @@
 	const MAIL_TIP =
 		"Held mail goes out with the seat's next turn. Mail from the operator and replies to the seat's own asks always wake it.";
 	const STOP_TIP =
-		"Each time this seat tried to stop: whether the stop went through or was pushed back once. The score is Jev's, when it was asked.";
+		"Each time this seat tried to stop: whether the stop went through or was pushed back once. The score is the decision model's, when it was asked.";
 	const TRIAGE_TIP =
 		'The retry, fix-code or fix-environment line printed in the receipt of a failed check this seat asked for.';
 	const COMMIT_TIP =
-		'Whether Jev warned that a fleet commit message did not match its diff. It warns and never refuses.';
+		'Whether mike warned that a fleet commit message did not match its diff. It warns and never refuses.';
 
 	const effort = $derived(seat?.effort ?? { work: 0, machinery: 0, waiting: 0 });
 	const effortTotal = $derived(effort.work + effort.machinery + effort.waiting);

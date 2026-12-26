@@ -102,7 +102,7 @@ pub fn entries() -> Vec<SettingMeta> {
         enabled_entry(
             DECISIONS_LOOP_ENABLED_KEY,
             "Decisions loop",
-            "Every hour, at any hour, run scripts/decisions-loop, which scores the Jev \
+            "Every hour, at any hour, run scripts/decisions-loop, which scores the \
             decision points against their labels when no run finished in the last 24 hours \
             and files a finding on the jev-decisions thread for a point below its bar. It \
             reads and writes the capture database only and makes no model call. One machine \

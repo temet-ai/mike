@@ -163,7 +163,7 @@ pub fn answer_of(composed: &Composed, input: &JudgeInput) -> Option<JudgeAnswer>
             input.criteria.iter().map(|c| c.id.clone()).collect(),
             None,
             format!(
-                "Jev found every criterion shown met by the report and the diff; the least certain answer was {:.0}% yes.",
+                "The decision model found every criterion shown met by the report and the diff; the least certain answer was {:.0}% yes.",
                 weakest * 100.0
             ),
         ),
@@ -172,7 +172,7 @@ pub fn answer_of(composed: &Composed, input: &JudgeInput) -> Option<JudgeAnswer>
             unmet.iter().map(|(id, _)| id.clone()).collect(),
             Some(unmet_text(unmet, input)),
             format!(
-                "Jev found {} criterion(s) not shown met by the report and the diff.",
+                "The decision model found {} criterion(s) not shown met by the report and the diff.",
                 unmet.len()
             ),
         ),

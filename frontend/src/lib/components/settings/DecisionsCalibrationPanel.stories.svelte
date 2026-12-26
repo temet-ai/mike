@@ -76,7 +76,7 @@
 		const rowBefore = box(row('turn_judge'));
 		await userEvent.click(row('turn_judge').querySelectorAll('[role="cell"]')[2] as HTMLElement);
 		await expect(box(row('turn_judge'))).toEqual(rowBefore);
-		await expect(detail('turn_judge')?.textContent).toContain('Right when Jev was unsure');
+		await expect(detail('turn_judge')?.textContent).toContain('Right when the judge was unsure');
 		const left = (el: Element) => Math.round(el.getBoundingClientRect().left);
 		const lefts = (el: Element) => Array.from(el.querySelectorAll('[role="cell"]')).map(left);
 		await expect(
@@ -132,7 +132,7 @@
 		spend = SPEND_REACHED;
 		await waitFor(() => expect(slot()?.textContent).toContain('Daily ceiling reached'));
 		await expect(slot()?.textContent?.replace(/\s+/g, ' ')).toContain(
-			'Daily ceiling reached: every point is off until 02:00 SAST.'
+			"Daily ceiling reached: Jev's points are off until 02:00 SAST."
 		);
 		await expect(box(slot()).height).toBe(slotBefore.height);
 		await expect(box(canvasElement.querySelector('.dcp-scroll')).top).toBe(firstRowTop);
