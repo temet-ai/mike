@@ -55,7 +55,7 @@ fn reply(request: &Request) -> ResponseTemplate {
                 json!({"type": "choice", "choice": "stage_correction",
                        "probabilities": {"stage_correction": 0.8}})
             } else {
-                json!({"type": "noul", "noul": 0.5})
+                json!({"type": "noul", "noul": 0.4})
             };
             (key.clone(), said)
         })

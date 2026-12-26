@@ -1,5 +1,3 @@
-use serde_json::json;
-
 use super::*;
 use crate::launch::fleet::decisions::test_support::jev_decider_with;
 use crate::llm::decisions::typed_stub;
@@ -10,8 +8,7 @@ async fn stub_first_then(first: &str, then: &str) -> wiremock::MockServer {
     use wiremock::{Mock, MockServer, ResponseTemplate};
     let server = MockServer::start().await;
     for (pick, other, priority, times) in [(first, then, 1, 1), (then, first, 2, 10)] {
-        let mut value = choice_body(WHO, pick, &[other, "unknown"]);
-        value["answers"][WRITES] = json!({"type": "noul", "noul": 0.9});
+        let value = choice_body(WHO, pick, &[other, "unknown"]);
         Mock::given(method("POST"))
             .and(path(typed_stub::PATH))
             .respond_with(ResponseTemplate::new(200).set_body_json(value))

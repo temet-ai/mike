@@ -8,19 +8,17 @@ use super::author::{Window, written_texts};
 use crate::change_record::ShellRun;
 use crate::llm::LlmError;
 use crate::llm::decisions::Question;
-use crate::llm::decisions::point::{Asked, Decider, choice, noul};
+use crate::llm::decisions::point::{Asked, Decider, choice};
 use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::decisions::reuse::recent_own_answers;
 use crate::store::persistence::change_record::EditCall;
 
 pub const POINT: &str = "change_author";
-pub const QUESTION_SET: &str = "change_author_v5";
+pub const QUESTION_SET: &str = "change_author_v6";
 pub const FILES_PER_CALL: usize = 4;
 const WHO: &str = "who";
-const WRITES: &str = "writes";
 const UNKNOWN: &str = "unknown";
-const WRITES_AT: f64 = 0.7;
-const PICK_AT: f64 = 0.6;
+const PICK_AT: f64 = 0.5;
 const COMMAND_CHARS: usize = 300;
 const REUSE_FOR: Duration = Duration::from_secs(5 * 60);
 
@@ -45,13 +43,6 @@ fn wrote_into_file(call: &EditCall, after: Option<&str>) -> Option<bool> {
 
 fn overlaps(started: DateTime<Utc>, ended: Option<DateTime<Utc>>, changed: Window) -> bool {
     started <= changed.to && ended.is_none_or(|ended| ended >= changed.from)
-}
-
-fn timing(started: DateTime<Utc>, ended: Option<DateTime<Utc>>, changed: Window) -> Value {
-    json!({
-        "overlaps_change_window": if overlaps(started, ended, changed) { "yes" } else { "no" },
-        "ended_seconds_after_change": ended.map(|ended| (ended - changed.to).num_seconds()),
-    })
 }
 
 fn merged(mut base: Value, extra: Value) -> Value {
@@ -88,16 +79,12 @@ fn edits_of(session: i64, files: &[Facts<'_>]) -> Vec<Value> {
     let edits = |file: &Facts<'_>| -> Vec<Value> {
         file.calls
             .iter()
-            .filter(|call| call.session_id == session)
+            .filter(|call| call.session_id == session && could_write(call, file))
             .map(|call| {
-                merged(
-                    json!({
-                        "tool": call.tool_name,
-                        "failed": call.failed,
-                        "its_text_is_in_the_final_file": wrote_into_file(call, file.after),
-                    }),
-                    timing(call.ran_from, call.ran_to, file.changed),
-                )
+                json!({
+                    "tool": call.tool_name,
+                    "its_text_is_in_the_final_file": wrote_into_file(call, file.after),
+                })
             })
             .collect()
     };
@@ -178,30 +165,125 @@ fn command_for(command: &str, files: &[Facts<'_>]) -> String {
     }
 }
 
-fn shells_of(session: i64, files: &[Facts<'_>]) -> Vec<Value> {
+fn commands_of(session: i64, files: &[Facts<'_>]) -> Vec<String> {
     let Some(first) = files.first() else {
         return Vec::new();
     };
     first
         .runs
         .iter()
-        .filter(|run| run.session_id == session)
-        .map(|run| {
-            merged(
-                json!({
-                    "command": run.command.as_deref().map(|command| command_for(command, files)),
-                }),
-                timing(run.started, run.finished, first.changed),
-            )
-        })
+        .filter(|run| run.session_id == session && ran_during(run, first))
+        .filter_map(|run| run.command.as_deref())
+        .map(|command| command_for(command, files))
         .collect()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Seen {
+    Nothing,
+    GitRewrote,
+    Named,
+    Edited,
+}
+
+impl Seen {
+    fn says(self) -> &'static str {
+        match self {
+            Self::Nothing => {
+                "its commands name neither the file nor a git command that rewrites files"
+            }
+            Self::GitRewrote => {
+                "one of its commands is a git command that rewrites the files of the folder"
+            }
+            Self::Named => "one of its commands names the file",
+            Self::Edited => "an edit tool call of this session wrote the file",
+        }
+    }
+}
+
+const GIT_REWRITES: [&str; 11] = [
+    "am",
+    "apply",
+    "checkout",
+    "cherry-pick",
+    "merge",
+    "pull",
+    "rebase",
+    "reset",
+    "restore",
+    "stash",
+    "switch",
+];
+
+fn rewrites_the_folder(command: &str) -> bool {
+    command.split(['\n', ';', '|', '&', '(']).any(|part| {
+        let mut words = part.split_whitespace().skip_while(|word| {
+            let program = word.trim_start_matches(['"', '\'', '`']);
+            program != "git" && program != "gh"
+        });
+        match words.next() {
+            Some(program) if program.ends_with("gh") => {
+                words.next() == Some("pr") && matches!(words.next(), Some("merge" | "checkout"))
+            }
+            Some(_) => {
+                while let Some(word) = words.next() {
+                    if word == "-C" || word == "-c" {
+                        words.next();
+                    } else if !word.starts_with('-') {
+                        return GIT_REWRITES.contains(&word);
+                    }
+                }
+                false
+            }
+            None => false,
+        }
+    })
+}
+
+fn seen_by_code(session: i64, file: &Facts<'_>) -> Seen {
+    let edited = file
+        .calls
+        .iter()
+        .any(|call| call.session_id == session && could_write(call, file));
+    let name = file.path.rsplit('/').next().unwrap_or(file.path);
+    let in_commands = file
+        .runs
+        .iter()
+        .filter(|run| run.session_id == session && ran_during(run, file))
+        .filter_map(|run| run.command.as_deref())
+        .map(|command| {
+            if !name.is_empty() && command.contains(name) {
+                Seen::Named
+            } else if rewrites_the_folder(command) {
+                Seen::GitRewrote
+            } else {
+                Seen::Nothing
+            }
+        })
+        .max()
+        .unwrap_or(Seen::Nothing);
+    if edited { Seen::Edited } else { in_commands }
+}
+
 fn candidate_facts(session: i64, files: &[Facts<'_>]) -> Value {
+    let seen = match files {
+        [one] => Value::from(seen_by_code(session, one).says()),
+        several => several
+            .iter()
+            .map(|file| {
+                (
+                    file.path.to_owned(),
+                    seen_by_code(session, file).says().into(),
+                )
+            })
+            .collect::<serde_json::Map<String, Value>>()
+            .into(),
+    };
     json!({
         "id": key(session),
-        "edit_tool_calls_naming_the_file": edits_of(session, files),
-        "shell_commands_running_in_the_checkout": shells_of(session, files),
+        "edits_of_the_file": edits_of(session, files),
+        "commands_during_the_change": commands_of(session, files),
+        "seen_by_code": seen,
     })
 }
 
@@ -226,21 +308,17 @@ fn numbered(question: &str, file: usize) -> String {
     }
 }
 
-fn who_question(candidates: &[i64], file: &str) -> Question {
+fn who_question(candidates: &[i64], file: &Facts<'_>, called: &str) -> Question {
     let mut options: Vec<(String, String)> = candidates
         .iter()
         .map(|session| {
-            (
-                key(*session),
-                format!(
-                    "Session {session}: a command or edit tool call that overlaps the change window writes `{file}`."
-                ),
-            )
+            let seen = seen_by_code(*session, file).says();
+            (key(*session), format!("session {session}: {seen}"))
         })
         .collect();
     options.push((
         UNKNOWN.to_owned(),
-        "The facts do not show which of these sessions made the change.".to_owned(),
+        "none of them: no command names the file or rewrites the folder".to_owned(),
     ));
     let listed: Vec<(&str, &str)> = options
         .iter()
@@ -248,35 +326,23 @@ fn who_question(candidates: &[i64], file: &str) -> Question {
         .collect();
     choice(
         &format!(
-            "Several sessions worked in this checkout while `{file}` changed. Read each candidate's calls where `overlaps_change_window` is yes. Which session made the change?"
+            "`{called}` was written while these sessions worked in the same folder. The state shows what each was running at that moment, and in `seen_by_code` what code found in its commands. Which session wrote the file?"
         ),
         &listed,
     )
 }
 
-fn writes_question(file: &str) -> Question {
-    noul(
-        &format!(
-            "Does any candidate's command or edit that overlaps the change window write `{file}`?"
-        ),
-        &format!("A call with overlaps_change_window yes writes {file}"),
-        &format!("No call with overlaps_change_window yes writes {file}"),
-    )
-}
-
-pub fn questions(candidates: &[i64], files: &[&str]) -> BTreeMap<String, Question> {
-    let named: Vec<&str> = match files {
-        [_] => vec!["changed_file"],
-        several => several.to_vec(),
-    };
-    named
-        .into_iter()
+pub fn questions(candidates: &[i64], files: &[Facts<'_>]) -> BTreeMap<String, Question> {
+    files
+        .iter()
         .enumerate()
-        .flat_map(|(at, file)| {
-            [
-                (numbered(WHO, at), who_question(candidates, file)),
-                (numbered(WRITES, at), writes_question(file)),
-            ]
+        .map(|(at, file)| {
+            let called = if files.len() == 1 {
+                "changed_file"
+            } else {
+                file.path
+            };
+            (numbered(WHO, at), who_question(candidates, file, called))
         })
         .collect()
 }
@@ -289,16 +355,13 @@ pub enum Verdict {
 }
 
 pub fn compose(asked: &Asked, file: usize, candidates: &[i64]) -> Verdict {
-    let (Some(writes), Some((picked, probability))) = (
-        asked.noul(&numbered(WRITES, file)),
-        asked.choice(&numbered(WHO, file)),
-    ) else {
+    let Some((picked, probability)) = asked.choice(&numbered(WHO, file)) else {
         return Verdict::Unanswered;
     };
     let session = candidates.iter().find(|session| key(**session) == picked);
     match session {
         None if picked != UNKNOWN => Verdict::Unanswered,
-        Some(session) if writes >= WRITES_AT && probability >= PICK_AT => Verdict::Named {
+        Some(session) if probability >= PICK_AT => Verdict::Named {
             session: *session,
             probability,
         },
@@ -317,14 +380,13 @@ async fn answers(decider: &Decider, candidates: &[i64], files: &[Facts<'_>]) -> 
     if let Some((_, known)) = recent_own_answers(decider, QUESTION_SET, &state, REUSE_FOR).await {
         return known;
     }
-    let paths: Vec<&str> = files.iter().map(|file| file.path).collect();
     decider
         .ask(
             QUESTION_SET,
             state,
-            questions(candidates, &paths),
+            questions(candidates, files),
             DecisionSubject::default(),
-            json!({"writes_at": WRITES_AT, "pick_at": PICK_AT}),
+            json!({"pick_at": PICK_AT}),
         )
         .await
 }

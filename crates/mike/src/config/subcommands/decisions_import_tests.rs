@@ -6,9 +6,9 @@ fn line() -> Value {
     json!({
         "schema": "decisions_replay_v1",
         "point": "correction_classifier",
-        "question_set": "correction_classifier_v1",
+        "question_set": "correction_classifier_v2",
         "item_id": "u1",
-        "source_ref": "decisions_replay:correction_classifier:correction_classifier_v1:u1",
+        "source_ref": "decisions_replay:correction_classifier:correction_classifier_v2:u1",
         "item_at": "2026-11-01T09:00:00Z",
         "asked_at": "2026-11-14T12:00:00Z",
         "label": "correction",
@@ -33,10 +33,10 @@ fn line() -> Value {
 fn replay_row_maps_the_line_to_a_replay_record_with_composed_and_outcome() -> anyhow::Result<()> {
     let row = replay_row(1, &line())?;
     assert_eq!(row.point, "correction_classifier");
-    assert_eq!(row.question_set, "correction_classifier_v1");
+    assert_eq!(row.question_set, "correction_classifier_v2");
     assert_eq!(
         row.source_ref,
-        "decisions_replay:correction_classifier:correction_classifier_v1:u1"
+        "decisions_replay:correction_classifier:correction_classifier_v2:u1"
     );
     assert_eq!(row.state, json!({"operator_message": "that is not it"}));
     assert_eq!(row.model, "typesafe/jev-1.14");
