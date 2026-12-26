@@ -328,6 +328,13 @@ impl PersistHandle {
         }
     }
 
+    pub async fn give_role_back_unanswered(&self, spec: &'static RoleSpec) {
+        if let Some(machine) = self.host_machine() {
+            self.hand_back(spec.name, machine, HandBack::NoAnswers)
+                .await;
+        }
+    }
+
     async fn hand_back(&self, role: &'static str, machine: Uuid, reason: HandBack) {
         if self.llm_leases.last_held(role) == Some(false) {
             return;
@@ -410,6 +417,7 @@ enum HandBack {
     Quota,
     CannotRun,
     NewerBuild,
+    NoAnswers,
 }
 
 impl HandBack {
@@ -418,6 +426,7 @@ impl HandBack {
             Self::Quota => "this machine is waiting for provider quota",
             Self::CannotRun => "this machine cannot run the role",
             Self::NewerBuild => "a newer build is running on another machine",
+            Self::NoAnswers => "mike's own model answered nothing in this machine's last pass",
         }
     }
 }

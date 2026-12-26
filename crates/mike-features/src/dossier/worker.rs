@@ -167,7 +167,17 @@ impl BuilderLoop {
         let done = self.ask_for_what_is_open(&env).await;
         let ran = |empty| Ran::scheduled(empty, DueReason::Scheduled);
         match done {
-            Ok(useful) => self.asking_record.ran(ran(!useful)).await,
+            Ok(asking) => {
+                if asking == Asking::Nobody {
+                    self.deps
+                        .persist
+                        .give_role_back_unanswered(&ask_again::ROLE)
+                        .await;
+                }
+                self.asking_record
+                    .ran(ran(asking != Asking::Answered))
+                    .await;
+            }
             Err(e) => {
                 tracing::warn!(error = %e, "dossier builder: asking again failed");
                 self.asking_record.failed(&e.to_string(), ran(false)).await;
@@ -175,32 +185,51 @@ impl BuilderLoop {
         }
     }
 
-    async fn ask_for_what_is_open(&mut self, env: &DecisionEnv) -> Result<bool, PersistError> {
+    async fn ask_for_what_is_open(&mut self, env: &DecisionEnv) -> Result<Asking, PersistError> {
         let now = Utc::now();
         let kinds = ask_again::interjection_kinds(env, now).await?;
         log_kinds(kinds);
+        let heard = match kinds {
+            Tally {
+                classified: 1.., ..
+            } => Asking::Answered,
+            Tally {
+                nobody_answers: true,
+                ..
+            } => Asking::Nobody,
+            _ => Asking::Unheard,
+        };
         if kinds.nobody_answers || !self.enabled() {
-            return Ok(kinds.classified > 0);
+            return Ok(heard);
         }
         let sessions = ask_again::undecided_sessions(env, self.runtime.lookback, now).await?;
-        let answered = self.build_while_somebody_answers(&sessions).await;
-        Ok(answered || kinds.classified > 0)
+        let built = self.build_while_somebody_answers(&sessions).await;
+        Ok(if heard == Asking::Answered {
+            heard
+        } else {
+            built
+        })
     }
 
-    async fn build_while_somebody_answers(&mut self, sessions: &[i64]) -> bool {
+    async fn build_while_somebody_answers(&mut self, sessions: &[i64]) -> Asking {
         let mut answered = false;
         let mut rest = sessions;
         while !rest.is_empty() {
             let size = if answered { self.batch_size() } else { 1 };
             let (now, later) = rest.split_at(size.min(rest.len()));
             match self.build(now).await {
-                Asking::Nobody => break,
+                Asking::Nobody if answered => return Asking::Answered,
+                Asking::Nobody => return Asking::Nobody,
                 Asking::Answered => answered = true,
                 Asking::Unheard => {}
             }
             rest = later;
         }
-        answered
+        if answered {
+            Asking::Answered
+        } else {
+            Asking::Unheard
+        }
     }
 
     async fn flush(&mut self) {

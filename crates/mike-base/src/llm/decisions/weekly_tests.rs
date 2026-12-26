@@ -93,6 +93,35 @@ async fn each_answerer_has_its_own_rates_with_and_without_jevs_labels() -> anyho
 }
 
 #[tokio::test]
+async fn no_score_counts_a_label_our_own_model_wrote() -> anyhow::Result<()> {
+    let Some(env) = Env::boot(0).await? else {
+        return Ok(());
+    };
+    let store = crate::llm::decisions::store(&env.handle);
+    let by_itself = env.record(NewRecord::new("lesson_supply", "sent")).await?;
+    label(&env, by_itself, "right", "our_model").await?;
+    let by_both = env.record(NewRecord::new("lesson_supply", "sent")).await?;
+    label(&env, by_both, "wrong", "claude").await?;
+    label(&env, by_both, "right", "our_model").await?;
+
+    let since = Utc::now() - chrono::Duration::days(1);
+    let labelled = store.labelled_decisions(since).await?;
+    let rights: Vec<bool> = labelled.iter().map(|l| l.is_right).collect();
+    assert_eq!(rights, [false]);
+    let counts = store.decision_point_counts(since).await?;
+    assert_eq!((counts[0].labelled, counts[0].labelled_last_7d), (1, 1));
+    let weekly = store.weekly_answers(&weeks_until(Utc::now())).await?;
+    let week = &weekly[0];
+    assert_eq!((week.checked_right, week.checked), (0, 1));
+    assert_eq!((week.labelled_right, week.labelled), (0, 1));
+    assert_eq!(
+        week.writers.0,
+        BTreeMap::from([("claude".to_owned(), 1), ("our_model".to_owned(), 2)])
+    );
+    env.finish().await
+}
+
+#[tokio::test]
 async fn the_operators_label_counts_before_a_models_whenever_it_was_written() -> anyhow::Result<()>
 {
     let Some(env) = Env::boot(0).await? else {

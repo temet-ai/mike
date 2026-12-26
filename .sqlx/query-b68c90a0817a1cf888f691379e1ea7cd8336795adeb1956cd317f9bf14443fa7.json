@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT r.point AS \"point!\",\n       count(*) AS \"calls!\",\n       count(*) FILTER (WHERE r.mode = 'on' AND r.applied IS NOT NULL AND r.applied <> 'none') AS \"applied_on!\",\n       count(*) FILTER (WHERE r.fail_open) AS \"fail_open!\",\n       count(*) FILTER (WHERE r.outcome = 'schema_error') AS \"schema_errors!\",\n       count(*) FILTER (WHERE r.outcome LIKE 'refused_%' OR r.outcome = 'no_key') AS \"refused!\",\n       COALESCE(sum(r.question_refusals), 0)::bigint AS \"question_refusals!\",\n       COALESCE(sum(r.cost_usd), 0)::float8 AS \"cost_usd!\",\n       percentile_cont(0.5) WITHIN GROUP (ORDER BY r.latency_ms)::float8 AS \"latency_p50_ms?\",\n       percentile_cont(0.95) WITHIN GROUP (ORDER BY r.latency_ms)::float8 AS \"latency_p95_ms?\",\n       count(o.record_id) AS \"labelled!\",\n       count(o.record_id) FILTER (WHERE o.first_label >= now() - interval '7 days') AS \"labelled_last_7d!\"\n  FROM decisions.records r\n  LEFT JOIN (SELECT x.record_id, min(x.labelled_at) AS first_label\n               FROM decisions.labels x\n              WHERE x.decided_at >= $1 AND x.whole_point\n              GROUP BY x.record_id) o ON o.record_id = r.id\n WHERE r.created_at >= $1 AND r.mode IN ('on', 'shadow')\n GROUP BY r.point\n ORDER BY r.point\n",
+  "query": "SELECT r.point AS \"point!\",\n       count(*) AS \"calls!\",\n       count(*) FILTER (WHERE r.mode = 'on' AND r.applied IS NOT NULL AND r.applied <> 'none') AS \"applied_on!\",\n       count(*) FILTER (WHERE r.fail_open) AS \"fail_open!\",\n       count(*) FILTER (WHERE r.outcome = 'schema_error') AS \"schema_errors!\",\n       count(*) FILTER (WHERE r.outcome LIKE 'refused_%' OR r.outcome = 'no_key') AS \"refused!\",\n       COALESCE(sum(r.question_refusals), 0)::bigint AS \"question_refusals!\",\n       COALESCE(sum(r.cost_usd), 0)::float8 AS \"cost_usd!\",\n       percentile_cont(0.5) WITHIN GROUP (ORDER BY r.latency_ms)::float8 AS \"latency_p50_ms?\",\n       percentile_cont(0.95) WITHIN GROUP (ORDER BY r.latency_ms)::float8 AS \"latency_p95_ms?\",\n       count(o.record_id) AS \"labelled!\",\n       count(o.record_id) FILTER (WHERE o.first_label >= now() - interval '7 days') AS \"labelled_last_7d!\"\n  FROM decisions.records r\n  LEFT JOIN (SELECT x.record_id, min(x.labelled_at) AS first_label\n               FROM decisions.labels x\n              WHERE x.decided_at >= $1 AND x.whole_point AND x.writer <> 'our_model'\n              GROUP BY x.record_id) o ON o.record_id = r.id\n WHERE r.created_at >= $1 AND r.mode IN ('on', 'shadow')\n GROUP BY r.point\n ORDER BY r.point\n",
   "describe": {
     "columns": [
       {
@@ -101,5 +101,5 @@
       null
     ]
   },
-  "hash": "e9ff2e0587e9a421d9367e7488473e4e82b2e250861439a5ff1f3e962369ce4b"
+  "hash": "b68c90a0817a1cf888f691379e1ea7cd8336795adeb1956cd317f9bf14443fa7"
 }

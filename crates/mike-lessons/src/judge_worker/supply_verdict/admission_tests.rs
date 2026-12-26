@@ -13,6 +13,7 @@ use crate::state::AppState;
 use crate::state_store::LinkRow;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::supplied_items::tests::{Fixture, lesson};
+use crate::store::persistence::test_support::seed_machine;
 
 fn noul(value: f64) -> serde_json::Value {
     json!({"type": "noul", "noul": value})
@@ -106,4 +107,48 @@ async fn run_tick_with_claude_failing_stores_jev_verdicts_after_an_item_jev_leav
     link_state::save(&link_state::provider_key("claude"), LinkRow::default());
     f._db.cleanup().await?;
     Ok(())
+}
+
+#[tokio::test]
+async fn a_machine_that_cannot_reach_our_model_lets_another_one_judge() -> anyhow::Result<()> {
+    let f = Fixture::boot().await?;
+    let supplied = [lesson(f.lessons[0], "proxy", None)];
+    f.handle
+        .lessons()
+        .record_supplied_lessons(f.requests[0], f.session, &supplied, Default::default())
+        .await?;
+    let mut machines = Vec::new();
+    for _ in 0..2 {
+        let machine = seed_machine(f.handle.pool(), uuid::Uuid::new_v4()).await?;
+        machines.push((machine, f.handle.clone().as_machine(machine)));
+    }
+    let holder = async || -> anyhow::Result<Option<uuid::Uuid>> {
+        Ok(sqlx::query_scalar(
+            "SELECT machine_uuid FROM llm.worker_leases WHERE role = 'supply_verdict'",
+        )
+        .fetch_optional(f.handle.pool())
+        .await?)
+    };
+    let down = MockServer::start().await;
+    let up = jev_that_answers_all_but("a text no item has").await;
+    let now = Utc::now() + Duration::hours(1);
+
+    let (_, cut_off) = &machines[0];
+    let mut state = judging_state(&f, &down).await?;
+    state.persist = Some(cut_off.clone());
+    let Tick::Ran(pass) = run_tick(&state, cut_off, now).await else {
+        anyhow::bail!("the first machine did not take the role");
+    };
+    assert_eq!((pass.judged, pass.rate_limited), (0, true));
+    assert_eq!(holder().await?, None, "the role is given back");
+
+    let (reaching, persist) = &machines[1];
+    let mut state = judging_state(&f, &up).await?;
+    state.persist = Some(persist.clone());
+    let Tick::Ran(pass) = run_tick(&state, persist, now + Duration::hours(3)).await else {
+        anyhow::bail!("the second machine did not take over");
+    };
+    assert_eq!(pass.judged, 1);
+    assert_eq!(holder().await?, Some(*reaching), "it keeps the role");
+    f._db.cleanup().await
 }

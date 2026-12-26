@@ -13,7 +13,7 @@ SELECT r.point AS "point!",
   FROM decisions.records r
   LEFT JOIN (SELECT x.record_id, min(x.labelled_at) AS first_label
                FROM decisions.labels x
-              WHERE x.decided_at >= $1 AND x.whole_point
+              WHERE x.decided_at >= $1 AND x.whole_point AND x.writer <> 'our_model'
               GROUP BY x.record_id) o ON o.record_id = r.id
  WHERE r.created_at >= $1 AND r.mode IN ('on', 'shadow')
  GROUP BY r.point

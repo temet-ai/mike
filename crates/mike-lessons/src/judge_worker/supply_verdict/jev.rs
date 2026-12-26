@@ -290,6 +290,7 @@ pub struct JevJudge<'a, J> {
     tripped: AtomicBool,
     inner_refused: AtomicBool,
     last_was_jev: AtomicBool,
+    answered: AtomicBool,
 }
 
 impl<'a, J: SupplyJudge> JevJudge<'a, J> {
@@ -301,7 +302,12 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
             tripped: AtomicBool::new(false),
             inner_refused: AtomicBool::new(false),
             last_was_jev: AtomicBool::new(false),
+            answered: AtomicBool::new(false),
         }
+    }
+
+    pub fn heard_nothing(&self) -> bool {
+        self.tripped.load(Ordering::Relaxed) && !self.answered.load(Ordering::Relaxed)
     }
 
     async fn ask_the_model(
@@ -354,6 +360,9 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
         if asked.next_would_fail() {
             self.tripped.store(true, Ordering::Relaxed);
         }
+        if !asked.failed() {
+            self.answered.store(true, Ordering::Relaxed);
+        }
         let composed = compose(&asked, has_next_message(item));
         let decided = match &composed {
             Some(Composed::Decided(answer, probability)) => Some((answer, *probability)),
@@ -384,6 +393,10 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
             None => Outcome::Model,
         }
     }
+}
+
+fn was_held(item: &PendingVerdict) -> bool {
+    item.item_kind == "lesson" && item.route != "standing" && item.chance < 1.0
 }
 
 enum Outcome {
@@ -427,6 +440,9 @@ impl<J: SupplyJudge + Sync> SupplyJudge for JevJudge<'_, J> {
         purpose: Purpose,
     ) -> Result<Judgment, JudgeError> {
         self.last_was_jev.store(false, Ordering::Relaxed);
+        if was_held(item) {
+            return self.ask_inner(item, user, purpose).await;
+        }
         if self.tripped.load(Ordering::Relaxed) {
             return self.ask_the_model(item, user, purpose).await;
         }
