@@ -386,3 +386,49 @@ async fn client_report_take_kept_writes_pending_memo() -> anyhow::Result<()> {
     assert_eq!(state.as_deref(), Some("pending"));
     served.db.cleanup().await
 }
+
+#[tokio::test]
+async fn client_report_unknown_kind_fails_alone_and_the_turn_end_is_stored() -> anyhow::Result<()> {
+    let Some(served) = serve().await? else {
+        return Ok(());
+    };
+    let session = Uuid::new_v4();
+    let at = (Utc::now() - Duration::seconds(3)).trunc_subsecs(3);
+    let unknown = context_event("something_new", Uuid::new_v4(), at);
+    let broken = context_event("permission_mode", Uuid::new_v4(), at);
+    let ended = json!({
+        "event_id": Uuid::new_v4(),
+        "at_ms": at.timestamp_millis(),
+        "kind": "turn_ended",
+        "turn": Uuid::new_v4(),
+        "end": "answer",
+        "duration_ms": 481_262,
+    });
+    let answer = report(
+        &served.base,
+        session,
+        json!([unknown.clone(), ended.clone(), broken.clone()]),
+    )
+    .await?;
+    assert_eq!(answer["accepted"], json!([ended["event_id"]]));
+    let failed: Vec<&Value> = answer["failed"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|row| &row["event_id"])
+        .collect();
+    assert_eq!(failed, vec![&unknown["event_id"], &broken["event_id"]]);
+    let error = answer["failed"][0]["error"].as_str().unwrap_or_default();
+    assert!(error.contains("something_new"), "{error}");
+    let stored: (DateTime<Utc>, Option<String>, Option<i64>) = sqlx::query_as(
+        "SELECT e.ended_at, e.outcome, e.duration_ms
+           FROM state.session_turn_ends e
+           JOIN sessions.sessions s ON s.id = e.session_id
+          WHERE s.session_uuid = $1",
+    )
+    .bind(session)
+    .fetch_one(served.persist.pool())
+    .await?;
+    assert_eq!(stored, (at, Some("answer".to_owned()), Some(481_262)));
+    served.db.cleanup().await
+}

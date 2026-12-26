@@ -55,7 +55,7 @@ Three invariants hold everywhere:
 | Web UI | `127.0.0.1:9990` | same binary serves the built SPA; `vite dev` in a checkout (`frontend/`) | SvelteKit single-page app, SSR off. |
 | Forward sidecar | `127.0.0.1:9987` | `proxy-forward` (`crates/proxy-forward/`), also `mike forward` | HTTPS MITM forward proxy so Claude Code keeps Remote Control while mike captures; fails over to Anthropic while mike restarts. |
 | MCP companion | stdio | `mike-mcp` (`crates/mike-mcp/`) | Used by Claude Code and managed Codex sessions; talks HTTP to the inspect bind. Never links `mike` as a library. |
-| Prompt assistant | `127.0.0.1:9985` | `services/prompt-assistant/` (Node) | Rewords captured system prompts with the Claude Agent SDK or Codex. Backend of `/settings/assistants`. |
+| Prompt assistant | `127.0.0.1:9985` | `services/prompt-assistant/` (Node) | Rewords captured system prompts with the Claude Agent SDK or Codex. The page reaches it through mike at `/api/assistant/*` (`crates/mike-features/src/api/prompt_assistant.rs`), from this machine only. Backend of `/settings/assistants`. |
 | Terminal UI | tty | bare `mike` on a terminal (`crates/mike-setup/src/tui/`) | Home, config, setup wizard, start/stop, sessions, requests. Bare `mike` off a tty runs `serve`. |
 | Database | `:6666` owned Docker, `:5440` dev capture DB, `:6667` test DB | PostgreSQL 19 with pgvector (`crates/mike-setup/resources/postgres19.Dockerfile`) | Primary store. Memory-only "trial" mode exists. |
 | Claude Code mods | in Claude Code | `mods/` | Panes, status line, chips and skills inside Claude Code (`mike`, `fleet-comms`, `mike-mail`, `mods`, `thread`, `wiretap`). |
@@ -153,8 +153,9 @@ to stand aside for one stage when the Claude Code mod does it itself
 
 ### Judge, steer and learn (background workers)
 
-All workers are spawned by `serve/workers.rs` and need persistence. The ones
-that call a model are inert without an OpenRouter key
+All workers are spawned by `serve/workers.rs` and need persistence. Apart from
+Decisions, which asks mike's own model, the ones that call a model are inert
+without an OpenRouter key
 (`MIKE_STEERER_OPENROUTER_API_KEY` or `OPENROUTER_API_KEY`) or a configured
 provider (`mike setup models`, `/api/llm/providers`). Every model call is
 recorded in `llm.calls`.
@@ -177,6 +178,9 @@ recorded in `llm.calls`.
 | Eval metrics | always | no | Daily rollups, rates and alarms over judge output | REST `/api/eval/*`; `mike eval …`; MCP `get_eval_rates`, `list_eval_alarms` | [`IMPROVEMENT_LOOP.md`](IMPROVEMENT_LOOP.md) |
 | Directive proposals | `directive_proposer` (off) | no | Proposes standing directives from corrections the operator restated across sessions, by SQL over captured data. The same worker calibrates steerer fire thresholds across sessions. Proposals wait on `/memory`; nothing is injected | REST `/api/directive-proposals`; tables `steering.guard_thresholds`, `steering.threshold_pass_runs`; MCP `list_directive_proposals` | [`ARCHITECTURE.md` §15](ARCHITECTURE.md#cross-session-calibration-and-directive-proposals) |
 | Change record | `change_record` (off) | no | Watches checkouts for file changes, commits, pushes and checks so `what_changed` answers without git | MCP `what_changed`; REST `/api/changes` | [`CHANGE_RECORD.md`](CHANGE_RECORD.md) |
+| Side calls | `side_calls` (off) | yes: the first model of `side_calls.models` that answers, a local one first | Fills an interactive session's roster name, goal and next steps from its recent turns | MCP `get_workspace_roster` | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
+| Memory keeper | `memory_keeper` (off) | no | Keeps a card for each open work thread: where it stands, what is next and what blocks it | the thread card in a session's context | user guide [threads](user-guide/threads.md) |
+| Seat memory index | `seat_memory_index` (off) | no | Makes fleet seats' briefs, reports and mail findable in project knowledge | MCP `search_project_knowledge` | [`STARTUP_FLOW.md`](STARTUP_FLOW.md#background-workers-and-their-gates) |
 | Retention sweep, mailbox reaper, workspace reaper, channel-link sweep, work registry, health refresher, DB cost monitor, resync | `retention_sweep`, `channel_link_sweep`, `db_resync` (on); the rest always | no | Local housekeeping: TTL deletes (365 d default), expired mail, lapsed roster rows, channel links, DB statement budgets, fallback-to-primary resync | REST `/api/sync/status`, `/api/db-cost` | [`LOCAL_DB_FALLBACK.md`](LOCAL_DB_FALLBACK.md) |
 | Project lesson review | `judge_lessons` (off) | yes, one call a review to the `judge_lessons.model` provider, counted in `judge_lessons.maintenance_max_per_day` | One worker, `project_review`, on every machine that can run the model. A project with 20 new verdicts gets a review that continues from its last one, about once a day: it keeps, watches or rewords lessons and records findings and open questions. Verify: `GET /api/projects/{project}/state` has `review`; `GET /api/state/project-reviews` lists the accepted reviews since the last daily memory review | REST as named; daily through `scripts/memory-review` | [`SCOPED_WORK.md`](SCOPED_WORK.md#project-lesson-review), user guide [memory](user-guide/memory.md) |
 | Scheduled jobs | per-job `<job>.enabled` (on) | the scripts may | Runs repo scripts on a schedule (none runs Python; `learning_promote` and `learning_audit` are `sh` wrappers for `mike learning promote`, `mike learning-audit`): `learning_promote`, `learning_audit`, `lessons_commit`, `usage_audit`, `lesson_relations`, `memory_review` (`scripts/memory-review`, tested by `scripts/test-memory-review`), `kit_reviews` (off by default; `scripts/kit-reviews`, tested by `scripts/test-kit-reviews`) | REST `/api/scheduled-jobs`, `POST …/{name}/run`; UI `/settings/workers` | [`LEARNING_OPERATIONS.md`](LEARNING_OPERATIONS.md) |

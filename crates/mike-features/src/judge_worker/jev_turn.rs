@@ -128,10 +128,13 @@ async fn with_the_local_answer(
     if let Some(record_id) = verdict.asked.record_id {
         said.store(decider.persist(), record_id).await;
     }
-    verdict.local = said.probability().map(|corrected| LocalCorrection {
-        composed: with_correction_from(&verdict.asked, corrected),
-        model: said.model,
-    });
+    verdict.local = said
+        .probability()
+        .and_then(|corrected| with_correction_from(&verdict.asked, corrected))
+        .map(|composed| LocalCorrection {
+            composed,
+            model: said.model,
+        });
     verdict
 }
 

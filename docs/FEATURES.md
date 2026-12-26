@@ -2,7 +2,7 @@
 title: Features
 status: active
 created: 2026-07-08
-updated: 2026-12-22
+updated: 2026-12-26
 summary: What the web UI shows, and the complete table of optional features — what each does, whether it rewrites traffic or sends captured text off the machine, its default, and where to turn it on.
 ---
 
@@ -130,8 +130,9 @@ endpoints, which are local by default.
 | Feature | Toggle / setting | Default | OpenRouter route needs key | What is sent, and where |
 |---|---|---|---|---|
 | Steerer fleet | `steerer` | off | yes | Prompts, assistant text, tool-call summaries and dossier excerpts, to its configured provider (`openrouter.ai` for the OpenRouter route). |
-| Turn judge | `judge_worker` | off | yes | Each turn's user prompt plus the final assistant text. |
+| Turn judge | `judge_worker` | off | yes | Each turn's user prompt plus the final assistant text. With `decisions` on, the decision model is asked first, and the judge's own model only about a turn it was unsure of or could not be asked about. |
 | Session judge | `session_judge` | off | yes | A record of the whole session: each turn's prompt, how it stopped and what mike saw it do, plus recaps, supplied lessons, promises and directives. |
+| Decisions | `decisions` | off | no | What one question needs: a prompt, the end of an answer, a lesson, tool-call summaries or a commit's diff, to mike's own decision model at `local_answers.url`. The default address is on this machine; one on another machine is refused unless `semantic.allow_remote_embedding` is on. |
 | Semantic context | `semantic_context` | on, loopback only | no | Operator-turn prompts, endings and anchors, to the registered embedder. Each call is refused unless the embedder URL is loopback, so nothing leaves the machine without an operator changing the embedder. |
 | Refocus steerer | `steerer.refocus.enabled` (setting) | off | yes | Part of the steerer fleet; injects grounding messages on anchor drift. |
 | Lesson-relation detection | `lesson_relations.enabled` (setting) + the `mike detect-lesson-relations` subcommand | off | yes | Stored lesson text, to a proposer model and an adjudicator model. |
@@ -179,7 +180,7 @@ Also off by default, and described on the settings page (`featureCopy.ts`):
 |---|---|
 | `workspace_briefing` | Adds the session's peers and its own name, role and goal to its requests. |
 | `native_peer_mail` | Delivers mail from another session the way Claude Code delivers a message from one of your other sessions. Off, mail arrives as a mike channel message. |
-| `mod_lesson_delivery` | Lets the mike mod (tether) add lessons when a prompt is sent; mike adds none to a session whose client asks for them. The comparison with mike adding them ended on 2026-11-17. |
+| `mod_lesson_delivery` | Lets the mike mod (tether) add lessons when a prompt is sent; mike adds none to a session whose client asks for them. mike itself adds them for a [Codex session](CODEX_CAPTURE.md#lessons). The comparison with mike adding them ended on 2026-11-17. |
 | `judge_lessons` | A further judging job that calls a model; it sends captured text to your provider when on. |
 | `client_serves_*` (ten switches other than `client_serves_self_identity`) | Each tells mike to stand aside for one stage on a session when a client such as tether does that stage itself. |
 

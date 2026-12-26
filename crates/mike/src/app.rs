@@ -29,6 +29,12 @@ pub fn inspect_router_on(state: AppState, addr: std::net::SocketAddr) -> Router 
     crate::api::manifest::local_router(state, policy)
 }
 
+pub fn with_callers(
+    app: Router,
+) -> axum::extract::connect_info::IntoMakeServiceWithConnectInfo<Router, std::net::SocketAddr> {
+    app.into_make_service_with_connect_info()
+}
+
 pub fn spa_router_on(state: AppState, addr: std::net::SocketAddr) -> Router {
     let policy = crate::web_base::host_guard::LocalAccessPolicy::spa_on(&state.config, addr);
     guarded_spa_router(state, policy)
@@ -88,6 +94,34 @@ mod tests {
             "expected JSON body, got SPA fallback HTML: {:?}",
             String::from_utf8_lossy(&body)
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn the_assistant_is_behind_the_same_checks_as_the_other_routes() -> anyhow::Result<()> {
+        let state = crate::state::AppState::new(ProxyConfig::for_tests_in_memory()).await?;
+        let app = spa_router(state);
+        for (header, value, says) in [
+            ("host", "evil.example", "host not allowed"),
+            ("origin", "http://evil.example", "origin not allowed"),
+            ("sec-fetch-site", "cross-site", "approved origin"),
+            ("accept", "*/*", "only on the machine it runs on"),
+        ] {
+            let mut request = Request::builder()
+                .uri("/api/assistant/health")
+                .header(header::HOST, "127.0.0.1:9990")
+                .body(Body::empty())?;
+            request.headers_mut().insert(header, value.parse()?);
+            let response = app.clone().oneshot(request).await?;
+            assert_eq!(
+                response.status(),
+                StatusCode::FORBIDDEN,
+                "{header}: {value}"
+            );
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX).await?;
+            let said = String::from_utf8_lossy(&body);
+            assert!(said.contains(says), "{header}: {value}: {said}");
+        }
         Ok(())
     }
 

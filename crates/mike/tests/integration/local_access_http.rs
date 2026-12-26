@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use axum::Router;
 use futures::StreamExt;
-use mike::app::{inspect_router_on, proxy_router, spa_router_on};
+use mike::app::{inspect_router_on, proxy_router, spa_router_on, with_callers};
 use mike::config::ProxyConfig;
 use mike::state::AppState;
 use tokio::net::TcpListener;
@@ -31,7 +31,7 @@ impl Drop for Harness {
 }
 
 async fn serve(listener: TcpListener, app: Router, shutdown: CancellationToken) {
-    let _ = axum::serve(listener, app)
+    let _ = axum::serve(listener, with_callers(app))
         .with_graceful_shutdown(shutdown.cancelled_owned())
         .await;
 }
@@ -167,6 +167,15 @@ async fn both_real_listeners_reject_untrusted_reads_mutations_and_upgrades() -> 
             .send()
             .await?;
         assert_eq!(response.status(), 200);
+        let response = client
+            .get(format!("{url}/api/assistant/health"))
+            .send()
+            .await?;
+        assert_ne!(
+            response.status(),
+            403,
+            "{address}: a caller on this machine may ask the assistant"
+        );
     }
     Ok(())
 }

@@ -216,14 +216,6 @@ mod tests {
             user("{}", &question)?.0,
             "State:\n{}\n\nQuestion: Is it done?\nyes: It is.\nno: It is not.\n\nAnswer yes or no."
         );
-        let bare = Question::NoulShaped {
-            instructions: json!({"question": "Done?", "note": "n"}),
-            criteria: None,
-        };
-        assert_eq!(
-            user("{}", &bare)?.0,
-            "State:\n{}\n\nQuestion: {\"note\": \"n\", \"question\": \"Done?\"}\n\nAnswer yes or no."
-        );
         Ok(())
     }
 

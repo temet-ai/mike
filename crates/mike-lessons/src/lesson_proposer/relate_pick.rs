@@ -13,7 +13,7 @@ use crate::store::persistence::project_knowledge::GuidanceRow;
 
 pub const POINT: &str = "lesson_relate";
 pub const RELATE_SET: &str = "lesson_relate_v1";
-pub const PLACE_SET: &str = "lesson_relate_placement_v1";
+pub const PLACE_SET: &str = "lesson_relate_placement_v2";
 pub const NO_DOCUMENT: &str = "none";
 pub const MIN_SKIP: f64 = 0.6;
 pub const MIN_PERSONA: f64 = 0.5;
@@ -97,20 +97,23 @@ const RELATIONS: &[(&str, &str)] = &[
 ];
 
 const HOMES: &[(&str, &str)] = &[
-    ("rule", "a short standing constraint tied to file paths"),
-    (
-        "skill",
-        "a procedure for a recognisable situation: ordered steps, commands or a checklist",
-    ),
-    ("agent", "who an agent is, what it owns and how it decides"),
     (
         "memory",
-        "a project fact or correction recalled when it becomes relevant",
+        "A fact, a warning, a preference or a correction, to be recalled when it matters.",
     ),
     (
-        "nowhere",
-        "a shown document already says it, or it is not worth keeping",
+        "skill",
+        "A procedure with several ordered steps or a checklist for one recognisable job.",
     ),
+    (
+        "rule",
+        "A short constraint that holds for certain files, whose paths it names.",
+    ),
+    (
+        "agent",
+        "A description of an agent: who it is, what it owns, how it decides.",
+    ),
+    ("nowhere", "A shown document already says it."),
 ];
 
 fn documents(shown: &[GuidanceRow]) -> Vec<&GuidanceRow> {
@@ -122,7 +125,7 @@ pub fn placement_questions(shown: &[GuidanceRow]) -> BTreeMap<String, Question> 
         (
             HOME_KEY.to_owned(),
             choice(
-                "Which home does the lesson belong in? When unsure between two homes, choose memory.",
+                "Where should this lesson be kept? Most lessons are facts or corrections and belong in memory.",
                 HOMES,
             ),
         ),

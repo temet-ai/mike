@@ -104,30 +104,34 @@ fn only_a_claude_model_writes_these_labels() {
 #[test]
 fn the_turn_judge_is_compared_on_what_its_answers_add_up_to() {
     let jev = answers(vec![
-        ("operator_accepted", noul(0.8)),
-        ("delivered_the_ask", noul(0.9)),
+        ("reaction", choice("accepted")),
+        ("delivery", choice("delivered")),
         ("backed_by_a_check", noul(0.1)),
     ]);
-    let says = |accepted: bool, checked: bool| {
+    let says = |reaction: &str, checked: bool| {
         json!({
-            "operator_accepted": accepted,
-            "delivered_the_ask": true,
+            "reaction": reaction,
+            "delivery": "delivered",
             "backed_by_a_check": checked,
         })
     };
     let right = |second| jev_was_right(Compared::ReactionAndDelivery, &jev, &Value::Null, &second);
-    assert_eq!(right(says(true, true)), Some(true), "the check is no axis");
-    assert_eq!(right(says(false, false)), Some(false));
-    assert_eq!(right(json!({"operator_accepted": true})), None);
+    assert_eq!(
+        right(says("accepted", true)),
+        Some(true),
+        "the check is no axis"
+    );
+    assert_eq!(right(says("redirected", false)), Some(false));
+    assert_eq!(right(json!({"reaction": "accepted"})), None);
 }
 
 #[test]
 fn the_turn_judges_second_answer_keeps_the_reaction_and_the_delivery_it_adds_up_to() {
     let jev = answers(vec![
-        ("operator_accepted", noul(0.8)),
-        ("delivered_the_ask", noul(0.9)),
+        ("reaction", choice("accepted")),
+        ("delivery", choice("partial")),
     ]);
-    let second = json!({"operator_accepted": true, "delivered_the_ask": true});
+    let second = json!({"reaction": "accepted", "delivery": "delivered"});
     assert_eq!(
         evidence(
             Compared::ReactionAndDelivery,

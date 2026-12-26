@@ -1,9 +1,10 @@
 # Written by scripts/install-decision-model. Run it again to regenerate this file.
 # Passes connections from the socket to llama-server and exits after 30 idle minutes;
-# the server unit is StopWhenUnneeded, so it stops with this one and frees the GPU.
+# the server unit is StopWhenUnneeded, so it stops with this one and frees the GPU. BindsTo: when the
+# server crashes this one stops too, and the next connection starts both again.
 [Unit]
 Description=mike decision model on-demand forwarder (:11439 to :11440)
-Requires=mike-stack-decisions.service
+BindsTo=mike-stack-decisions.service
 After=mike-stack-decisions.service
 
 [Service]

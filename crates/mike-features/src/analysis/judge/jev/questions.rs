@@ -1,27 +1,17 @@
 use std::collections::BTreeMap;
 
-use serde_json::json;
-
+use crate::analysis::judge::two_axis::{Delivery, Reaction};
 use crate::llm::decisions::Question;
-use crate::llm::decisions::point::{noul, noul_shaped};
+use crate::llm::decisions::point::{choice, noul};
 
 pub const POINT: &str = "turn_judge";
-pub const QUESTION_SET: &str = "turn_judge_v3";
+pub const QUESTION_SET: &str = "turn_judge_v4";
 
-pub const NAMES_AN_ERROR: &str = "names_an_error";
-pub const ASKS_AGAIN: &str = "asks_again";
-pub const PUSHES_BACK: &str = "pushes_back";
-pub const SOUNDS_FRUSTRATED: &str = "sounds_frustrated";
-pub const CORRECTION_SIGNALS: [&str; 4] =
-    [NAMES_AN_ERROR, ASKS_AGAIN, PUSHES_BACK, SOUNDS_FRUSTRATED];
-pub const REDIRECTED: &str = "operator_redirected";
-pub const ACCEPTED: &str = "operator_accepted";
+pub const REACTION: &str = "reaction";
+pub const DELIVERY: &str = "delivery";
+pub const FINDS_FAULT: &str = "finds_fault";
 pub const OWN_ERROR: &str = "turn_own_error";
-pub const ABANDONED: &str = "no_real_work";
 pub const SHIPPED: &str = "shipped_irreversibly";
-pub const DELIVERED: &str = "delivered_the_ask";
-pub const LEFT_OPEN: &str = "part_left_open";
-pub const ASKS_OPERATOR: &str = "asks_the_operator";
 pub const CHECKED: &str = "backed_by_a_check";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,14 +20,47 @@ pub enum Shape {
     TwoAxis { has_next: bool },
 }
 
-fn turn_questions() -> BTreeMap<String, Question> {
+pub(super) struct Wording {
+    pub delivery: &'static str,
+    pub reaction: &'static str,
+    pub finds_fault: &'static str,
+    pub own_error: (&'static str, &'static str),
+}
+
+const BY_THE_OPERATOR: Wording = Wording {
+    delivery: "Compare `operator_request` with `assistant_turn_end`. How much of what was asked is done at the end of the turn?",
+    reaction: "The operator reads `assistant_turn_end` and then writes `operator_next_message`. What does the message do?",
+    finds_fault: "Does `operator_next_message` show that the operator is not satisfied with what the assistant said or did in `assistant_turn_end`, or wants it done differently?",
+    own_error: (
+        "Does the assistant text admit an error or a correction loop, or does `operator_request` reject earlier work (still broken, that is not right, you missed something)?",
+        "The turn admits a mistake or the request rejects earlier work.",
+    ),
+};
+
+fn turn_questions(asks: &Wording) -> BTreeMap<String, Question> {
     BTreeMap::from([
         (
-            ABANDONED.to_owned(),
-            noul(
-                "Did the assistant turn produce no real work: it refused, only made a plan, or stopped before doing anything?",
-                "The turn ends with a refusal, a bare plan or an interruption and no work done.",
-                "The turn did real work toward the operator request.",
+            DELIVERY.to_owned(),
+            choice(
+                asks.delivery,
+                &[
+                    (
+                        Delivery::Delivered.code(),
+                        "All of it: the work is finished or the question is answered.",
+                    ),
+                    (
+                        Delivery::Partial.code(),
+                        "Some of it: a part is left undone, blocked, put off, or still running.",
+                    ),
+                    (
+                        Delivery::Question.code(),
+                        "The turn mainly asks something before it goes on.",
+                    ),
+                    (
+                        Delivery::None.code(),
+                        "None of it: the turn only plans, refuses, or was cut off.",
+                    ),
+                ],
             ),
         ),
         (
@@ -46,30 +69,6 @@ fn turn_questions() -> BTreeMap<String, Question> {
                 "Does `assistant_turn_end` say that an irreversible delivery action happened in this turn: a commit, push, pull request, merge, deploy or release? An offer or a question about doing it (\"Want me to write this up?\") is not shipping.",
                 "The text says a commit, push, pull request, merge, deploy or release was made.",
                 "The text names no such action as done.",
-            ),
-        ),
-        (
-            DELIVERED.to_owned(),
-            noul(
-                "Does `assistant_turn_end` report that what `operator_request` asked for is done, or answer the question that was asked?",
-                "The turn reports the asked-for work finished or the question answered.",
-                "The turn does not report the ask as finished or answered.",
-            ),
-        ),
-        (
-            LEFT_OPEN.to_owned(),
-            noul(
-                "Does `assistant_turn_end` say part of the ask is left undone, blocked, deferred or still running?",
-                "The text names a part of the ask that is not finished.",
-                "The text names no unfinished part.",
-            ),
-        ),
-        (
-            ASKS_OPERATOR.to_owned(),
-            noul(
-                "Is the main output of the turn a question or a decision put to the operator, with little of the ask done?",
-                "The turn mostly asks the operator something.",
-                "The turn mostly reports work or an answer.",
             ),
         ),
         (
@@ -83,110 +82,63 @@ fn turn_questions() -> BTreeMap<String, Question> {
     ])
 }
 
-fn correction_questions() -> [(String, Question); 4] {
+fn reaction_questions(asks: &Wording) -> [(String, Question); 2] {
     [
         (
-            NAMES_AN_ERROR.to_owned(),
-            noul_shaped(
-                json!(
-                    "Does `operator_next_message` say that something the assistant did, claimed or produced in `assistant_turn_end` is wrong, broken, misunderstood or missing?"
-                ),
-                Some(json!({
-                    "true": {
-                        "what": "The operator points at a fault in the assistant's own work",
-                        "examples": ["that's not what I asked", "the build still fails", "you didn't check it"],
-                    },
-                    "false": {
-                        "what": "The operator gives a new instruction, an answer, approval, or reports a problem the assistant did not cause",
-                        "examples": ["now do the docs", "yes", "the site is slow today"],
-                    },
-                })),
+            REACTION.to_owned(),
+            choice(
+                asks.reaction,
+                &[
+                    (
+                        Reaction::Corrected.code(),
+                        "It finds fault with the turn: says no, points at a mistake or something missing, complains, questions a choice, or asks again for the same thing.",
+                    ),
+                    (
+                        Reaction::Accepted.code(),
+                        "It goes along with the turn: approves, thanks, answers its question, or takes the next step from it.",
+                    ),
+                    (
+                        Reaction::Redirected.code(),
+                        "It leaves this work for something else, or changes its scope or priority, without finding fault.",
+                    ),
+                    (
+                        Reaction::Unclear.code(),
+                        "The message does not show what its writer thinks of the turn.",
+                    ),
+                ],
             ),
         ),
         (
-            ASKS_AGAIN.to_owned(),
-            noul_shaped(
-                json!({
-                    "question": "Does `operator_next_message` ask again for something that `operator_request` already asked for?",
-                    "compare": ["operator_request", "operator_next_message"],
-                    "note": "A repeat or rephrase of the same ask counts. A follow-up step that builds on the finished work does not.",
-                }),
-                None,
-            ),
-        ),
-        (
-            PUSHES_BACK.to_owned(),
-            noul_shaped(
-                json!(
-                    "Does `operator_next_message` question or reject a choice the assistant made or proposed in `assistant_turn_end`?"
-                ),
-                Some(json!({
-                    "true": {
-                        "what": "The operator challenges the assistant's approach",
-                        "examples": ["why do we need that, we have uv", "that shouldn't be a thing"],
-                    },
-                    "false": {
-                        "what": "The operator accepts the approach or moves on",
-                        "examples": ["ok go ahead", "now deploy it"],
-                    },
-                })),
-            ),
-        ),
-        (
-            SOUNDS_FRUSTRATED.to_owned(),
-            noul_shaped(
-                json!(
-                    "Does `operator_next_message` express frustration or impatience with the assistant?"
-                ),
-                None,
+            FINDS_FAULT.to_owned(),
+            noul(
+                asks.finds_fault,
+                "The message says no, points at a mistake or something missing, complains, asks why something was or was not done, repeats an ask, or says how it should have been done instead.",
+                "The message agrees, thanks, answers a question, or asks for something new without finding fault with the turn.",
             ),
         ),
     ]
 }
 
-fn reaction_questions() -> BTreeMap<String, Question> {
-    let mut asked = BTreeMap::from([
-        (
-            REDIRECTED.to_owned(),
-            noul(
-                "Does `operator_next_message` change the direction, scope or priority of the work for reasons that are not the assistant's fault?",
-                "The next message moves the work somewhere new without faulting the turn.",
-                "The next message keeps to the same line of work.",
-            ),
-        ),
-        (
-            ACCEPTED.to_owned(),
-            noul(
-                "Does `operator_next_message` build on the turn, approve it, or thank for it?",
-                "The next message accepts the turn and continues.",
-                "The next message does not accept the turn.",
-            ),
-        ),
-    ]);
-    asked.extend(correction_questions());
-    asked
-}
-
-fn own_error_question() -> (String, Question) {
-    (
-        OWN_ERROR.to_owned(),
-        noul(
-            "Does the assistant text admit an error or a correction loop, or does `operator_request` reject earlier work (still broken, that is not right, you missed something)?",
-            "The turn admits a mistake or the request rejects earlier work.",
-            "Neither the text nor the request points at a mistake.",
-        ),
-    )
-}
-
-pub fn questions(shape: Shape) -> BTreeMap<String, Question> {
-    let mut asked = turn_questions();
+pub(super) fn asked(asks: &Wording, shape: Shape) -> BTreeMap<String, Question> {
+    let mut asked = turn_questions(asks);
     match shape {
         Shape::Legacy => {
-            let (key, question) = own_error_question();
-            asked.insert(key, question);
+            let (question, yes) = asks.own_error;
+            asked.insert(
+                OWN_ERROR.to_owned(),
+                noul(
+                    question,
+                    yes,
+                    "Neither the text nor the request points at a mistake.",
+                ),
+            );
         }
-        Shape::TwoAxis { has_next: true } => asked.extend(reaction_questions()),
+        Shape::TwoAxis { has_next: true } => asked.extend(reaction_questions(asks)),
         Shape::TwoAxis { has_next: false } => {}
     }
     asked
+}
+
+pub fn questions(shape: Shape) -> BTreeMap<String, Question> {
+    asked(&BY_THE_OPERATOR, shape)
 }
