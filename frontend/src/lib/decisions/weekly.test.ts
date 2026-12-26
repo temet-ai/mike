@@ -77,10 +77,10 @@ describe('detailLines', () => {
 			'Median time',
 			'Right when Jev was unsure',
 			'Labels by Claude',
-			'Corrected or not, right',
-			'Corrected or not, when Jev was unsure',
-			'Median time of the local model',
-			'Answers by the local model'
+			'Right on corrections',
+			'Right on corrections, Jev unsure',
+			'Answers by the local model',
+			'Median time of the local model'
 		]);
 		expect(linesOf('lesson_supply').map((l) => l.label)).toEqual([
 			'Calls',
@@ -129,14 +129,24 @@ describe('detailLines', () => {
 			['Local model', '', '', '', '', '', '', '55/68', '']
 		]);
 		expect(shown('turn_judge', 'local-unsure')).toEqual([
-			['Jev', '', '', '', '', '', '', '8/14', ''],
+			['Jev', '', '', '', '', '', '', '9/14', ''],
 			['Local model', '', '', '', '', '', '', '10/14', '']
 		]);
 		expect(shown('turn_judge', 'local-median')).toEqual([
 			[null, '', '', '', '', '', '', '94 ms', '94 ms']
 		]);
 		expect(shown('turn_judge', 'local-answered')).toEqual([
-			[null, '', '', '', '', '', '', '1,240', '310']
+			[null, '', '', '', '', '', '', '640', '310']
+		]);
+	});
+
+	it('says of a week of shared turns how many there were, and does not call them calls', () => {
+		const line = linesOf('turn_judge').find((l) => l.key === 'local-checked');
+		if (line?.kind !== 'rate') throw new Error('No line of shared turns');
+		expect(line.rows[0]?.cells.slice(5).map((cell) => cell.title)).toEqual([
+			'Week of 7 December: no turns answered by both',
+			'Week of 14 December: 55 of 68 right',
+			'Week of 21 December: 310 turns answered by both, no labels'
 		]);
 	});
 
@@ -158,6 +168,6 @@ describe('detailLines', () => {
 				.map((l) => l.key)
 				.filter((key) => key.startsWith('local-'));
 		expect(keys(undefined)).toEqual([]);
-		expect(keys(judge.local_answers?.slice(2))).toEqual(['local-median', 'local-answered']);
+		expect(keys(judge.local_answers?.slice(2))).toEqual(['local-answered', 'local-median']);
 	});
 });

@@ -207,6 +207,17 @@ function holdLines(holds: readonly LessonHoldsWeek[], weeks: readonly string[]):
 	];
 }
 
+/** A week of turns both answered. Its count is of shared turns, not of Jev's calls that week. */
+function sharedRate(week: string, right: number, total: number, turns: number): RateFigures {
+	const words =
+		total > 0
+			? `${formatCount(right)} of ${formatCount(total)} right`
+			: turns > 0
+				? `${formatCount(turns)} ${turns === 1 ? 'turn' : 'turns'} answered by both, no labels`
+				: 'no turns answered by both';
+	return { right, total, asked: turns > 0, title: inWeek(week, words) };
+}
+
 /** Jev beside the local model on one question, over the turns both answered. */
 function localLines(answers: readonly LocalAnswerWeek[], weeks: readonly string[]): DetailLine[] {
 	const local = answers.filter((a) => weeks.includes(a.week));
@@ -234,30 +245,33 @@ function localLines(answers: readonly LocalAnswerWeek[], weeks: readonly string[
 		lines.push({
 			key: 'local-checked',
 			kind: 'rate',
-			label: 'Corrected or not, right',
-			tip: "Whether the turn was corrected, over the turns the local model answered too. Checked against the operator's answer or Claude's.",
-			rows: rates((a, week) => rate(week, a?.checked_right ?? 0, a?.checked ?? 0, a?.answered ?? 0))
+			label: 'Right on corrections',
+			tip: "Was the turn corrected? Only this question, over the turns both answered. Checked against the operator's answer or Claude's.",
+			rows: rates((a, week) =>
+				sharedRate(week, a?.checked_right ?? 0, a?.checked ?? 0, a?.answered ?? 0)
+			)
 		});
 	if (local.some((a) => a.unsure > 0))
 		lines.push({
 			key: 'local-unsure',
 			kind: 'rate',
-			label: 'Corrected or not, when Jev was unsure',
+			label: 'Right on corrections, Jev unsure',
+			tip: "The same question, over the turns Jev was unsure about, checked against Claude's answer. The line 'Right when Jev was unsure' above counts Jev's whole verdict on a turn.",
 			rows: rates((a, week) => unsureRate(week, a?.unsure_right ?? 0, a?.unsure ?? 0))
 		});
 	if (models.length > 0)
 		lines.push(
 			{
-				key: 'local-median',
-				kind: 'text',
-				label: 'Median time of the local model',
-				rows: texts((a) => (a?.latency_p50_ms == null ? '' : formatMs(a.latency_p50_ms)))
-			},
-			{
 				key: 'local-answered',
 				kind: 'text',
 				label: 'Answers by the local model',
 				rows: texts((a) => countOrBlank(a?.answered))
+			},
+			{
+				key: 'local-median',
+				kind: 'text',
+				label: 'Median time of the local model',
+				rows: texts((a) => (a?.latency_p50_ms == null ? '' : formatMs(a.latency_p50_ms)))
 			}
 		);
 	return lines;

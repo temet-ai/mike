@@ -70,7 +70,7 @@ function madeUpLocalAnswers(): LocalAnswerWeek[] {
 			}
 		];
 	};
-	return [...both(6, 1240, [68, 55, 55], [14, 8, 10]), ...both(7, 310, [0, 0, 0], [0, 0, 0])];
+	return [...both(6, 640, [68, 55, 55], [14, 9, 10]), ...both(7, 310, [0, 0, 0], [0, 0, 0])];
 }
 
 const MADE_UP_HOLDS: LessonHoldsWeek[] = [
