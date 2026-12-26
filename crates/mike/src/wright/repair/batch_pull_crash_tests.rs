@@ -29,16 +29,19 @@ async fn ticked(bench: &Bench) -> anyhow::Result<Vec<(i64, BatchEnd)>> {
     Ok(tick(&bench.ctx, true, true).await?.batches)
 }
 
-async fn both_days_land(bench: &Bench, first: i64, findings: [i64; 2]) -> anyhow::Result<()> {
+async fn first_day_lands(bench: &Bench, first: i64, todays: i64) -> anyhow::Result<i64> {
     let runner = &bench.ctx.runner;
     runner.set_github(|github| github.checks = Checks::Passed);
     assert_eq!(ticked(bench).await?, vec![(first, BatchEnd::Landed)]);
-    let second = bench.repair_of(findings[1]).await?;
+    let second = bench.repair_of(todays).await?;
     assert_eq!(second.state, states::BATCHED, "{:?}", second.reason);
-    let dir = bench.batch_dir();
-    let head = sh(&dir, &["rev-parse", "HEAD"])?;
+    let head = sh(&bench.batch_dir(), &["rev-parse", "HEAD"])?;
     assert_eq!(Some(head), second.commit_sha, "today's fix is still there");
-    let today = second.batch_id.unwrap_or_default();
+    Ok(second.batch_id.unwrap_or_default())
+}
+
+async fn both_days_land(bench: &Bench, first: i64, findings: [i64; 2]) -> anyhow::Result<()> {
+    let today = first_day_lands(bench, first, findings[1]).await?;
     let web = bench.ctx.persist.web();
     web.close_wright_fix_batch_now(today).await?;
     assert_eq!(ticked(bench).await?, vec![]);
