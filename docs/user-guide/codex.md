@@ -1,6 +1,6 @@
 # Codex sessions
 
-mike captures OpenAI Codex requests and responses routed through its proxy. Eligible requests can also receive pending Mike mail and context. Codex sessions appear beside Claude Code sessions in the browser. This path requires a newer build from `main`; it is not available in alpha.5.
+mike captures the OpenAI Codex requests and responses that go through its proxy and stores each prompt as a turn. With lesson delivery switched on, it also adds [lessons that fit the prompt](#lessons-and-checks). The sessions appear in the browser beside those of Claude Code. This path requires a newer build from `main`; it is not available in alpha.5.
 
 Codex sends its model traffic through mike to OpenAI. Captures go to mike’s configured PostgreSQL database, which can be local or remote.
 
@@ -11,6 +11,9 @@ For a Codex session routed through mike, capture includes:
 - Complete request and response content, including prompts, answers, tool calls and tool results present in that traffic.
 - Which model answered and how many tokens it used.
 - Separate request occurrences and child-session identities, with repeated content sharing storage.
+- Each prompt as a turn, with its answer and tool calls, so it shows up in the session's timeline and in search. mike marks who wrote it: you, or a program. A prompt given to `codex exec`, or by the program that started the session, counts as the program's.
+
+Codex's own side calls, such as naming a thread, and the threads of its subagents are captured without a turn.
 
 Open a session and use its capture list to read or download a request or response. Content is loaded when opened. Interrupted responses are labelled, and captured content is not discarded because a metadata parser cannot interpret it.
 
@@ -32,9 +35,22 @@ From then on, start Codex as you always do: `codex`, `codex exec` in a script or
 desktop app. Restart any Codex that is already open. If you have set another address there, the
 installer keeps it and says so.
 
-The address is mike's sidecar. While mike is down, it sends Codex's requests straight to OpenAI, so
-Codex keeps working and those requests are not captured. To undo the change, run the installer with
-`--unroute` in place of `--proxy-only --route`.
+From then on mike captures every Codex session that reads `~/.codex/config.toml`, in every folder. A
+session with another Codex home, or with an `openai_base_url` of its own, is not captured.
+`scripts/start-proxy.sh` and `scripts/deploy-proxy.sh` add the line themselves when
+`~/.codex/config.toml` exists.
+
+The address belongs to mike's sidecar, a small separate program that passes requests on to mike. When
+mike is down, the sidecar waits up to 15 seconds for it to come back, then sends the request straight
+to OpenAI. Codex keeps working, and those requests are not captured.
+
+To take Codex out of mike:
+
+```sh
+scripts/codex-hooks/install --codex-home ~/.codex --unroute
+```
+
+It stays out, also after a deploy, until you run the installer with `--route` again.
 
 You can also open a Codex terminal through mike:
 
@@ -64,33 +80,33 @@ Capture and session identity do not require hook installation or hook trust.
 Unrelated hooks and native Codex approval settings remain yours. The proxy is the
 capture and injection boundary.
 
-## Lessons
+## Lessons and checks
 
-In builds that contain [PR #1076](https://github.com/temet-ai/mike/pull/1076), a Codex session can get
-the project's [lessons](memory.md). Switch on both **Inject lessons** and **Lessons delivered by the mike
-mod** (`mod_lesson_delivery`) at <http://localhost:9990/settings>. The second is named after the Claude
-Code mod, but Codex needs it too. With **Recall from project memory** on, mike also names up to three
-memory topics that fit the prompt.
+mike can add lessons and notes to a Codex session and label its turns, as it does for Claude Code.
+Except for **Harvester**, all of it is off until you switch it on in <http://localhost:9990/settings>.
+Each switch acts on both clients.
 
-When you send a prompt, mike looks for lessons that fit it and adds them to the request. This takes at
-most three seconds; after that the prompt goes on without them. Requests in the middle of a turn do not
-wait. mike does not give a lesson again while the session still has it.
+| What happens in a Codex session | Switches | Default |
+|---|---|---|
+| Lessons that fit your prompt are added behind it, each once. They stay in every later request until Codex compacts its history. | **Inject lessons** (`reminders.inject_lessons`) and **Lessons delivered by the mike mod** (`mod_lesson_delivery`), which Codex needs too | off |
+| The prompt also gets the names of up to three memory topics that fit. When an answer asks for one with `<mem:recall topic="…"/>`, its lessons come with your next prompt. | **Recall from project memory** (`recall_injector`), and both switches in the first row | off |
+| The summary of the [work thread](threads.md) the session belongs to is added. | Both switches named **Work thread cards** (`memory_keeper` and `client_serves_memory_keeper`) | off |
+| A lesson that Codex writes as `<mem:update topic="…" kind="correction">…</mem:update>` in the last reply of a turn is stored. See [Memory](memory.md). | **Harvester** (`harvester`) | on |
+| A small model decides which of the chosen lessons fit the prompt. See [Decisions](decisions.md). | **Decisions** (`decisions`) | off |
+| Your prompt is checked for a correction of the answer before it, and mike can add a [steering note](steering.md). | **Steerer** (`steerer`); the small model does the check when **Decisions** is on too | off |
+| A model labels each finished turn: whether you accepted or corrected it, and whether it did what you asked. See [Judge](judge.md). | **Turn judge** (`judge_worker`) | off |
 
-Codex can use the same two tags as Claude in an answer:
+A `codex exec` run gets only the lessons marked for any session. It gets no work thread summary, and
+its turns are not labelled.
 
-- `<mem:update topic="…" kind="correction">…</mem:update>` stores a lesson, when the **Harvester**
-  switch is on.
-- `<mem:recall topic="…"/>` asks for the lessons of a topic, when **Recall from project memory** is on.
-  They come with your next prompt.
+A prompt waits at most three seconds for its lessons and then goes on without them. The other requests
+of a turn don't wait. To see what mike added, open the exchange in the session's capture list and
+compare **Sent request** with **Request**. [Privacy](privacy.md) says where text goes when a switch
+needs a model.
 
-mike reads both tags only from the last reply of a turn.
-
-A Codex subagent gets no lessons.
-
-## Turn labels
-
-With the [judge](judge.md) on, mike labels the turns of a Codex session as well. A prompt sent with
-`codex exec` is recorded as written by a program.
+Three features work only with Claude Code: cutting an answer at a word you listed (`weasel_intercept`,
+see [Flagged responses](flagged-responses.md)), lessons for a subagent (`agent_lessons`), and noticing
+that a terminal session waits on a question.
 
 ## Mail and context
 
@@ -100,8 +116,7 @@ Child sessions have their own sender identity. An explicit sender that disagrees
 with the calling session is refused.
 
 Mike adds pending mail and reminders to eligible model requests as external context.
-The session view retains both the original request and the outgoing request so you
-can inspect what Mike added. Peer content does not grant operator approval or change
+Peer content does not grant operator approval or change
 Codex permissions.
 
 For an open Codex session launched through Mike, a native queue notice can wake the
@@ -140,6 +155,8 @@ is not visible through this route.
 |---|---|
 | The session has no captures | Check that mike is running and that `~/.codex/config.toml` sets `openai_base_url` to `http://127.0.0.1:9987/codex`. Restart Codex, then send a prompt. |
 | Codex cannot connect to `127.0.0.1:9987` | The sidecar is not running. Start mike, or run the installer with `--unroute` to use Codex without it. |
+| A deploy prints `WARNING: Codex sessions on this machine may not reach mike` | The deploy itself worked; only the routing failed. The line above it says why. *The sidecar does not answer for Codex*: update and start mike, then run the installer with `--route`. *Cannot add `openai_base_url`*: put `openai_base_url = "http://127.0.0.1:9987/codex"` on the first line of `~/.codex/config.toml` yourself. A TOML error: correct that file, then run the installer with `--route`. |
+| The installer says it `kept openai_base_url` | You had set another address. Remove that line if you want Codex to go through mike, and run the installer again. |
 | Mail cannot resolve the Codex thread to a Mike session | Check that model traffic goes through Mike and that captures appear. After updating Mike MCP, reconnect that server or start a new session. |
 | No lessons in a Codex session | Switch on **Inject lessons** and **Lessons delivered by the mike mod**, then send a prompt that fits a stored lesson. The outgoing request in the session's capture list shows what mike added. |
 | A body is marked interrupted | The connection ended before the complete body arrived; the received bytes are retained. |

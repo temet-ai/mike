@@ -15,6 +15,16 @@ pub struct Correlation {
     pub evidence: Value,
 }
 
+const LISTED_THREADS: [&str; 2] = ["user", "subagent"];
+
+impl Correlation {
+    pub fn is_a_listed_session(&self) -> bool {
+        self.thread_source
+            .as_deref()
+            .is_none_or(|source| LISTED_THREADS.contains(&source))
+    }
+}
+
 pub fn correlate(headers: &HeaderMap, body: &[u8]) -> Correlation {
     let mut evidence = Map::new();
     let metadata = turn_metadata(headers, &mut evidence);

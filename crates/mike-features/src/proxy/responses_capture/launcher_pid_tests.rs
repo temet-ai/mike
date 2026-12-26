@@ -127,6 +127,33 @@ async fn register_session_with_launcher_pid_records_pid_and_boot_id() -> anyhow:
 }
 
 #[tokio::test]
+async fn a_thread_codex_opens_for_a_title_is_not_on_the_roster() -> anyhow::Result<()> {
+    let Some((_upstream, mut h, session)) = started().await? else {
+        return Ok(());
+    };
+    for (source, listed) in [("thread_title", 0), ("subagent", 1)] {
+        let mut request = turn(4242, session)?;
+        let metadata = turn_metadata(session, &format!("/tmp/launcher-pid-{session}"));
+        let metadata = metadata.replacen('{', &format!("{{\"thread_source\":\"{source}\","), 1);
+        request
+            .headers_mut()
+            .insert("x-codex-turn-metadata", metadata.parse()?);
+        let response = routes(h.state.clone()).oneshot(request).await?;
+        response.into_body().collect().await?;
+        next_recorded(&mut h).await?;
+        let registered: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM workspace.session_registrations r
+               JOIN sessions.sessions s ON s.id = r.session_id WHERE s.session_uuid = $1",
+        )
+        .bind(session)
+        .fetch_one(h.persist.pool())
+        .await?;
+        assert_eq!(registered, listed, "{source}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn launcher_pid_reaped_before_its_exchange_is_recorded_stays_ended() -> anyhow::Result<()> {
     let Some((_upstream, mut h, session)) = started().await? else {
         return Ok(());
