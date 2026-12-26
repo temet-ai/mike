@@ -57,3 +57,22 @@ export async function getOpenRouterUsage(): Promise<OpenRouterUsageDto> {
 export async function getModelUsage(days = 30): Promise<ModelUsageResponse> {
 	return getJson<ModelUsageResponse>(`/api/usage/models?days=${days}`);
 }
+
+const MODEL_USAGE_WAIT_MS = 1000;
+
+/**
+ * Model usage for a page's load, or null when it has not answered within a second: right after
+ * mike starts it can take a quarter of a minute. The page then draws, and asks getModelUsage,
+ * which shares the unfinished request.
+ */
+export async function getModelUsageInTime(days: number): Promise<ModelUsageResponse | null> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const late = new Promise<null>((resolve) => {
+		timer = setTimeout(() => resolve(null), MODEL_USAGE_WAIT_MS);
+	});
+	try {
+		return await Promise.race([getModelUsage(days), late]);
+	} finally {
+		clearTimeout(timer);
+	}
+}

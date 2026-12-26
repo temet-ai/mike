@@ -223,6 +223,7 @@
 			modelUsage: MODEL_ROWS,
 			modelUsageError: null,
 			modelUsageUnavailable: false,
+			modelUsageLate: false,
 			steerers: STEERERS,
 			steerersError: null,
 			steerersUnavailable: false,

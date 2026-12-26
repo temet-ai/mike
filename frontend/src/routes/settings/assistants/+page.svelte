@@ -56,6 +56,7 @@
 		if (data.loadError !== null) void loadFeatures();
 		if (data.settingsLoadError !== null) void loadSettings();
 		if (data.healthError !== null) void loadHealth();
+		if (data.modelUsageLate) void loadClaudeModelIds();
 		void loadAnthropicAccessDetail();
 		const a = onApiCacheUpdate(
 			'/api/settings/features',

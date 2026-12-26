@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
-	import { expect, userEvent } from 'storybook/test';
+	import { expect, userEvent, waitFor } from 'storybook/test';
+	import { __resetApiCacheForTests } from '$lib/stores/cache/apiCache.svelte';
 	import AssistantsPage from './+page.svelte';
 	import type { FeatureDto, SettingMeta } from '$lib/api/settings';
 	import type { AssistantHealth } from '$lib/api/assistant';
@@ -178,7 +179,8 @@
 			settingsLoadError: null,
 			health,
 			healthError: null,
-			observedClaudeModelIds: OBSERVED_CLAUDE_MODEL_IDS
+			observedClaudeModelIds: OBSERVED_CLAUDE_MODEL_IDS,
+			modelUsageLate: false
 		};
 	}
 
@@ -334,5 +336,26 @@
 		const link = canvasElement.querySelector('.st-env-label a[href*="/settings/integrations"]');
 		await expect(link).not.toBeNull();
 		await expect(link?.getAttribute('href')).toContain('#anthropic');
+	}}
+/>
+
+<!-- The model usage query answers after the page has drawn, as it does just after mike starts. -->
+<Story
+	name="ModelsArriveLate"
+	loaders={[
+		async () => {
+			globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
+				fetchStub(input, init, HEALTH)) as typeof globalThis.fetch;
+			__resetApiCacheForTests();
+			return {};
+		}
+	]}
+	args={{ data: { ...buildData(HEALTH), observedClaudeModelIds: [], modelUsageLate: true } }}
+	play={async ({ canvasElement }) => {
+		await waitFor(() => {
+			for (const modelId of OBSERVED_CLAUDE_MODEL_IDS) {
+				expect(canvasElement.textContent).toContain(modelId);
+			}
+		});
 	}}
 />
