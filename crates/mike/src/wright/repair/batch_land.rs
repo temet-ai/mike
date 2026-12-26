@@ -151,15 +151,18 @@ where
             return self.settle(&url).await;
         }
         match self.pushed().await {
-            Ok(Some(cand)) => return self.publish(cand).await,
+            Ok(Some(cand)) => self.publish(cand).await,
             Ok(None) if self.held() => {
                 let why = "its branch was deleted on the remote before a pull request was open";
-                return self.given_up(why.to_owned()).await;
+                self.given_up(why.to_owned()).await
             }
-            Err(_) if self.held() => return self.wait(None).await,
-            Ok(None) => {}
-            Err(e) => return self.stalled(&e.to_string()).await,
+            Err(_) if self.held() => self.wait(None).await,
+            Ok(None) => self.push_the_day().await,
+            Err(e) => self.stalled(&e.to_string()).await,
         }
+    }
+
+    async fn push_the_day(&mut self) -> Result<BatchEnd, PersistError> {
         if let Err(reason) = self.prepare().await {
             return self.stalled(&reason).await;
         }
