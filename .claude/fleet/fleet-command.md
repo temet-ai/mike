@@ -28,13 +28,13 @@ With `--drill`, never send `ready`; report what it would start.
    |---|---|---|---|
    | `workers.<discipline>` | as above | the area's specialist (below), or none | leave out: mike adds the `fleet-worker` skill |
 
-   A fleet's only seats are the workers, their templates and the reference seat; write no coordinator, acceptance or observer. mike runs the floor at each reported commit, then the judge, the checker and the problem-solver, and the retrospective reads the run after it closes. A discipline is a name you choose for tasks that share the same reading (`backend`, `web`, `docs`).
+   A fleet's only seats are the workers, their templates and the reference seat; write no coordinator, acceptance or observer. A discipline is a name you choose for tasks that share the same reading (`backend`, `web`, `docs`).
 
    **Every discipline runs as the project's own specialist for that area** (`rust-developer`, `frontend-developer`), never a fleet-shaped worker. When the project already has one for every discipline, set `workers` yourself. Otherwise, after step 5, dispatch one `fleet-capability-author` subagent (`model: "opus"`) with the project and the slug. It returns each task's area and that area's specialist and skills, written or updated; set `workers` and each task's `discipline` from it.
 
    **Goals.** `{criteria}` means criterion ids and this task’s contribution, not fleet-wide completion. A worker with a goal (`goals.workers` with `{task}`, `{name}` and `{criteria}`; `tasks.<id>.goal` for one task) keeps working until it holds. A goal has four parts: one measurable end state; the check that shows it, which the seat must put in its own output because the judge reads only the conversation; the constraints on the way; and a bounded handoff. Use the worker's own `Fleet-Seat` SHA and `fleet_report`, never shared HEAD or a later verdict.
 
-   **Decisions.** `decisions` {`stop_check`, `wake_check`, `triage`, `commit_message`, `effort`} each take `off`, `shadow` or `on` (default `on`, and only while mike's global `decisions` toggle is on); `workers.<discipline>.decisions` overrides them for one worker. Leave them alone unless the operator names one.
+   Leave `decisions` unset unless the operator names one.
 5. **Tasks,** a few to a call. `tasks.T1` and so on, each with:
    - `name`; `discipline` (a key under `workers`); `criteria` (the ids it serves);
    - `files`: paths it may touch, including generated snapshots. Give each output a producer and scoped update command; `shared_files` alone names no producer.
