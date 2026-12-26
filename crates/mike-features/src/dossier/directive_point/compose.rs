@@ -4,11 +4,13 @@ use serde_json::{Value, json};
 
 use super::questions::key;
 use super::state::Unit;
-use crate::dossier::entries::directives::Polarity;
+use crate::dossier::entries::directives::{Polarity, dedup_key};
 use crate::llm::decisions::point::Asked;
-use crate::store::persistence::dossier_entries::NewDossierEntry;
+use crate::store::persistence::dossier_entries::{DirectiveSettlement, NewDossierEntry};
 
 pub const DECIDE_AT: f64 = 0.6;
+const BY_THE_MODEL: &str = "jev";
+const LEFT_TO_THE_WORD_RULE: &str = "word_rule";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decision {
@@ -44,7 +46,7 @@ pub struct Decided {
 }
 
 pub fn compose(asked: &Asked, group: &[&Unit]) -> Vec<Decided> {
-    if asked.failed() {
+    if asked.error.is_some() {
         return Vec::new();
     }
     (0..group.len())
@@ -68,10 +70,18 @@ fn rebuilt(
 ) -> NewDossierEntry {
     if let Value::Object(map) = &mut entry.data {
         map.insert("polarity".to_owned(), json!(polarity.code()));
-        map.insert("decided_by".to_owned(), json!("jev"));
+        map.insert("decided_by".to_owned(), json!(BY_THE_MODEL));
     }
-    entry.dedup_key = format!("request:{request_id}:{class}:{}", polarity.code());
+    entry.dedup_key = dedup_key(request_id, class, polarity);
     entry
+}
+
+pub fn settlements(unit: &Unit, answer: Option<Decision>) -> [DirectiveSettlement; 2] {
+    [Polarity::Allow, Polarity::Forbid].map(|polarity| DirectiveSettlement {
+        dedup_key: dedup_key(unit.request_id, unit.class, polarity),
+        decided_by: answer.map_or(LEFT_TO_THE_WORD_RULE, |_| BY_THE_MODEL),
+        withdrawn: answer.is_some_and(|decision| decision.polarity() != Some(polarity)),
+    })
 }
 
 pub fn rewrite(

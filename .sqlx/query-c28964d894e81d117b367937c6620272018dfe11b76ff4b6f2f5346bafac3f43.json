@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.source_ref, d.data->>'class' AS \"class!\"\n  FROM memory.dossier_entries d\n WHERE d.session_id = ANY($1)\n   AND d.kind = 'directive'\n GROUP BY d.source_ref, d.data->>'class'\nHAVING bool_and(d.data ? 'decided_by')\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "source_ref",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.dossier_entries",
+            "name": "source_ref"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "class!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "c28964d894e81d117b367937c6620272018dfe11b76ff4b6f2f5346bafac3f43"
+}

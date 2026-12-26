@@ -2945,7 +2945,8 @@ Migration `20260925000300_turn_outcome_projection.sql` adds the projection colum
 
 Added in `20261231212500_interjections.sql` (#697). One row per prompt a person typed into a session a program
 started, other than the session's first; the rule is `session_state::interjection` in `mike-base`. Written by
-the steering intake step and by `mike interjections-backfill`, read by `/api/interjections`,
+the steering intake step and by `mike interjections-backfill`; the dossier builder's worker fills a missing kind
+once an hour for the last three days (#1050). The rows are read by `/api/interjections`,
 `/api/interjections/weekly` and the lesson proposer. The launcher and what the session was for are read from
 `sessions.sessions`, and the turn from `memory.operator_turns.start_request_id`.
 
@@ -4756,6 +4757,12 @@ and promises (`kind = 'promise'`: `data.span`, `data.backing`, `data.registry_co
 `data.session_class`) opened for turns whose `turn_facts.ended_on = 'promise_or_wait'`. Promises are
 phrase-selected and are not a complete record of waits.
 
+`data.decided_by` on a directive says who settled it: `jev` (the decision model) or `word_rule` (the model
+answered under its threshold, so the word rule stands). A directive without it was written by the word rule
+and no answer has come yet; the dossier builder asks again. An answer that contradicts such a row gives it
+status `withdrawn`, with `closed_at` at its own `effective_at` and `closed_by` at its own `source_ref`, so it
+was never in force. A directive that a withdrawn row had superseded becomes `open` again (#1050).
+
 `trg_dossier_directives_row_changed` (`20261120167200_dossier_directives_row_changed.sql`) publishes `{table: "dossier_directives", id, session_id, op}` on `proxy.row_changed` for each inserted row with `kind = 'directive'`. The semantic worker waits for it before it asks again for directives without a semantic item; directives are written a few times a day, so the commit-time NOTIFY lock is negligible.
 
 | Column | Type | Purpose |
@@ -4765,7 +4772,7 @@ phrase-selected and are not a complete record of waits.
 | `operator_turn_id` | `BIGINT NULL` | FK → `memory.operator_turns(id)` ON DELETE SET NULL |
 | `kind` | `TEXT NOT NULL` | `directive` or `promise` |
 | `data` | `JSONB NOT NULL` | per kind, above |
-| `status` | `TEXT NOT NULL DEFAULT 'open'` | `open`, `kept`, `broken`, `withdrawn`, `superseded`; changes at most once |
+| `status` | `TEXT NOT NULL DEFAULT 'open'` | `open`, `kept`, `broken`, `withdrawn`, `superseded`. A promise changes at most once; a superseded directive can become `open` or `withdrawn`, as above |
 | `source` | `TEXT NOT NULL` | `capture`, `judge` or `operator` |
 | `source_ref` | `TEXT NOT NULL` | provenance as `<schema.table>:<id>` |
 | `dedup_key` | `TEXT NOT NULL` | `request:<id>:<class>:<polarity>` or `turn:<id>`; unique with `kind` |

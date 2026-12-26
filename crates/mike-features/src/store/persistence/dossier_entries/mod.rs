@@ -1,4 +1,5 @@
 pub mod load;
+pub mod undecided;
 pub mod write;
 
 use std::fmt;
@@ -107,6 +108,19 @@ pub struct NewDossierEntry {
     pub dedup_key: String,
     pub extractor_version: &'static str,
     pub effective_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct DirectiveUnit {
+    pub source_ref: String,
+    pub class: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DirectiveSettlement {
+    pub dedup_key: String,
+    pub decided_by: &'static str,
+    pub withdrawn: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

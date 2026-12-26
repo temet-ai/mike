@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH answered AS (\n        SELECT jsonb_path_query(r.composed, '$.verdict.sessions[*].session_id')::bigint AS session_id\n          FROM decisions.records r\n         WHERE r.point = $4\n           AND r.applied = 'chosen'\n           AND r.created_at >= $1::timestamptz - interval '7 days'\n    ), undecided AS (\n        SELECT s.id, s.last_seen, s.kind_rule\n          FROM sessions.sessions s\n         WHERE s.last_seen >= $1\n           AND (s.kind_rule = 'probe'\n                OR sessions.kind_rule_supersedes('probe', s.kind_rule))\n           AND NOT EXISTS (SELECT 1 FROM answered a WHERE a.session_id = s.id)\n    )\nSELECT u.id AS \"id!\"\n  FROM undecided u\n  LEFT JOIN LATERAL (\n        SELECT count(*) AS prompts, max(char_length(btrim(t.user_prompt))) AS chars\n          FROM memory.operator_turns t\n         WHERE t.session_id = u.id\n           AND (t.opened_by IS NULL OR t.opened_by = 'operator')\n  ) typed ON true\n WHERE u.kind_rule = 'probe'\n    OR (typed.prompts = 1 AND typed.chars BETWEEN 1 AND $2)\n ORDER BY u.last_seen DESC, u.id\n LIMIT $3\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Int4",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "abc7ea40ffc43e8a69931bb92d8aa8c60de39694aaa9ba9f48361c48781f1a91"
+}

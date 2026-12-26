@@ -16,8 +16,8 @@ pub use compose::{PROBE_AT, Verdict, compose};
 pub use questions::{POINT, QUESTION_SET};
 pub use state::{Candidate, Reason};
 
-use crate::llm::decisions::env::{DecisionEnv, Pace};
-use crate::llm::decisions::point::Decider;
+use crate::llm::decisions::env::DecisionEnv;
+use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::decisions::reuse::recent_answers;
 use crate::session_state::actors::{self, EVERY_KIND, Inputs, Policy, SessionView, decide};
@@ -80,7 +80,7 @@ fn kind_still_open(view: &SessionView) -> bool {
     matches!(view.kind, None | Some(SessionKind::Unknown))
         || view
             .kind_rule
-            .is_none_or(|rule| rule.rank() < KindRule::Probe.rank())
+            .is_none_or(|rule| rule == KindRule::Probe || rule.rank() < KindRule::Probe.rank())
 }
 
 async fn still_open(env: &DecisionEnv, candidates: Vec<Candidate>) -> Vec<Candidate> {
@@ -107,49 +107,53 @@ pub async fn fill(env: &DecisionEnv, candidates: Vec<Candidate>) {
         return;
     };
     let refs: Vec<&Candidate> = wanted.iter().collect();
-    let mut pace = Pace::new(MAX_CALLS);
+    let mut calls = 0;
     for group in refs.chunks(GROUP) {
         if reuse_group(&decider, group).await {
             continue;
         }
-        if !pace.may_ask() {
+        if calls == MAX_CALLS || ask_group(&decider, group).await.next_would_fail() {
             break;
         }
-        let asked = decider
-            .ask(
-                QUESTION_SET,
-                state::state(group),
-                questions::questions(group),
-                DecisionSubject {
-                    session_id: group.first().map(|c| c.session_id),
-                    ..DecisionSubject::default()
-                },
-                json!({ "probe_at": PROBE_AT }),
-            )
-            .await;
-        pace.spent(&asked);
-        let found = compose(&asked, group);
-        let score = if found.is_empty() {
-            0.0
-        } else {
-            found.iter().map(Verdict::score).sum::<f64>() / found.len() as f64
-        };
-        let applied = if found.is_empty() || !decider.applies() {
-            "none"
-        } else {
-            remember(&found);
-            "chosen"
-        };
-        let sessions: Vec<_> = found
-            .iter()
-            .map(|v| json!({ "session_id": v.session_id, "is_probe": v.is_probe }))
-            .collect();
-        decider
-            .mark(
-                &asked,
-                asked.composed(json!({ "score": score, "sessions": sessions })),
-                applied,
-            )
-            .await;
+        calls += 1;
     }
+}
+
+async fn ask_group(decider: &Decider, group: &[&Candidate]) -> Asked {
+    let asked = decider
+        .ask(
+            QUESTION_SET,
+            state::state(group),
+            questions::questions(group),
+            DecisionSubject {
+                session_id: group.first().map(|c| c.session_id),
+                ..DecisionSubject::default()
+            },
+            json!({ "probe_at": PROBE_AT }),
+        )
+        .await;
+    let found = compose(&asked, group);
+    let score = if found.is_empty() {
+        0.0
+    } else {
+        found.iter().map(Verdict::score).sum::<f64>() / found.len() as f64
+    };
+    let applied = if found.is_empty() || !decider.applies() {
+        "none"
+    } else {
+        remember(&found);
+        "chosen"
+    };
+    let sessions: Vec<_> = found
+        .iter()
+        .map(|v| json!({ "session_id": v.session_id, "is_probe": v.is_probe }))
+        .collect();
+    decider
+        .mark(
+            &asked,
+            asked.composed(json!({ "score": score, "sessions": sessions })),
+            applied,
+        )
+        .await;
+    asked
 }

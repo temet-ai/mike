@@ -10,6 +10,9 @@ use crate::store::persistence::interjections::PastInterjection;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const BATCH: i64 = 200;
+const PER_PASS: i64 = 50;
+
+pub const LOOKS_BACK: chrono::Duration = chrono::Duration::days(3);
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Tally {
@@ -44,6 +47,27 @@ pub async fn run(
             tally.classified += u64::from(reading.interjection.is_some());
         }
     }
+}
+
+pub async fn fill_missing_kinds(
+    persist: &PersistHandle,
+    decider: &Decider,
+    now: DateTime<Utc>,
+) -> Result<Tally, PersistError> {
+    let mut tally = Tally::default();
+    let waiting = persist
+        .dossier()
+        .interjections_without_a_kind(now - LOOKS_BACK, PER_PASS)
+        .await?;
+    for past in waiting.iter().filter_map(typed) {
+        tally.found += 1;
+        let reading = interjection::record(persist, &past, Some(decider)).await?;
+        tally.classified += u64::from(reading.interjection.is_some());
+        if reading.next_would_fail {
+            break;
+        }
+    }
+    Ok(tally)
 }
 
 fn typed(past: &PastInterjection) -> Option<Interjection> {

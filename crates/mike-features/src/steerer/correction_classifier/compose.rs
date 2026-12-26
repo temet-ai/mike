@@ -54,6 +54,7 @@ pub struct InterjectionKind {
 pub struct Reading {
     pub ask: Option<Classified>,
     pub interjection: Option<InterjectionKind>,
+    pub next_would_fail: bool,
 }
 
 impl Reading {
@@ -61,6 +62,7 @@ impl Reading {
         Self {
             ask: compose(asked),
             interjection: compose_kind(asked),
+            next_would_fail: asked.next_would_fail(),
         }
     }
 
@@ -86,7 +88,7 @@ impl Reading {
 }
 
 pub fn compose_kind(asked: &Asked) -> Option<InterjectionKind> {
-    if asked.failed() {
+    if asked.error.is_some() {
         return None;
     }
     let (chosen, probability) = asked.choice(KIND)?;

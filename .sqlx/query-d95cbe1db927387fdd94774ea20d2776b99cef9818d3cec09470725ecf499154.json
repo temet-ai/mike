@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id\n  FROM sessions.sessions s\n WHERE s.last_seen >= $1\n   AND COALESCE(s.kind, 'unknown') = ANY($2)\n   AND EXISTS (SELECT 1\n                 FROM memory.dossier_entries d\n                WHERE d.session_id = s.id\n                  AND d.kind = 'directive'\n                  AND d.status = 'open'\n                  AND NOT d.data ? 'decided_by')\n ORDER BY s.last_seen DESC, s.id\n LIMIT $3\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "TextArray",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d95cbe1db927387fdd94774ea20d2776b99cef9818d3cec09470725ecf499154"
+}

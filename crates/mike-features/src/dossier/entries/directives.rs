@@ -146,6 +146,10 @@ pub fn extract(text: &str) -> Vec<DirectiveMatch> {
     found
 }
 
+pub fn dedup_key(request_id: i64, class: &str, polarity: Polarity) -> String {
+    format!("request:{request_id}:{class}:{}", polarity.code())
+}
+
 pub fn entries_for(sources: &[DirectiveSourceRow]) -> Vec<NewDossierEntry> {
     let mut entries: Vec<NewDossierEntry> = Vec::new();
     for source in sources {
@@ -166,12 +170,7 @@ pub fn entries_for(sources: &[DirectiveSourceRow]) -> Vec<NewDossierEntry> {
                     "span": [found.span.0, found.span.1],
                 }),
                 source_ref: SourceRef::request(source.start_request_id).to_string(),
-                dedup_key: format!(
-                    "request:{}:{}:{}",
-                    source.start_request_id,
-                    found.class,
-                    found.polarity.code()
-                ),
+                dedup_key: dedup_key(source.start_request_id, found.class, found.polarity),
                 extractor_version: DIRECTIVES_VERSION,
                 effective_at: source.created_at,
             });

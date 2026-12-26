@@ -8,6 +8,7 @@ use tokio::sync::broadcast;
 use tokio::time::{Instant, sleep_until};
 use tokio_util::sync::CancellationToken;
 
+use super::ask_again::{self, Hourly};
 use super::build::{BUILDER_VERSION, BuildConfig, BuildReport, build_sessions};
 use super::settle_check::SettleCheck;
 use crate::circuit_breaker::CircuitBreaker;
@@ -17,8 +18,10 @@ use crate::features_settings::meta_dossier::{
     DEFAULT_FLUSH_INTERVAL_MS, DEFAULT_SESSION_SETTLE_MINUTES, FLUSH_INTERVAL_MS_KEY,
     MAX_BACKSTOP_INTERVAL_SECS, SESSION_SETTLE_MINUTES_KEY,
 };
+use crate::llm::decisions::env::DecisionEnv;
 use crate::mike_state::InForce;
 use crate::state::AppState;
+use crate::steerer::fleet::interjection_backfill::Tally;
 use crate::store::models::ProxyEvent;
 use crate::store::persistence::turn_facts::CandidateWindow;
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -70,6 +73,7 @@ struct BuilderLoop {
     flush_at: Option<Instant>,
     backstop_at: Instant,
     settle_check: SettleCheck,
+    asking_again: Hourly,
     record: WorkerRecord,
 }
 
@@ -90,6 +94,7 @@ impl BuilderLoop {
             flush_at: None,
             backstop_at,
             settle_check: SettleCheck::default(),
+            asking_again: Hourly::first_at(backstop_at),
             record,
         }
     }
@@ -110,7 +115,7 @@ impl BuilderLoop {
         [self.flush_at, self.settle_check.due()]
             .into_iter()
             .flatten()
-            .fold(self.backstop_at, Instant::min)
+            .fold(self.backstop_at.min(self.asking_again.due()), Instant::min)
     }
 
     fn settle(&self) -> Duration {
@@ -127,6 +132,30 @@ impl BuilderLoop {
         if settled || self.backstop_at <= now {
             self.backstop().await;
             self.backstop_at = Instant::now() + self.runtime.backstop_interval;
+        }
+        if self.asking_again.take_due(now) {
+            self.ask_again().await;
+        }
+    }
+
+    fn decisions(&self) -> Option<DecisionEnv> {
+        self.deps.base.as_ref()?.decision_env()
+    }
+
+    async fn ask_again(&mut self) {
+        let Some(env) = self.decisions() else {
+            return;
+        };
+        let now = Utc::now();
+        log_kinds(&ask_again::interjection_kinds(&env, now).await);
+        if !self.enabled() {
+            return;
+        }
+        match ask_again::undecided_sessions(&env, self.runtime.lookback, now).await {
+            Ok(sessions) => self.build_in_batches(&sessions).await,
+            Err(e) => {
+                tracing::warn!(error = %e, "dossier builder: undecided sessions not read");
+            }
         }
     }
 
@@ -216,16 +245,26 @@ impl BuilderLoop {
         let cfg = BuildConfig {
             finish_checks_since: crate::finish_checks::closed_lately(now),
             settle: self.runtime.settle,
-            decisions: self
-                .deps
-                .base
-                .as_ref()
-                .and_then(crate::base_state::BaseState::decision_env),
+            decisions: self.decisions(),
         };
         let outcome = build_sessions(&self.deps.persist, sessions, now, &cfg).await;
         self.breaker
             .record(outcome.is_ok(), Instant::now().into_std());
         log_outcome(sessions.len(), &outcome);
+    }
+}
+
+fn log_kinds(filled: &Result<Tally, PersistError>) {
+    match filled {
+        Ok(tally) if tally.found > 0 => tracing::info!(
+            waiting = tally.found,
+            filled = tally.classified,
+            "dossier builder: asked again for the kind of interjections"
+        ),
+        Ok(_) => {}
+        Err(e) => {
+            tracing::warn!(error = %e, "dossier builder: interjections without a kind not filled");
+        }
     }
 }
 
@@ -408,3 +447,7 @@ impl DossierRuntime {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "worker_tests.rs"]
+mod tests;

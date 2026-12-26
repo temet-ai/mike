@@ -115,15 +115,21 @@ pub async fn run_entries_step_with(
         .dossier()
         .load_directive_sources(session_ids)
         .await?;
+    let settled = persist.dossier().settled_directives(session_ids).await?;
     let directives = crate::dossier::directive_point::refine(
         decisions,
         &directive_sources,
         directives::entries_for(&directive_sources),
+        &settled,
     )
     .await;
     report.entries_written += persist
         .dossier()
-        .insert_dossier_entries(&directives)
+        .insert_dossier_entries(&directives.entries)
+        .await?;
+    persist
+        .dossier()
+        .settle_directives(&directives.settlements)
         .await?;
     report.closes_written += persist.dossier().supersede_directives(session_ids).await?;
     let promise_sources = persist.dossier().load_promise_sources(session_ids).await?;

@@ -3,7 +3,7 @@ use serde_json::{Map, Value, json};
 use super::questions::key;
 use crate::dossier::entries::directives::extract;
 use crate::llm::decisions::text::head_chars;
-use crate::store::persistence::dossier_entries::DirectiveSourceRow;
+use crate::store::persistence::dossier_entries::{DirectiveSourceRow, DirectiveUnit, SourceRef};
 
 const SENTENCE_CHARS: usize = 400;
 const TURN_CHARS: usize = 800;
@@ -16,6 +16,15 @@ pub struct Unit {
     pub class: &'static str,
     pub sentence: String,
     pub turn_text: String,
+}
+
+impl Unit {
+    pub fn stored(&self) -> DirectiveUnit {
+        DirectiveUnit {
+            source_ref: SourceRef::request(self.request_id).to_string(),
+            class: self.class.to_owned(),
+        }
+    }
 }
 
 pub fn sentence_around(text: &str, span: (usize, usize)) -> String {

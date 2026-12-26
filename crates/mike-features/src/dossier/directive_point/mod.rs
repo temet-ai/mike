@@ -5,24 +5,26 @@ pub mod state;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
-pub use compose::{DECIDE_AT, Decided, Decision, compose, rewrite};
+pub use compose::{DECIDE_AT, Decided, Decision, compose, rewrite, settlements};
 pub use questions::{POINT, QUESTION_SET};
 
 pub const POLICY: Policy = Policy::new(POINT, PEOPLE_AND_SEATS).within(DAY);
 pub use state::Unit;
 
-use crate::llm::decisions::env::{DecisionEnv, Pace};
+use crate::llm::decisions::env::DecisionEnv;
 use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::decisions::reuse::recent_answers;
 use crate::session_state::actors::{self, DAY, Inputs, PEOPLE_AND_SEATS, Policy};
-use crate::store::persistence::dossier_entries::{DirectiveSourceRow, NewDossierEntry};
+use crate::store::persistence::dossier_entries::{
+    DirectiveSettlement, DirectiveSourceRow, DirectiveUnit, NewDossierEntry,
+};
 
 const GROUP: usize = 6;
 const MAX_CALLS: usize = 4;
@@ -35,6 +37,11 @@ static MEMO: LazyLock<crate::bounded_map::BoundedMap<(i64, &'static str), Option
 
 fn remember(unit: &Unit, decided: Option<Decision>) {
     MEMO.insert((unit.request_id, unit.class), decided);
+}
+
+#[cfg(test)]
+pub(crate) fn forget_answers_for_test() {
+    MEMO.forget_all();
 }
 
 fn pending(units: &[Unit]) -> Vec<&Unit> {
@@ -101,16 +108,15 @@ async fn ask_group(decider: &Decider, group: &[&Unit]) -> Asked {
 
 async fn ask_pending(decider: &Decider, units: &[Unit]) {
     let wanted = eligible_pending(decider, units).await;
-    let mut pace = Pace::new(MAX_CALLS);
+    let mut calls = 0;
     for group in wanted.chunks(GROUP) {
         if reuse_group(decider, group).await {
             continue;
         }
-        if !pace.may_ask() {
+        if calls == MAX_CALLS || ask_group(decider, group).await.next_would_fail() {
             break;
         }
-        let asked = ask_group(decider, group).await;
-        pace.spent(&asked);
+        calls += 1;
     }
 }
 
@@ -151,19 +157,58 @@ fn decided_map(units: &[Unit]) -> HashMap<(i64, String), (i64, Decision)> {
         .collect()
 }
 
+#[derive(Debug, Default)]
+pub struct Refined {
+    pub entries: Vec<NewDossierEntry>,
+    pub settlements: Vec<DirectiveSettlement>,
+}
+
+fn unsettled(
+    entries: Vec<NewDossierEntry>,
+    settled: &HashSet<DirectiveUnit>,
+) -> Vec<NewDossierEntry> {
+    entries
+        .into_iter()
+        .filter(|entry| {
+            let class = entry.data.get("class").and_then(Value::as_str);
+            !settled.contains(&DirectiveUnit {
+                source_ref: entry.source_ref.clone(),
+                class: class.unwrap_or_default().to_owned(),
+            })
+        })
+        .collect()
+}
+
 pub async fn refine(
     env: Option<&DecisionEnv>,
     sources: &[DirectiveSourceRow],
     entries: Vec<NewDossierEntry>,
-) -> Vec<NewDossierEntry> {
+    settled: &HashSet<DirectiveUnit>,
+) -> Refined {
+    let entries = unsettled(entries, settled);
+    let by_the_word_rule = |entries| Refined {
+        entries,
+        settlements: Vec::new(),
+    };
     let Some(decider) = env.and_then(|e| e.decider(POINT)) else {
-        return entries;
+        return by_the_word_rule(entries);
     };
     let decider = decider.with_policy(&POLICY);
-    let units = state::units(sources);
+    let mut units = state::units(sources);
+    units.retain(|unit| !settled.contains(&unit.stored()));
     ask_pending(&decider, &units).await;
     if !decider.applies() {
-        return entries;
+        return by_the_word_rule(entries);
     }
-    rewrite(entries, &decided_map(&units))
+    Refined {
+        entries: rewrite(entries, &decided_map(&units)),
+        settlements: units
+            .iter()
+            .filter_map(|unit| {
+                let answer = MEMO.get(&(unit.request_id, unit.class))?;
+                Some(settlements(unit, answer))
+            })
+            .flatten()
+            .collect(),
+    }
 }

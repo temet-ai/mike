@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use chrono::Utc;
@@ -6,7 +6,7 @@ use serde_json::json;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::compose::{Decision, compose, rewrite};
+use super::compose::{Decision, compose, rewrite, settlements};
 use super::questions::{key, questions};
 use super::state::{Unit, sentence_around, state, units};
 use super::{MEMO, POINT, QUESTION_SET, refine};
@@ -96,6 +96,46 @@ fn compose_failed_call_decides_nothing() {
     let found = unit_for("Don't commit yet.");
     let refs: Vec<&Unit> = found.iter().collect();
     assert!(compose(&Asked::failed_with("timeout"), &refs).is_empty());
+}
+
+#[test]
+fn compose_one_missing_answer_leaves_only_that_unit_undecided() {
+    let found = unit_for("Please push the button. Don't commit yet.");
+    let refs: Vec<&Unit> = found.iter().collect();
+    let mut asked = Asked::answered(BTreeMap::from([answer(1, "forbids", 0.9)]));
+    asked.expected = 2;
+    assert!(asked.failed());
+    let decided = compose(&asked, &refs);
+    assert_eq!(decided.len(), 1);
+    assert_eq!(
+        (decided[0].index, decided[0].decision),
+        (1, Some(Decision::Forbids))
+    );
+}
+
+#[test]
+fn settlements_withdraw_only_the_polarity_the_answer_contradicts() {
+    let found = unit_for("Please push the button on the form.");
+    for (answer, decided_by, allow, forbid) in [
+        (Some(Decision::Authorises), "jev", false, true),
+        (Some(Decision::Forbids), "jev", true, false),
+        (Some(Decision::Neither), "jev", true, true),
+        (None, "word_rule", false, false),
+    ] {
+        let settled = settlements(&found[0], answer);
+        let read: Vec<_> = settled
+            .iter()
+            .map(|s| (s.dedup_key.as_str(), s.decided_by, s.withdrawn))
+            .collect();
+        assert_eq!(
+            read,
+            vec![
+                ("request:500:push:allow", decided_by, allow),
+                ("request:500:push:forbid", decided_by, forbid),
+            ],
+            "{answer:?}"
+        );
+    }
 }
 
 #[test]
@@ -194,8 +234,15 @@ async fn refine_asks_once_and_reuses_the_stored_answers_in_a_fresh_process() -> 
     for _ in 0..2 {
         MEMO.forget_all();
         let entries = entries_for(std::slice::from_ref(&row));
-        let kept = refine(Some(&env), std::slice::from_ref(&row), entries).await;
-        let commit: Vec<_> = kept
+        let refined = refine(
+            Some(&env),
+            std::slice::from_ref(&row),
+            entries,
+            &HashSet::new(),
+        )
+        .await;
+        let commit: Vec<_> = refined
+            .entries
             .iter()
             .filter(|e| e.data["class"] == "commit")
             .collect();
