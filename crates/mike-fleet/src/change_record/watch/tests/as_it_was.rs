@@ -1,19 +1,31 @@
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
 use chrono::{Duration as Span, Utc};
 use serde_json::{Value, json};
+use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::model::{Model, Script};
 use super::scene::{Scene, author, by, command, running_command, two_idle_sessions, two_sessions};
 use super::{events, quick, stop, wait_for};
+use crate::change_record::placed::Placed;
 use crate::change_record::watch::asker::Asker;
-use crate::change_record::watch::{Checkout, Decide, Running, start_with};
-use crate::change_record::{ChangeEvent, ChangeKind, NewChangeEvent};
+use crate::change_record::watch::naming::Namer;
+use crate::change_record::watch::record::{Burst, Changed, Moment, Unnamed, Windows};
+use crate::change_record::watch::{Checkout, Decide, Running, WatchConfig, WatchStats, start_with};
+use crate::change_record::{ChangeEvent, ChangeKind, ChangeQuery, NewChangeEvent};
+use crate::launch::fleet::decisions::test_support::DecisionsFixture;
 use crate::store::persistence::change_record::author_questions::NewAuthorQuestion;
+use crate::store::persistence::change_record::test_seed::{
+    ToolUse, request, response, tool_use_with_input,
+};
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 
 fn nobody() -> Decide {
-    std::sync::Arc::new(|| None)
+    Arc::new(|| None)
 }
 
 fn unknown() -> (String, Option<i64>) {
@@ -169,13 +181,9 @@ async fn a_session_that_moved_since_the_change_is_still_one_of_its_possible_auth
     let model = Model::with(Script::picking(scene.editor)).await;
     let decide = model.decide(&scene.db.persist)?;
     let running = watch(&scene, decide.clone());
-    while !running
-        .stats
-        .ready
-        .load(std::sync::atomic::Ordering::Acquire)
-    {
+    while !running.stats.ready.load(Ordering::Acquire) {
         anyhow::ensure!(!running.handle.is_finished(), "the watcher ended");
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
     scene.repo.write("src/a.txt", "two")?;
     let marked = |all: &[ChangeEvent]| all.iter().any(|e| e.detail["author"] == "unanswered");
@@ -222,5 +230,191 @@ async fn a_change_no_look_reached_counts_its_sessions_where_they_were_then() -> 
     assert_eq!(author(&all[0]), unknown());
     let both = json!([scene.editor, scene.other]);
     assert_eq!(all[0].detail["candidates"], both);
+    scene.finish().await
+}
+
+#[tokio::test]
+async fn the_seat_that_owned_the_file_at_the_first_look_stays_its_author_after_a_restart()
+-> anyhow::Result<()> {
+    let Some(fx) = DecisionsFixture::boot(json!({})).await? else {
+        return Ok(());
+    };
+    let root = "/tmp/decisions-test";
+    let at = Utc::now() - Span::minutes(5);
+    let pool = fx.handle.pool();
+    let placed: Vec<(i64, i64)> = sqlx::query_as(
+        "WITH placed AS (
+             UPDATE sessions.sessions SET cwd = $3 WHERE session_uuid IN ($1, $2)
+             RETURNING id, project_id, session_uuid)
+         SELECT id, project_id FROM placed ORDER BY session_uuid = $1 DESC",
+    )
+    .bind(fx.worker)
+    .bind(fx.peer)
+    .bind(root)
+    .fetch_all(pool)
+    .await?;
+    let [(owner, project_id), _] = placed[..] else {
+        anyhow::bail!("two seats expected, not {placed:?}");
+    };
+    for (session_id, project) in placed {
+        let request_id = request(pool, session_id, project, at).await?;
+        response(pool, request_id, at).await?;
+        let bash = ToolUse {
+            session_id,
+            request_id,
+            name: "Bash",
+            file_path: None,
+            at,
+        };
+        tool_use_with_input(pool, &bash, &json!({"command": "make fmt"})).await?;
+    }
+    let moment = Moment {
+        windows: Windows::of_files(at, Span::seconds(2), Span::seconds(30)),
+        placed: Placed::default(),
+        machine: fx.handle.host_machine(),
+    };
+    let change = NewChangeEvent {
+        project_id,
+        checkout: root.to_owned(),
+        at,
+        kind: ChangeKind::ShellChange,
+        session_id: None,
+        run_id: None,
+        task: None,
+        paths: vec!["src/parser/a.rs".to_owned()],
+        subject: "modified src/parser/a.rs".to_owned(),
+        detail: json!({"author": "pending", "naming": moment.naming()}),
+        before_sha: None,
+        after_sha: None,
+    };
+    let fleet = fx.handle.fleet();
+    let ids = fleet.insert_change_events(&[change]).await?;
+    let changed = Changed::File {
+        path: "src/parser/a.rs".to_owned(),
+        before_sha: None,
+        after_sha: None,
+    };
+    let burst = moment.burst(vec![Unnamed {
+        id: ids[0],
+        change: changed,
+        marked: None,
+        owner: None,
+    }]);
+    let stored = || async {
+        let query = ChangeQuery::everything_after(root, 0, 10);
+        let all = fx.handle.fleet().change_events_after(&query).await?;
+        anyhow::Ok((all[0].session_id, all[0].detail.clone()))
+    };
+    let run_until = |namer: Namer, stats: Arc<WatchStats>| async move {
+        let stopped = CancellationToken::new();
+        let naming = tokio::spawn(namer.run(stopped.clone()));
+        while stats.authors_named.load(Ordering::Acquire) == 0 {
+            anyhow::ensure!(!naming.is_finished(), "the naming task ended");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        stopped.cancel();
+        naming.await?;
+        anyhow::Ok(())
+    };
+    let namer = |bursts| {
+        let stats = Arc::new(WatchStats::default());
+        let delay = Duration::from_millis(100);
+        let handle = fx.handle.clone();
+        (
+            Namer::new(handle, root, nobody(), stats.clone(), delay, bursts),
+            stats,
+        )
+    };
+    let (send, bursts) = mpsc::unbounded_channel();
+    send.send(burst)?;
+    let (first, stats) = namer(bursts);
+    run_until(first, stats).await?;
+    let (session, detail) = stored().await?;
+    assert_eq!(session, Some(owner));
+    assert_eq!(detail["naming"]["owner"], owner);
+
+    let (_send, bursts) = mpsc::unbounded_channel();
+    let (mut restarted, stats) = namer(bursts);
+    restarted.take_up_unfinished(Duration::from_secs(30)).await;
+    run_until(restarted, stats).await?;
+    let (session, _) = stored().await?;
+    assert_eq!(session, Some(owner));
+    fx.finish().await
+}
+
+#[tokio::test]
+async fn a_session_counted_at_the_first_look_still_counts_when_the_record_had_missed_it()
+-> anyhow::Result<()> {
+    let Some(scene) = two_idle_sessions(1).await? else {
+        return Ok(());
+    };
+    for one in [scene.editor, scene.other] {
+        command(&scene.db, one, "sed -i s/one/two/ src/a.txt", scene.at).await?;
+    }
+    let pending = json!({"author": "pending"});
+    let left = [scene.event(ChangeKind::ShellChange, "src/a.txt", pending)];
+    let ids = scene.db.persist.fleet().insert_change_events(&left).await?;
+    let burst = Burst {
+        windows: Windows::of_files(scene.at, Span::seconds(2), Span::seconds(30)),
+        placed: Placed {
+            then: Some(Arc::new(vec![(scene.editor, scene.repo.root.clone())])),
+            late: false,
+        },
+        changes: vec![Unnamed {
+            id: ids[0],
+            change: Changed::File {
+                path: "src/a.txt".to_owned(),
+                before_sha: None,
+                after_sha: None,
+            },
+            marked: None,
+            owner: None,
+        }],
+    };
+    let model = Model::with(Script::picking(scene.other)).await;
+    let decide = model.decide(&scene.db.persist)?;
+    let root = scene.repo.root.clone();
+    scene.named_by_code(&root, burst, decide.clone()).await?;
+    Asker::new(scene.db.persist.clone(), decide)
+        .pass(Utc::now())
+        .await?;
+    assert_eq!(scene.authors().await?, [by(scene.other)]);
+    scene.finish().await
+}
+
+#[tokio::test]
+async fn changes_that_still_wait_end_as_unknown_when_their_checkout_is_removed()
+-> anyhow::Result<()> {
+    let Some(scene) = two_idle_sessions(0).await? else {
+        return Ok(());
+    };
+    let pending = json!({"author": "pending", "naming": {"looked_back_ms": 2000}});
+    let left = [scene.event(ChangeKind::ShellChange, "src/a.txt", pending)];
+    scene.db.persist.fleet().insert_change_events(&left).await?;
+    let checkout = Checkout {
+        root: scene.repo.root.clone(),
+        project_id: scene.db.project_id,
+    };
+    let config = WatchConfig {
+        author_delay: Duration::from_secs(3600),
+        ..quick(false)
+    };
+    let persist = scene.db.persist.clone();
+    let running = start_with(
+        persist,
+        checkout,
+        config,
+        nobody(),
+        CancellationToken::new(),
+    );
+    while !running.stats.ready.load(Ordering::Acquire) {
+        anyhow::ensure!(!running.handle.is_finished(), "the watcher ended");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    std::fs::remove_dir_all(&scene.repo.root)?;
+    running.handle.await?;
+    let all = events(&scene.db, &scene.repo.root).await?;
+    assert_eq!(author(&all[0]), unknown());
+    assert!(all.iter().all(|e| e.detail.get("naming").is_none()));
     scene.finish().await
 }

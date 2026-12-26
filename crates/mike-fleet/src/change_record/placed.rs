@@ -3,6 +3,8 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
+use super::ShellRun;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Placed {
     pub then: Option<Arc<Vec<(i64, String)>>>,
@@ -33,6 +35,21 @@ impl Placed {
             .iter()
             .flat_map(|then| then.iter().cloned())
             .unzip()
+    }
+
+    pub fn counting(&self, runs: &[ShellRun]) -> Self {
+        let mut then = self.then.as_deref().cloned().unwrap_or_default();
+        for run in runs {
+            if let Some(cwd) = &run.cwd
+                && !then.iter().any(|(session, _)| *session == run.session_id)
+            {
+                then.push((run.session_id, cwd.clone()));
+            }
+        }
+        Self {
+            then: Some(Arc::new(then)),
+            late: self.late,
+        }
     }
 
     pub fn by_folder(&self) -> Value {

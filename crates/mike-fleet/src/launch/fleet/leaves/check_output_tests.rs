@@ -29,7 +29,7 @@ async fn a_command_without_output_is_named_by_what_became_of_its_newest_run() {
         ),
         (
             json!("Command running in background with ID: b1. Output is being written to: /tmp/b1"),
-            Some(NoOutput::StillRunning),
+            Some(NoOutput::NotEnded),
         ),
     ] {
         let output = output_of(&ran(Some(content.clone()))).await;
@@ -63,4 +63,16 @@ async fn only_the_commands_own_output_file_is_read() -> anyhow::Result<()> {
         assert_eq!(output_of(&row).await, expected, "{name}");
     }
     Ok(())
+}
+
+#[test]
+fn a_background_run_that_printed_only_its_end_printed_nothing() {
+    for (text, expected) in [
+        ("[exited with code 0]", Some(NoOutput::PrintedNothing)),
+        ("12 passed\n[exited with code 0]", None),
+        ("12 passed", None),
+    ] {
+        let output = RunOutput::Printed(text.to_owned());
+        assert_eq!(without_output(Some(&output)), expected, "{text}");
+    }
 }

@@ -149,6 +149,7 @@ impl Scene {
                     after_sha: None,
                 },
                 marked: None,
+                owner: None,
             })
             .collect();
         let windows = Windows::of_files(self.at, Span::seconds(2), Span::seconds(30));

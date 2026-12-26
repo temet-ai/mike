@@ -5,6 +5,7 @@ use super::check_output::{OUTPUT_CHARS, excerpt, result_text};
 use crate::launch::fleet::background_result::launched_in_background;
 use crate::llm::decisions::text::tail_chars;
 use crate::store::persistence::fleet::TreeResultRow;
+use crate::work_items::output_end::ended;
 use crate::work_items::parse::parse_launch;
 use crate::workspace::inside::open_regular;
 
@@ -14,7 +15,7 @@ const READ_BYTES: u64 = 4 * OUTPUT_CHARS as u64;
 pub enum RunOutput {
     BeingStored,
     Printed(String),
-    StillRunning,
+    NotEnded,
     Lost { failed: bool },
 }
 
@@ -27,6 +28,11 @@ impl RunOutput {
     }
 }
 
+pub fn says_nothing(text: &str) -> bool {
+    let text = text.trim();
+    text.is_empty() || (text.lines().count() == 1 && ended(text).is_some())
+}
+
 pub async fn output_of(row: &TreeResultRow) -> RunOutput {
     let Some(content) = &row.content else {
         return RunOutput::BeingStored;
@@ -34,10 +40,12 @@ pub async fn output_of(row: &TreeResultRow) -> RunOutput {
     if !launched_in_background(row) {
         return RunOutput::Printed(excerpt(content));
     }
-    if row.finished_at.is_none() {
-        return RunOutput::StillRunning;
+    let printed = printed_to_file(&result_text(content)).await;
+    let says_it_ended = printed.as_deref().is_some_and(|text| ended(text).is_some());
+    if row.finished_at.is_none() && !says_it_ended {
+        return RunOutput::NotEnded;
     }
-    match printed_to_file(&result_text(content)).await {
+    match printed {
         Some(printed) => RunOutput::Printed(printed),
         None => RunOutput::Lost {
             failed: row.is_error == Some(true),

@@ -2,15 +2,13 @@ use chrono::{Duration, Utc};
 use serde_json::Value;
 
 use super::judge::CitedReceipt;
-use super::run_output::{RunOutput, output_of};
-use crate::launch::fleet::background_result::completion_unknown;
+use super::run_output::{RunOutput, output_of, says_nothing};
 use crate::launch::fleet::check_run::base_run;
 use crate::launch::fleet::report::Exercised;
 use crate::llm::decisions::text::tail_chars;
 use crate::store::persistence::fleet::{TreeCheckRow, TreeResultRow};
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::{PersistError, PersistHandle};
-use crate::work_registry_worker::delivery::close_jobs_from_output;
 
 pub const OUTPUT_CHARS: usize = 2_000;
 const LOOK_BACK_HOURS: i64 = 24;
@@ -96,26 +94,6 @@ async fn newest_run(
     Ok(rows.into_iter().next())
 }
 
-async fn newest_run_once_ended(
-    persist: &PersistHandle,
-    run: &str,
-    command: &str,
-) -> Result<Option<TreeResultRow>, PersistError> {
-    let newest = newest_run(persist, run, command).await?;
-    let Some(session) = newest
-        .as_ref()
-        .filter(|row| completion_unknown(row))
-        .and_then(|row| row.session_uuid)
-    else {
-        return Ok(newest);
-    };
-    let Some(id) = persist.resolve_session_db_id(&session.to_string()).await? else {
-        return Ok(newest);
-    };
-    close_jobs_from_output(persist, id).await?;
-    newest_run(persist, run, command).await
-}
-
 async fn newest_output(
     persist: &PersistHandle,
     run: &str,
@@ -125,7 +103,7 @@ async fn newest_output(
     if command.is_empty() {
         return Ok(None);
     }
-    let newest = newest_run_once_ended(persist, run, command)
+    let newest = newest_run(persist, run, command)
         .await
         .inspect_err(|err| {
             tracing::warn!(%run, error = %err, "fleet report: could not read the exercised command's output");
@@ -141,7 +119,7 @@ pub async fn exercised_output(persist: &PersistHandle, run: &str, command: &str)
         return String::new();
     };
     match without_output(Some(&output)) {
-        Some(missing @ (NoOutput::StillRunning | NoOutput::Lost { .. })) => {
+        Some(missing @ (NoOutput::NotEnded | NoOutput::Lost { .. })) => {
             format!("(mike has no output of this command: {})", missing.why())
         }
         _ => output.printed().to_owned(),
@@ -151,7 +129,7 @@ pub async fn exercised_output(persist: &PersistHandle, run: &str, command: &str)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoOutput {
     NeverRun,
-    StillRunning,
+    NotEnded,
     Lost { failed: bool },
     PrintedNothing,
     Unread,
@@ -163,12 +141,12 @@ impl NoOutput {
             Self::NeverRun => {
                 format!("no seat of this run ran it in Bash in the last {LOOK_BACK_HOURS} hours")
             }
-            Self::StillRunning => {
-                "its newest run is still running in the background, so it has no result yet"
+            Self::NotEnded => {
+                "its newest run went to the background and mike has not seen it end, so it has no result yet"
                     .to_owned()
             }
             Self::Lost { failed } => {
-                let ended = if failed { "failed" } else { "finished" };
+                let ended = if failed { "ended without success" } else { "finished" };
                 format!(
                     "its newest run {ended} in the background, and the file it printed to could not be read"
                 )
@@ -183,10 +161,10 @@ fn without_output(newest: Option<&RunOutput>) -> Option<NoOutput> {
     match newest {
         None => Some(NoOutput::NeverRun),
         Some(RunOutput::BeingStored) => None,
-        Some(RunOutput::StillRunning) => Some(NoOutput::StillRunning),
+        Some(RunOutput::NotEnded) => Some(NoOutput::NotEnded),
         Some(RunOutput::Lost { failed }) => Some(NoOutput::Lost { failed: *failed }),
         Some(RunOutput::Printed(text)) => {
-            (text.is_empty() || text == PRINTED_NOTHING).then_some(NoOutput::PrintedNothing)
+            (says_nothing(text) || text == PRINTED_NOTHING).then_some(NoOutput::PrintedNothing)
         }
     }
 }

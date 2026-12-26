@@ -75,11 +75,9 @@ async fn open_changes_after_a_cached_read_sees_new_events_and_author_updates() -
     let pool = f.handle.pool();
     let project_id = project(pool).await?;
     let author = session(pool, project_id, None).await?;
-    let ids = f
-        .handle
-        .fleet()
-        .insert_change_events(&[event(project_id, ChangeKind::Edit, &["a.rs"])])
-        .await?;
+    let mut pending = event(project_id, ChangeKind::Edit, &["a.rs"]);
+    pending.detail = serde_json::json!({"author": "pending"});
+    let ids = f.handle.fleet().insert_change_events(&[pending]).await?;
     let first = f.handle.fleet().open_changes(CHECKOUT).await?;
     assert_eq!(first, f.handle.fleet().open_changes(CHECKOUT).await?);
     assert_eq!(first.len(), 1);

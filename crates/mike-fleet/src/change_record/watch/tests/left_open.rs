@@ -129,6 +129,7 @@ async fn a_burst_whose_query_failed_is_looked_at_again() -> anyhow::Result<()> {
                 after_sha: None,
             },
             marked: None,
+            owner: None,
         }],
     })?;
     let stopped = CancellationToken::new();
@@ -175,6 +176,7 @@ async fn push_seen_in(scene: &Scene, root: &str, tip: &str, decide: Decide) -> a
             id: ids[0],
             change,
             marked: None,
+            owner: None,
         }],
     };
     scene.named_by_code(root, burst, decide).await

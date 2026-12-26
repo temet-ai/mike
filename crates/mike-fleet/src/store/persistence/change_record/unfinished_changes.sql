@@ -4,7 +4,7 @@ WITH newest AS (
       FROM workspace.change_events e
      WHERE e.checkout = $1
      ORDER BY e.id DESC
-     LIMIT 2000
+     LIMIT 20000
 )
 SELECT n.id AS "change_event_id!",
        n.checkout AS "checkout!",
@@ -19,6 +19,7 @@ SELECT n.id AS "change_event_id!",
        NULL::text AS ref_home,
        n.detail->'naming'->'folders' AS folders,
        n.detail->'naming'->'worktrees' AS worktrees,
+       (n.detail->'naming'->>'owner')::bigint AS owner,
        n.at - n.looked_back
          - CASE WHEN n.kind IN ('edit', 'shell_change')
                 THEN $2::bigint * interval '1 millisecond'

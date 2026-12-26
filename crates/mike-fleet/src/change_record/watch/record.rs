@@ -72,6 +72,7 @@ pub struct Unnamed {
     pub id: i64,
     pub change: Changed,
     pub marked: Option<Marked>,
+    pub owner: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -182,6 +183,7 @@ pub fn file_unnamed(ids: &[i64], deltas: &[FileDelta]) -> Vec<Unnamed> {
                 after_sha: d.after_sha.clone(),
             },
             marked: None,
+            owner: None,
         })
         .collect()
 }
@@ -303,6 +305,7 @@ pub fn ref_unnamed(ids: &[i64], events: &[NewChangeEvent], facts: &[RefFacts]) -
                 worktrees: facts.worktrees.clone(),
             },
             marked: None,
+            owner: None,
         })
         .collect()
 }

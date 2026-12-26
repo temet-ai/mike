@@ -188,7 +188,7 @@ async fn update_change_author_names_session_kind_and_merges_detail() -> anyhow::
     let project_id = project(pool).await?;
     let author = session(pool, project_id, None).await?;
     let mut new = event(project_id, ChangeKind::ShellChange, &["a.rs"]);
-    new.detail = json!({"candidates": [1, 2]});
+    new.detail = json!({"author": "pending", "candidates": [1, 2]});
     let ids = f.handle.fleet().insert_change_events(&[new]).await?;
 
     let named = f
@@ -211,7 +211,7 @@ async fn update_change_author_names_session_kind_and_merges_detail() -> anyhow::
     assert_eq!(rows[0].kind, ChangeKind::Edit);
     assert_eq!(
         rows[0].detail,
-        json!({"candidates": [1, 2], "tool_use_id": 9})
+        json!({"author": "pending", "candidates": [1, 2], "tool_use_id": 9})
     );
 
     let missing = f
@@ -239,11 +239,9 @@ async fn update_change_author_with_the_values_already_stored_rewrites_nothing() 
     let pool = f.handle.pool();
     let project_id = project(pool).await?;
     let author = session(pool, project_id, None).await?;
-    let ids = f
-        .handle
-        .fleet()
-        .insert_change_events(&[event(project_id, ChangeKind::Edit, &["a.rs"])])
-        .await?;
+    let mut new = event(project_id, ChangeKind::Edit, &["a.rs"]);
+    new.detail = json!({"author": "pending"});
+    let ids = f.handle.fleet().insert_change_events(&[new]).await?;
     let detail = json!({"tool_use_id": 9});
     assert!(
         f.handle
@@ -320,6 +318,35 @@ async fn only_a_commit_moves_the_newest_written_commit_mark() -> anyhow::Result<
     ];
     f.handle.fleet().insert_change_events(&others).await?;
     assert_eq!(f.handle.fleet().newest_written_commit(&roots), committed);
+    f.db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn update_change_author_leaves_a_proven_author_alone() -> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let pool = f.handle.pool();
+    let project_id = project(pool).await?;
+    let author = session(pool, project_id, None).await?;
+    let mut proven = event(project_id, ChangeKind::Edit, &["a.rs"]);
+    proven.session_id = Some(author);
+    proven.detail = json!({"author": "tool_call"});
+    let ids = f.handle.fleet().insert_change_events(&[proven]).await?;
+    let unknown = json!({"author": "unknown"});
+    let changed = f
+        .handle
+        .fleet()
+        .update_change_author(ids[0], None, ChangeKind::ShellChange, &unknown)
+        .await?;
+    assert!(!changed);
+    let rows = f
+        .handle
+        .fleet()
+        .change_events_after(&ChangeQuery::everything_after(CHECKOUT, 0, 10))
+        .await?;
+    assert_eq!(rows[0].session_id, Some(author));
     f.db.cleanup().await?;
     Ok(())
 }

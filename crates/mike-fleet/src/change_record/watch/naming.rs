@@ -111,6 +111,7 @@ pub async fn look(
                 edit: windows.edits(),
                 shell: windows.shells(),
                 placed,
+                owner_then: unnamed.owner,
             };
             let (who, calls) = author::of_file_change(persist, git, &changed, shells).await?;
             let facts = AuthorFacts {
@@ -284,7 +285,9 @@ impl Namer {
                 failures: this.failures + 1,
                 ..this
             };
-            self.schedule(apart * (1 << this.failures), burst.of(failed), retry);
+            let mut failed = burst.of(failed);
+            failed.placed.late |= this.failures > 0;
+            self.schedule(apart * (1 << this.failures), failed, retry);
         }
         self.stats
             .authors_named
@@ -332,7 +335,7 @@ impl Namer {
             && (self.decide)().is_some()
         {
             let mut detail = look.who.unanswered();
-            detail["folders"] = burst.placed.by_folder();
+            detail["folders"] = burst.placed.counting(&facts.runs).by_folder();
             let wait = chrono::Duration::from_std(self.delay * LOOKS_APART).unwrap_or_default();
             self.persist
                 .fleet()
@@ -355,10 +358,13 @@ impl Namer {
         if !finished {
             let moment = Moment {
                 windows,
-                placed: burst.placed.clone(),
+                placed: burst.placed.counting(shells),
                 machine,
             };
             detail["naming"] = moment.naming();
+            if let Authorship::Owner { session } = look.who {
+                detail["naming"]["owner"] = session.into();
+            }
         }
         self.persist
             .fleet()

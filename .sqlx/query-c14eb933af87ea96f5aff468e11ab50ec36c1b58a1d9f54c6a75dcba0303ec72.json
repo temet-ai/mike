@@ -1,22 +1,22 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT q.change_event_id,\n       e.checkout,\n       e.kind,\n       e.paths[1] AS path,\n       e.before_sha,\n       e.after_sha,\n       e.detail->>'branch' AS branch,\n       e.detail->>'new' AS pushed,\n       NULL::uuid AS seat,\n       e.detail->'candidates' AS candidates,\n       q.ref_home,\n       e.detail->'folders' AS folders,\n       NULL::jsonb AS worktrees,\n       q.edits_from,\n       q.shells_from,\n       q.changed_at\n  FROM workspace.change_author_questions q\n  JOIN workspace.change_events e ON e.id = q.change_event_id\n WHERE q.machine_uuid = $1\n   AND q.settled_at IS NULL\n   AND q.ask_after <= $2\n   AND q.changed_at > $2::timestamptz - interval '3 days'\n ORDER BY q.ask_after, q.change_event_id\n LIMIT 200\n",
+  "query": "WITH newest AS (\n    SELECT e.id, e.checkout, e.kind, e.paths, e.before_sha, e.after_sha, e.detail, e.at,\n           coalesce((e.detail->'naming'->>'looked_back_ms')::bigint, 2300) * interval '1 millisecond' AS looked_back\n      FROM workspace.change_events e\n     WHERE e.checkout = $1\n     ORDER BY e.id DESC\n     LIMIT 20000\n)\nSELECT n.id AS \"change_event_id!\",\n       n.checkout AS \"checkout!\",\n       n.kind AS \"kind!\",\n       n.paths[1] AS path,\n       n.before_sha,\n       n.after_sha,\n       n.detail->>'branch' AS branch,\n       n.detail->>'new' AS pushed,\n       (n.detail->'naming'->>'seat')::uuid AS seat,\n       NULL::jsonb AS candidates,\n       NULL::text AS ref_home,\n       n.detail->'naming'->'folders' AS folders,\n       n.detail->'naming'->'worktrees' AS worktrees,\n       (n.detail->'naming'->>'owner')::bigint AS owner,\n       n.at - n.looked_back\n         - CASE WHEN n.kind IN ('edit', 'shell_change')\n                THEN $2::bigint * interval '1 millisecond'\n                ELSE interval '0' END AS \"edits_from!\",\n       n.at - n.looked_back AS \"shells_from!\",\n       n.at AS \"changed_at!\"\n  FROM newest n\n WHERE n.at > $3::timestamptz - interval '1 day'\n   AND n.kind IN ('edit', 'shell_change', 'commit', 'push')\n   AND (n.detail ? 'naming' OR n.detail->>'author' = 'pending')\n   AND coalesce((n.detail->'naming'->>'machine')::uuid, $4) IS NOT DISTINCT FROM $4\n ORDER BY n.id\n",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "change_event_id",
+        "name": "change_event_id!",
         "type_info": "Int8",
         "origin": {
           "Table": {
-            "table": "workspace.change_author_questions",
-            "name": "change_event_id"
+            "table": "workspace.change_events",
+            "name": "id"
           }
         }
       },
       {
         "ordinal": 1,
-        "name": "checkout",
+        "name": "checkout!",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -27,7 +27,7 @@
       },
       {
         "ordinal": 2,
-        "name": "kind",
+        "name": "kind!",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -92,12 +92,7 @@
         "ordinal": 10,
         "name": "ref_home",
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "workspace.change_author_questions",
-            "name": "ref_home"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 11,
@@ -113,42 +108,40 @@
       },
       {
         "ordinal": 13,
-        "name": "edits_from",
-        "type_info": "Timestamptz",
-        "origin": {
-          "Table": {
-            "table": "workspace.change_author_questions",
-            "name": "edits_from"
-          }
-        }
+        "name": "owner",
+        "type_info": "Int8",
+        "origin": "Expression"
       },
       {
         "ordinal": 14,
-        "name": "shells_from",
+        "name": "edits_from!",
         "type_info": "Timestamptz",
-        "origin": {
-          "Table": {
-            "table": "workspace.change_author_questions",
-            "name": "shells_from"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 15,
-        "name": "changed_at",
+        "name": "shells_from!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 16,
+        "name": "changed_at!",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "workspace.change_author_questions",
-            "name": "changed_at"
+            "table": "workspace.change_events",
+            "name": "at"
           }
         }
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        "Timestamptz"
+        "Text",
+        "Int8",
+        "Timestamptz",
+        "Uuid"
       ]
     },
     "nullable": [
@@ -162,13 +155,14 @@
       null,
       null,
       null,
-      true,
       null,
       null,
-      false,
-      false,
+      null,
+      null,
+      null,
+      null,
       false
     ]
   },
-  "hash": "2845a15ebe581491ca7468251ba5f752eef1ebbe6d37a8e35dd3da81b14bc028"
+  "hash": "c14eb933af87ea96f5aff468e11ab50ec36c1b58a1d9f54c6a75dcba0303ec72"
 }

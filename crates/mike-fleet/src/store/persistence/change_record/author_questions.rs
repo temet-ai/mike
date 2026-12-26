@@ -24,6 +24,7 @@ pub struct AuthorQuestion {
     pub ref_home: Option<String>,
     pub folders: Option<serde_json::Value>,
     pub worktrees: Option<serde_json::Value>,
+    pub owner: Option<i64>,
     pub edits_from: DateTime<Utc>,
     pub shells_from: DateTime<Utc>,
     pub changed_at: DateTime<Utc>,
@@ -105,6 +106,25 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
             .fetch_all(&self.pool)
             .await?;
             Ok(rows)
+        })
+        .await
+    }
+
+    pub async fn end_naming(
+        self,
+        checkout: &str,
+        machine: Option<Uuid>,
+    ) -> Result<u64, PersistError> {
+        crate::metrics::time_db("change_record_end_naming", async move {
+            let done = sqlx::query_file!(
+                "src/store/persistence/change_record/end_naming.sql",
+                checkout,
+                machine,
+            )
+            .execute(&self.pool)
+            .await?;
+            self.memo::<super::open_memo::OpenChangesMemo>().revise();
+            Ok(done.rows_affected())
         })
         .await
     }

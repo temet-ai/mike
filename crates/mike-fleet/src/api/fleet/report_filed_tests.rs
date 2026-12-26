@@ -206,11 +206,6 @@ async fn ran_in_background(
     let output = folder.join(format!("{task}.output"));
     if let Some(printed) = ran_as.printed {
         std::fs::write(&output, printed)?;
-        let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
-        std::fs::File::options()
-            .write(true)
-            .open(&output)?
-            .set_modified(hour_ago)?;
     }
     let output = output.to_string_lossy().into_owned();
     let reply = ran_as.reply.replace("{task}", task);
@@ -278,8 +273,13 @@ async fn a_background_run_without_readable_output_is_named_and_its_launch_messag
     commit_note(&f, "P1", &f.sha).await?;
     let folder = tempfile::tempdir()?;
     for (task, state, printed, named) in [
-        ("b1", "running", Some("compiling\n"), "still running"),
-        ("b2", "failed", None, "failed in the background"),
+        ("b1", "running", Some("compiling\n"), "has not seen it end"),
+        (
+            "b2",
+            "failed",
+            None,
+            "ended without success in the background",
+        ),
         ("b3", "completed", None, "finished in the background"),
     ] {
         let ran_as = Background {

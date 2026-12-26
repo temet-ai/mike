@@ -38,7 +38,7 @@ A compile alone is not proof that something works, so `exercised` asks for the c
 the changed behaviour.
 
 mike gives the judge the end of what the newest run of that command printed. A run in the
-background counts once it has ended. While it is still running, or when the file it printed to is
+background counts once it has ended. When mike has not seen it end, or the file it printed to is
 gone, the report's `warnings` say so and the judge is told the same. Let the command finish before
 you report, or cite a finished `fleet_check` as `receipt <id>`.
 

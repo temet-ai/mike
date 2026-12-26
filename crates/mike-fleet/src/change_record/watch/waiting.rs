@@ -65,6 +65,7 @@ pub fn bursts(rows: &[AuthorQuestion]) -> Vec<Waiting> {
             id: row.change_event_id,
             change,
             marked: marked(row),
+            owner: row.owner,
         };
         let same = all.iter_mut().find(|waiting| {
             waiting.checkout == row.checkout

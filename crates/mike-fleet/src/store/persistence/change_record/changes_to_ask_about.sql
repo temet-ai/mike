@@ -11,6 +11,7 @@ SELECT q.change_event_id,
        q.ref_home,
        e.detail->'folders' AS folders,
        NULL::jsonb AS worktrees,
+       NULL::bigint AS owner,
        q.edits_from,
        q.shells_from,
        q.changed_at

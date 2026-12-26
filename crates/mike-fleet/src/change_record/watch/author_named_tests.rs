@@ -131,6 +131,7 @@ async fn a_file_is_given_to_the_seat_that_owns_it_on_the_first_look_only() -> an
         edit: window,
         shell: window,
         placed: &now,
+        owner_then: None,
     };
     let git = Git::new("/tmp/decisions-test");
     let (who, _) = of_file_change(&fx.handle, &git, &change, &runs).await?;
@@ -138,5 +139,8 @@ async fn a_file_is_given_to_the_seat_that_owns_it_on_the_first_look_only() -> an
     change.placed = &later;
     let (who, _) = of_file_change(&fx.handle, &git, &change, &runs).await?;
     assert_eq!(who.session(), None, "the owner may have changed since");
+    change.owner_then = runs.first().map(|run| run.session_id);
+    let (who, _) = of_file_change(&fx.handle, &git, &change, &runs).await?;
+    assert_eq!(who.session(), change.owner_then, "the owner of that time");
     fx.finish().await
 }
