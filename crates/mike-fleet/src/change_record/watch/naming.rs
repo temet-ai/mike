@@ -171,6 +171,16 @@ struct Named {
     failed: Vec<Unnamed>,
 }
 
+impl Named {
+    fn take_in(&mut self, unnamed: &Unnamed, finished: Result<bool, ()>) {
+        match finished {
+            Ok(true) => {}
+            Ok(false) => self.again.push(unnamed.clone()),
+            Err(()) => self.failed.push(unnamed.clone()),
+        }
+    }
+}
+
 pub struct Namer {
     persist: PersistHandle,
     git: Git,
@@ -274,7 +284,7 @@ impl Namer {
         let shells = match shells_of(&self.persist, &self.git, burst).await {
             Ok(shells) => shells,
             Err(err) => {
-                tracing::warn!(root = %self.git.root(), error = %err, "change record: the running commands could not be read, so no author was named");
+                self.look_failed(&err);
                 return Named {
                     failed: burst.changes.clone(),
                     ..Named::default()
@@ -286,16 +296,14 @@ impl Namer {
             if stopped.is_cancelled() {
                 break;
             }
-            match self.name_one(unnamed, burst.windows, this, &shells).await {
-                Ok(true) => {}
-                Ok(false) => named.again.push(unnamed.clone()),
-                Err(err) => {
-                    tracing::warn!(root = %self.git.root(), error = %err, "change record: an author could not be named");
-                    named.failed.push(unnamed.clone());
-                }
-            }
+            let looked = self.name_one(unnamed, burst.windows, this, &shells).await;
+            named.take_in(unnamed, looked.map_err(|err| self.look_failed(&err)));
         }
         named
+    }
+
+    fn look_failed(&self, err: &PersistError) {
+        tracing::warn!(root = %self.git.root(), error = %err, "change record: a look for an author failed and is tried again");
     }
 
     async fn name_one(
