@@ -979,7 +979,7 @@ the merged project had read. A row applies while the verdict keeps that `judged_
 
 Each verdict on a lesson that a project's review has still to read: `project_id`,
 `supplied_item_id`, `judged_at`, `lesson_id`, `session_id`, `verdict` (a hand verdict replaces the
-model's) and `rationale`. Verdicts by mike's own model are left out (`20261231234600`, #1126). The claim,
+model's) and `rationale`. Verdicts by mike's own model are left out (`20261231235200`, #1126). The claim,
 the review and the project state read this view. A project
 without a review row counts as having read up to 24 hours ago.
 
