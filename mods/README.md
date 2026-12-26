@@ -2,7 +2,7 @@
 
 Claude Code mods (plugins of function hooks) that work with mike. They live here so they have history, review and a gate. Each folder is one mod, loaded straight from this checkout.
 
-tether, a separate program with its own Claude Code mod, does the work of `mike`, `mike-mail` and `thread` in a session that loads it. Its repository is not public yet, so these three stay here for everyone who has mike and no tether; they go when tether is public. Where tether is installed, neither `scripts/install-mods` nor `mike claude-code mods` installs them. What a session gets with and without tether is in [`docs/ARCHITECTURE.md` §4.7](../docs/ARCHITECTURE.md#47-client-served-stages-temet-aimike-private442).
+tether, a separate program with its own Claude Code mod, does the work of `mike`, `mike-mail` and `thread` in a session that loads it. Its repository is not public yet, so these three stay here for everyone who has mike and no tether; they go when tether is public. Where tether is installed, neither `scripts/install-mods` nor `mike claude-code mods` installs them. They leave out `mods` as well, because its row under the prompt hides the line tether writes there. What a session gets with and without tether is in [`docs/ARCHITECTURE.md` §4.7](../docs/ARCHITECTURE.md#47-client-served-stages-temet-aimike-private442).
 
 | Mod | What it does |
 |---|---|
@@ -49,7 +49,7 @@ scripts/install-mods
 
 This links `~/.claude/mods/<name>` to `mods/<name>` here for every mod, so a `git pull` keeps the installed mods current. It prints the `CLAUDE_CODE_PLUGIN_DIRS` value and writes it to `env.CLAUDE_CODE_PLUGIN_DIRS` in `~/.claude/settings.json`, changing no other key: every entry that is not one of this repository's mods is kept, a `settings.json` that is not valid JSON is left alone (exit 4), and one that already lists these mods is not rewritten.
 
-- Where tether is installed (`~/.claude/mods/tether`, or a folder of that name in `CLAUDE_CODE_PLUGIN_DIRS`), `mike`, `mike-mail` and `thread` are not linked, and links to them are removed.
+- Where tether is installed (`~/.claude/mods/tether`, or a folder of that name in `CLAUDE_CODE_PLUGIN_DIRS`), `mike`, `mike-mail`, `mods` and `thread` are not linked, and links to them are removed.
 - A link to a mod that is no longer in this repository is removed.
 - A directory already at a target is never changed or deleted. Without `--backup` it is left as it is, with a message, and the script exits 3. With `--backup` it is moved to `<name>.bak-<timestamp>` and then linked.
 - It is idempotent: a link already pointing here is left alone, a link pointing elsewhere is replaced.

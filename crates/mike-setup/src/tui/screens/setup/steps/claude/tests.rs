@@ -172,7 +172,7 @@ fn the_shell_part_lists_only_installed_shells_and_can_be_left_empty() {
 fn the_mods_part_names_the_mods_this_machine_gets() {
     let dir = tempfile::tempdir().ok();
     let Some(dir) = dir else { return };
-    for name in ["mike", "mods"] {
+    for name in ["fleet-comms", "mike"] {
         let plugin = dir.path().join(name).join(".claude-plugin");
         assert!(std::fs::create_dir_all(&plugin).is_ok());
         assert!(std::fs::write(plugin.join("plugin.json"), "{}").is_ok());
@@ -183,8 +183,8 @@ fn the_mods_part_names_the_mods_this_machine_gets() {
         assert_eq!(actions, vec![ModsAction::Install, ModsAction::Leave]);
         panel.choices[0].label.clone()
     };
-    assert_eq!(label(false), "Install the mods: mike, mods");
-    assert_eq!(label(true), "Install the mods: mods");
+    assert_eq!(label(false), "Install the mods: fleet-comms, mike");
+    assert_eq!(label(true), "Install the mods: fleet-comms");
 }
 
 #[test]

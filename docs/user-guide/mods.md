@@ -106,16 +106,17 @@ threads and session panes into Claude Code itself. It is installed from its own 
 not public yet, so most readers can skip this section: everything on this page works without it.
 
 On a machine where `CLAUDE_CODE_PLUGIN_DIRS` lists a folder named `tether`,
-`mike claude-code mods` leaves out three mods, because tether does their work:
+`mike claude-code mods` leaves out four mods:
 
 | Mod | What tether has instead |
 |---|---|
 | `mike` | `/seats`, `/recall`, unread messages and what other sessions changed |
 | `mike-mail` | replies go back through mike by themselves |
 | `thread` | the thread commands, the pane, and `#` suggestions |
+| `mods` | nothing: its row of chips takes the place of the line tether writes under the prompt |
 
 If you installed tether after mike, run `mike claude-code mods` once more to take them out.
-`fleet-comms` and `mods` stay.
+`fleet-comms` stays.
 
 What a session gets in each case:
 
@@ -126,7 +127,7 @@ What a session gets in each case:
 | Tools from the `mike` MCP server | all of them | all but the six that tether has itself: `record_lesson`, `work_thread_list`, `work_thread_get`, `work_thread_checkpoint`, `send_session_message` and `ack_session_message` |
 
 If tether is installed but not running when a new session starts, that session gets mike's own
-lessons, messages and tools, but not the panes and commands of the three mods.
+lessons, messages and tools, but not the panes and commands of these mods.
 
 ## When nothing shows
 

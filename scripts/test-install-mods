@@ -121,13 +121,11 @@ PY
 HOME="$h7" "$install" >/dev/null 2>&1; rc=$?
 check "with tether: exits 0" [ "$rc" = 0 ]
 dirs=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["env"]["CLAUDE_CODE_PLUGIN_DIRS"])' "$h7/.claude/settings.json")
-for m in mike mike-mail thread; do
+for m in mike mike-mail mods thread; do
   check "with tether: $m unlinked" [ ! -L "$h7/.claude/mods/$m" ]
   check "with tether: $m not listed" bash -c 'case ":$1:" in *"/mods/$2:"*) exit 1 ;; esac' _ "$dirs" "$m"
 done
-for m in fleet-comms mods; do
-  check "with tether: $m still linked" is_link_to "$h7/.claude/mods/$m" "$repo/mods/$m"
-done
+check "with tether: fleet-comms still linked" is_link_to "$h7/.claude/mods/fleet-comms" "$repo/mods/fleet-comms"
 check "with tether: tether still listed" contains "$dirs" "$h7/.claude/mods/tether"
 check "a mod of the user's own stays listed" contains "$dirs" "$h7/.claude/mods/own"
 check "wiretap is not listed any more" bash -c 'case "$1" in *wiretap*) exit 1 ;; esac' _ "$dirs"
@@ -137,7 +135,7 @@ h8="$tmp/h8"; mkdir -p "$h8/.claude"
 echo '{"env":{"CLAUDE_CODE_PLUGIN_DIRS":"/elsewhere/tether"}}' > "$h8/.claude/settings.json"
 HOME="$h8" "$install" >/dev/null 2>&1
 check "tether elsewhere: mike not linked" [ ! -e "$h8/.claude/mods/mike" ]
-check "tether elsewhere: mods linked" is_link_to "$h8/.claude/mods/mods" "$repo/mods/mods"
+check "tether elsewhere: fleet-comms linked" is_link_to "$h8/.claude/mods/fleet-comms" "$repo/mods/fleet-comms"
 
 echo
 echo "install-mods tests: $pass passed, $fail failed"

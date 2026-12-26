@@ -8,7 +8,7 @@ use super::locations::Locations;
 
 pub(crate) const ENV_KEY: &str = "CLAUDE_CODE_PLUGIN_DIRS";
 const TETHER: &str = "tether";
-const TETHER_DOES: [&str; 3] = ["mike", "mike-mail", "thread"];
+const LEFT_TO_TETHER: [&str; 4] = ["mike", "mike-mail", "mods", "thread"];
 
 fn is_mods_root(dir: &Path) -> bool {
     std::fs::read_dir(dir).is_ok_and(|entries| {
@@ -85,7 +85,7 @@ pub(crate) fn list(root: &Path, tether: bool) -> Vec<PathBuf> {
         .flatten()
         .map(|entry| entry.path())
         .filter(|dir| dir.join(".claude-plugin").join("plugin.json").is_file())
-        .filter(|dir| !tether || !name_of(dir).is_some_and(|name| TETHER_DOES.contains(&name)))
+        .filter(|dir| !tether || !name_of(dir).is_some_and(|name| LEFT_TO_TETHER.contains(&name)))
         .collect();
     found.sort();
     found

@@ -5,9 +5,9 @@
 #   scripts/install-mods [--backup] [--dry-run]
 #
 # The target root is $HOME/.claude/mods (set HOME to test it). Where the tether
-# mod is installed there (or listed in CLAUDE_CODE_PLUGIN_DIRS), mike, mike-mail
-# and thread are not linked, because tether does their work, and a link to the
-# repository copy is removed. A link to a mod this repository no longer has is
+# mod is installed there (or listed in CLAUDE_CODE_PLUGIN_DIRS), mike, mike-mail,
+# mods and thread are not linked: tether does the work of three of them, and the
+# row of mods hides tether's line. A link to the repository copy is removed. A link to a mod this repository no longer has is
 # removed too.
 # A directory or file already at a target is never changed or deleted: without
 # --backup it is left as it is with a message; with --backup it is moved to
@@ -79,12 +79,12 @@ for dir in "$src_root"/*/; do
   names="$names $name"
   src="$src_root/$name"
   dest="$dest_root/$name"
-  if [ "$tether" = 1 ] && [[ " mike mike-mail thread " == *" $name "* ]]; then
+  if [ "$tether" = 1 ] && [[ " mike mike-mail mods thread " == *" $name "* ]]; then
     if [ -L "$dest" ] && [ "$(readlink "$dest")" = "$src" ]; then
-      echo "install-mods: $name unlinked (tether does its work here)"
+      echo "install-mods: $name unlinked (left to tether here)"
       run rm "$dest"
     else
-      echo "install-mods: $name skipped (tether does its work here)"
+      echo "install-mods: $name skipped (left to tether here)"
     fi
     continue
   fi

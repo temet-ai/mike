@@ -34,7 +34,7 @@ fn list_leaves_out_what_tether_does_only_where_tether_is() -> anyhow::Result<()>
         names(false),
         vec!["fleet-comms", "mike", "mike-mail", "mods", "thread"]
     );
-    assert_eq!(names(true), vec!["fleet-comms", "mods"]);
+    assert_eq!(names(true), vec!["fleet-comms"]);
     Ok(())
 }
 
