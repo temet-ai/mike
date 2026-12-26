@@ -171,7 +171,9 @@ async fn a_held_batch_whose_branch_is_gone_leaves_todays_worktree_alone() -> any
         &["push", "--quiet", "--no-verify", "origin", &gone],
     )?;
     hours_pass(&bench, batch).await?;
-    assert_eq!(ticked(&bench).await?, vec![]);
+    assert_eq!(ticked(&bench).await?, vec![(batch, BatchEnd::Held)]);
+    hours_pass(&bench, batch).await?;
+    assert_eq!(ticked(&bench).await?, vec![], "it is not followed any more");
     assert_eq!(
         Some(sh(&bench.batch_dir(), &["rev-parse", "HEAD"])?),
         today.commit_sha

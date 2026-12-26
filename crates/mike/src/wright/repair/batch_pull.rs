@@ -185,7 +185,8 @@ where
 
     async fn closed(&self, url: &str) -> Result<BatchEnd, PersistError> {
         if self.said(CLOSED) {
-            return self.given_up(url).await;
+            let why = format!("{CLOSED} without a merge: {url}");
+            return self.given_up(why).await;
         }
         let why = format!("{CLOSED}; its fixes are dropped if it is still closed at the next look");
         self.wait(Some(why)).await
@@ -211,8 +212,7 @@ where
         Ok(BatchEnd::Held)
     }
 
-    async fn given_up(&self, url: &str) -> Result<BatchEnd, PersistError> {
-        let reason = format!("its pull request {url} was closed without a merge");
+    pub(super) async fn given_up(&self, reason: String) -> Result<BatchEnd, PersistError> {
         let web = self.ctx.persist.web();
         let lost: Vec<Lost> = web
             .wright_fix_batch_fixes(self.row.id)
@@ -229,6 +229,7 @@ where
             to: batch_states::REFUSED,
             from: FOLLOWED,
             reason: Some(reason),
+            pull_ended: true,
             ..BatchUpdate::default()
         })
         .await?;

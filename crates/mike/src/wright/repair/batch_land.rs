@@ -152,7 +152,11 @@ where
         }
         match self.pushed().await {
             Ok(Some(cand)) => return self.publish(cand).await,
-            _ if self.held() => return self.wait(None).await,
+            Ok(None) if self.held() => {
+                let why = "its branch was deleted on the remote before a pull request was open";
+                return self.given_up(why.to_owned()).await;
+            }
+            Err(_) if self.held() => return self.wait(None).await,
             Ok(None) => {}
             Err(e) => return self.stalled(&e.to_string()).await,
         }

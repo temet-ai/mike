@@ -196,19 +196,43 @@ async fn a_held_pull_request_is_followed_to_its_end() -> anyhow::Result<()> {
     by_hand.bench.cleanup().await
 }
 
+impl Published {
+    async fn only_fix_is_a_closed_issue(&self) -> anyhow::Result<()> {
+        sqlx::query(
+            "WITH r AS (UPDATE wright.repairs SET state = 'dropped', reason = 'test' WHERE batch_id = $1)
+             INSERT INTO wright.followups (kind, title, body, state, issue_number, batch_id,
+                                           batch_commit_sha, closed_at)
+             VALUES ('hardening', 'only fix', 'body', 'fixed', 7, $1, 'abc', now())",
+        )
+        .bind(self.batch)
+        .execute(self.bench.ctx.persist.pool())
+        .await?;
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_closed_pull_request_of_a_closed_issue_is_not_followed_for_ever() -> anyhow::Result<()> {
+    let day = published(|github| github.checks = Checks::Failed).await?;
+    day.ticked().await?;
+    day.only_fix_is_a_closed_issue().await?;
+    day.bench.ctx.runner.end_pr(PrState::Closed);
+    day.ten_minutes_pass().await?;
+    assert_eq!(day.ticked().await?, vec![]);
+    day.ten_minutes_pass().await?;
+    assert_eq!(day.ticked().await?, vec![(day.batch, BatchEnd::Held)]);
+    let looks = day.commands("gh pr view");
+    day.ten_minutes_pass().await?;
+    assert_eq!(day.ticked().await?, vec![]);
+    assert_eq!(day.commands("gh pr view"), looks);
+    day.bench.cleanup().await
+}
+
 #[tokio::test]
 async fn a_held_batch_whose_issues_closed_with_a_merge_by_hand_is_landed() -> anyhow::Result<()> {
     let day = published(|github| github.checks = Checks::Failed).await?;
     day.ticked().await?;
-    sqlx::query(
-        "WITH r AS (UPDATE wright.repairs SET state = 'dropped', reason = 'test' WHERE batch_id = $1)
-         INSERT INTO wright.followups (kind, title, body, state, issue_number, batch_id,
-                                       batch_commit_sha, closed_at)
-         VALUES ('hardening', 'only fix', 'body', 'fixed', 7, $1, 'abc', now())",
-    )
-    .bind(day.batch)
-    .execute(day.bench.ctx.persist.pool())
-    .await?;
+    day.only_fix_is_a_closed_issue().await?;
     day.bench.ctx.runner.merge_by_hand()?;
     day.ten_minutes_pass().await?;
     assert_eq!(day.ticked().await?, vec![(day.batch, BatchEnd::Landed)]);
