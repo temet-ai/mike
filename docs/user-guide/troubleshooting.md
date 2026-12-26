@@ -279,7 +279,7 @@ before enabling workers or raising limits.
 | Investigation ended without establishing a cause | Read its evidence and exit reason. No finding is not proof the fault is absent. Investigation attempts are bounded, not an unlimited retry loop. |
 | Follow-up stays open or filed | Read its failure reason, separate filing/handoff budgets, GitHub access, available fixer machines and their activity. An empty fixer list selects local fallback, not disabled handoff. |
 | Follow-up is stuck | Inspect its attempt history and linked fixer session before raising limits or launching another. |
-| Repair is batched | In source containing PR #409, inspect its daily batch. Committed is not merged, deployed or healthy. Check the UTC day boundary, fix host, active writers and gate state. |
+| Repair is batched | In source containing PR #409, inspect its daily batch. Committed is not merged, deployed or healthy. Check the UTC day boundary, fix host, active writers and the batch's state. |
 | Shutdown interrupted a repair | Inspect the interrupted marker and recovery record, not just a failed command. Do not remove the shared daily worktree to retry. |
 | SQL repair cannot measure | In source containing PR #411, check the executor error, database availability and executable SQL inputs. Wright requires exit status 0 plus a `Perf-Verdict`; unavailable measurement is not successful evidence. |
 | Repair landed but the symptom remains | Merged code may not be deployed, or may not fix the check. Verify the running build and a subsequent check result. |
