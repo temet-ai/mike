@@ -64,7 +64,9 @@
 	}}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByText(/decided by small-judge-1 since/)).toBeVisible();
+		await expect(
+			canvas.getByText(/decided by the local model \(small-judge-1\) since/)
+		).toBeVisible();
 		await expect(canvas.getByRole('link', { name: 'The comparison' })).toHaveAttribute(
 			'href',
 			'https://example.com/comparison'

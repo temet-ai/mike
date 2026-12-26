@@ -283,7 +283,7 @@ function localLines(answers: readonly LocalAnswerWeek[], weeks: readonly string[
 			key: 'local-decided',
 			kind: 'text',
 			label: 'Turns decided by the local model',
-			tip: "Turns whose verdict took the local model's answer to whether the turn was corrected. Jev's answer decided the others.",
+			tip: "Turns whose verdict took the local model's answer to whether the turn was corrected. Jev decides when the local model gives no answer in time.",
 			rows: texts((a) => countOrBlank(a?.decided))
 		});
 	return lines;

@@ -98,10 +98,26 @@
 		<div role="row">
 			<div role="cell" class="dpd-window dpd-move" aria-colspan={weeks.length + 1}>
 				<p>{move.what}</p>
-				<p class="dpd-quiet">
-					{move.figures ?? ''}
+				{#if move.facts.length > 0}
+					<dl class="dpd-facts">
+						{#each move.facts as fact (fact.label)}
+							<div>
+								<dt>{fact.label}</dt>
+								<dd>{fact.value}</dd>
+							</div>
+						{/each}
+					</dl>
+				{/if}
+				<p>
 					{#if move.source.href !== null}
-						<a href={move.source.href}>{move.source.text}</a>
+						<a
+							class="dpd-link"
+							href={move.source.href}
+							target="_blank"
+							rel="external noopener noreferrer"
+						>
+							{move.source.text}
+						</a>
 					{:else}
 						{move.source.text}
 					{/if}
@@ -230,6 +246,19 @@
 	}
 	.dpd-move {
 		border-bottom: var(--hairline) solid var(--border-subtle);
+	}
+	.dpd-move .dpd-facts > div {
+		flex-grow: 0;
+	}
+	.dpd-link {
+		color: var(--interactive-active-fg);
+		text-decoration: underline;
+		text-underline-offset: 2px;
+		white-space: nowrap;
+	}
+	.dpd-link:focus-visible {
+		outline: 2px solid var(--interactive-focus-ring);
+		outline-offset: 2px;
 	}
 	.dpd-window p {
 		margin: 0;

@@ -2,12 +2,17 @@ import type { DecisionMove } from '$lib/api/decisions';
 import { formatCount } from './calibration';
 import { JEV, nameOf } from './weekly';
 
+export interface MoveFact {
+	label: string;
+	value: string;
+}
+
 export interface MoveLine {
 	key: string;
-	/** What the move handed over, and to whom. */
+	/** Who decides now, and since when. */
 	what: string;
-	/** The comparison it rests on, or null when none was given. */
-	figures: string | null;
+	/** The comparison the move rests on. Empty when none was given. */
+	facts: MoveFact[];
 	source: { text: string; href: string | null };
 }
 
@@ -25,7 +30,14 @@ const points = (difference: number) => {
 	return difference > 0 && Number(rounded) !== 0 ? `+${rounded}` : rounded;
 };
 
-function figuresOf(move: DecisionMove): string | null {
+const isJev = (answerer: string) => answerer === JEV;
+
+const named = (answerer: string) =>
+	isJev(answerer) ? 'Jev' : `the local model (${nameOf(answerer)})`;
+
+const rightLabel = (answerer: string) => (isJev(answerer) ? 'Jev right' : 'Local model right');
+
+function factsOf(move: DecisionMove): MoveFact[] {
 	const { labels, from_right, to_right, difference_low, difference_high } = move;
 	if (
 		labels === null ||
@@ -34,27 +46,36 @@ function figuresOf(move: DecisionMove): string | null {
 		difference_low === null ||
 		difference_high === null
 	)
-		return null;
-	const [to, from] = [nameOf(move.to_answerer), nameOf(move.from_answerer)];
-	return `Right on ${formatCount(labels)} labelled turns: ${to} ${share(to_right, labels)}, ${from} ${share(from_right, labels)}. Difference ${points((to_right - from_right) / labels)} points (95% interval ${points(difference_low)} to ${points(difference_high)}).`;
+		return [];
+	return [
+		{ label: 'Labelled turns', value: formatCount(labels) },
+		{ label: rightLabel(move.to_answerer), value: share(to_right, labels) },
+		{ label: rightLabel(move.from_answerer), value: share(from_right, labels) },
+		{ label: 'Difference', value: `${points((to_right - from_right) / labels)} points` },
+		{ label: '95% interval', value: `${points(difference_low)} to ${points(difference_high)}` }
+	];
+}
+
+function whatOf(move: DecisionMove): string {
+	const part = PARTS[move.part] ?? move.part;
+	const day = DAY.format(new Date(move.moved_at));
+	const [to, from] = [named(move.to_answerer), named(move.from_answerer)];
+	if (move.in_force) return `${part}: decided by ${to} since ${day}, before that by ${from}.`;
+	const took = to.charAt(0).toUpperCase() + to.slice(1);
+	return `${part}: decided by ${from}. ${took} took over on ${day} and was switched back in the settings.`;
 }
 
 /** The newest move of each part of a point, in words. */
 export function moveLines(moves: readonly DecisionMove[]): MoveLine[] {
 	return moves.map((move) => {
-		const part = PARTS[move.part] ?? move.part;
-		const day = DAY.format(new Date(move.moved_at));
-		const to = nameOf(move.to_answerer);
-		const from = nameOf(move.from_answerer);
+		const linked = /^https?:/.test(move.source);
 		return {
 			key: `${move.part}:${move.moved_at}`,
-			what: move.in_force
-				? `${part}: decided by ${to} since ${day}, before that by ${from}.${move.to_answerer === JEV ? '' : ' If it gives no answer in time, Jev decides.'}`
-				: `${part}: handed from ${from} to ${to} on ${day}, and since then switched back in the settings.`,
-			figures: figuresOf(move),
+			what: whatOf(move),
+			facts: factsOf(move),
 			source: {
-				text: /^https?:/.test(move.source) ? 'The comparison' : move.source,
-				href: /^https?:/.test(move.source) ? move.source : null
+				text: linked ? 'The comparison' : move.source,
+				href: linked ? move.source : null
 			}
 		};
 	});
