@@ -244,45 +244,32 @@ fi
 # The lock is an flock on file descriptor 9, so it is released when this script
 # exits, however it exits. A process that outlives the script must not inherit
 # it or the lock would outlive the deploy: every spawn below closes it (9>&-),
-# and the units are started by systemd, which never sees it. Where there is no
-# flock command (macOS) the lock is the folder deploy.lock.d holding the owner's pid,
-# removed by the cleanup trap; a folder whose pid is gone is taken over.
+# and the units are started by systemd, which never sees it.
+#
+# A deploy does not wait for what changes nothing: it ends a build that only compiles ahead, and
+# the compile of an older commit it contains (scripts/lib/deploy-runs.sh). The run it ends says so
+# and exits 75; deploy-everywhere reads that line.
+# shellcheck source=lib/deploy-runs.sh
+source "${SCRIPT_DIR}/lib/deploy-runs.sh"
 DEPLOY_LOCK="${DEPLOY_DIR}/deploy.lock"
-DEPLOY_LOCK_DIR=""
 DEPLOY_LOCK_WAIT_SECONDS="${DEPLOY_LOCK_WAIT_SECONDS:-1800}"
-if ! command -v flock >/dev/null 2>&1; then
-    _lock_dir="${DEPLOY_DIR}/deploy.lock.d"
-    _lock_waited=0
-    until mkdir "${_lock_dir}" 2>/dev/null; do
-        _lock_pid="$(cat "${_lock_dir}/pid" 2>/dev/null || true)"
-        if [[ -n "${_lock_pid}" ]] && ! kill -0 "${_lock_pid}" 2>/dev/null; then
-            rm -rf "${_lock_dir}"
-            continue
-        fi
-        if (( _lock_waited == 0 )); then
-            echo "==> Another deploy is running (pid ${_lock_pid:-starting}) — waiting up to ${DEPLOY_LOCK_WAIT_SECONDS}s for it to finish"
-        fi
-        if (( _lock_waited >= DEPLOY_LOCK_WAIT_SECONDS )); then
-            echo "==> The other deploy did not finish within ${DEPLOY_LOCK_WAIT_SECONDS}s — giving up. Nothing was touched." >&2
-            exit 1
-        fi
-        sleep 2
-        _lock_waited=$(( _lock_waited + 2 ))
-    done
-    printf '%s\n' "$$" >"${_lock_dir}/pid"
-    DEPLOY_LOCK_DIR="${_lock_dir}"
-else
-    exec 9>>"${DEPLOY_LOCK}"
-    if ! flock -n 9; then
-        echo "==> Another deploy is running ($(tail -n1 "${DEPLOY_LOCK}" 2>/dev/null || true)) — waiting up to ${DEPLOY_LOCK_WAIT_SECONDS}s for it to finish"
-        if ! flock -w "${DEPLOY_LOCK_WAIT_SECONDS}" 9; then
-            echo "==> The other deploy did not finish within ${DEPLOY_LOCK_WAIT_SECONDS}s — giving up. Nothing was touched." >&2
-            exit 1
-        fi
-        echo "==> The other deploy finished — carrying on with this one."
-    fi
-    printf 'pid %s, started %s\n' "$$" "$(date '+%H:%M:%S')" >"${DEPLOY_LOCK}"
-fi
+DEPLOY_RUNS="${DEPLOY_DIR}/runs"
+_run_state=waiting
+[[ "${BUILD_ONLY}" == "true" ]] && _run_state=queued
+[[ "${DRY_RUN}" == "true" ]] && _run_state=trial
+[[ -n "${AHEAD_OF}" ]] && _run_state=ahead
+# Until the cleanup trap below replaces these.
+trap 'deploy_run_exit "${DEPLOY_RUNS}" $?' EXIT
+trap 'exit 143' INT TERM
+exec 9>>"${DEPLOY_LOCK}"
+_lock_status=0
+deploy_lock_take "${DEPLOY_DIR}" "${_run_state}" "${DEPLOY_LOCK_WAIT_SECONDS}" "${PROJECT_ROOT}" \
+    "$(git -C "${PROJECT_ROOT}" rev-parse HEAD 2>/dev/null || true)" || _lock_status=$?
+case "${_lock_status}" in
+    0) printf 'pid %s, started %s\n' "$$" "$(date '+%H:%M:%S')" >"${DEPLOY_LOCK}" ;;
+    3) exit 0 ;;
+    *) exit 1 ;;
+esac
 
 PREV_BIN="${DEPLOY_DIR}/mike.prev"
 # The freshly-built binary is STAGED into DEPLOY_DIR immediately after the
@@ -463,6 +450,9 @@ CUTOVER_DONE="false"
 # shellcheck disable=SC2329  # invoked indirectly via `trap cleanup EXIT INT TERM`
 cleanup() {
     local code=$?
+    # A run that is being ended still says so (deploy_run_leave); it is killed if it hangs.
+    trap '' INT TERM
+    trap - EXIT
     if [[ -n "${SMOKE_PID}" ]] && kill -0 "${SMOKE_PID}" 2>/dev/null; then
         echo "==> Cleaning up smoke-test instance (pid ${SMOKE_PID})"
         kill "${SMOKE_PID}" 2>/dev/null || true
@@ -475,10 +465,10 @@ cleanup() {
     # failure) happens before these vars are assigned.
     [[ -n "${ALT_PROXY_PORT:-}" ]] && free_port "${ALT_PROXY_PORT}"
     [[ -n "${ALT_INSPECT_PORT:-}" ]] && free_port "${ALT_INSPECT_PORT}"
-    if [[ "${code}" -ne 0 && "${CUTOVER_DONE}" == "false" ]]; then
+    deploy_run_leave "${DEPLOY_RUNS}" || code=$?
+    if [[ "${code}" -ne 0 && "${code}" -ne "${DEPLOY_RUN_ENDED}" && "${CUTOVER_DONE}" == "false" ]]; then
         echo "==> Aborted before cutover — the live proxy was not touched." >&2
     fi
-    [[ -n "${DEPLOY_LOCK_DIR}" ]] && rm -rf "${DEPLOY_LOCK_DIR}"
     exit "${code}"
 }
 trap cleanup EXIT INT TERM
@@ -546,6 +536,10 @@ if [[ -n "${AHEAD_OF}" ]] && ! HEAD_SHA="$(deploy_ahead_commit "${PROJECT_ROOT}"
     echo "==> --ahead: #${AHEAD_OF} is on main already, conflicts with it or cannot be fetched — nothing to compile"
     exit 0
 fi
+case "${_run_state}" in
+    waiting) deploy_run_compiles "${DEPLOY_RUNS}" waiting compiling "${HEAD_SHA}" ;;
+    queued) deploy_run_compiles "${DEPLOY_RUNS}" queued building "${HEAD_SHA}" ;;
+esac
 # The build compiles HEAD_SHA in a worktree of its own, so commits, pulls and edits in this
 # checkout while the build runs never change what is built.
 BUILD_TREE="${PROJECT_ROOT}"
@@ -579,6 +573,10 @@ else
         git -C "${PROJECT_ROOT}" worktree prune
         if [[ -f "${BUILD_TREE}/.git" ]] \
             && [[ "$(git -C "${BUILD_TREE}" rev-parse --show-toplevel 2>/dev/null)" == "$(cd "${BUILD_TREE}" && pwd -P)" ]]; then
+            # Only a run that holds the deploy lock uses this tree, so git's own lock found here was
+            # left by one that was killed.
+            _index_lock="$(git -C "${BUILD_TREE}" rev-parse --path-format=absolute --git-path index.lock)"
+            [[ "${_index_lock}" != /*/index.lock ]] || rm -f -- "${_index_lock}"
             git -C "${BUILD_TREE}" checkout -q --detach --force "${HEAD_SHA}"
             git -C "${BUILD_TREE}" clean -fdq
         else
@@ -632,6 +630,9 @@ else
     fi
     echo "==> Build OK in $(( SECONDS - BUILD_STARTED ))s"
 fi
+
+# From here on no other run ends this one. One that was ended in the meantime stops.
+[[ "${_run_state}" != waiting ]] || deploy_run_installs "${DEPLOY_RUNS}" || exit "${DEPLOY_RUN_ENDED}"
 
 # Stage the artifact into DEPLOY_DIR at once — everything after this line runs
 # the staged copy, immune to concurrent builds clobbering the target dir. The copy

@@ -127,6 +127,158 @@ g rev-parse HEAD >"$scratch/checked"; g checkout -q -b main3 origin/main; save o
 g push -q origin HEAD:main; g checkout -q fix2
 eq "merge check: main has moved since, so the workspace is compiled" "compiled: check --workspace --all-targets" "$(merge_check 2 | head -n 1)"
 
+# ── which run of deploy-proxy.sh goes first (scripts/lib/deploy-runs.sh) ──────
+# The stand-in runs are deploy-proxy.sh's own lines for the lock, the cleanup and each change of
+# state, around a compiler that a script leaves behind when only the script is ended.
+deploy="$root/scripts/deploy-proxy.sh"
+first_block() { awk -v from="$1" -v to="$2" '$0 == from { on = 1 } on { print } on && $0 == to { exit }' "$deploy"; }
+older="$scratch/older" newer="$scratch/newer"
+g worktree add -q --detach "$older" origin/main~1; g worktree add -q --detach "$newer" origin/main
+{
+    cat <<'RUN'
+#!/usr/bin/env bash
+# run <deploy folder> <checkout> <ahead|build|deploy> [stubborn|busy|install|held]
+set -euo pipefail
+DEPLOY_DIR="$1" PROJECT_ROOT="$2" SCRIPT_DIR="$ROOT/scripts" how="${4:-}" AHEAD_OF="" BUILD_ONLY=false DRY_RUN=false
+case "$3" in ahead) AHEAD_OF=7 BUILD_ONLY=true ;; build) BUILD_ONLY=true ;; esac
+RUN
+    first_block '# shellcheck source=lib/deploy-runs.sh' esac
+    first_block 'SMOKE_PID=""' 'trap cleanup EXIT INT TERM'
+    cat <<'RUN'
+echo "has the lock"
+HEAD_SHA="$(git -C "$PROJECT_ROOT" rev-parse HEAD)"
+compile() {
+    ( [[ "$how" != stubborn ]] || trap '' TERM
+      bash -c 'echo "$$" >"$1"
+          while (( SECONDS < 20 )); do [[ "$2" != busy ]] || { sleep "$3" & } ; sleep 0.05; done' \
+          compiler "$DEPLOY_DIR/compiler.$$" "$how" "${BUSY:-58}" ) 9>&-
+}
+RUN
+    first_block 'case "${_run_state}" in' esac
+    # A run nobody ends stops by itself, so that a case that goes wrong fails and does not hang.
+    cat <<'RUN'
+case "$how" in
+    install) ;;
+    held) while (( SECONDS < 20 )) && [[ ! -e "$DEPLOY_DIR/built" ]]; do sleep 0.05; done ;;
+    *) compile; exit 0 ;;
+esac
+RUN
+    grep -E '^\[\[ .* \|\| deploy_run_installs ' "$deploy"
+    echo 'echo installs; compile'
+} >"$scratch/run"
+chmod +x "$scratch/run"
+export ROOT="$root"
+# shellcheck source=lib/deploy-runs.sh
+source "$root/scripts/lib/deploy-runs.sh"
+took_over="$(sed -n "s/^newer_took_over() { grep -q '\([^']*\)'.*/\1/p" "$root/scripts/deploy-everywhere")"
+
+start() { DEPLOY_LOCK_WAIT_SECONDS="${WAIT:-20}" "$scratch/run" "$runs_dir" "${@:2}" >"$logs/$1.log" 2>&1 & eval "$1=$!"; }
+until_in() { local i; for i in $(seq 120); do grep -q "$2" "$logs/$1.log" 2>/dev/null && { echo yes; return; }; sleep 0.1; done; echo no; }
+compiler_of() { local i; for i in $(seq 100); do [[ -s "$runs_dir/compiler.$1" ]] && { cat "$runs_dir/compiler.$1"; return; }; sleep 0.1; done; }
+alive() { if kill -0 "$1" 2>/dev/null; then echo alive; else echo gone; fi; }
+status() { wait "$1" 2>/dev/null; echo $?; }
+clear_runs() { # <pid…>: ends what a case left running
+    local p
+    for p in "$@"; do kill -9 $(deploy_run_tree "$p") 2>/dev/null; wait "$p" 2>/dev/null; done
+    for p in "${runs_dir:?}"/runs/* "${runs_dir:?}"/compiler.*; do [[ ! -f "$p" ]] || rm -f -- "$p"; done
+}
+
+runs_cases() { # <the lock in use> <seconds that only this kind's processes sleep>
+    local with="$1" comp began old new wait_ahead late i
+    export BUSY="$2"
+    start old "$newer" ahead stubborn; until_in old "has the lock" >/dev/null; comp="$(compiler_of "$old")"
+    start wait_ahead "$newer" ahead; until_in wait_ahead "Another deploy" >/dev/null
+    began="$SECONDS"; start new "$newer" deploy
+    eq "$with: a deploy takes the lock from a build ahead" yes "$(until_in new "has the lock")"
+    if (( SECONDS - began < 10 )); then ok "$with:   within ten seconds"; else bad "$with:   within ten seconds" "$((SECONDS - began)) s"; fi
+    eq "$with:   its compiler is ended too, though it ignores a request to stop" gone "$(alive "$comp")"
+    wait "$wait_ahead" 2>/dev/null
+    eq "$with:   a build ahead that only waited is gone and said why" "gone said" "$(alive "$wait_ahead") $(grep -qE "Ended: a deploy goes first|steps aside" "$logs/wait_ahead.log" && echo said)"
+    start late "$newer" ahead; wait "$late"
+    eq "$with: a build ahead steps aside for a deploy and says so" "0 1" "$? $(grep -c "steps aside" "$logs/late.log")"
+    clear_runs "$new" "$old"
+
+    TZ=Asia/Tokyo start old "$older" deploy busy; until_in old "has the lock" >/dev/null; comp="$(compiler_of "$old")"
+    start new "$newer" deploy
+    eq "$with: a deploy of a newer commit ends the compile of an older one, whatever their time zones" yes "$(until_in new "has the lock")"
+    wait "$old"; eq "$with:   which exits 75" 75 "$?"
+    eq "$with:   with its compiler and all it started" "gone 0" "$(alive "$comp") $(ps -axo args= | grep -cx "sleep $BUSY")"
+    eq "$with:   in the words deploy-everywhere looks for" 1 "$(grep -c "$took_over" "$logs/old.log")"
+    comp="$(compiler_of "$new")"
+    WAIT=2 start late "$older" deploy; wait "$late"
+    eq "$with: a deploy of an older commit does not end a newer one" "1 alive" "$? $(alive "$comp")"
+    WAIT=2 start late "$newer" deploy; wait "$late"
+    eq "$with: nor does one of the same commit" "1 alive" "$? $(alive "$comp")"
+    clear_runs "$new"
+
+    start old "$older" deploy; until_in old "has the lock" >/dev/null; comp="$(compiler_of "$old")"
+    WAIT=2 start new "$newer" build; wait "$new"
+    eq "$with: a --build-only does not end a deploy, because it installs nothing" "1 alive" "$? $(alive "$comp")"
+    clear_runs "$old"
+    start old "$older" build; until_in old "has the lock" >/dev/null
+    start new "$newer" build
+    eq "$with:   but it ends one of an older commit" yes "$(until_in new "has the lock")"
+    clear_runs "$new" "$old"
+
+    start old "$older" deploy install; until_in old installs >/dev/null; comp="$(compiler_of "$old")"
+    WAIT=2 start new "$newer" deploy; wait "$new"
+    eq "$with: a deploy that installs is not ended" "1 alive" "$? $(alive "$comp")"
+    clear_runs "$old"
+
+    # The run that was ending it was killed after it had halted it.
+    start old "$older" deploy; until_in old "has the lock" >/dev/null; comp="$(compiler_of "$old")"
+    kill -STOP $(deploy_run_tree "$old")
+    mv "$runs_dir/runs/$old.compiling" "$runs_dir/runs/$old.ended"
+    deploy_run_write "$runs_dir/runs" "$old" ended "a deploy goes first" "$(deploy_run_started "$old")"
+    WAIT=1 start late "$newer" deploy; wait "$late"
+    eq "$with: a run that was only just claimed is left to the one that claimed it" "1 alive" "$? $(alive "$comp")"
+    touch -t 202601010000 "$runs_dir/runs/$old.ended"
+    start new "$newer" deploy
+    eq "$with: a run left halted with the lock does not block the next deploy" "yes gone" "$(until_in new "has the lock") $(alive "$comp")"
+    clear_runs "$new" "$old"
+
+    # Claimed as its compile ends: it is told to stop while it is already on its way out.
+    start old "$older" deploy held; until_in old "has the lock" >/dev/null
+    for (( i = 0; i < 100; i++ )); do [[ -e "$runs_dir/runs/$old.compiling" ]] && break; sleep 0.05; done
+    mv "$runs_dir/runs/$old.compiling" "$runs_dir/runs/$old.ended"; touch "$runs_dir/built"
+    ( for (( i = 0; i < 6; i++ )); do sleep 0.05; kill -TERM "$old" 2>/dev/null; done
+      deploy_run_write "$runs_dir/runs" "$old" ended "a deploy of 1, which contains 2, goes first" ) &
+    wait "$old"
+    eq "$with: a run claimed as its compile ends exits 75, says so and does not install" "75 1 0" \
+        "$? $(grep -c "$took_over" "$logs/old.log") $(grep -c installs "$logs/old.log")"
+    rm -f -- "${runs_dir:?}/built"
+}
+# Every command but flock, as on a Mac without Homebrew's.
+mkdir "$scratch/no-flock"
+for tool in bash env ps awk git sleep cat rm mv mkdir tail seq grep sed date sort perl touch; do ln -s "$(command -v "$tool")" "$scratch/no-flock/$tool"; done
+# The two kinds of lock side by side, each in folders of its own.
+beside() { # <folder> <name> <seconds>
+    pass=0 fail=0 runs_dir="$scratch/$1/deploy" logs="$scratch/$1"
+    mkdir -p "$runs_dir"
+    runs_cases "$2" "$3" >"$scratch/$1.out"
+    echo "$pass $fail" >"$scratch/$1.count"
+}
+kinds=(no-flock-runs)
+( PATH="$scratch/no-flock"; beside no-flock-runs "without flock" "58.$$1" ) 2>/dev/null &
+if command -v flock >/dev/null 2>&1; then
+    kinds+=(flock-runs); ( beside flock-runs "with flock" "58.$$2" ) 2>/dev/null &
+else
+    skip "the deploy lock with flock"
+fi
+wait
+for kind in "${kinds[@]}"; do
+    cat "$scratch/$kind.out"
+    if read -r more_pass more_fail <"$scratch/$kind.count"; then pass=$((pass + more_pass)) fail=$((fail + more_fail)); else bad "$kind ran to its end"; fi
+done
+
+sleep 60 & stranger=$!
+runs_dir="$scratch/strangers"; mkdir -p "$runs_dir"
+printf 'Thu Jan 1 00:00:00 1970\n%s\n' "$(git -C "$older" rev-parse HEAD)" >"$runs_dir/$stranger.compiling"
+deploy_runs_go_first "$runs_dir" waiting "$newer" "$(git -C "$newer" rev-parse HEAD)"
+eq "another process with the number of a run that is gone is left alone" alive "$(alive "$stranger")"
+eq "  and the file of that run goes" absent "$([[ -e "$runs_dir/$stranger.compiling" ]] && echo present || echo absent)"
+kill "$stranger"; wait "$stranger" 2>/dev/null
+
 # ── deploy_build_info_sha ────────────────────────────────────────────────────
 fake() {
     local path="$scratch/$1"
@@ -243,6 +395,9 @@ if grep -q 'stamp_build_identity.py" "${STAGED_BIN}"' "$deploy"; then
 else
     bad "deploy stamps the staged copy, never the build output"
 fi
+eq "deploy-proxy.sh compiles between the two changes of state, and stages after them" "deploy_run_compiles heavy_build_run deploy_run_installs cp" \
+    "$(grep -oE 'waiting\) deploy_run_compiles|^ +heavy_build_run|\|\| deploy_run_installs|^cp "\$\{BUILT_BIN\}' "$deploy" \
+        | grep -oE 'deploy_run_(compiles|installs)|heavy_build_run|^cp' | uniq | xargs)"
 if grep -q -- '--build-only)' "$deploy"; then ok "deploy takes --build-only"; else bad "deploy takes --build-only"; fi
 if grep -q 'CARGO_BUILD_JOBS="${BUILD_JOBS}"' "$deploy"; then
     ok "the deploy build takes the job cap"

@@ -38,7 +38,7 @@ git init -q --bare -b main "$scratch/origin.git"
 git init -q -b main "$scratch/seed"
 mkdir -p "$scratch/seed/scripts"
 # The fake deploy steps log each call to $STUB/calls; start-proxy.sh fails as $STUB/start.fail
-# says, one line per call ("lock", "other" or "ok"; past the last line it passes).
+# says, one line per call ("lock", "other", "newer" or "ok"; past the last line it passes).
 cat >"$scratch/seed/scripts/start-proxy.sh" <<'EOF'
 #!/usr/bin/env bash
 echo "start-proxy" >>"$STUB/calls"
@@ -46,6 +46,7 @@ n=$(grep -c '^start-proxy$' "$STUB/calls")
 case "$(sed -n "${n}p" "$STUB/start.fail" 2>/dev/null)" in
   lock) echo "Error: migration failed: canceling statement due to lock timeout"; exit 1 ;;
   other) echo "error: could not compile mike"; exit 1 ;;
+  newer) echo "==> Ended: a deploy of 123456789, which contains 987654321, goes first. Nothing was installed." >&2; exit 75 ;;
 esac
 echo "proxy is up"
 EOF
@@ -93,7 +94,7 @@ case "$*" in
     [ "$host" = omit ] && [ ! -f "$STUB/omit.down" ] || exit 255
     DEPLOY_EVERYWHERE_HOST=omit bash -c "$*" ;;
   *--build-only) : >"$STUB/mac.built"; echo "==> Build OK in 312s"; exit "$(cat "$STUB/mac.build" 2>/dev/null || echo 0)" ;;
-  *deploy-proxy.sh*) echo "==> Build OK in 4s"; echo "mac deploy output"; exit "$(cat "$STUB/mac.deploy" 2>/dev/null || echo 0)" ;;
+  *deploy-proxy.sh*) echo "==> Build OK in 4s"; echo "mac deploy output"; cat "$STUB/mac.says" 2>/dev/null; exit "$(cat "$STUB/mac.deploy" 2>/dev/null || echo 0)" ;;
   *api/health*) [ -f "$STUB/$host.health" ] || { echo "curl: (7) Failed to connect" >&2; exit 7; }
                 cat "$STUB/$host.health" ;;
   *"machine show"*) cat "$STUB/$host.machine" ;;
@@ -326,6 +327,37 @@ EOF
 out="$(run "$B")"
 eq "lock timeout in smoke.log: exits 0" 0 "$?"
 eq "lock timeout in smoke.log: start-proxy.sh ran twice" 2 "$(count start-proxy)"
+
+# A deploy of a newer commit ended this one's compile on omit, perhaps for omit alone: once omit runs
+# it, this run takes the other machines to that commit.
+setup newer
+all_on "$C"; echo newer >"$STUB/start.fail"
+out="$(run "$B")"
+eq "a newer deploy goes first on omit: exits 0" 0 "$?"
+eq "a newer deploy goes first on omit: start-proxy.sh is not run again" 1 "$(count start-proxy)"
+eq "a newer deploy goes first on omit: the others get the commit omit runs" "deploy-infra --sha $C 1" \
+    "$(grep '^deploy-infra' "$STUB/calls") $(in_order | grep -c "^ssh mac .*$C .*deploy-proxy.sh --release\$")"
+has "a newer deploy goes first on omit: says so" "a deploy of a newer commit goes first" "$out"
+
+setup newerretry
+all_on "$C"; printf 'lock\nnewer\n' >"$STUB/start.fail"
+out="$(run "$B")"
+eq "a newer deploy goes first during the retry: exits 0" "0 2" "$? $(count start-proxy)"
+
+setup newergone
+all_on "$A"; echo newer >"$STUB/start.fail"
+out="$(run --timeout 0 "$B")"
+eq "the newer deploy does not bring the commit: exits 1" 1 "$?"
+has "the newer deploy does not bring the commit: omit's line says why" "failed: a newer deploy ended this one, and omit is not on ${B:0:9} yet" "$(line omit "$out")"
+eq "the newer deploy does not bring the commit: nothing else is started" "0 0" "$(count deploy-infra) $(in_order | grep -c 'deploy-proxy.sh --release$')"
+
+setup newermac
+all_on "$C"; machine mac "$A" 5; echo 75 >"$STUB/mac.deploy"
+echo "==> Ended: a deploy of 123456789, which contains 987654321, goes first. Nothing was installed." >"$STUB/mac.says"
+( until grep -q 'deploy-proxy.sh --release$' "$STUB/calls" 2>/dev/null; do sleep 0.1; done; sleep 1; machine mac "$C" 5 ) &
+out="$(run "$B")"
+eq "a newer deploy goes first on the Mac: waits for it and exits 0" 0 "$?"
+wait
 
 # ── 5. the right sha with a stale heartbeat is not on the commit ──────────────
 setup stale
