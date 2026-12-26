@@ -41,17 +41,18 @@ pub struct ShownMove {
     #[serde(flatten)]
     pub moved: DecisionMove,
     pub in_force: bool,
-    pub judge: String,
+    pub decided_by: String,
 }
 
 pub fn shown(moved: DecisionMove, settings: &LocalAnswerSettings, judge: &str) -> ShownMove {
+    let ours = settings.decides_corrections();
     ShownMove {
         in_force: if is_a_judge(&moved.to_answerer) {
-            !settings.decides_corrections() && moved.to_answerer == judge
+            !ours && moved.to_answerer == judge
         } else {
-            settings.decides_corrections()
+            ours
         },
-        judge: judge.to_owned(),
+        decided_by: if ours { &settings.model } else { judge }.to_owned(),
         moved,
     }
 }
@@ -385,7 +386,12 @@ mod tests {
             ..moved.clone()
         };
         assert!(shown(back.clone(), &switched_back, JEV).in_force);
-        assert!(!shown(back, &switched_back, "claude/sonnet").in_force);
+        let by_claude = shown(back.clone(), &switched_back, "claude/sonnet");
+        assert!(!by_claude.in_force);
+        assert_eq!(by_claude.decided_by, "claude/sonnet");
+        let on_again = shown(back, &decides, JEV);
+        assert!(!on_again.in_force);
+        assert_eq!(on_again.decided_by, "small-1");
         let moved = shown(moved, &decides, JEV);
         assert!(moved.in_force);
         let out = rows(&overlay, vec![score], weekly, vec![local], vec![moved]);

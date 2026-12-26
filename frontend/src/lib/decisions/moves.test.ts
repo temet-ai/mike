@@ -57,14 +57,21 @@ describe('moveLines', () => {
 		);
 	});
 
-	it('names who judges now when that changed after the move', () => {
-		const now = { in_force: false, judge: 'claude/sonnet' };
+	it('names who decides now when that changed after the move', () => {
+		const what = (changed: object) =>
+			moveLines([{ ...MADE_UP_MOVE, in_force: false, ...changed }])[0]?.what;
 		const back = { from_answerer: 'made-up/small-judge-1', to_answerer: 'jev' };
-		expect(moveLines([{ ...MADE_UP_MOVE, ...now }])[0]?.what).toBe(
+		expect(what({ decided_by: 'claude/sonnet' })).toBe(
 			'Whether a turn was corrected: decided by Claude sonnet. The local model (small-judge-1) took over from Jev on 22 December 2026 and was switched back in the settings.'
 		);
-		expect(moveLines([{ ...MADE_UP_MOVE, ...now, ...back }])[0]?.what).toBe(
+		expect(what({ ...back, decided_by: 'claude/sonnet' })).toBe(
 			'Whether a turn was corrected: decided by Claude sonnet. Handed back to Jev on 22 December 2026.'
+		);
+		expect(what({ ...back, decided_by: 'made-up/small-judge-1' })).toBe(
+			'Whether a turn was corrected: decided by the local model (small-judge-1). Handed back to Jev on 22 December 2026 and switched on again in the settings.'
+		);
+		expect(what({ decided_by: 'local/small-judge-1' })).toBe(
+			'Whether a turn was corrected: decided by the local model (small-judge-1).'
 		);
 	});
 });

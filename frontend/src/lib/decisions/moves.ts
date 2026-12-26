@@ -31,7 +31,9 @@ const points = (difference: number) => {
 };
 
 const named = (answerer: string) =>
-	isJudge(answerer) ? nameOf(answerer) : `the local model (${nameOf(answerer)})`;
+	isJudge(answerer) && !answerer.startsWith('local/')
+		? nameOf(answerer)
+		: `the local model (${nameOf(answerer)})`;
 
 const rightLabel = (answerer: string) =>
 	isJudge(answerer) ? `${nameOf(answerer)} right` : 'Local model right';
@@ -60,11 +62,15 @@ function whatOf(move: DecisionMove): string {
 	const day = DAY.format(new Date(move.moved_at));
 	const [to, from] = [named(move.to_answerer), named(move.from_answerer)];
 	if (move.in_force) return `${part}: decided by ${to} since ${day}, before that by ${from}.`;
-	const now = named(move.judge ?? move.from_answerer);
-	if (isJudge(move.to_answerer))
-		return `${part}: decided by ${now}. Handed back to ${to} on ${day}.`;
+	const now = named(move.decided_by ?? move.from_answerer);
+	const decided = `${part}: decided by ${now}.`;
+	if (isJudge(move.to_answerer)) {
+		const again = move.decided_by !== undefined && !isJudge(move.decided_by);
+		return `${decided} Handed back to ${to} on ${day}${again ? ' and switched on again in the settings' : ''}.`;
+	}
+	if (now === to) return decided;
 	const took = to.charAt(0).toUpperCase() + to.slice(1);
-	return `${part}: decided by ${now}. ${took} took over from ${from} on ${day} and was switched back in the settings.`;
+	return `${decided} ${took} took over from ${from} on ${day} and was switched back in the settings.`;
 }
 
 /** The newest move of each part of a point, in words. */

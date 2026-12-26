@@ -9,24 +9,35 @@ async fn the_share_is_the_larger_limit_of_the_accounts_newest_reply_until_it_sta
     let Some(env) = Env::boot(4).await? else {
         return Ok(());
     };
-    assert_eq!(read(&env.handle, Some("mine")).await?, None);
-    let reply = |account: &str, five_hours: &str, week: &str, starts_over: i64| {
-        json!([
-            ["anthropic-organization-id", account],
-            ["anthropic-ratelimit-unified-5h-utilization", five_hours],
-            ["anthropic-ratelimit-unified-7d-utilization", week],
-            [
-                "anthropic-ratelimit-unified-7d-reset",
-                starts_over.to_string()
-            ],
-        ])
+    let share = async |account: Option<&str>| {
+        read(&env.handle, account, 100)
+            .await
+            .map(|reading| reading.map(|reading| reading.share))
     };
+    assert_eq!(share(Some("mine")).await?, None);
+    let reply =
+        |account: &str, (hours, hours_over): (&str, i64), (week, week_over): (&str, i64)| {
+            json!([
+                ["anthropic-organization-id", account],
+                ["anthropic-ratelimit-unified-5h-utilization", hours],
+                [
+                    "anthropic-ratelimit-unified-5h-reset",
+                    hours_over.to_string()
+                ],
+                ["anthropic-ratelimit-unified-7d-utilization", week],
+                [
+                    "anthropic-ratelimit-unified-7d-reset",
+                    week_over.to_string()
+                ],
+            ])
+        };
     let later = chrono::Utc::now().timestamp() + 3_600;
+    let past = later - 7_200;
     let replies = [
-        reply("mine", "0.10", "0.90", later),
-        reply("mine", "0.31", "0.62", later),
-        reply("other", "0.0", "0.05", later),
-        reply("past", "0.97", "0.99", later - 7_200),
+        reply("mine", ("0.10", later), ("0.90", later)),
+        reply("mine", ("0.62", later), ("0.31", later)),
+        reply("other", ("0.85", past), ("0.30", later)),
+        reply("past", ("0.97", past), ("0.99", past)),
     ];
     sqlx::query(
         "INSERT INTO responses.responses
@@ -41,8 +52,9 @@ async fn the_share_is_the_larger_limit_of_the_accounts_newest_reply_until_it_sta
     .bind(&replies[..])
     .execute(env.handle.pool())
     .await?;
-    assert_eq!(read(&env.handle, Some("mine")).await?, Some(0.62));
-    assert_eq!(read(&env.handle, Some("past")).await?, None);
-    assert_eq!(read(&env.handle, None).await?, Some(0.05));
+    assert_eq!(share(Some("mine")).await?, Some(0.62));
+    assert_eq!(share(Some("other")).await?, Some(0.30));
+    assert_eq!(share(Some("past")).await?, None);
+    assert_eq!(share(None).await?, Some(0.30));
     env.finish().await
 }

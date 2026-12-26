@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- The fullest limit of the Claude plan, as the newest captured reply to the account $1 reported it, or\n-- to any account when $1 is NULL: its share, 0 to 1, and when it starts over. Every reply to a session\n-- on the plan carries both. A limit that has started over since says nothing any more. $2 is how many\n-- replies to look back; the scan stops at the first one that fits.\nSELECT v.share AS \"share!\", v.starts_over AS \"starts_over?\"\n  FROM (SELECT id, response_headers\n          FROM responses.responses\n         ORDER BY id DESC\n         LIMIT $2) recent\n CROSS JOIN LATERAL (\n       SELECT max(h ->> 1) FILTER (WHERE h ->> 0 = 'anthropic-organization-id') AS account,\n              max(h ->> 1) FILTER (WHERE h ->> 0 = 'anthropic-ratelimit-unified-5h-utilization') AS hours_used,\n              max(h ->> 1) FILTER (WHERE h ->> 0 = 'anthropic-ratelimit-unified-5h-reset') AS hours_over,\n              max(h ->> 1) FILTER (WHERE h ->> 0 = 'anthropic-ratelimit-unified-7d-utilization') AS week_used,\n              max(h ->> 1) FILTER (WHERE h ->> 0 = 'anthropic-ratelimit-unified-7d-reset') AS week_over\n         FROM jsonb_array_elements(CASE jsonb_typeof(recent.response_headers)\n                                        WHEN 'array' THEN recent.response_headers\n                                        ELSE '[]'::jsonb END) h) told\n CROSS JOIN LATERAL (VALUES (told.hours_used, told.hours_over), (told.week_used, told.week_over)) raw (used, over_at)\n CROSS JOIN LATERAL (\n       SELECT CASE WHEN raw.used ~ '^[0-9]+(\\.[0-9]+)?$' THEN raw.used::float8 END AS share,\n              CASE WHEN raw.over_at ~ '^[0-9]+$' THEN to_timestamp(raw.over_at::float8) END AS starts_over) v\n WHERE v.share IS NOT NULL\n   AND ($1::text IS NULL OR told.account = $1)\n   AND (v.starts_over IS NULL OR v.starts_over > now())\n ORDER BY recent.id DESC, v.share DESC\n LIMIT 1\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "share!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "starts_over?",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "f2ebaf8f5809519cb869909a7607231c6f250e1560922c3fbf36fc14e38963e0"
+}

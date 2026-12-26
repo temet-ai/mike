@@ -83,8 +83,8 @@ export interface DecisionMove {
 	moved_at: string;
 	/** False once somebody else decides this part again. */
 	in_force: boolean;
-	/** Who answers the turn's other questions now. Absent from a server that knew only Jev. */
-	judge?: string;
+	/** Who decides this part now. Absent from a server that knew only Jev. */
+	decided_by?: string;
 }
 
 /** Lessons Jev held back that were sent anyway in one week. */

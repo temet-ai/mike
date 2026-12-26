@@ -56,7 +56,8 @@ pub fn model(state: &BaseState) -> Option<OpenRouterLeaf> {
         crate::llm::LlmRole::JudgeWorker,
         state.llm_usage_sink.as_ref(),
     )
-    .with_live_settings(crate::settings::steerer_live_source(&state.in_force));
+    .with_live_settings(crate::settings::steerer_live_source(&state.in_force))
+    .with_somebody_waiting();
     crate::llm::key::effective_client(&base, &state.steerer_openrouter_key).map(OpenRouterLeaf::new)
 }
 pub const JUDGE_PROMPT: &str = include_str!("../../../../../../.claude/fleet/leaves/judge.md");

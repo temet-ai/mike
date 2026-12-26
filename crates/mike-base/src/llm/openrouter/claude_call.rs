@@ -16,7 +16,10 @@ impl OpenRouterClient {
         schema: &Value,
         live: Option<&LlmRuntimeSettings>,
     ) -> Result<(T, CallUsage), LlmError> {
-        if let Some(store) = self.admission_store() {
+        if let Some(store) = self
+            .admission_store()
+            .filter(|_| !self.inner.somebody_waits)
+        {
             claude::plan_share::left_to_mike(&store, self.inner.role).await?;
         }
         let started = Instant::now();

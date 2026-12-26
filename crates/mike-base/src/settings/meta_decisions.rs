@@ -369,7 +369,7 @@ fn fixed_entries() -> Vec<SettingMeta> {
             ..base(
                 CLAUDE_PLAN_SHARE_KEY,
                 "Claude plan left to sessions (percent used)",
-                "Decision points that claude/sonnet answers stop asking once this share of the plan's five-hour or weekly limit is used, and go on when it is lower again.",
+                "Once a point has left Jev, mike's background work on Claude (decision points, turn and supply verdicts, lesson proposals and relations) stops when this share of the plan's five-hour or weekly limit is used, and goes on when it is lower again. What a session, a fleet or the steerer waits for goes on.",
             )
         },
         SettingMeta {

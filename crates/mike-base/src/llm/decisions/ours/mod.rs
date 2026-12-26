@@ -78,9 +78,12 @@ impl Ours {
     #[must_use]
     pub fn inline(mut self, limit: Duration) -> Self {
         self.lane = Lane::Waited;
-        match &mut self.by {
-            By::Local(_) => self.within = limit,
-            By::Claude(client) => **client = client.with_one_cli_try(INLINE_CLAUDE),
+        self.within = limit;
+        if let By::Claude(client) = &mut self.by {
+            self.within = INLINE_CLAUDE;
+            **client = client
+                .with_one_cli_try(INLINE_CLAUDE)
+                .with_somebody_waiting();
         }
         self
     }
@@ -112,7 +115,7 @@ impl Ours {
             }
             By::Claude(client) => {
                 let client = client.with_call_context(caller.call_context());
-                claude::answer(&client, request).await
+                claude::answer(&client, request, self.within).await
             }
         }
     }

@@ -48,7 +48,7 @@ impl PartSettings for LocalAnswerSettings {
                 "local_answers.decides",
                 false,
                 "Local model decides corrections",
-                "On, the local model decides whether a turn was corrected, and Jev decides it when the model gives no answer within ten seconds. Off, Jev decides it. Jev's other answers settle the rest of the verdict either way.",
+                "On, the local model decides whether a turn was corrected. When it gives no answer within ten seconds, the turn judge's own answer counts. Off, the turn judge decides it: Jev or Claude, as decisions.jev_points says. The judge's other answers settle the rest of the verdict either way.",
             ),
         }
     }
