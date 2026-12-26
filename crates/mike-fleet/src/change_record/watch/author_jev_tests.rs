@@ -180,10 +180,9 @@ fn compose_a_failed_call_is_no_answer() {
 }
 
 #[test]
-fn a_call_that_ran_out_of_time_or_was_rejected_says_nothing_about_the_model() {
+fn a_call_that_ran_out_of_time_says_nothing_about_the_model() {
     let failed = |error: LlmError| about_this_call_only(&Asked::failed_with(&error.to_string()));
     assert!(failed(LlmError::Timeout));
-    assert!(failed(LlmError::Http { status: 413 }));
     assert!(!failed(LlmError::Http { status: 502 }));
     assert!(!failed(LlmError::Transport("refused".to_owned())));
     assert!(!failed(LlmError::RateLimited { limit: 120 }));
@@ -195,7 +194,7 @@ async fn asked_with(status: u16, body: serde_json::Value) -> anyhow::Result<Opti
     };
     let persist = db.persist().await?;
     let server = stub_jev(status, body).await;
-    let decider = jev_decider(&server, &persist, POINT, DecisionMode::On)?;
+    let decider = jev_decider(&server, &persist, POINT, DecisionMode::On);
     let facts = Facts {
         path: "a.rs",
         calls: &[],

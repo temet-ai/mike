@@ -10,8 +10,8 @@ use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 use super::ask_again::undecided_sessions;
 use crate::dossier::asking::Asking;
 use crate::dossier::build::{BuildConfig, BuildReport, build_sessions};
-use crate::llm::OpenRouterClient;
 use crate::llm::decisions::env::DecisionEnv;
+use crate::llm::decisions::typed_stub;
 use crate::settings::SettingsOverlay;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db, seed_project};
@@ -23,7 +23,7 @@ pub(crate) const COMMIT: &str = "please commit the parser on its own";
 const LEFT_OUT: &str = "left out";
 pub(crate) const TOO_SLOW: &str = "too slow";
 pub(crate) const REFUSED: &str = "too long to read";
-const LIMIT_MS: i64 = 200;
+const LIMIT: Duration = Duration::from_millis(200);
 const LONGER_THAN_THE_LIMIT: Duration = Duration::from_millis(1500);
 pub(crate) const NO_MERGE: &str = "I hoped to open it and then merge, but hold the merge";
 
@@ -145,26 +145,19 @@ impl Fixture {
         self.down.store(true, Ordering::SeqCst);
     }
 
-    pub(crate) fn env(&self, overlay: SettingsOverlay) -> anyhow::Result<DecisionEnv> {
-        let client = OpenRouterClient::new(
-            "sk-test".to_owned(),
-            "test/decider".to_owned(),
-            Some(self.server.uri()),
-            None,
-        )?;
-        Ok(DecisionEnv::new(
-            client,
-            self.persist.clone(),
-            true,
-            Arc::new(overlay),
-        ))
+    pub(crate) fn env(&self, mut overlay: SettingsOverlay) -> anyhow::Result<DecisionEnv> {
+        typed_stub::answer_from(&mut overlay, &self.server.uri());
+        Ok(self.env_as_set(overlay))
+    }
+
+    fn env_as_set(&self, overlay: SettingsOverlay) -> DecisionEnv {
+        DecisionEnv::new(self.persist.clone(), true, Arc::new(overlay))
     }
 
     pub(crate) fn impatient_env(&self) -> anyhow::Result<DecisionEnv> {
-        self.env(SettingsOverlay {
-            decisions_timeout_ms: LIMIT_MS,
-            ..SettingsOverlay::default()
-        })
+        let mut overlay = typed_stub::overlay(&self.server.uri());
+        typed_stub::answer_within(&mut overlay, LIMIT);
+        Ok(self.env_as_set(overlay))
     }
 
     pub(crate) async fn quoted(&self, session: i64) -> anyhow::Result<Vec<(String, String)>> {

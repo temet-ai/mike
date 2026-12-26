@@ -199,14 +199,14 @@ work-thread cards for a request or session, with verdicts when available. For a 
 lesson, inspect the captured context and look for the lesson ID and revision before
 crediting a particular turn. Use the rationale and turn evidence to interpret a verdict:
 
-- **`not_applicable`**: Jev v5 judged that the situation the lesson governs did not arise.
-- **`ignored`**: Jev v5 judged that the situation applied but found no sign that the lesson
+- **`not_applicable`**: mike judged that the situation the lesson governs did not arise.
+- **`ignored`**: mike judged that the situation applied but found no sign that the lesson
   was followed and no next-message correction on that point. Older assessments can use the
   label differently.
 - **No verdict**: no assessment was saved. The item may be pending, ineligible, or too
   ambiguous to score. Do not count it as ignored.
 
-The regular pass can replace older Jev verdicts when Jev v5 is active. It leaves hand
+The regular pass can replace older verdicts of the decision model after its questions change. It leaves hand
 verdicts and model-written assessments alone. Alpha.5 has no supplied-item ledger or
 verdict pass; use the captured request and actual result instead.
 
@@ -240,17 +240,17 @@ lesson's text does not set that restriction.
 ### Lessons that open with a situation
 
 Some lessons open with the situation they apply to: "When ...", "Before ...", "On a release
-build, ...". With **Inject lessons** on, mike gives such a lesson for a prompt only when Jev, a small
-decision model reached through OpenRouter, says that the work in the prompt comes to that
+build, ...". With **Inject lessons** on, mike gives such a lesson for a prompt only when its
+[decision model](decisions.md) says that the work in the prompt comes to that
 situation. Otherwise the lesson is left out, and mike asks again at your next prompt. The same goes
 for every text that mike reworded, as described below. Lessons that are plain rules do not wait for
 this answer.
 
-To have these lessons given, add an OpenRouter key and switch on **Decisions**, as in
+To have these lessons given, switch on **Decisions**, as in
 [Switch decisions on](decisions.md#switch-decisions-on), and leave the **Lesson supply floor** point
-on **On**. `mike features recommended` does not switch decisions on. Without a key, with
-decisions off, or with that point on **Off** or **Shadow**, these lessons are not given for any
-prompt. The question sends OpenRouter the lesson, your prompt, what you asked before it and what
+on **On**. `mike features recommended` does not switch decisions on. With decisions off or no
+model running, or with that point on **Off** or **Shadow**, these lessons are not given for any
+prompt. The question sends the decision model the lesson, your prompt, what you asked before it and what
 Claude last did; see [Privacy](privacy.md).
 
 Recall, subagent lessons and the project's rules file do not ask this question.
@@ -506,7 +506,7 @@ These are the defaults before any preset is applied.
 | Project knowledge text search | Available with the database | Results enter the requesting session's next request | Yes, when Claude Code sends those tool results to Anthropic |
 | Embedding | Off in a fresh configuration | No | Text goes to the configured server when enabled; the default address is local |
 | Session lessons (**Inject lessons**) | Off | Yes, adds lesson context | Yes, in the request to Anthropic |
-| Session lessons that open with a situation (**Inject lessons** and **Decisions**) | Off | Yes, adds lesson context | Yes, in the request to Anthropic, and to OpenRouter for the question |
+| Session lessons that open with a situation (**Inject lessons** and **Decisions**) | Off | Yes, adds lesson context | Yes, in the request to Anthropic, and to the decision model for the question |
 | Recall (**Recall from project memory**) | Off | Yes, adds lesson context | Yes, in the request to Anthropic |
 | Subagent lessons (**Agent lessons**) | Off | Yes, adds lesson context | Yes, in the request to Anthropic |
 | Diagnostic reminders (**Project reminders**) | Off | Yes, adds a reminder block | Yes, in the request to Anthropic |
@@ -522,7 +522,7 @@ judge](judge.md) for the providers.
 | What you see | Why | What to do |
 |---|---|---|
 | Lessons are stored but no delivery is visible | Delivery may be off, the project or persona scope may differ, or no eligible lesson matched | Check **Inject lessons**, the project path, the lesson's stage and scope, then use a relevant prompt in a new session; inspect delivery evidence rather than whether Claude mentions the rule |
-| A lesson that opens with "When ..." or that mike reworded is never given | Jev did not say that the prompt comes to its situation, or **Decisions** is off or has no OpenRouter key | [Switch decisions on](decisions.md#switch-decisions-on), then use a prompt whose work comes to that situation |
+| A lesson that opens with "When ..." or that mike reworded is never given | The decision model did not say that the prompt comes to its situation, or **Decisions** is off or its model cannot be reached | [Switch decisions on](decisions.md#switch-decisions-on), then use a prompt whose work comes to that situation |
 | An old rule still appears in a lesson list but is not injected | It may be retired, superseded or not yet eligible for delivery | Inspect its metadata; storing and listing a rule does not guarantee automatic delivery |
 | A running session ignores a delivery-setting change | Delivery settings apply to new sessions | Start a new session |
 | Recall adds nothing | The topic written in the tag has no lessons | Check the topic with `list_lessons` and use the same words |

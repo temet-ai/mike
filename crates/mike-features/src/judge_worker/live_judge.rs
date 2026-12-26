@@ -7,6 +7,7 @@ use chrono::Utc;
 use crate::analysis::judge::{JudgeFailure, JudgeOutcome};
 use crate::circuit_breaker::CircuitBreaker;
 use crate::llm::OpenRouterClient;
+use crate::llm::decisions::point::Decider;
 use crate::llm::limiter::Reservation;
 use crate::logged::ok_or_warn;
 use crate::store::persistence::PersistHandle;
@@ -41,7 +42,7 @@ pub struct LiveJudge<'a> {
     pub session_judge_bundle_id: i64,
     pub backoff_base_secs: i64,
     pub backoff_max_secs: i64,
-    pub jev: Option<crate::llm::decisions::point::Decider>,
+    pub jev: Option<Decider>,
     pub local: Option<crate::local_judge::LocalJudge>,
 }
 
@@ -342,10 +343,7 @@ fn waits_for_our_model(
     judge: &LiveJudge<'_>,
     ctx: &crate::analysis::judge::input_v2::JudgeTurnContext,
 ) -> bool {
-    judge
-        .jev
-        .as_ref()
-        .is_some_and(|decider| decider.applies() && !decider.asks_jev())
+    judge.jev.as_ref().is_some_and(Decider::applies)
         && crate::analysis::judge::jev::askable(&super::jev_turn::facts_of(ctx))
 }
 

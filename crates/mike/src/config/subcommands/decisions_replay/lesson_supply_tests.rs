@@ -179,16 +179,16 @@ async fn lesson_supply_replay_counts_a_pair_once_and_as_used_when_any_supply_was
 
 #[tokio::test]
 async fn lesson_supply_replay_counts_pairs_not_reached_after_a_stop_as_unconfirmed() {
-    let supplies = vec![
-        supply(1, "not_applicable", "outside the release"),
-        supply(2, "used", "the release build"),
-    ];
-    let (report, _) = replay(supplies, &Stub::new(Mode::Stop)).await;
-    assert_eq!(report.stopped.as_deref(), Some("daily ceiling"));
-    assert_eq!(
-        (report.not_applicable.total, report.not_applicable.failed),
-        (1, 1)
+    let supplies = (1..=12)
+        .map(|n| supply(n, "used", "the release build"))
+        .collect();
+    let failing = Stub::new(Mode::Fail);
+    let (report, _) = replay(supplies, &failing).await;
+    assert_eq!(failing.calls(), 10);
+    assert_eq!((report.used.total, report.used.failed), (12, 12));
+    assert!(
+        report
+            .to_string()
+            .contains("stopped early: 10 calls in a row failed")
     );
-    assert_eq!((report.used.total, report.used.failed), (1, 1));
-    assert!(report.to_string().contains("stopped early: daily ceiling"));
 }

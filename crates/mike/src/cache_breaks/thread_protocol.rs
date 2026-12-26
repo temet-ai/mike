@@ -210,6 +210,7 @@ const READINGS: &str = "WITH lanes AS MATERIALIZED (
           LEFT JOIN requests.predecessor_rules pr ON pr.id = r.predecessor_rule_id
          WHERE r.created_at >= now() - interval '24 hours'
            AND tor.code IN ('primary', 'primary_first', 'subagent', 'workflow_subagent')
+           AND r.path <> '/codex/responses'
     )
     SELECT count(*) FILTER (WHERE recent) AS requests,
            count(*) FILTER (WHERE recent AND rule = 'thread_link') AS linked,

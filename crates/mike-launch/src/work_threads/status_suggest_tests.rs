@@ -4,10 +4,9 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
-use crate::llm::OpenRouterClient;
 use crate::llm::decisions::Answer;
 use crate::llm::decisions::record::DecisionMode;
-use crate::settings::SettingsOverlay;
+use crate::llm::decisions::typed_stub;
 use crate::store::persistence::test_support::{acquire_ephemeral_db, seed_project};
 use crate::store::persistence::work_threads::{
     CheckpointInput, HistoryEntry, MetaUpdate, StateFields, ThreadIdentity,
@@ -26,7 +25,7 @@ fn answered(finished: f64, parked: f64) -> Asked {
 
 fn reply(finished: f64, parked: f64) -> Value {
     json!({
-        "model": "typesafe/jev-1.14",
+        "model": "small-1",
         "answers": {
             FINISHED: {"type": "noul", "noul": finished},
             PARKED: {"type": "noul", "noul": parked}
@@ -38,28 +37,20 @@ fn reply(finished: f64, parked: f64) -> Value {
 async fn stub(status: u16, body: Value) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/alpha/decisions"))
+        .and(path(typed_stub::PATH))
         .respond_with(ResponseTemplate::new(status).set_body_json(body))
         .mount(&server)
         .await;
     server
 }
 
-fn decider(server: &MockServer, persist: &PersistHandle) -> anyhow::Result<Decider> {
-    let client = OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(server.uri()),
-        None,
-    )?;
+fn decider(server: &MockServer, persist: &PersistHandle) -> Decider {
     Decider::with_mode(
-        &client,
         persist,
-        &SettingsOverlay::default(),
+        &typed_stub::overlay(&server.uri()),
         POINT,
         DecisionMode::On,
     )
-    .ok_or_else(|| anyhow::anyhow!("no decider"))
 }
 
 async fn checkpointed(persist: &PersistHandle) -> anyhow::Result<i64> {
@@ -241,7 +232,7 @@ async fn run_on_a_finished_looking_thread_writes_a_finding_and_leaves_the_status
     let persist = db.persist().await?;
     let project = checkpointed(&persist).await?;
     let server = stub(200, reply(0.95, 0.05)).await;
-    let decider = decider(&server, &persist)?;
+    let decider = decider(&server, &persist);
     run(&decider, &persist, project, "frontend-motion").await;
     assert_eq!(findings(&persist, project).await?, 1);
     run(&decider, &persist, project, "frontend-motion").await;
@@ -264,7 +255,7 @@ async fn run_on_a_thread_waiting_on_a_deploy_writes_no_finding() -> anyhow::Resu
     let persist = db.persist().await?;
     let project = checkpointed_with(&persist, "Waiting on the deploy I requested.").await?;
     let server = stub(200, reply(0.2, 0.95)).await;
-    let decider = decider(&server, &persist)?;
+    let decider = decider(&server, &persist);
     run(&decider, &persist, project, "frontend-motion").await;
     assert_eq!(findings(&persist, project).await?, 0);
     persist.pool().close().await;
@@ -279,7 +270,7 @@ async fn run_with_a_failing_client_writes_nothing() -> anyhow::Result<()> {
     let persist = db.persist().await?;
     let project = checkpointed(&persist).await?;
     let server = stub(500, json!({})).await;
-    let decider = decider(&server, &persist)?;
+    let decider = decider(&server, &persist);
     run(&decider, &persist, project, "frontend-motion").await;
     assert_eq!(findings(&persist, project).await?, 0);
     persist.pool().close().await;

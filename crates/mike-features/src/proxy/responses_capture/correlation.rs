@@ -10,6 +10,7 @@ pub struct Correlation {
     pub provider_thread_id: Option<String>,
     pub provider_turn_id: Option<String>,
     pub request_kind: Option<String>,
+    pub thread_source: Option<String>,
     pub cwd: Option<String>,
     pub evidence: Value,
 }
@@ -45,6 +46,7 @@ pub fn correlate(headers: &HeaderMap, body: &[u8]) -> Correlation {
         request_kind.as_deref(),
         TURN_METADATA_HEADER,
     );
+    let thread_source = metadata_text(metadata.as_ref(), "thread_source");
     let cwd = cwd_from(metadata.as_ref(), body, &mut evidence);
     let session_uuid = provider_session_id
         .as_deref()
@@ -61,6 +63,7 @@ pub fn correlate(headers: &HeaderMap, body: &[u8]) -> Correlation {
         provider_thread_id,
         provider_turn_id,
         request_kind,
+        thread_source,
         cwd,
         evidence: Value::Object(evidence),
     }

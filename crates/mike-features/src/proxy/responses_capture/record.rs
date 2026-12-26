@@ -217,6 +217,7 @@ async fn finish(
         prepare_identity(state, record).await;
     }
     record.correlation.evidence["capture_id"] = json!(record.spool.id);
+    super::turns::record(state, record, finished).await;
     let mut manifest = manifest(record, Some(finished));
     record.spool.write_manifest(&manifest).await?;
     let persist = state

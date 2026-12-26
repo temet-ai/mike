@@ -207,7 +207,7 @@ reason = "read once from corrections.json, which is compiled in"
 file = "crates/mike-features/src/local_judge/live.rs"
 name = "BREAKER"
 kind = "local"
-reason = "the pause after the local model gave no answer; a restart asks it again, and Jev decides meanwhile"
+reason = "the pause after the local model gave no answer; a restart asks it again, and the turn judge's own answer counts meanwhile"
 
 [[store]]
 file = "crates/mike-features/src/local_judge/live.rs"
@@ -359,12 +359,6 @@ table = "state.llm_links"
 reason = "decisions breaker, key decisions"
 
 [[store]]
-file = "crates/mike-base/src/llm/decisions/env.rs"
-name = "BASE_CLIENT"
-kind = "local"
-reason = "client or handle set once at startup"
-
-[[store]]
 file = "crates/mike-base/src/llm/decisions/proposal_queue.rs"
 name = "FILLING"
 kind = "local"
@@ -383,13 +377,6 @@ name = "HEALTH"
 kind = "handle"
 table = "state.llm_links"
 reason = "steering link health, key steering"
-
-[[store]]
-file = "crates/mike-base/src/llm/limiter/mod.rs"
-name = "DECISIONS"
-kind = "handle"
-table = "state.llm_limiter_windows"
-reason = "decisions CallLimiter; its windows load from and save to the table"
 
 [[store]]
 file = "crates/mike-base/src/llm/limiter/mod.rs"

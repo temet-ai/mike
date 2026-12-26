@@ -6,6 +6,7 @@ use super::supply_calls_tests::{PROJECT_ID, ask, interactive, judged_by, route_o
 use super::{ForPromptRequest, above_floor};
 use crate::lesson_delivery::DeliveredLesson;
 use crate::lesson_delivery::prompt_context::PromptContext;
+use crate::llm::decisions::typed_stub;
 use crate::reminders::supply_floor::POINT;
 use crate::reminders::supply_floor::rows_tests::reply_with_situations;
 use crate::state::AppState;
@@ -13,7 +14,7 @@ use crate::store::persistence::supplied_items::tests::Fixture;
 
 async fn answers(server: &MockServer, prompt: &str, status: u16, body: Value) {
     Mock::given(method("POST"))
-        .and(path("/alpha/decisions"))
+        .and(path(typed_stub::PATH))
         .and(body_string_contains(prompt))
         .respond_with(ResponseTemplate::new(status).set_body_json(body))
         .mount(server)
@@ -26,8 +27,8 @@ async fn world(server: &MockServer) -> anyhow::Result<(Fixture, AppState)> {
     for lesson in lessons.by_project.values_mut().flatten() {
         lesson.situational = lesson.id == f.lessons[1];
     }
-    let mut state = route_on(&f, lessons).await?;
-    judged_by(&mut state, server)?;
+    let state = route_on(&f, lessons).await?;
+    judged_by(&state, server)?;
     interactive(&f).await?;
     Ok((f, state))
 }
@@ -93,14 +94,11 @@ fn set_mode(state: &AppState, mode: &str) {
 #[tokio::test]
 async fn situation_lesson_waits_for_an_answer_on_the_client_route() -> anyhow::Result<()> {
     let server = MockServer::start().await;
-    let (f, mut state) = world(&server).await?;
+    let (f, state) = world(&server).await?;
     answers(&server, "failing prompt", 500, json!({})).await;
     answers(&server, "prompt", 200, chances(&f, 0.9)).await;
     let (plain, both) = (vec![f.lessons[0]], f.lessons[..2].to_vec());
 
-    let judge = state.judge_llm.take();
-    assert_eq!(kept(&state, &f, "first prompt").await?, plain, "no judge");
-    state.judge_llm = judge;
     set_mode(&state, "off");
     assert_eq!(kept(&state, &f, "second prompt").await?, plain, "off");
     set_mode(&state, "shadow");

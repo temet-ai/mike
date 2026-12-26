@@ -210,7 +210,7 @@ pub(super) const MEMORY_REVIEW: Job = Job {
 pub(super) const DECISIONS_LOOP: Job = Job {
     name: "decisions_loop",
     label: "Decisions loop",
-    description: "Scores every decision point against its labels (AUROC, holds that were right, fail-open rate, spend), and files a finding on the jev-decisions thread for a point below its bar.",
+    description: "Scores every decision point against its labels (AUROC, holds that were right, fail-open rate), and files a finding on the jev-decisions thread for a point below its bar.",
     script: "scripts/decisions-loop",
     checkout_only: false,
     mike_command: Some(&["decisions", "loop"]),

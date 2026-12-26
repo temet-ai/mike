@@ -35,55 +35,20 @@
 
 	const SETTINGS: SettingMeta[] = [
 		setting(
-			'decisions.model',
+			'decisions.claude_plan_share_pct',
+			'int',
+			80,
+			'Claude plan left to sessions (percent used)',
+			"mike's background work on Claude stops when this share of the plan is used.",
+			{ min_i64: 1, max_i64: 100 }
+		),
+		setting(
+			'local_answers.model',
 			'string',
-			'typesafe/jev-1.14',
-			'Jev model',
-			'The OpenRouter model that answers the points in decisions.jev_points.',
-			{
-				max_len: 256
-			}
-		),
-		setting(
-			'decisions.timeout_ms',
-			'int',
-			3000,
-			'Timeout (ms)',
-			'How long a point that Jev answers waits for it before mike acts as if the layer were off.',
-			{
-				min_i64: 200,
-				max_i64: 30000
-			}
-		),
-		setting(
-			'decisions.rate_per_minute',
-			'int',
-			120,
-			'Calls per minute',
-			'The most decision calls mike makes in one minute.',
-			{
-				min_i64: 1,
-				max_i64: 5000
-			}
-		),
-		setting(
-			'decisions.max_calls_per_hour',
-			'int',
-			3000,
-			'Calls per hour',
-			'The most decision calls mike makes in one hour.',
-			{
-				min_i64: 1,
-				max_i64: 100000
-			}
-		),
-		setting(
-			'decisions.daily_spend_ceiling_usd',
-			'float',
-			5,
-			'Daily spend ceiling (USD)',
-			"Once today's decision spend reaches this many dollars, every point Jev answers takes its off path until midnight UTC. 0 means no ceiling.",
-			{ min_f64: 0, max_f64: 1000 }
+			'qwen3-4b-decisions-2',
+			'Name of the local model',
+			'The model that answers every decision point.',
+			{ max_len: 200 }
 		),
 		setting(
 			'decisions.turn_judge.mode',
@@ -112,14 +77,9 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText('Enabled')).toBeVisible();
-		const hourly = canvas.getByText('Calls per hour');
-		const ceiling = canvas.getByText('Daily spend ceiling (USD)');
-		await expect(ceiling).toBeVisible();
-		await expect(
-			hourly.compareDocumentPosition(ceiling) & Node.DOCUMENT_POSITION_FOLLOWING
-		).toBeTruthy();
-		const ceilingInput = canvas.getByDisplayValue('5') as HTMLInputElement;
-		await expect(ceilingInput.type).toBe('number');
+		const share = canvas.getByDisplayValue('80') as HTMLInputElement;
+		await expect(share.type).toBe('number');
+		await expect(canvas.getByDisplayValue('qwen3-4b-decisions-2')).toBeVisible();
 		await expect(canvas.queryByText('Turn judge mode')).toBeNull();
 		await userEvent.click(canvas.getByRole('switch'));
 		await expect(onToggleFeature).toHaveBeenCalledWith('decisions', false);

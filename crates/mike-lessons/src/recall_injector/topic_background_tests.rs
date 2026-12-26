@@ -5,8 +5,7 @@ use serde_json::json;
 
 use super::*;
 use crate::api::test_support::BlockedModel;
-use crate::llm::OpenRouterClient;
-use crate::settings::SettingsOverlay;
+use crate::llm::decisions::typed_stub;
 use crate::store::persistence::lessons::NewLessonWrite;
 use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db, seed_project};
 
@@ -86,24 +85,17 @@ async fn proxy_lookup_while_model_blocked_returns_and_later_consumes_mapping() -
     let server = BlockedModel::start(
         200,
         json!({
-            "model": "typesafe/jev-1.14",
+            "model": "small-1",
             "answers": {"typed_0": {"type": "choice", "choice": "deploying",
                 "probabilities": {"deploying": 0.9, "none": 0.1}}},
             "usage": {"input_tokens": 10, "output_tokens": 1, "cost": 0.00001}
         }),
     )
     .await?;
-    let client = OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(server.base.clone()),
-        None,
-    )?;
     let env = DecisionEnv::new(
-        client,
         f.persist.clone(),
         true,
-        Arc::new(SettingsOverlay::default()),
+        Arc::new(typed_stub::overlay(&server.base)),
     );
     let told = Some(vec!["deploy".to_owned()]);
     assert_eq!(f.unknown_while_blocked(&env).await, told);

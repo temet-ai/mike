@@ -141,7 +141,6 @@ pub(super) async fn process_legacy(
         backoff_max_secs: cfg.backoff_max_secs,
         bundle_id: settings.bundles.turn_judge,
         decisions: crate::llm::decisions::point::Decider::for_point(
-            &client,
             persist,
             state.in_force.toggles().decisions,
             &settings,

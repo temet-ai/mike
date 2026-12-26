@@ -403,7 +403,7 @@ impl Judge<'_> {
     async fn label(&self, sampled: &Sampled, call: &Call, second: Value) -> Result<(), String> {
         let jev = call.jev();
         let right = jev_was_right(sampled.compared, &jev, &call.thresholds, &second)
-            .ok_or("the answer cannot be compared with Jev's")?;
+            .ok_or("the answer cannot be compared with the first one")?;
         let mut evidence = evidence(sampled.compared, &jev, second, self.client.model());
         if self.asked_by == AskedBy::Person {
             evidence["on_request"] = true.into();

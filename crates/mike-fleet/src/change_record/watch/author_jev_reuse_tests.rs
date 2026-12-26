@@ -2,6 +2,7 @@ use serde_json::json;
 
 use super::*;
 use crate::launch::fleet::decisions::test_support::jev_decider_with;
+use crate::llm::decisions::typed_stub;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
 async fn stub_first_then(first: &str, then: &str) -> wiremock::MockServer {
@@ -12,7 +13,7 @@ async fn stub_first_then(first: &str, then: &str) -> wiremock::MockServer {
         let mut value = choice_body(WHO, pick, &[other, "unknown"]);
         value["answers"][WRITES] = json!({"type": "noul", "noul": 0.9});
         Mock::given(method("POST"))
-            .and(path("/alpha/decisions"))
+            .and(path(typed_stub::PATH))
             .respond_with(ResponseTemplate::new(200).set_body_json(value))
             .up_to_n_times(times)
             .with_priority(priority)
@@ -43,7 +44,7 @@ async fn ask_a_second_look_at_the_same_facts_keeps_the_first_answer_without_a_ca
     };
     let persist = db.persist().await?;
     let server = stub_first_then("s7", "s3").await;
-    let decider = jev_decider(&server, &persist, POINT, DecisionMode::On)?;
+    let decider = jev_decider(&server, &persist, POINT, DecisionMode::On);
     let runs = [run(3), run(7)];
     let facts = Facts {
         path: "a.rs",
@@ -67,7 +68,7 @@ async fn ask_a_second_look_with_a_new_edit_asks_again_and_takes_the_new_answer()
     };
     let persist = db.persist().await?;
     let server = stub_first_then("s7", "s3").await;
-    let decider = jev_decider(&server, &persist, POINT, DecisionMode::On)?;
+    let decider = jev_decider(&server, &persist, POINT, DecisionMode::On);
     let runs = [run(3), run(7)];
     let late = [edit(3, "late")];
     let first = Facts {
@@ -96,12 +97,12 @@ async fn ask_takes_no_answer_given_in_another_mode_or_by_another_model() -> anyh
     let persist = db.persist().await?;
     let server = stub_first_then("s7", "s3").await;
     let newer = crate::settings::SettingsOverlay {
-        decisions_model: "typesafe/jev-9".to_owned(),
+        decisions_local_model: "a-newer-model".to_owned(),
         ..crate::settings::SettingsOverlay::default()
     };
-    let shadow = jev_decider(&server, &persist, POINT, DecisionMode::Shadow)?;
-    let on = jev_decider(&server, &persist, POINT, DecisionMode::On)?;
-    let on_newer = jev_decider_with(&server, &persist, POINT, DecisionMode::On, &newer)?;
+    let shadow = jev_decider(&server, &persist, POINT, DecisionMode::Shadow);
+    let on = jev_decider(&server, &persist, POINT, DecisionMode::On);
+    let on_newer = jev_decider_with(&server, &persist, POINT, DecisionMode::On, &newer);
     let runs = [run(3), run(7)];
     let facts = Facts {
         path: "a.rs",

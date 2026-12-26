@@ -60,7 +60,7 @@ FROM decisions.records
 WHERE point = 'text_origin' AND created_at >= :'lo' AND created_at < :'hi'
 GROUP BY 1, 2 ORDER BY 1, 2;
 
--- Measure successful Jev calls and repeats independently of verdict persistence and fallback calls.
+-- Measure successful decision calls and repeats independently of verdict persistence and fallback calls.
 WITH decisions AS (
     SELECT composed #>> '{verdict,item_id}' AS item, question_set,
            md5(state::text) AS evidence, md5(questions::text) AS prompts,

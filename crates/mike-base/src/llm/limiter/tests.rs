@@ -1,6 +1,7 @@
 use super::*;
 use crate::llm::budget::RoleSharePcts;
 use crate::llm::usage::{DailySpendLedger, LlmCallRecord};
+use crate::settings::SettingsOverlay;
 
 pub const HOUR: Duration = Duration::from_secs(3600);
 pub const MINUTE: Duration = Duration::from_secs(60);
@@ -108,7 +109,6 @@ fn role_inside_its_share_is_never_refused_while_another_role_saturates() {
         judge_worker: 25,
         lesson_relations: 5,
         lesson_proposer: 0,
-        decision: 0,
         side_call: 0,
         eval: 0,
         other: 0,
@@ -134,7 +134,6 @@ fn role_saturating_the_shared_pool_cannot_touch_reserved_slots() {
         judge_worker: 25,
         lesson_relations: 5,
         lesson_proposer: 0,
-        decision: 0,
         side_call: 0,
         eval: 0,
         other: 0,
@@ -159,7 +158,6 @@ fn borrowed_capacity_is_reclaimed_when_the_window_rolls() {
         judge_worker: 25,
         lesson_relations: 5,
         lesson_proposer: 0,
-        decision: 0,
         side_call: 0,
         eval: 0,
         other: 0,
@@ -186,7 +184,6 @@ fn rate_window_applies_the_same_per_role_guarantee() {
         judge_worker: 0,
         lesson_relations: 0,
         lesson_proposer: 0,
-        decision: 0,
         side_call: 0,
         eval: 0,
         other: 0,
@@ -236,8 +233,8 @@ fn available_reports_calls_now_and_ceiling_headroom_separately() {
     let budget = limiter.available_at(LlmRole::Unattributed, Instant::now());
     assert_eq!(budget.calls_now, 3);
     assert_eq!(
-        budget.window_remaining_calls, 10,
-        "the ceiling window offers the role its 5% guarantee (2) plus the 8 calls the rounded-down shares leave unguaranteed"
+        budget.window_remaining_calls, 12,
+        "the ceiling window offers the role its 5% guarantee (2) plus the 10 calls the rounded-down shares leave unguaranteed"
     );
 }
 
@@ -249,7 +246,6 @@ fn available_predicts_exactly_how_many_admits_succeed() {
         judge_worker: 25,
         lesson_relations: 5,
         lesson_proposer: 0,
-        decision: 0,
         side_call: 0,
         eval: 0,
         other: 0,
@@ -298,7 +294,6 @@ fn live_overlay_shares_change_the_guarantee_immediately() {
         llm_budget_judge_worker_share_pct: 10,
         llm_budget_lesson_relations_share_pct: 10,
         llm_budget_other_share_pct: 10,
-        llm_budget_decision_share_pct: 0,
         llm_budget_side_call_share_pct: 0,
         ..SettingsOverlay::default()
     });
@@ -315,7 +310,6 @@ fn live_overlay_shares_change_the_guarantee_immediately() {
         llm_budget_judge_worker_share_pct: 0,
         llm_budget_lesson_relations_share_pct: 0,
         llm_budget_other_share_pct: 0,
-        llm_budget_decision_share_pct: 0,
         llm_budget_side_call_share_pct: 0,
         ..SettingsOverlay::default()
     });
@@ -345,7 +339,7 @@ fn proposer_share_overlay_applies_to_live_limiter() {
     let overlay = in_force_with(SettingsOverlay {
         llm_ceiling_max_calls: 100,
         llm_rate_limit_per_minute: 1000,
-        llm_budget_eval_share_pct: 20,
+        llm_budget_eval_share_pct: 25,
         llm_daily_spend_ceiling_usd: 10.0,
         ..SettingsOverlay::default()
     });
@@ -358,36 +352,4 @@ fn proposer_share_overlay_applies_to_live_limiter() {
         limiter.available_at(LlmRole::LessonProposer, now).calls_now,
         0
     );
-}
-
-fn decisions_limiter_with(spend: &[(LlmRole, f64)], ceiling_usd: f64) -> CallLimiter {
-    let overlay = SettingsOverlay {
-        decisions_daily_spend_ceiling_usd: ceiling_usd,
-        ..SettingsOverlay::default()
-    };
-    let limiter = CallLimiter::with_limits(LimiterLimits::for_decisions(&overlay));
-    limiter.set_spend_source(Some(Arc::new(DecisionSpend(LedgerSink::with(spend)))));
-    limiter
-}
-
-#[test]
-fn decisions_spend_ceiling_reached_refuses_every_decision() {
-    let limiter = decisions_limiter_with(&[(LlmRole::Decision, 5.0)], 5.0);
-    assert!(matches!(
-        limiter.admit(LlmRole::Decision, None),
-        Err(LlmError::SpendCeilingExceeded { .. })
-    ));
-}
-
-#[test]
-fn decisions_spend_ceiling_counts_only_decision_spend() {
-    let limiter =
-        decisions_limiter_with(&[(LlmRole::Decision, 1.0), (LlmRole::Steerer, 40.0)], 5.0);
-    assert!(limiter.admit(LlmRole::Decision, None).is_ok());
-}
-
-#[test]
-fn decisions_spend_ceiling_of_zero_never_refuses() {
-    let limiter = decisions_limiter_with(&[(LlmRole::Decision, 500.0)], 0.0);
-    assert!(limiter.admit(LlmRole::Decision, None).is_ok());
 }

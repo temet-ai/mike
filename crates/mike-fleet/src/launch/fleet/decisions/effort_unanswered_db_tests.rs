@@ -11,6 +11,7 @@ use super::super::effort_queue::{self, MAX_TRIES, Queue};
 use super::super::test_support::DecisionsFixture;
 use super::db_tests::decisions;
 use super::*;
+use crate::llm::decisions::typed_stub;
 use crate::store::persistence::fleet::tests::seed::{seed_request, seed_response, usage};
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 
@@ -50,7 +51,7 @@ fn all_work(steps: &[i64]) -> Value {
         })
         .collect();
     json!({
-        "model": "typesafe/jev-1.14",
+        "model": "small-1",
         "answers": answers,
         "usage": {"input_tokens": 10, "output_tokens": 1, "cost": 0.00001}
     })
@@ -63,7 +64,7 @@ async fn failing(
 ) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/alpha/decisions"))
+        .and(path(typed_stub::PATH))
         .respond_with(move |request: &Request| {
             let asked = steps_of(&request.body_json().unwrap_or_default());
             let fails = bad.is_none_or(|bad| asked.contains(&bad));
@@ -216,7 +217,7 @@ async fn label_rest_ends_on_time_though_a_call_is_not_answered() -> anyhow::Resu
     let layer = decisions(&steps.jev, &steps.fx)?;
     layer
         .in_force
-        .update_settings(|settings| settings.decisions_timeout_ms = 30_000);
+        .update_settings(|settings| typed_stub::answer_within(settings, Duration::from_secs(30)));
     let time = Duration::from_secs(1);
     let run = (steps.fx.run.as_str(), steps.fx.fleet_id);
     let pass = label_rest_within(time, Some(&layer), (Mode::On, &steps.fx.handle), run);

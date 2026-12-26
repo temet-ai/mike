@@ -5,7 +5,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::llm::decisions::moves::{MoveFigures, NewMove};
-use crate::llm::decisions::ours::routes::asks_jev;
 use crate::local_judge::LocalAnswerSettings;
 use crate::local_judge::ask::{may_leave_the_machine, refused_address};
 use crate::parts::PartSettings as _;
@@ -20,7 +19,8 @@ const DECIDES: &str = "local_answers.decides";
 #[serde(rename_all = "snake_case")]
 pub enum MoveTo {
     Local,
-    Jev,
+    #[serde(alias = "jev")]
+    Judge,
 }
 
 #[derive(Debug, Deserialize)]
@@ -62,10 +62,6 @@ fn plain_fault(request: &MoveRequest, settings: &LocalAnswerSettings) -> Option<
 }
 
 pub fn judge_of_turns(overlay: &SettingsOverlay) -> String {
-    let point = crate::analysis::judge::jev::POINT;
-    if asks_jev(&overlay.decisions_jev_points, point) {
-        return JEV.to_owned();
-    }
     format!("local/{}", overlay.decisions_local_model)
 }
 
@@ -148,7 +144,7 @@ mod tests {
             super::fault(request, settings, false)
         };
         assert_eq!(fault(&request(MoveTo::Local), &ready), None);
-        assert_eq!(fault(&request(MoveTo::Jev), &ready), None);
+        assert_eq!(fault(&request(MoveTo::Judge), &ready), None);
         assert!(fault(&request(MoveTo::Local), &settings(" ")).is_some());
         let far = LocalAnswerSettings {
             url: "http://omit:11437".to_owned(),
@@ -156,7 +152,7 @@ mod tests {
         };
         assert!(fault(&request(MoveTo::Local), &far).is_some());
         assert_eq!(super::fault(&request(MoveTo::Local), &far, true), None);
-        assert_eq!(fault(&request(MoveTo::Jev), &far), None);
+        assert_eq!(fault(&request(MoveTo::Judge), &far), None);
         let unsourced = MoveRequest {
             source: " ".to_owned(),
             ..request(MoveTo::Local)

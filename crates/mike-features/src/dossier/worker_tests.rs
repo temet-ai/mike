@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -8,6 +6,7 @@ use super::{BuilderLoop, DossierWorkerDeps, Hourly};
 use crate::config::ProxyConfig;
 use crate::dossier::ask_again_fixture::Fixture;
 use crate::feature_toggles::FeatureToggles;
+use crate::llm::decisions::typed_stub;
 use crate::mike_state::InForce;
 use crate::settings::SettingsOverlay;
 use crate::state::AppState;
@@ -28,15 +27,12 @@ async fn worker(
             dossier_builder,
             ..FeatureToggles::default()
         },
-        SettingsOverlay::default(),
+        typed_stub::overlay(&f.server.uri()),
     );
-    let mut config = ProxyConfig::for_tests_in_memory();
-    config.set_openrouter_base_url(f.server.uri());
+    let config = ProxyConfig::for_tests_in_memory();
     let mut base = AppState::new(config).await?.base;
     base.persist = Some(persist.clone());
     base.in_force = toggles.clone();
-    base.steerer_openrouter_key
-        .store(Arc::new(Some("sk-test".to_owned().into())));
     let mut worker = BuilderLoop::start(DossierWorkerDeps {
         base: Some(base),
         persist,

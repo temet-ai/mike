@@ -2,6 +2,8 @@ use super::*;
 use crate::config::persist_bootstrap::PersistLlmUsageSink;
 use crate::judge_worker::session_poll::{digest::JudgeVerdict, effects};
 use crate::llm::OpenRouterClient;
+use crate::llm::decisions::point::Decider;
+use crate::llm::decisions::record::DecisionMode;
 use crate::llm::limiter::CallLimiter;
 use crate::steerer::fleet::accepted::{Delivery, prepare_delivery};
 use crate::store::models::ReminderSource;
@@ -392,6 +394,11 @@ impl Model {
         )?
         .with_usage_sink(Arc::new(sink))
         .with_role(role))
+    }
+
+    pub(super) fn decider(&self, db: &PersistHandle) -> Decider {
+        let overlay = crate::llm::decisions::typed_stub::overlay(&self.server.uri());
+        Decider::with_mode(db, &overlay, "turn_judge", DecisionMode::On)
     }
 
     pub(super) async fn asked(&self, words: &str) -> usize {

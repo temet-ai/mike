@@ -1,17 +1,11 @@
 use std::collections::BTreeMap;
 use std::future::Future;
-use std::time::Duration;
 
 use anyhow::Result;
 
-use crate::config::CliOverrides;
-use crate::llm::decisions::record::{DecisionContext, DecisionMode};
+use crate::llm::decisions::ours::Ours;
 use crate::llm::decisions::{Answer, DecisionRequest};
-use crate::llm::{LlmError, OpenRouterClient};
 use crate::store::persistence::PersistHandle;
-
-const RATE_WAIT: Duration = Duration::from_millis(500);
-const RATE_WAITS: usize = 600;
 
 pub(super) enum Reply {
     Answered {
@@ -21,7 +15,6 @@ pub(super) enum Reply {
         latency_ms: Option<i32>,
     },
     Failed(String),
-    Stop(String),
 }
 
 pub(super) trait Jev {
@@ -30,48 +23,33 @@ pub(super) trait Jev {
 }
 
 pub(super) struct LiveJev {
-    client: OpenRouterClient,
-    model: String,
-    context: DecisionContext,
+    ours: Ours,
 }
 
 impl LiveJev {
-    pub(super) async fn connect(cli: CliOverrides, persist: &PersistHandle) -> Result<Self> {
-        let (client, overlay) = super::super::decisions::read_only_client(cli, persist).await?;
+    pub(super) async fn connect(persist: &PersistHandle, point: &'static str) -> Result<Self> {
+        let overlay = super::super::decisions::overlay(persist).await?;
         Ok(Self {
-            client,
-            model: overlay.decisions_model,
-            context: DecisionContext::new("decisions_replay", DecisionMode::Replay, "replay"),
+            ours: Ours::at(point, &overlay),
         })
     }
 }
 
-fn stops_the_run(error: &LlmError) -> bool {
-    error.is_credential_failure()
-        || (error.is_refusal() && !matches!(error, LlmError::RateLimited { .. }))
-}
-
 impl Jev for LiveJev {
     fn model(&self) -> &str {
-        &self.model
+        self.ours.model()
     }
 
     async fn ask(&self, request: &DecisionRequest) -> Reply {
-        for _ in 0..RATE_WAITS {
-            match self.client.decide(request, &self.context).await.result {
-                Ok(response) => {
-                    return Reply::Answered {
-                        model: response.model,
-                        answers: response.answers,
-                        cost_usd: response.usage.cost_usd,
-                        latency_ms: response.usage.latency_ms,
-                    };
-                }
-                Err(LlmError::RateLimited { .. }) => tokio::time::sleep(RATE_WAIT).await,
-                Err(error) if stops_the_run(&error) => return Reply::Stop(error.to_string()),
-                Err(error) => return Reply::Failed(error.to_string()),
-            }
+        let (_, _, result) = self.ours.answer(request).await;
+        match result {
+            Ok(response) => Reply::Answered {
+                model: response.model,
+                answers: response.answers,
+                cost_usd: response.usage.cost_usd,
+                latency_ms: response.usage.latency_ms,
+            },
+            Err(error) => Reply::Failed(error.to_string()),
         }
-        Reply::Stop("the decisions rate limit did not clear in five minutes".to_owned())
     }
 }

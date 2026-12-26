@@ -2,7 +2,15 @@ use serde::Deserialize;
 use serde_json::Value;
 
 pub const CLAUDE_CODE_CLIENT: &str = "claude_code";
+pub const CODEX_CLIENT: &str = "codex";
 const CLAUDE_CLI_AGENT: &str = "claude-cli/";
+const CODEX_TYPED_INTO: [&str; 5] = [
+    "codex-tui",
+    "codex_cli_rs",
+    "codex_vscode",
+    "codex_chatgpt_",
+    "Codex Desktop",
+];
 const SCHEDULED_WORKLOAD: &str = "workload/cron";
 const ENTRYPOINT: &str = "cc_entrypoint=";
 const CC_VERSION: &str = "cc_version=";
@@ -48,12 +56,24 @@ pub fn cc_version(body: &Value) -> Option<String> {
 }
 
 pub fn client_from_user_agent(ua: &str) -> Option<(String, String)> {
-    let rest = ua.trim().strip_prefix(CLAUDE_CLI_AGENT)?;
+    let (client, rest) = match codex_agent(ua) {
+        Some((_, rest)) => (CODEX_CLIENT, rest),
+        None => (
+            CLAUDE_CODE_CLIENT,
+            ua.trim().strip_prefix(CLAUDE_CLI_AGENT)?,
+        ),
+    };
     let version: String = rest
         .chars()
         .take_while(|c| !c.is_whitespace() && *c != '(')
         .collect();
-    (!version.is_empty()).then(|| (CLAUDE_CODE_CLIENT.to_owned(), version))
+    (!version.is_empty()).then(|| (client.to_owned(), version))
+}
+
+fn codex_agent(ua: &str) -> Option<(&str, &str)> {
+    ua.trim()
+        .split_once('/')
+        .filter(|(program, _)| program.to_ascii_lowercase().starts_with(CODEX_CLIENT))
 }
 
 fn agent_items(ua: &str) -> Option<impl Iterator<Item = &str>> {
@@ -63,6 +83,16 @@ fn agent_items(ua: &str) -> Option<impl Iterator<Item = &str>> {
 }
 
 pub fn entrypoint_from_user_agent(ua: &str) -> Option<String> {
+    if let Some((program, _)) = codex_agent(ua) {
+        let typed_into = CODEX_TYPED_INTO
+            .iter()
+            .any(|surface| program.starts_with(surface));
+        return Some(if typed_into {
+            "cli".to_owned()
+        } else {
+            format!("sdk-{program}")
+        });
+    }
     let value = agent_items(ua)?.nth(1)?;
     (!value.is_empty()).then(|| value.to_owned())
 }

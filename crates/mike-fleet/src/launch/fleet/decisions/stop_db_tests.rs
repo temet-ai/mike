@@ -12,9 +12,8 @@ use crate::launch::fleet::check_run::requested;
 use crate::launch::fleet::definition::FleetDefinition;
 use crate::launch::fleet::seated::Seated;
 use crate::launch::fleet::watch::git;
-use crate::llm::OpenRouterClient;
+use crate::llm::decisions::typed_stub;
 use crate::mike_state::InForce;
-use crate::settings::SettingsOverlay;
 use crate::store::persistence::fleet::NewTreeChange;
 use crate::store::persistence::fleet::tests::seed::{seed_request, seed_response, usage};
 use crate::store::persistence::fleet_repo::FleetPersist as _;
@@ -23,7 +22,7 @@ use crate::store::persistence::launch_repo::LaunchPersist as _;
 fn answers(claims: f64, waiting: f64, unanswered: f64) -> Value {
     let noul = |value: f64| json!({"type": "noul", "noul": value});
     json!({
-        "model": "typesafe/jev-1.14",
+        "model": "small-1",
         "answers": {
             "final_message_claims_done": noul(claims),
             "waiting_on_something_running": noul(waiting),
@@ -36,7 +35,7 @@ fn answers(claims: f64, waiting: f64, unanswered: f64) -> Value {
 pub(super) async fn stub(status: u16, body: Value) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/alpha/decisions"))
+        .and(path(typed_stub::PATH))
         .respond_with(ResponseTemplate::new(status).set_body_json(body))
         .mount(&server)
         .await;
@@ -48,20 +47,14 @@ pub(super) fn layer(
     fx: &DecisionsFixture,
     on: bool,
 ) -> anyhow::Result<(FleetDecisions, InForce)> {
-    let client = OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(server.uri()),
-        None,
-    )?;
     let toggles = InForce::new(
         FeatureToggles {
             decisions: on,
             ..FeatureToggles::default()
         },
-        SettingsOverlay::default(),
+        typed_stub::overlay(&server.uri()),
     );
-    let decisions = FleetDecisions::new(client, fx.handle.clone(), toggles.clone());
+    let decisions = FleetDecisions::new(fx.handle.clone(), toggles.clone());
     Ok((decisions, toggles))
 }
 

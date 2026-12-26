@@ -1,18 +1,6 @@
 use super::{SettingApplies, SettingKind, SettingMeta, SettingScope};
 
-pub const MODEL_KEY: &str = "decisions.model";
-pub const TIMEOUT_MS_KEY: &str = "decisions.timeout_ms";
-pub const DEFAULT_MODEL: &str = "typesafe/jev-1.14-20261014";
-pub const DEFAULT_TIMEOUT_MS: i64 = 3000;
 pub const MODES: &[&str] = &["off", "shadow", "on"];
-pub const RATE_KEY: &str = "decisions.rate_per_minute";
-pub const HOURLY_KEY: &str = "decisions.max_calls_per_hour";
-pub const DEFAULT_RATE_PER_MINUTE: i64 = 120;
-pub const DEFAULT_MAX_CALLS_PER_HOUR: i64 = 3000;
-pub const DAILY_SPEND_KEY: &str = "decisions.daily_spend_ceiling_usd";
-pub const DEFAULT_DAILY_SPEND_CEILING_USD: f64 = 5.0;
-pub const JEV_POINTS_KEY: &str = "decisions.jev_points";
-pub const DEFAULT_JEV_POINTS: &str = "all";
 pub const CLAUDE_PLAN_SHARE_KEY: &str = "decisions.claude_plan_share_pct";
 pub const DEFAULT_CLAUDE_PLAN_SHARE_PCT: i64 = 80;
 pub const LOCAL_CORRECTIONS_KEY: &str = "local_answers.corrections";
@@ -290,57 +278,6 @@ pub fn entries() -> Vec<SettingMeta> {
 fn fixed_entries() -> Vec<SettingMeta> {
     vec![
         SettingMeta {
-            kind: SettingKind::Int,
-            default: serde_json::Value::from(DEFAULT_RATE_PER_MINUTE),
-            min_i64: Some(1),
-            max_i64: Some(10_000),
-            ..base(
-                RATE_KEY,
-                "Decisions per minute",
-                "The points Jev answers have their own limiter, apart from the shared LLM limiter; past this rate such a point behaves as if decisions were off.",
-            )
-        },
-        SettingMeta {
-            kind: SettingKind::Int,
-            default: serde_json::Value::from(DEFAULT_MAX_CALLS_PER_HOUR),
-            min_i64: Some(1),
-            max_i64: Some(200_000),
-            ..base(
-                HOURLY_KEY,
-                "Decisions per hour",
-                "The most calls the points Jev answers may make in an hour; past it such a point behaves as if decisions were off.",
-            )
-        },
-        SettingMeta {
-            kind: SettingKind::Float,
-            default: serde_json::Value::from(DEFAULT_DAILY_SPEND_CEILING_USD),
-            min_f64: Some(0.0),
-            max_f64: Some(1_000.0),
-            ..base(
-                DAILY_SPEND_KEY,
-                "Decisions daily spend ceiling (USD)",
-                "Once Jev calls have cost this much today (UTC), every point Jev answers takes its off path and the call is recorded as refused_spend. 0 turns the ceiling off.",
-            )
-        },
-        SettingMeta {
-            default: serde_json::Value::String(DEFAULT_MODEL.to_owned()),
-            max_len: Some(120),
-            ..base(
-                MODEL_KEY,
-                "Jev model",
-                "The Jev model, on OpenRouter's Decisions endpoint. It is asked at the points named in decisions.jev_points, and at none while that says none.",
-            )
-        },
-        SettingMeta {
-            default: serde_json::Value::String(DEFAULT_JEV_POINTS.to_owned()),
-            max_len: Some(1_000),
-            ..base(
-                JEV_POINTS_KEY,
-                "Points Jev answers",
-                "none: our own model, the one of local_answers.url, answers every decision point. all: Jev does. Or the names of the points Jev keeps, with commas between them, such as turn_judge, thread_pick.",
-            )
-        },
-        SettingMeta {
             default: serde_json::Value::String(BUILT_IN_CORRECTIONS.to_owned()),
             max_len: Some(40_000),
             ..base(
@@ -357,18 +294,7 @@ fn fixed_entries() -> Vec<SettingMeta> {
             ..base(
                 CLAUDE_PLAN_SHARE_KEY,
                 "Claude plan left to sessions (percent used)",
-                "Once a point has left Jev, mike's background work on Claude (turn and supply verdicts, second answers, lesson proposals and relations) stops when this share of the plan's five-hour or weekly limit is used, and goes on when it is lower again. What a session, a fleet or the steerer waits for goes on.",
-            )
-        },
-        SettingMeta {
-            kind: SettingKind::Int,
-            default: serde_json::Value::from(DEFAULT_TIMEOUT_MS),
-            min_i64: Some(200),
-            max_i64: Some(30_000),
-            ..base(
-                TIMEOUT_MS_KEY,
-                "Decision timeout (ms)",
-                "How long a point that Jev answers waits for it; past it the point behaves as if decisions were off. mike's own model does not use this setting: it gets 2.5 seconds when a prompt waits for the answer, and otherwise 3, 20 or 30 seconds, depending on the point.",
+                "mike's background work on Claude (turn and supply verdicts, second answers, lesson proposals and relations) stops when this share of the plan's five-hour or weekly limit is used, and goes on when it is lower again. What a session, a fleet or the steerer waits for goes on.",
             )
         },
     ]
@@ -379,36 +305,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn decisions_settings_defaults_match_the_overlay_and_rows_apply() {
-        let default = crate::settings::SettingsOverlay::default();
-        assert_eq!(default.decisions_model, DEFAULT_MODEL);
-        assert_eq!(default.decisions_timeout_ms, DEFAULT_TIMEOUT_MS);
-        assert_eq!(default.llm_budget_decision_share_pct, 5);
-        let overlay = crate::settings::apply_db_rows_to_overlay(vec![
-            (
-                MODEL_KEY.to_owned(),
-                serde_json::json!("~typesafe/jev-latest"),
-            ),
-            (TIMEOUT_MS_KEY.to_owned(), serde_json::json!(900)),
-            (
-                "decisions.prod_detect.mode".to_owned(),
-                serde_json::json!("shadow"),
-            ),
-            (
-                "llm.budget.decision.share_pct".to_owned(),
-                serde_json::json!(8),
-            ),
+    fn a_mode_row_applies_to_its_point() {
+        let overlay = crate::settings::apply_db_rows_to_overlay(vec![(
+            "decisions.prod_detect.mode".to_owned(),
+            serde_json::json!("shadow"),
+        )]);
+        let mode = overlay.decisions_point_modes.get("prod_detect");
+        assert_eq!(mode.map(String::as_str), Some("shadow"));
+    }
+
+    #[test]
+    fn rows_of_the_settings_that_went_with_jev_are_read_over() {
+        let kept = crate::settings::apply_db_rows_to_overlay(vec![
+            ("decisions.jev_points".to_owned(), serde_json::json!("none")),
+            ("decisions.timeout_ms".to_owned(), serde_json::json!(900)),
         ]);
-        assert_eq!(overlay.decisions_model, "~typesafe/jev-latest");
-        assert_eq!(overlay.decisions_timeout_ms, 900);
-        assert_eq!(
-            overlay
-                .decisions_point_modes
-                .get("prod_detect")
-                .map(String::as_str),
-            Some("shadow")
-        );
-        assert_eq!(overlay.llm_budget_decision_share_pct, 8);
+        let default = crate::settings::SettingsOverlay::default();
+        assert_eq!(kept.decisions_point_modes, default.decisions_point_modes);
+        assert_eq!(kept.decisions_local_url, default.decisions_local_url);
     }
 
     #[test]
