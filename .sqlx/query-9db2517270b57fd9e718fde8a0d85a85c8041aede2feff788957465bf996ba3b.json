@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT r.id AS request_id, r.session_id, r.human_prompt, r.last_user_message,\n       COALESCE(ak.code, 'operator') AS \"author!\",\n       (r.claude_code_agent_id IS NOT NULL) AS \"has_agent_id!\",\n       ua.user_agent AS \"user_agent?\",\n       opening.launcher AS \"launcher?\",\n       COALESCE(opening.prompt_present, FALSE) AS \"has_brief!\"\n  FROM requests.requests r\n  JOIN requests.turn_types tt ON tt.id = r.turn_type_id AND tt.code = 'user_prompt'\n  JOIN requests.turn_origins o ON o.id = r.turn_origin_id\n                              AND o.code IN ('primary', 'primary_first')\n  LEFT JOIN requests.author_kinds ak ON ak.id = r.author_kind_id\n  LEFT JOIN prompt_kinds.classifications c ON c.request_id = r.id\n  LEFT JOIN LATERAL (\n       SELECT h.pair->>1 AS user_agent\n         FROM jsonb_array_elements(r.request_headers) AS h(pair)\n        WHERE lower(h.pair->>0) = 'user-agent'\n        LIMIT 1\n  ) ua ON TRUE\n  LEFT JOIN LATERAL (\n       SELECT s.launcher, la.prompt_present\n         FROM sessions.sessions s\n         LEFT JOIN LATERAL (\n              SELECT l.prompt_present\n                FROM launch.launches l\n               WHERE l.session_uuid = s.session_uuid\n               ORDER BY l.created_at, l.id\n               LIMIT 1\n         ) la ON TRUE\n        WHERE s.id = r.session_id\n          AND o.code = 'primary_first'\n          AND NOT EXISTS (\n              SELECT 1\n                FROM memory.operator_turns t\n               WHERE t.session_id = r.session_id\n                 AND t.start_request_id < r.id)\n  ) opening ON TRUE\n WHERE r.session_id = ANY($1)\n   AND (c.id IS NULL OR c.classifier_version IS DISTINCT FROM $2)\n ORDER BY r.id\n",
+  "query": "SELECT r.id AS request_id, r.session_id, r.human_prompt, r.last_user_message,\n       COALESCE(ak.code, 'operator') AS \"author!\",\n       (r.claude_code_agent_id IS NOT NULL) AS \"has_agent_id!\",\n       sent.user_agent AS \"user_agent?\", sent.origin AS \"origin_header?\",\n       own.session_uuid AS \"session_uuid!\",\n       NULL::text AS \"launcher?\",\n       FALSE AS \"has_brief!\"\n  FROM memory.operator_turns t\n  JOIN requests.requests r ON r.id = t.start_request_id\n  LEFT JOIN requests.author_kinds ak ON ak.id = r.author_kind_id\n  JOIN sessions.sessions own ON own.id = r.session_id\n  LEFT JOIN LATERAL (\n       SELECT max(h.pair->>1) FILTER (WHERE lower(h.pair->>0) = 'user-agent') AS user_agent,\n              max(h.pair->>1) FILTER (WHERE lower(h.pair->>0) = 'x-session-origin') AS origin\n         FROM jsonb_array_elements(r.request_headers) AS h(pair)\n  ) sent ON TRUE\n WHERE t.session_id = ANY($1)\n   AND t.opened_by = 'operator'\n   AND NOT EXISTS (\n       SELECT 1\n         FROM prompt_kinds.classifications c\n        WHERE c.request_id = r.id\n          AND c.classifier_version = $2)\n ORDER BY r.id\n",
   "describe": {
     "columns": [
       {
@@ -67,17 +67,29 @@
       },
       {
         "ordinal": 7,
-        "name": "launcher?",
+        "name": "origin_header?",
         "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "session_uuid!",
+        "type_info": "Uuid",
         "origin": {
           "Table": {
             "table": "sessions.sessions",
-            "name": "launcher"
+            "name": "session_uuid"
           }
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
+        "name": "launcher?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
         "name": "has_brief!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -97,9 +109,11 @@
       null,
       null,
       null,
-      true,
+      null,
+      false,
+      null,
       null
     ]
   },
-  "hash": "692c7cbd7932bcc1721fba3188ce8a030082be403b7c18d733f1df082b44841b"
+  "hash": "9db2517270b57fd9e718fde8a0d85a85c8041aede2feff788957465bf996ba3b"
 }

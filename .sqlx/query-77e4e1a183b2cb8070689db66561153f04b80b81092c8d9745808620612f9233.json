@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Files turns ($1) as a program's and removes what was concluded from them as if the operator had\n-- typed them: interjections, asks, verdicts, open promises and directives, search rows and labels on\n-- decisions. The decisions themselves stay: they say what the model answered.\nWITH turns AS (\n    UPDATE memory.operator_turns t\n       SET opened_by = 'launcher', live_verdict_id = NULL, reaction = NULL, delivery = NULL,\n           rationale = NULL, unmet_ask = NULL, evidence_quality = NULL,\n           outcome_id = unknown.id, outcome_source = 'no_verdict'\n      FROM (SELECT id FROM memory.turn_outcomes WHERE code = 'unknown') unknown\n     WHERE t.id = ANY($1::bigint[]) AND t.opened_by = 'operator'\n RETURNING t.id, t.start_request_id\n), facts AS (\n    UPDATE memory.turn_facts f\n       SET prompt_kind = 'launcher', prompt_rule = 'session'\n      FROM turns WHERE f.operator_turn_id = turns.id\n), classes AS (\n    UPDATE prompt_kinds.classifications c\n       SET kind_id = k.id, rule = 'session'\n      FROM turns, prompt_kinds.kinds k\n     WHERE c.request_id = turns.start_request_id AND k.code = 'launcher-prompt'\n), said AS (\n    DELETE FROM memory.interjections i USING turns\n     WHERE i.request_id = turns.start_request_id\n), asked AS (\n    DELETE FROM memory.ask_ledger_entries a USING turns\n     WHERE a.operator_turn_id = turns.id OR a.request_id = turns.start_request_id\n), judged AS (\n    DELETE FROM memory.turn_verdicts v USING turns WHERE v.operator_turn_id = turns.id\n), promised AS (\n    DELETE FROM memory.dossier_entries d USING turns WHERE d.operator_turn_id = turns.id\n), found AS (\n    DELETE FROM memory.semantic_items m USING turns WHERE m.operator_turn_id = turns.id\n), chunks AS (\n    DELETE FROM memory.operator_turn_chunks c USING turns WHERE c.turn_id = turns.id\n), labels AS (\n    DELETE FROM decisions.outcomes o USING decisions.records r, turns\n     WHERE r.id = o.record_id AND r.operator_turn_id = turns.id\n)\nSELECT id AS \"id!\" FROM turns\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "77e4e1a183b2cb8070689db66561153f04b80b81092c8d9745808620612f9233"
+}

@@ -1,0 +1,124 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.id AS request_id, r.session_id, r.human_prompt, r.last_user_message,\n       COALESCE(ak.code, 'operator') AS \"author!\",\n       (r.claude_code_agent_id IS NOT NULL) AS \"has_agent_id!\",\n       sent.user_agent AS \"user_agent?\", sent.origin AS \"origin_header?\",\n       own.session_uuid AS \"session_uuid!\",\n       opening.launcher AS \"launcher?\",\n       COALESCE(opening.prompt_present, FALSE) AS \"has_brief!\"\n  FROM requests.requests r\n  JOIN requests.turn_types tt ON tt.id = r.turn_type_id AND tt.code = 'user_prompt'\n  JOIN requests.turn_origins o ON o.id = r.turn_origin_id\n                              AND o.code IN ('primary', 'primary_first')\n  LEFT JOIN requests.author_kinds ak ON ak.id = r.author_kind_id\n  LEFT JOIN prompt_kinds.classifications c ON c.request_id = r.id\n  JOIN sessions.sessions own ON own.id = r.session_id\n  LEFT JOIN LATERAL (\n       SELECT max(h.pair->>1) FILTER (WHERE lower(h.pair->>0) = 'user-agent') AS user_agent,\n              max(h.pair->>1) FILTER (WHERE lower(h.pair->>0) = 'x-session-origin') AS origin\n         FROM jsonb_array_elements(r.request_headers) AS h(pair)\n  ) sent ON TRUE\n  LEFT JOIN LATERAL (\n       SELECT s.launcher, la.prompt_present\n         FROM sessions.sessions s\n         LEFT JOIN LATERAL (\n              SELECT l.prompt_present\n                FROM launch.launches l\n               WHERE l.session_uuid = s.session_uuid\n               ORDER BY l.created_at, l.id\n               LIMIT 1\n         ) la ON TRUE\n        WHERE s.id = r.session_id\n          AND o.code = 'primary_first'\n          AND NOT EXISTS (\n              SELECT 1\n                FROM memory.operator_turns t\n               WHERE t.session_id = r.session_id\n                 AND t.start_request_id < r.id)\n  ) opening ON TRUE\n WHERE r.session_id = ANY($1)\n   AND (c.id IS NULL OR c.classifier_version IS DISTINCT FROM $2)\n ORDER BY r.id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "request_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "session_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "session_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "human_prompt",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "human_prompt"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "last_user_message",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "last_user_message"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "author!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "has_agent_id!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "user_agent?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "origin_header?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "session_uuid!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "session_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "launcher?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "launcher"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "has_brief!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "4c8a657e3f0116d067c7353a10903da73f335faedb82b7152d107e2f7f663120"
+}

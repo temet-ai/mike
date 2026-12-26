@@ -84,27 +84,28 @@ async fn counts(handle: &PersistHandle, session: Uuid) -> anyhow::Result<[i64; 5
     Ok([row.0, row.1, row.2, row.3, row.4])
 }
 
-const CONCLUSIONS: &str = "
-INSERT INTO memory.interjections (session_id, request_id, text)
-SELECT session_id, start_request_id, 'x' FROM memory.operator_turns;
-INSERT INTO memory.ask_ledger_entries (session_id, operator_turn_id, kind, content)
-SELECT session_id, id, 'initial', 'x' FROM memory.operator_turns;
-INSERT INTO memory.turn_verdicts
-       (operator_turn_id, session_id, mode, rubric_version, input_builder_version, model, reaction,
-        confidence, rationale, unmet_ask, evidence_quality, as_of, input_text)
-SELECT id, session_id, 'live', 'r', 'b', 'local/m', 'unclear', 0.9, '', '', 'absent', now(), ''
-  FROM memory.operator_turns;
-WITH r AS (
-    INSERT INTO decisions.records
-           (point, mode, question_set, question_set_hash, model_requested, state, questions,
-            request_body, outcome, session_id, operator_turn_id)
-    SELECT 'turn_judge', 'on', 'q', 'h', 'local/m', '{}', '{}', '{}', 'ok', session_id, id
-      FROM memory.operator_turns RETURNING id)
-INSERT INTO decisions.outcomes (record_id, label, label_source, writer)
-SELECT id, 'right', 'second_answer', 'claude' FROM r;";
-
 async fn conclude(handle: &PersistHandle) -> anyhow::Result<()> {
-    sqlx::raw_sql(CONCLUSIONS).execute(handle.pool()).await?;
+    sqlx::raw_sql(
+        "INSERT INTO memory.interjections (session_id, request_id, text)
+         SELECT session_id, start_request_id, 'x' FROM memory.operator_turns;
+         INSERT INTO memory.ask_ledger_entries (session_id, operator_turn_id, kind, content)
+         SELECT session_id, id, 'initial', 'x' FROM memory.operator_turns;
+         INSERT INTO memory.turn_verdicts
+                (operator_turn_id, session_id, mode, rubric_version, input_builder_version, model, reaction,
+                 confidence, rationale, unmet_ask, evidence_quality, as_of, input_text)
+         SELECT id, session_id, 'live', 'r', 'b', 'local/m', 'unclear', 0.9, '', '', 'absent', now(), ''
+           FROM memory.operator_turns;
+         WITH r AS (
+             INSERT INTO decisions.records
+                    (point, mode, question_set, question_set_hash, model_requested, state, questions,
+                     request_body, outcome, session_id, operator_turn_id)
+             SELECT 'turn_judge', 'on', 'q', 'h', 'local/m', '{}', '{}', '{}', 'ok', session_id, id
+               FROM memory.operator_turns RETURNING id)
+         INSERT INTO decisions.outcomes (record_id, label, label_source, writer)
+         SELECT id, 'right', 'second_answer', 'claude' FROM r;",
+    )
+    .execute(handle.pool())
+    .await?;
     Ok(())
 }
 
