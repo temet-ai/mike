@@ -210,3 +210,24 @@ async fn a_subagents_thread_is_given_no_lessons() -> anyhow::Result<()> {
     assert!(teacher.with(|asked| asked.prompts.is_empty()));
     Ok(())
 }
+
+#[tokio::test]
+async fn mikes_own_assistant_is_passed_through_and_counts_as_a_program() -> anyhow::Result<()> {
+    let Some((mut codex, teacher)) = taught().await? else {
+        return Ok(());
+    };
+    codex.agent = "mike_prompt_assistant/0.180.0 (Mac OS 26.5.1; arm64) unknown (mike_prompt_assistant; 0.1.0)";
+    codex.asks("turn-1", "first", "Done.").await?;
+    assert_eq!(sent(&codex).await?, ["</environment_context>", "first"]);
+    assert!(teacher.with(|asked| asked.prompts.is_empty()));
+    let opened_by: Option<String> = sqlx::query_scalar(
+        "SELECT t.opened_by FROM memory.operator_turns t
+           JOIN sessions.sessions s ON s.id = t.session_id
+          WHERE s.session_uuid = $1",
+    )
+    .bind(codex.session)
+    .fetch_one(codex.harness.persist.pool())
+    .await?;
+    assert_eq!(opened_by.as_deref(), Some("launcher"));
+    Ok(())
+}

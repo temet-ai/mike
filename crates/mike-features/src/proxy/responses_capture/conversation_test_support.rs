@@ -18,7 +18,7 @@ pub(super) struct Codex {
     pub(super) harness: Harness,
     pub(super) upstream: MockServer,
     pub(super) session: Uuid,
-    agent: &'static str,
+    pub(super) agent: &'static str,
     pub(super) source: &'static str,
     pub(super) cwd: String,
     pub(super) history: Vec<Value>,
