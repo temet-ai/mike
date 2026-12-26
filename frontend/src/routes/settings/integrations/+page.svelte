@@ -72,7 +72,8 @@
 
 	onMount(() => {
 		if (data.openrouterError !== null && !data.openrouterUnavailable) void loadOpenRouterUsage();
-		if (data.modelUsageError !== null && !data.modelUsageUnavailable) void loadModelUsage();
+		if (data.modelUsageLate || (data.modelUsageError !== null && !data.modelUsageUnavailable))
+			void loadModelUsage();
 		if (data.steerersError !== null && !data.steerersUnavailable) void loadSteerers();
 		if (data.anthropicError !== null && !data.anthropicUnavailable) void loadAnthropicStatus();
 		if (data.codexError !== null && !data.codexUnavailable) void loadCodexStatus();
