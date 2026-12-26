@@ -95,3 +95,28 @@ async fn an_answer_outside_the_schema_leaves_no_label() -> anyhow::Result<()> {
     persist.pool().close().await;
     db.cleanup().await
 }
+
+#[tokio::test]
+async fn no_call_of_a_session_a_program_drives_is_drawn() -> anyhow::Result<()> {
+    let Some(factory) = TestDb::bootstrap().await? else {
+        return Ok(());
+    };
+    let db = factory.acquire_isolated().await?;
+    let persist = db.persist().await?;
+    seed_authors(&persist, 3).await?;
+    sqlx::query(
+        "WITH job AS (
+             INSERT INTO sessions.sessions
+                    (session_uuid, project_id, launcher, launcher_rule, first_seen, last_seen)
+             VALUES (gen_random_uuid(), projects.sentinel_id(), 'mike_job', 'header', now(), now())
+             RETURNING id)
+         UPDATE decisions.records SET session_id = job.id FROM job",
+    )
+    .execute(persist.pool())
+    .await?;
+    let (_server, judge) = model_answering(json!({"who": "s1", "writes": true})).await?;
+    assert_eq!(run(&persist, &judge, 5).await?, SecondPass::default());
+    assert!(labels(&persist).await?.is_empty());
+    persist.pool().close().await;
+    db.cleanup().await
+}

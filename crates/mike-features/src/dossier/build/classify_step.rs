@@ -1,3 +1,4 @@
+use crate::session_state::origin::drives_the_process;
 use crate::store::persistence::dossier_repo::DossierPersist as _;
 use std::collections::HashMap;
 
@@ -22,7 +23,10 @@ fn classify_stored(prompt: &PromptToClassify) -> PromptClass {
         last_user_message: Some(&prompt.last_user_message),
         author: &prompt.author,
         has_agent_id: prompt.has_agent_id,
-        session: SessionPromptFacts::of(prompt.user_agent.as_deref(), Some(&opening)),
+        session: SessionPromptFacts::of(prompt.user_agent.as_deref(), Some(&opening)).driven(
+            prompt.filed_as_a_programs
+                || drives_the_process(prompt.origin_header.as_deref(), prompt.session_uuid),
+        ),
     })
 }
 

@@ -172,6 +172,7 @@ async fn record_prompt_kind_classification_writes_and_is_idempotent() -> anyhow:
                 author: "operator",
                 has_agent_id: false,
                 user_agent: None,
+                driven: false,
             },
         )
         .await;
@@ -209,6 +210,7 @@ async fn record_prompt_kind_classification_skips_write_when_gate_fails() -> anyh
             author: "operator",
             has_agent_id: false,
             user_agent: None,
+            driven: false,
         },
     )
     .await;
@@ -246,6 +248,7 @@ async fn record_prompt_kind_classification_skips_write_when_session_db_id_is_non
             author: "operator",
             has_agent_id: false,
             user_agent: None,
+            driven: false,
         },
     )
     .await;

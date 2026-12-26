@@ -218,6 +218,23 @@ pub struct OriginBackfillArgs {
     pub batch: i64,
     #[arg(long, default_value = "jc01-origin-backfill")]
     pub out: PathBuf,
+    #[arg(
+        long,
+        value_delimiter = ',',
+        help = "Also file these turns as a program's, for prompts that a program typed and that nothing stored shows"
+    )]
+    pub program_turns: Vec<i64>,
+    #[arg(
+        long,
+        value_delimiter = ',',
+        help = "File these turns as the operator's again, for prompts a person typed that were taken for a program's"
+    )]
+    pub person_turns: Vec<i64>,
+    #[arg(
+        long,
+        help = "Only file prompts by who typed them, and leave the other repairs of this command out"
+    )]
+    pub prompts_only: bool,
     #[arg(long)]
     pub execute: bool,
 }

@@ -2,7 +2,9 @@ use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 use super::agent_instance_capture::{self, InstancePlan};
-use super::opening_launch::{PromptSighting, session_prompt_facts, user_agent};
+use super::opening_launch::{
+    PromptSighting, driven_by_a_program, session_prompt_facts, user_agent,
+};
 use super::request_record_insert::{FinalColumns, insert_final_request_row};
 use super::request_record_parts;
 use super::request_record_turn::{TurnFacts, TurnPlan, plan_turn, write_turn_plan};
@@ -231,6 +233,7 @@ impl PersistHandle {
             &mut **tx,
             &PromptSighting {
                 user_agent: user_agent(req),
+                driven: driven_by_a_program(req),
                 first_of_session: req.turn_origin == "primary_first",
                 session_db_id,
                 request_db_id,

@@ -1,0 +1,34 @@
+-- Files turns ($1) as a program's and removes what was concluded from them as if the operator had
+-- typed them: interjections, asks, verdicts, open promises and directives, and search rows. Decisions
+-- and their labels are never deleted; the view decisions.labels leaves out those that say nothing about
+-- the operator. The caller projects the outcome of the turns again.
+WITH turns AS (
+    UPDATE memory.operator_turns t
+       SET opened_by = 'launcher'
+     WHERE t.id = ANY($1::bigint[]) AND t.opened_by IN ('operator', 'launcher')
+ RETURNING t.id, t.start_request_id
+), facts AS (
+    UPDATE memory.turn_facts f
+       SET prompt_kind = 'launcher', prompt_rule = 'session'
+      FROM turns WHERE f.operator_turn_id = turns.id
+), classes AS (
+    UPDATE prompt_kinds.classifications c
+       SET kind_id = k.id, rule = 'session'
+      FROM turns, prompt_kinds.kinds k
+     WHERE c.request_id = turns.start_request_id AND k.code = 'launcher-prompt'
+), said AS (
+    DELETE FROM memory.interjections i USING turns
+     WHERE i.request_id = turns.start_request_id
+), asked AS (
+    DELETE FROM memory.ask_ledger_entries a USING turns
+     WHERE a.operator_turn_id = turns.id OR a.request_id = turns.start_request_id
+), judged AS (
+    DELETE FROM memory.turn_verdicts v USING turns WHERE v.operator_turn_id = turns.id
+), promised AS (
+    DELETE FROM memory.dossier_entries d USING turns WHERE d.operator_turn_id = turns.id
+), found AS (
+    DELETE FROM memory.semantic_items m USING turns WHERE m.operator_turn_id = turns.id
+), chunks AS (
+    DELETE FROM memory.operator_turn_chunks c USING turns WHERE c.turn_id = turns.id
+)
+SELECT id AS "id!" FROM turns

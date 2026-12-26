@@ -58,6 +58,14 @@ impl SessionPromptFacts {
         }
     }
 
+    #[must_use]
+    pub fn driven(self, by_a_program: bool) -> Self {
+        Self {
+            run_by_a_program: self.run_by_a_program || by_a_program,
+            ..self
+        }
+    }
+
     pub(super) fn say_launcher(self) -> bool {
         self.run_by_a_program || self.launched_first
     }

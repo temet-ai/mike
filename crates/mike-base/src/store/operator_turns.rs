@@ -250,6 +250,7 @@ pub struct PromptKindClassificationInput<'a> {
     pub author: &'a str,
     pub has_agent_id: bool,
     pub user_agent: Option<&'a str>,
+    pub driven: bool,
 }
 
 pub async fn record_prompt_kind_classification(
@@ -300,6 +301,7 @@ async fn classify_and_write(
         persist.pool(),
         &PromptSighting {
             user_agent: input.user_agent,
+            driven: input.driven,
             first_of_session: *input.turn_origin == TurnOrigin::PrimaryFirst,
             session_db_id,
             request_db_id: request_id,

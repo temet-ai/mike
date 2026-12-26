@@ -91,6 +91,16 @@ Consequences:
   request 1 cached. A brief is not delivered this way: it should be inserted once,
   not carried on every request.
 
+### Whose prompt it is to mike
+
+How Claude Code frames a text and whom mike counts as its author are two questions. mike counts a prompt
+as Dawid's only when nothing says that a program wrote it. A program's are: every prompt of a print run,
+of an ask-kit question and of a process whose requests carry an `x-session-origin` header from a job or
+a script; the first prompt of a session that a program launched; and texts that open the way TemeT,
+temet-work or mike's mail do. A bare text that a program types into any other terminal counts as his.
+So a test that replays prompts names itself in the header ([`LAUNCH_DOMAIN.md`](LAUNCH_DOMAIN.md#what-a-launcher-says-about-a-session)),
+and does not use his words. The rules are in [`ARCHITECTURE.md`](ARCHITECTURE.md), "Who wrote a prompt".
+
 ## 2. The mike channel is untrusted by design
 
 Claude Code wraps MCP channel notifications in `<channel source="…">`. When one

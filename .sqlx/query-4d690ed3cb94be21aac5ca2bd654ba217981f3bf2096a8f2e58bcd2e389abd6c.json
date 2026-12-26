@@ -1,0 +1,92 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Turns filed as typed by the operator, with what says who really wrote their prompt: the header the\n-- request came with, the client that sent it and the session's folder. A launch is no evidence: it can be\n-- later than the prompt, when a person's session is resumed by a program. $3 names turns\n-- to read whatever their date, also those already filed as the launcher's whose conclusions still\n-- stand. A turn that a person gave back to the operator is never read.\nSELECT t.id AS \"turn_id!\", t.session_id AS \"session_id!\", t.created_at AS \"created_at!\",\n       s.session_uuid AS \"session_uuid!\", s.cwd AS \"cwd?\",\n       sent.origin AS \"origin_header?\", sent.user_agent AS \"user_agent?\"\n  FROM memory.operator_turns t\n  JOIN sessions.sessions s ON s.id = t.session_id\n  JOIN requests.requests r ON r.id = t.start_request_id\n  LEFT JOIN LATERAL (\n       SELECT max(h.pair ->> 1) FILTER (WHERE lower(h.pair ->> 0) = 'x-session-origin') AS origin,\n              max(h.pair ->> 1) FILTER (WHERE lower(h.pair ->> 0) = 'user-agent') AS user_agent\n         FROM jsonb_array_elements(r.request_headers) AS h(pair)\n  ) sent ON TRUE\n WHERE ((t.opened_by = 'operator' AND t.created_at >= $1 AND t.created_at < $2)\n        OR (t.opened_by IN ('operator', 'launcher') AND t.id = ANY($3::bigint[])))\n   AND NOT EXISTS (SELECT 1 FROM prompt_kinds.classifications c\n                    WHERE c.request_id = t.start_request_id AND c.rule = 'person')\n ORDER BY t.id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "turn_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "session_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "session_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "created_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "session_uuid!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "session_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "cwd?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "cwd"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "origin_header?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "user_agent?",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Timestamptz",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "4d690ed3cb94be21aac5ca2bd654ba217981f3bf2096a8f2e58bcd2e389abd6c"
+}

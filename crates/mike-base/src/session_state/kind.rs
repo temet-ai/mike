@@ -308,6 +308,21 @@ fn is_issue_folder(cwd: &str) -> bool {
     })
 }
 
+pub fn is_claude_scratch(cwd: &str) -> bool {
+    let own_folder = |rest: &str| {
+        rest.split_once('/')
+            .is_some_and(|(uid, _)| !uid.is_empty() && uid.bytes().all(|b| b.is_ascii_digit()))
+    };
+    ["/tmp/claude-", "/private/tmp/claude-"]
+        .iter()
+        .filter_map(|lead| cwd.strip_prefix(lead))
+        .chain(
+            cwd.split_once("/.claude/.cache/tmp/claude-")
+                .map(|(_, rest)| rest),
+        )
+        .any(own_folder)
+}
+
 pub fn is_transient_path(cwd: &str) -> bool {
     cwd.starts_with("/tmp/") || cwd.contains("/scratchpad")
 }

@@ -53,6 +53,7 @@ async fn capture(handle: &PersistHandle, raw_id: u64, prompt: &str) -> anyhow::R
             author: "operator",
             has_agent_id: false,
             user_agent: None,
+            driven: false,
         },
     )
     .await;

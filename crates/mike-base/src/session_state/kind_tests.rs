@@ -273,3 +273,23 @@ fn kind_and_rule_names_round_trip() {
         assert_eq!(KindRule::parse(rule.as_str()), Some(rule));
     }
 }
+
+#[test]
+fn a_folder_claude_code_makes_for_itself_is_scratch_and_a_persons_folder_is_not() {
+    for scratch in [
+        "/tmp/claude-1000/s/1/scratchpad",
+        "/private/tmp/claude-501/s/601217774006/scratchpad/try",
+        "/home/unit/.claude/.cache/tmp/claude-1000/-mnt-data/x",
+    ] {
+        assert!(is_claude_scratch(scratch), "{scratch}");
+    }
+    for own in [
+        "/home/dawiddutoit",
+        "/tmp/claude-notes/x",
+        "/tmp/tw-trust-probe-79",
+        "/mnt/data/projects/temet/temet-proxy",
+        "/home/unit/projects/claude-1000/x",
+    ] {
+        assert!(!is_claude_scratch(own), "{own}");
+    }
+}
