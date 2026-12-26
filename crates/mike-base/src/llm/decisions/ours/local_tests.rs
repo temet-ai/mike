@@ -329,7 +329,7 @@ async fn facts_too_long_for_the_model_are_shortened_until_they_fit() {
     let answers = json!({"model": "small-1", "answers": {"q": {"noul": 0.7}}});
     Mock::given(path("/v1/systemone"))
         .respond_with(at_most(
-            12_000,
+            6_000,
             ResponseTemplate::new(200).set_body_json(answers),
         ))
         .mount(&server)

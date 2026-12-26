@@ -33,7 +33,7 @@ async fn every_source_and_writer_in_the_table_is_the_databases() -> anyhow::Resu
     .await?;
     let rows: Vec<Vec<&str>> = DOC
         .lines()
-        .filter(|line| line.starts_with('|') && line.matches(" | ").count() == 5)
+        .filter(|line| line.starts_with('|') && line.matches(" | ").count() == 4)
         .map(|line| line.trim_matches('|').split(" | ").map(str::trim).collect())
         .collect();
     let mut checked = 0;

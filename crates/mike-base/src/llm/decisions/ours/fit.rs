@@ -1,7 +1,15 @@
 use serde_json::Value;
 
 pub const CHARS: [usize; 3] = [11_000, 7_500, 5_000];
-pub const SHEET_CHARS: &[usize] = &[24_000, 11_000, 7_500, 5_000];
+const ENOUGH: &[usize] = &[8_000, 5_000];
+const ENOUGH_FOR_A_REPORT: &[usize] = &[5_000, 3_500];
+
+pub fn sheet_chars(point: &str) -> &'static [usize] {
+    match point {
+        "leaf_judge" => ENOUGH_FOR_A_REPORT,
+        _ => ENOUGH,
+    }
+}
 const SHORTEST: usize = 80;
 const CUT: &str = " […] ";
 
