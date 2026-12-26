@@ -7,6 +7,7 @@ use crate::state_store::LinkRow;
 pub const OPEN_AFTER: u32 = 5;
 pub const FIRST_COOLDOWN: Duration = Duration::from_secs(30);
 pub const MAX_COOLDOWN: Duration = Duration::from_secs(15 * 60);
+pub const OUR_MAX_COOLDOWN: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Gate {
@@ -19,6 +20,8 @@ pub enum Gate {
 pub struct Breaker {
     state: Mutex<State>,
     link: Option<&'static str>,
+    of: &'static str,
+    longest: Duration,
 }
 
 #[derive(Debug, Default)]
@@ -37,10 +40,10 @@ impl Default for Breaker {
 
 impl Breaker {
     pub const fn new() -> Self {
-        Self::linked(None)
+        Self::linked(None, "Jev", MAX_COOLDOWN)
     }
 
-    const fn linked(link: Option<&'static str>) -> Self {
+    const fn linked(link: Option<&'static str>, of: &'static str, longest: Duration) -> Self {
         Self {
             state: Mutex::new(State {
                 failures: 0,
@@ -49,6 +52,8 @@ impl Breaker {
                 probing: false,
             }),
             link,
+            of,
+            longest,
         }
     }
 
@@ -113,7 +118,10 @@ impl Breaker {
     pub fn succeeded(&self) {
         let mut s = self.lock();
         if s.open_until.is_some() {
-            tracing::info!("decisions: Jev answered again, the breaker is closed");
+            tracing::info!(
+                answerer = self.of,
+                "decisions: answers came again, the breaker is closed"
+            );
         }
         *s = State::default();
         self.save(&s);
@@ -130,14 +138,15 @@ impl Breaker {
         s.cooldown = if s.cooldown.is_zero() {
             FIRST_COOLDOWN
         } else {
-            (s.cooldown * 2).min(MAX_COOLDOWN)
-        };
+            s.cooldown * 2
+        }
+        .min(self.longest);
         s.open_until = Some(now + s.cooldown);
         tracing::warn!(
             failures = s.failures,
             cooldown_secs = s.cooldown.as_secs(),
-            "decisions: Jev failed {} times in a row; every point takes its off path until the breaker probes again",
-            s.failures
+            answerer = self.of,
+            "decisions: failed too often in a row; every point it answers takes its off path until the breaker probes again"
         );
         self.save(&s);
     }
@@ -153,7 +162,9 @@ impl Drop for Trial<'_> {
     }
 }
 
-pub static SHARED: Breaker = Breaker::linked(Some(DECISIONS));
+pub static SHARED: Breaker = Breaker::linked(Some(DECISIONS), "Jev", MAX_COOLDOWN);
+pub static CLAUDE: Breaker = Breaker::linked(None, "claude/sonnet", OUR_MAX_COOLDOWN);
+pub static LOCAL: Breaker = Breaker::linked(None, "the local model", OUR_MAX_COOLDOWN);
 
 #[cfg(test)]
 mod tests {
@@ -172,6 +183,16 @@ mod tests {
         let later = t0 + FIRST_COOLDOWN + Duration::from_millis(1);
         assert_eq!(b.gate(later), Gate::Probe);
         assert!(matches!(b.gate(later), Gate::Open { .. }));
+    }
+
+    #[test]
+    fn the_local_models_pause_stays_at_a_minute() {
+        let b = Breaker::linked(None, "the local model", OUR_MAX_COOLDOWN);
+        let t0 = Instant::now();
+        for _ in 0..OPEN_AFTER + 6 {
+            b.failed(t0);
+        }
+        assert_eq!(b.gate(t0 + OUR_MAX_COOLDOWN), Gate::Probe);
     }
 
     #[test]

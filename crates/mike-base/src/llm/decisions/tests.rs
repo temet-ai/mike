@@ -122,6 +122,27 @@ fn parse_response_missing_question_is_a_schema_error() {
 }
 
 #[test]
+fn parse_response_option_that_was_not_offered_is_a_schema_error() {
+    let mut asked = request();
+    let offered = BTreeMap::from([("a".to_owned(), "x".to_owned())]);
+    let which = Question::Choice {
+        instructions: "Which?".to_owned(),
+        criteria: offered,
+    };
+    asked.questions = BTreeMap::from([("which".to_owned(), which)]);
+    let body = |choice: &str| {
+        let mut body = answered(json!({"type": "noul", "noul": 0.9}));
+        body["answers"] = json!({"which": {"type": "choice", "choice": choice}});
+        body.to_string()
+    };
+    assert!(parse_response(&body("a"), &asked).is_ok());
+    assert!(matches!(
+        parse_response(&body("b"), &asked),
+        Err(LlmError::Schema(_))
+    ));
+}
+
+#[test]
 fn parse_response_noul_outside_unit_interval_is_a_schema_error() {
     let body = answered(json!({"type": "noul", "noul": 1.7})).to_string();
     assert!(matches!(

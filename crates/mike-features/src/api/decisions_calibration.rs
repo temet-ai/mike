@@ -5,7 +5,7 @@ use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 
-use super::decisions_moves::JEV;
+use super::decisions_moves::{is_a_judge, judge_of_turns};
 use crate::llm::decisions::local_answers::LocalAnswerWeek;
 use crate::llm::decisions::loop_store::PointCounts;
 use crate::llm::decisions::moves::DecisionMove;
@@ -41,11 +41,18 @@ pub struct ShownMove {
     #[serde(flatten)]
     pub moved: DecisionMove,
     pub in_force: bool,
+    pub decided_by: String,
 }
 
-pub fn shown(moved: DecisionMove, settings: &LocalAnswerSettings) -> ShownMove {
+pub fn shown(moved: DecisionMove, settings: &LocalAnswerSettings, judge: &str) -> ShownMove {
+    let ours = settings.decides_corrections();
     ShownMove {
-        in_force: (moved.to_answerer != JEV) == settings.decides_corrections(),
+        in_force: if is_a_judge(&moved.to_answerer) {
+            !ours && moved.to_answerer == judge
+        } else {
+            ours
+        },
+        decided_by: if ours { &settings.model } else { judge }.to_owned(),
         moved,
     }
 }
@@ -244,17 +251,20 @@ pub async fn get_calibration(State(state): State<AppState>) -> Response {
             .into_response();
     };
     let toggle_on = state.in_force.toggles().decisions;
-    let has_key = state.decision_env().is_some();
+    let has_key = state
+        .decision_env()
+        .is_some_and(|env| env.somebody_answers());
     let overlay = state.in_force.settings();
     let since = Utc::now() - decisions_loop::WINDOW;
     let weeks = weeks_until(Utc::now());
     match read(persist, since, &weeks).await {
         Ok(read) => {
             let settings = LocalAnswerSettings::in_force(&state.in_force);
+            let judge = judge_of_turns(&overlay);
             let moves = read
                 .moves
                 .into_iter()
-                .map(|m| shown(m, &settings))
+                .map(|m| shown(m, &settings, &judge))
                 .collect();
             Json(Calibration {
                 layer: layer_state(toggle_on, has_key),
@@ -284,6 +294,7 @@ pub async fn get_calibration(State(state): State<AppState>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::decisions_moves::JEV;
 
     #[test]
     fn layer_state_names_why_it_is_off() {
@@ -303,6 +314,52 @@ mod tests {
         assert!(!spend_state(4.99, 5.0).reached);
         assert!(spend_state(5.0, 5.0).reached);
         assert!(!spend_state(500.0, 0.0).reached);
+    }
+
+    fn moved_to_ours() -> DecisionMove {
+        DecisionMove {
+            point: "turn_judge".to_owned(),
+            part: "corrected".to_owned(),
+            from_answerer: "jev".to_owned(),
+            to_answerer: "small-1".to_owned(),
+            labels: None,
+            from_right: None,
+            to_right: None,
+            difference_low: None,
+            difference_high: None,
+            source: "a test".to_owned(),
+            moved_at: DateTime::UNIX_EPOCH,
+        }
+    }
+
+    fn ours_decides() -> LocalAnswerSettings {
+        LocalAnswerSettings {
+            machine: "omit".to_owned(),
+            model: "small-1".to_owned(),
+            decides: true,
+            ..LocalAnswerSettings::of_rows(&Default::default())
+        }
+    }
+
+    #[test]
+    fn a_move_counts_until_somebody_else_decides_that_part() {
+        let switched_back = LocalAnswerSettings {
+            decides: false,
+            ..ours_decides()
+        };
+        assert!(!shown(moved_to_ours(), &switched_back, JEV).in_force);
+        let back = DecisionMove {
+            to_answerer: JEV.to_owned(),
+            ..moved_to_ours()
+        };
+        assert!(shown(back.clone(), &switched_back, JEV).in_force);
+        let by_claude = shown(back.clone(), &switched_back, "claude/sonnet");
+        assert!(!by_claude.in_force);
+        assert_eq!(by_claude.decided_by, "claude/sonnet");
+        let on_again = shown(back, &ours_decides(), JEV);
+        assert!(!on_again.in_force);
+        assert_eq!(on_again.decided_by, "small-1");
+        assert!(shown(moved_to_ours(), &ours_decides(), JEV).in_force);
     }
 
     #[test]
@@ -346,32 +403,7 @@ mod tests {
             unsure: 0,
             unsure_right: 0,
         };
-        let moved = DecisionMove {
-            point: "turn_judge".to_owned(),
-            part: "corrected".to_owned(),
-            from_answerer: "jev".to_owned(),
-            to_answerer: "small-1".to_owned(),
-            labels: None,
-            from_right: None,
-            to_right: None,
-            difference_low: None,
-            difference_high: None,
-            source: "a test".to_owned(),
-            moved_at: DateTime::UNIX_EPOCH,
-        };
-        let decides = LocalAnswerSettings {
-            machine: "omit".to_owned(),
-            model: "small-1".to_owned(),
-            decides: true,
-            ..LocalAnswerSettings::of_rows(&Default::default())
-        };
-        let switched_back = LocalAnswerSettings {
-            decides: false,
-            ..decides.clone()
-        };
-        assert!(!shown(moved.clone(), &switched_back).in_force);
-        let moved = shown(moved, &decides);
-        assert!(moved.in_force);
+        let moved = shown(moved_to_ours(), &ours_decides(), JEV);
         let out = rows(&overlay, vec![score], weekly, vec![local], vec![moved]);
         assert_eq!(out.len(), POINTS.len() + FLEET_POINTS.len() + 1);
         let gone = out.iter().find(|r| r.point == "rule_check");

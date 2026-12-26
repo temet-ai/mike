@@ -81,8 +81,10 @@ export interface DecisionMove {
 	difference_high: number | null;
 	source: string;
 	moved_at: string;
-	/** False once the setting names another answerer again. */
+	/** False once somebody else decides this part again. */
 	in_force: boolean;
+	/** Who decides this part now. Absent from a server that knew only Jev. */
+	decided_by?: string;
 }
 
 /** Lessons Jev held back that were sent anyway in one week. */

@@ -1,5 +1,5 @@
 # Written by scripts/install-local-judge. Run it again to regenerate this file.
-# Passes connections from the socket to llama-server and exits after 2 idle minutes;
+# Passes connections from the socket to llama-server and exits after 30 idle minutes;
 # the server unit is StopWhenUnneeded, so it stops with this one and frees the GPU.
 [Unit]
 Description=mike local judge on-demand forwarder (:11437 to :11438)
@@ -8,4 +8,4 @@ After=mike-stack-local-judge.service
 
 [Service]
 Type=notify
-ExecStart=@SOCKET_PROXYD@ --exit-idle-time=120 127.0.0.1:11438
+ExecStart=@SOCKET_PROXYD@ --exit-idle-time=1800 127.0.0.1:11438

@@ -43,6 +43,12 @@ impl DecisionEnv {
         )
     }
 
+    pub fn somebody_answers(&self) -> bool {
+        self.client.has_api_key()
+            || self.overlay.decisions_jev_points
+                != crate::settings::meta_decisions::DEFAULT_JEV_POINTS
+    }
+
     pub fn persist(&self) -> &PersistHandle {
         &self.persist
     }
@@ -75,7 +81,7 @@ impl BaseState {
         let persist = self.persist.clone()?;
         let shared = shared_client(self)?;
         let tagged = shared.with_attribution(LlmRole::Decision, self.llm_usage_sink.as_ref());
-        let client = effective_client(&tagged, &self.steerer_openrouter_key)?;
+        let client = effective_client(&tagged, &self.steerer_openrouter_key).unwrap_or(tagged);
         Some(DecisionEnv::new(
             client,
             persist,

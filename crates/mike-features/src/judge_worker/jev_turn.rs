@@ -87,6 +87,9 @@ async fn rejudge(
     jev: &JevVerdict,
 ) -> Option<V2Judged> {
     let second = judge_turn_v2(llm, cfg, ctx).await.ok()?;
+    if decider.is_claude() {
+        return Some(second);
+    }
     let (reaction, delivery) = (second.verdict.reaction, second.verdict.delivery);
     let label = if jev.composed.reaction == reaction {
         "right"
@@ -165,10 +168,13 @@ pub async fn judge_v2(
     };
     let facts = facts_of(ctx);
     let (verdict, said) = tokio::join!(
-        jev::decide(decider, &facts, shape, threshold),
-        said_by_the_local_model(local.filter(|_| decider.applies()), &facts),
+        Box::pin(jev::decide(decider, &facts, shape, threshold)),
+        Box::pin(said_by_the_local_model(
+            local.filter(|_| decider.applies()),
+            &facts
+        )),
     );
-    let verdict = with_the_local_answer(decider, verdict?, said).await;
+    let verdict = Box::pin(with_the_local_answer(decider, verdict?, said)).await;
     let text = if verdict.composed.uncertain() {
         rejudge(decider, llm, cfg, ctx, &verdict).await
     } else {

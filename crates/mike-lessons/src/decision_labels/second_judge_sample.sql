@@ -1,6 +1,7 @@
 -- A random pick from the calls since $3, so the sample stands for the point's calls and not for its
 -- busiest hour. $4 is how many to take, $5 the calls that are not to be drawn again. The pick comes
--- back in random order too: whoever stops halfway has asked about a random part of it.
+-- back in random order too: whoever stops halfway has asked about a random part of it. A call that
+-- Claude answered is not drawn, because Claude would be checking itself.
 SELECT r.id AS "id!", r.state AS "state!", r.questions AS "questions!", r.answers AS "answers!",
        r.thresholds AS "thresholds!"
   FROM decisions.records r
@@ -11,6 +12,7 @@ SELECT r.id AS "id!", r.state AS "state!", r.questions AS "questions!", r.answer
           AND c.created_at >= $3
           AND c.mode = 'on'
           AND c.outcome = 'ok'
+          AND c.model_requested NOT LIKE 'claude/%'
           AND c.question_refusals = 0
           AND c.answers IS NOT NULL
           AND c.id <> ALL ($5::bigint[])
