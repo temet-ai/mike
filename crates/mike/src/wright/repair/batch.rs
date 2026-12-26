@@ -41,8 +41,11 @@ pub(super) async fn limited<R, E, B>(
 }
 
 fn holds_shared(row: &FixBatchRow) -> bool {
-    let named = |name: &String| worktree::is_repair_branch(BATCH_BRANCH, name);
-    row.pr_url.is_none() || row.branches.iter().any(named)
+    row.pr_url.is_none()
+        || row
+            .branches
+            .iter()
+            .any(|name| worktree::in_shared_use(name))
 }
 
 fn needs_engineer(row: &FixBatchRow) -> bool {

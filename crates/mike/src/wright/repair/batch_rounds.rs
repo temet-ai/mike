@@ -104,6 +104,10 @@ where
     ) -> Result<BatchEnd, PersistError> {
         let (ctx, id) = (self.ctx, self.row.id);
         let branches = self.parked_branches().await;
+        if branches.iter().any(|name| worktree::in_shared_use(name)) {
+            let why = format!("its branch could not be moved aside, and {reason}");
+            return self.stalled(&why).await;
+        }
         let current = branches
             .last()
             .map_or(self.current_branch(), String::as_str);

@@ -110,6 +110,10 @@ pub(crate) fn is_repair_branch(first: &str, branch: &str) -> bool {
             .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
+pub(crate) fn in_shared_use(branch: &str) -> bool {
+    is_repair_branch(BATCH_BRANCH, branch)
+}
+
 fn same_path(listed: &str, path: &Path) -> bool {
     let listed = Path::new(listed);
     listed == path
@@ -350,6 +354,13 @@ async fn delete_branch<R: CommandRunner>(
     let delete = ["branch", "--quiet", "-D", branch];
     output(runner, &Cmd::new(Program::Git, root, &delete)).await?;
     Ok(())
+}
+
+pub(crate) fn pushed_name(batch: i64, branch: &str) -> String {
+    match branch.strip_prefix(&format!("{HELD_PREFIX}{batch}")) {
+        Some(suffix) => format!("{BATCH_BRANCH}{suffix}"),
+        None => branch.to_owned(),
+    }
 }
 
 async fn park_one<R: CommandRunner>(

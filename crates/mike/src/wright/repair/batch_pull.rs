@@ -7,7 +7,7 @@ use super::land::Landed;
 use super::port::RepairEngineer;
 use super::pull::{self, Pull, PullState, Run, Verdict};
 use super::runner::{CommandRunner, StepError};
-use super::worktree::{self, BATCH_BRANCH, is_repair_branch};
+use super::worktree;
 use super::{batch_states, land};
 use crate::store::persistence::PersistError;
 use crate::store::persistence::wright::BatchUpdate;
@@ -19,6 +19,8 @@ const FOLLOWED: &[&str] = &[
 ];
 
 const NOT_MERGED: &str = "GitHub refused the merge";
+const UNREAD: &str = "it could not be read and is read again";
+const NOT_MOVED: &str = "its branch could not be moved aside, so the next batch waits";
 const CLOSED: &str = "its pull request was closed";
 
 fn log_left_open(batch: i64, url: &str, why: &str) {
@@ -42,7 +44,7 @@ where
 {
     pub(super) async fn settle(&mut self, url: &str) -> Result<BatchEnd, PersistError> {
         if !self.move_aside().await? {
-            return self.wait(None).await;
+            return self.not_moved(url).await;
         }
         let (pull, runs) = match self.look(url).await {
             Ok(seen) => seen,
@@ -69,16 +71,15 @@ where
         if self.held() {
             return self.wait(None).await;
         }
-        if self.out_of_time() {
+        if self.out_of_time() && self.said(UNREAD) {
             let why = format!("it could not be read any more: {error}");
             return self.leave_open(url, &why).await;
         }
-        self.wait(Some(format!("it is read again, because {error}")))
-            .await
+        self.wait(Some(format!("{UNREAD}: {error}"))).await
     }
 
     pub(super) async fn move_aside(&mut self) -> Result<bool, PersistError> {
-        let shared = |name: &String| is_repair_branch(BATCH_BRANCH, name);
+        let shared = |name: &String| worktree::in_shared_use(name);
         if !self.branches.iter().any(shared) {
             return Ok(true);
         }
@@ -98,7 +99,23 @@ where
         .map(|_| true)
     }
 
-    async fn wait(&self, reason: Option<String>) -> Result<BatchEnd, PersistError> {
+    async fn not_moved(&self, url: &str) -> Result<BatchEnd, PersistError> {
+        if !self.out_of_time() || self.said(NOT_MOVED) {
+            let first = "its branch is being moved aside; the log says why that failed";
+            let known = self.said(NOT_MOVED);
+            return self.wait((!known).then(|| first.to_owned())).await;
+        }
+        let reason = format!("{NOT_MOVED}. The pull request is not followed meanwhile: {url}");
+        self.tell(&self.row.state, &reason).await;
+        self.wait(Some(reason)).await
+    }
+
+    async fn tell(&self, state: &str, reason: &str) {
+        let persist = &self.ctx.persist;
+        tell_operator(persist, &self.row, state, reason, &self.row.branch).await;
+    }
+
+    pub(super) async fn wait(&self, reason: Option<String>) -> Result<BatchEnd, PersistError> {
         self.note(reason).await?;
         Ok(BatchEnd::Waiting)
     }
@@ -114,8 +131,11 @@ where
         .map(|_| ())
     }
 
-    fn held(&self) -> bool {
-        self.row.state != batch_states::GATING
+    pub(super) fn held(&self) -> bool {
+        matches!(
+            self.row.state.as_str(),
+            batch_states::REFUSED | batch_states::FAILED
+        )
     }
 
     async fn open_pull(
@@ -129,7 +149,10 @@ where
             return self.leave_open(url, why).await;
         };
         match pull.verdict(runs, pushed, Utc::now()) {
-            Verdict::Waiting(why) => self.wait((!self.held()).then_some(why)).await,
+            Verdict::Waiting(why) => {
+                let news = !self.held() || self.said(CLOSED);
+                self.wait(news.then_some(why)).await
+            }
             Verdict::Stuck(why) => self.leave_open(url, &why).await,
             Verdict::Passed => self.merge(url, pushed).await,
         }
@@ -155,7 +178,7 @@ where
         }
     }
 
-    fn said(&self, start: &str) -> bool {
+    pub(super) fn said(&self, start: &str) -> bool {
         let reason = self.row.reason.as_deref();
         reason.is_some_and(|reason| reason.starts_with(start))
     }
@@ -184,15 +207,7 @@ where
         log_left_open(self.row.id, url, why);
         let (runner, root) = (&self.ctx.runner, &self.ctx.repo.root);
         pull::comment(runner, root, url, &left_open_comment(why)).await;
-        let state = batch_states::REFUSED;
-        tell_operator(
-            &self.ctx.persist,
-            &self.row,
-            state,
-            &reason,
-            &self.row.branch,
-        )
-        .await;
+        self.tell(batch_states::REFUSED, &reason).await;
         Ok(BatchEnd::Held)
     }
 

@@ -105,11 +105,72 @@ async fn a_pull_request_that_could_not_be_opened_is_tried_again() -> anyhow::Res
     assert_eq!(waiting.state, batch_states::GATING);
     assert!(waiting.reason.unwrap_or_default().contains("HTTP 502"));
     bench.scratch.move_main("docs/peer.md")?;
+    std::fs::remove_dir_all(bench.batch_dir())?;
     let runner = &bench.ctx.runner;
     runner.set_github(|github| github.refuses_create = false);
     assert_eq!(ticked(&bench).await?, vec![]);
     assert_eq!(bench.scratch.gate_log().lines().count(), 1, "one push");
     assert_eq!(ticked(&bench).await?, vec![(batch, BatchEnd::Landed)]);
+    bench.cleanup().await
+}
+
+async fn hours_pass(bench: &Bench, batch: i64) -> anyhow::Result<()> {
+    sqlx::query(
+        "UPDATE wright.fix_batches SET closed_at = closed_at - interval '7 hours',
+                updated_at = updated_at - interval '7 hours' WHERE id = $1",
+    )
+    .bind(batch)
+    .execute(bench.ctx.persist.pool())
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_pull_request_that_cannot_be_opened_for_hours_is_said_and_still_opened_later()
+-> anyhow::Result<()> {
+    let (bench, finding, batch) = closed_day(|github| github.refuses_create = true).await?;
+    let operator = bench.operator_session().await?;
+    assert_eq!(ticked(&bench).await?, vec![(batch, BatchEnd::Interrupted)]);
+    hours_pass(&bench, batch).await?;
+    assert_eq!(ticked(&bench).await?, vec![(batch, BatchEnd::Held)]);
+    let held = row(&bench, batch).await?;
+    assert_eq!(held.state, batch_states::FAILED);
+    assert_eq!(held.branches, vec![format!("wright/held-{batch}")]);
+    hours_pass(&bench, batch).await?;
+    assert_eq!(ticked(&bench).await?, vec![]);
+    assert_eq!(bench.mail_to(operator).await?.len(), 1, "said once");
+
+    let runner = &bench.ctx.runner;
+    runner.set_github(|github| github.refuses_create = false);
+    hours_pass(&bench, batch).await?;
+    assert_eq!(ticked(&bench).await?, vec![]);
+    assert_eq!(row(&bench, batch).await?.state, batch_states::GATING);
+    assert_eq!(runner.prs().len(), 1);
+    assert_eq!(ticked(&bench).await?, vec![(batch, BatchEnd::Landed)]);
+    assert_eq!(bench.repair_of(finding).await?.state, states::LANDED);
+    bench.cleanup().await
+}
+
+#[tokio::test]
+async fn a_held_batch_whose_branch_is_gone_leaves_todays_worktree_alone() -> anyhow::Result<()> {
+    let (bench, _, batch) = closed_day(|github| github.refuses_create = true).await?;
+    ticked(&bench).await?;
+    hours_pass(&bench, batch).await?;
+    let (_, second) = bench.defect_in("src/b.txt").await?;
+    assert_eq!(ticked(&bench).await?, vec![(batch, BatchEnd::Held)]);
+    let today = bench.repair_of(second).await?;
+    assert_eq!(today.state, states::BATCHED, "{:?}", today.reason);
+    let gone = format!(":refs/heads/{BATCH_BRANCH}");
+    sh(
+        &bench.ctx.repo.root,
+        &["push", "--quiet", "--no-verify", "origin", &gone],
+    )?;
+    hours_pass(&bench, batch).await?;
+    assert_eq!(ticked(&bench).await?, vec![]);
+    assert_eq!(
+        Some(sh(&bench.batch_dir(), &["rev-parse", "HEAD"])?),
+        today.commit_sha
+    );
     bench.cleanup().await
 }
 
@@ -131,12 +192,7 @@ async fn a_pull_request_that_cannot_be_read_is_said_after_six_hours() -> anyhow:
     assert_eq!(ticked(&bench).await?, vec![]);
     let reason = row(&bench, batch).await?.reason.unwrap_or_default();
     assert!(reason.contains("HTTP 401"), "{reason}");
-    sqlx::query(
-        "UPDATE wright.fix_batches SET closed_at = closed_at - interval '7 hours' WHERE id = $1",
-    )
-    .bind(batch)
-    .execute(bench.ctx.persist.pool())
-    .await?;
+    hours_pass(&bench, batch).await?;
     assert_eq!(ticked(&bench).await?, vec![(batch, BatchEnd::Held)]);
     assert_eq!(row(&bench, batch).await?.state, batch_states::REFUSED);
     bench.cleanup().await

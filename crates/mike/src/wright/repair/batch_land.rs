@@ -11,6 +11,8 @@ use super::{RepairContext, batch_states, states};
 use crate::store::persistence::PersistError;
 use crate::store::persistence::wright::{BatchFix, BatchUpdate, FixBatchRow, RepairUpdate};
 
+const TRIED_AGAIN: &str = "will be tried again";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BatchEnd {
     Landed,
@@ -150,6 +152,7 @@ where
         }
         match self.pushed().await {
             Ok(Some(cand)) => return self.publish(cand).await,
+            _ if self.held() => return self.wait(None).await,
             Ok(None) => {}
             Err(e) => return self.stalled(&e.to_string()).await,
         }
@@ -181,7 +184,7 @@ where
             return Ok(None);
         };
         let (runner, root) = (&self.ctx.runner, &self.ctx.repo.root);
-        let branch = self.current_branch().to_owned();
+        let branch = worktree::pushed_name(self.row.id, self.current_branch());
         let there = batch_git::remote_sha(runner, root, &branch).await?;
         Ok((there.as_deref() == Some(sha.as_str())).then_some(Candidate { branch, base, sha }))
     }
@@ -217,7 +220,7 @@ where
         self.advance(BatchUpdate {
             to: "",
             from: &[batch_states::CLOSED, batch_states::GATING],
-            reason: Some(format!("will be tried again: {reason}")),
+            reason: Some(format!("{TRIED_AGAIN}: {reason}")),
             ..BatchUpdate::default()
         })
         .await?;
@@ -368,8 +371,8 @@ where
     }
 
     async fn opened(&self, cand: &Candidate) -> Result<Result<String, String>, PersistError> {
-        let runner = &self.ctx.runner;
-        match pull::open_for(runner, &self.path, &cand.branch, &cand.sha).await {
+        let (runner, root) = (&self.ctx.runner, &self.ctx.repo.root);
+        match pull::open_for(runner, root, &cand.branch, &cand.sha).await {
             Ok(Some(url)) => return Ok(Ok(url)),
             Ok(None) => {}
             Err(e) => return Ok(Err(e.to_string())),
@@ -378,7 +381,7 @@ where
         let fixes = web.wright_fix_batch_fixes(self.row.id).await?;
         let title = format!("fix: Wright's fixes for {}", self.row.day);
         let body = pr_body(&self.row, &fixes);
-        Ok(open_pr(runner, &self.path, &cand.branch, &title, &body).await)
+        Ok(open_pr(runner, root, &cand.branch, &title, &body).await)
     }
 
     pub(super) fn out_of_time(&self) -> bool {
@@ -389,7 +392,8 @@ where
     async fn publish(&mut self, cand: Candidate) -> Result<BatchEnd, PersistError> {
         let pr = match self.opened(&cand).await? {
             Ok(pr) => pr,
-            Err(reason) if self.out_of_time() => {
+            Err(_) if self.held() => return self.wait(None).await,
+            Err(reason) if self.out_of_time() && self.said(TRIED_AGAIN) => {
                 return self.hold(batch_states::FAILED, reason).await;
             }
             Err(reason) => return self.stalled(&reason).await,
@@ -397,7 +401,7 @@ where
         tracing::info!(batch = self.row.id, url = %pr, "wright repair: the day's pull request is open; it is merged once its checks have passed");
         self.advance(BatchUpdate {
             to: batch_states::GATING,
-            from: &[batch_states::GATING],
+            from: &[batch_states::GATING, batch_states::FAILED],
             pr_url: Some(pr),
             reason: Some("no check has started yet".to_owned()),
             ..BatchUpdate::default()
