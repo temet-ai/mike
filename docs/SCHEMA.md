@@ -8369,7 +8369,7 @@ pull request, which is squash-merged once its checks have passed. Read at `GET /
 | `state` | `TEXT NOT NULL DEFAULT 'open'` | `open`, `closed`, `gating`, `refused` (held for the operator), `landed`, `failed` (CHECK) |
 | `rounds` | `INTEGER NOT NULL DEFAULT 0` | Engineer rounds spent on a refused gate |
 | `gate_exit` / `gate_output` / `gate_output_bytes` | `INTEGER NULL` / `TEXT NULL` / `INTEGER NULL` | The last gate; an output over 512 KB is not kept |
-| `pushed_sha` | `TEXT NULL` | The commit pushed for the pull request, the only one Wright merges (migration `20261231233000_wright_fix_batches_pushed_sha.sql`) |
+| `pushed_sha` | `TEXT NULL` | The commit pushed for the pull request, the only one Wright merges (migration `20261231235000_wright_fix_batches_pushed_sha.sql`) |
 | `pr_url` / `merge_sha` / `reason` | `TEXT NULL` | `reason` is required for `refused` and `failed`, `merge_sha` and `landed_at` for `landed` (CHECKs) |
 | `created_at` / `closed_at` / `landed_at` / `updated_at` | `TIMESTAMPTZ` | `closed_at` is set in every state but `open` (CHECK) |
 
