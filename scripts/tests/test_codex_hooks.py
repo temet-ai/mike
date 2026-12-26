@@ -399,6 +399,18 @@ sys.exit(int(os.environ.get('CURL_EXIT', '0')))
         self.assertIn("removed", self.install("--unroute").stderr)
         self.assertEqual(self.config(), original)
 
+    def test_unroute_holds_until_somebody_routes_by_hand(self):
+        automatic = ("--proxy-only", "--route", "--unless-off", "--sidecar", self.sidecar())
+        self.config(self.MCP)
+        self.install(*automatic)
+        self.assertIn("openai_base_url", tomllib.loads(self.config()))
+        self.install("--unroute")
+        self.assertIn("stays out of Mike", self.install(*automatic).stderr)
+        self.assertNotIn("openai_base_url", tomllib.loads(self.config()))
+        self.install("--route", "--sidecar", automatic[-1])
+        self.assertIn("openai_base_url", tomllib.loads(self.config()))
+        self.assertIn("already goes through Mike", self.install(*automatic).stderr)
+
     def test_route_alone_installs_no_hooks(self):
         self.install("--route", "--sidecar", self.sidecar())
         self.assertEqual(json.loads((self.home / "hooks.json").read_text())["hooks"], {})
@@ -499,7 +511,7 @@ if {installs!r}:
     @unittest.skipUnless(shutil.which("zsh"), "zsh is needed for the launcher")
     def test_cdx_asks_for_the_route_when_it_is_missing(self):
         result, calls = self.launch(installs=self.ROUTE)
-        self.assertEqual(calls[0]["install"][:2], ["--proxy-only", "--route"])
+        self.assertEqual(calls[0]["install"][:3], ["--proxy-only", "--route", "--unless-off"])
         self.assertIn(str(self.home), calls[0]["install"])
         self.assertEqual(calls[1], {"codex": ["a prompt"]})
         self.assertEqual(result.stderr, "")

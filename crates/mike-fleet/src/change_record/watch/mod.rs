@@ -36,6 +36,7 @@ pub use tree::{DeltaKind, FileDelta};
 
 use crate::llm::decisions::point::Decider;
 use crate::store::persistence::PersistHandle;
+use crate::store::persistence::fleet_repo::FleetPersist as _;
 
 pub type Decide = Arc<dyn Fn() -> Option<Decider> + Send + Sync>;
 
@@ -161,6 +162,7 @@ pub fn start_with(
         config.author_delay,
         bursts,
     );
+    let left = persist.clone();
     let out = checkout::Outputs {
         stats: stats.clone(),
         feed: deltas,
@@ -182,6 +184,7 @@ pub fn start_with(
                 if let Err(err) = naming.await {
                     tracing::warn!(%root, error = %err, "change record: the naming task ended badly");
                 }
+                end_if_gone(&left, &root).await;
             }
             Err(err) => {
                 tracing::warn!(%root, error = %err, "change record: the checkout could not be read, so it is not watched");
@@ -193,5 +196,18 @@ pub fn start_with(
         stats,
         token,
         handle,
+    }
+}
+
+async fn end_if_gone(persist: &PersistHandle, root: &str) {
+    if std::path::Path::new(root).is_dir() {
+        return;
+    }
+    let ended = persist
+        .fleet()
+        .end_naming(root, persist.host_machine())
+        .await;
+    if let Err(err) = ended {
+        tracing::warn!(%root, error = %err, "change record: the changes of a removed checkout still wait for an author");
     }
 }

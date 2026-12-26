@@ -1,7 +1,7 @@
 WITH calls AS (
     SELECT u.id,
            u.session_id,
-           s.cwd,
+           place.cwd,
            coalesce(b0.arrived_at, rs.completed_at, u.created_at) AS started,
            CASE WHEN b.backgrounded
                 THEN (SELECT min(q.created_at)
@@ -21,10 +21,14 @@ WITH calls AS (
                600000
            ) AS timeout_ms,
            coalesce(strpos(replace(u.input->>'command', $1 || '/.claude/worktrees/', ''), $1) > 0
-            OR (starts_with($1, s.cwd || '/')
-                AND strpos(u.input->>'command', substr($1, length(s.cwd) + 2)) > 0), false) AS names_checkout
+            OR (starts_with($1, place.cwd || '/')
+                AND strpos(u.input->>'command', substr($1, length(place.cwd) + 2)) > 0), false) AS names_checkout
       FROM tools.uses u
       JOIN sessions.sessions s ON s.id = u.session_id
+      LEFT JOIN unnest($4::bigint[], $5::text[]) AS recorded(session_id, cwd) ON recorded.session_id = u.session_id
+      CROSS JOIN LATERAL (
+          SELECT coalesce(recorded.cwd, CASE WHEN $6 THEN s.cwd END) AS cwd
+      ) place
       LEFT JOIN responses.responses rs ON rs.request_id = u.request_id
       LEFT JOIN responses.stream_blocks b0 ON b0.request_id = u.request_id AND b0.wire_tool_use_id = u.wire_tool_use_id
       LEFT JOIN tools.results r ON r.tool_use_id = u.id
@@ -37,11 +41,11 @@ WITH calls AS (
        AND u.created_at >= $2::timestamptz - interval '1 hour'
        AND u.created_at <= $3
        AND s.cwd IS NOT NULL
-       AND (s.cwd = $1
-            OR starts_with(s.cwd, $1 || '/')
+       AND (place.cwd = $1
+            OR starts_with(place.cwd, $1 || '/')
             OR strpos(u.input->>'command', $1) > 0
-            OR (starts_with($1, s.cwd || '/')
-                AND strpos(u.input->>'command', substr($1, length(s.cwd) + 2)) > 0))
+            OR (starts_with($1, place.cwd || '/')
+                AND strpos(u.input->>'command', substr($1, length(place.cwd) + 2)) > 0))
        AND coalesce(b0.arrived_at, rs.completed_at, u.created_at) <= $3
        AND (r.created_at IS NULL OR r.created_at >= $2 OR b.backgrounded)
 ),

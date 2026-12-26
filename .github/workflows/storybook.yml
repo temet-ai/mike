@@ -89,6 +89,11 @@ jobs:
         working-directory: frontend
         run: pnpm exec prettier --check .
 
+      - name: Lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: frontend
+        run: pnpm lint
+
       - name: Typecheck and logic tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: frontend

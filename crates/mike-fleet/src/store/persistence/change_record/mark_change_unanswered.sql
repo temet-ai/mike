@@ -4,6 +4,7 @@ WITH marked AS (
            kind = $2,
            detail = (detail - 'naming') || $3::jsonb
      WHERE id = $1
+       AND (detail ? 'naming' OR detail->>'author' = 'pending')
     RETURNING id
 )
 INSERT INTO workspace.change_author_questions

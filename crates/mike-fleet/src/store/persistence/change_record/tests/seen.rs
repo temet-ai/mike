@@ -1,3 +1,4 @@
+use crate::change_record::placed::Placed;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use chrono::Duration;
 
@@ -242,7 +243,12 @@ async fn shell_commands_running_finds_overlapping_bash_calls_in_sessions_inside_
     let runs = f
         .handle
         .fleet()
-        .shell_commands_running("/work/alpha", now - Duration::seconds(30), now)
+        .shell_commands_running(
+            "/work/alpha",
+            now - Duration::seconds(30),
+            now,
+            &Placed::default(),
+        )
         .await?;
     assert_eq!(runs.len(), 2);
     assert!(runs.iter().all(|r| r.session_id == inside));
@@ -302,7 +308,12 @@ async fn shell_commands_running_drops_an_unfinished_call_of_a_session_that_went_
     let runs = f
         .handle
         .fleet()
-        .shell_commands_running("/work/alpha", now - Duration::seconds(30), now)
+        .shell_commands_running(
+            "/work/alpha",
+            now - Duration::seconds(30),
+            now,
+            &Placed::default(),
+        )
         .await?;
     let mut who: Vec<i64> = runs.iter().map(|r| r.session_id).collect();
     who.sort_unstable();
@@ -328,7 +339,12 @@ async fn shell_commands_running_ignores_a_timeout_input_that_is_not_a_number() -
     let runs = f
         .handle
         .fleet()
-        .shell_commands_running("/work/alpha", now - Duration::seconds(30), now)
+        .shell_commands_running(
+            "/work/alpha",
+            now - Duration::seconds(30),
+            now,
+            &Placed::default(),
+        )
         .await?;
     assert_eq!(runs.len(), 1, "{runs:?}");
     f.db.cleanup().await?;
@@ -360,10 +376,14 @@ async fn shell_commands_running_keeps_a_background_call_until_its_task_notificat
     )
     .await?;
     tool_result(pool, call, req, worker, started + Duration::seconds(8)).await?;
+    let placed = Placed::default();
     let running = || {
-        f.handle
-            .fleet()
-            .shell_commands_running("/work/alpha", now - Duration::minutes(1), now)
+        f.handle.fleet().shell_commands_running(
+            "/work/alpha",
+            now - Duration::minutes(1),
+            now,
+            &placed,
+        )
     };
     assert!(running().await?.is_empty(), "its result came back");
     sqlx::query(
@@ -416,10 +436,14 @@ async fn shell_commands_running_starts_a_call_when_its_block_arrived() -> anyhow
     )
     .await?;
     let at = now - Duration::seconds(10);
+    let placed = Placed::default();
     let running = || {
-        f.handle
-            .fleet()
-            .shell_commands_running("/work/alpha", at - Duration::seconds(1), at)
+        f.handle.fleet().shell_commands_running(
+            "/work/alpha",
+            at - Duration::seconds(1),
+            at,
+            &placed,
+        )
     };
     assert!(running().await?.is_empty(), "the response had not ended");
     sqlx::query(

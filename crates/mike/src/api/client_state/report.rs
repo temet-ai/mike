@@ -11,6 +11,7 @@ use crate::session_state::current;
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::session_state::client_report::{ClientStart, StartSource};
+use crate::store::persistence::session_state::turn_ends::TurnEnd;
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct ClientReport {
@@ -23,7 +24,7 @@ pub(crate) struct ReportEvent {
     event_id: Uuid,
     at_ms: i64,
     #[serde(flatten)]
-    kind: EventKind,
+    kind: serde_json::Value,
 }
 
 #[derive(Debug, Deserialize)]
@@ -52,6 +53,12 @@ pub(crate) enum EventKind {
     TakeDropped {
         take_id: String,
         reason: DropReason,
+    },
+    TurnEnded {
+        #[serde(default)]
+        end: Option<String>,
+        #[serde(default)]
+        duration_ms: Option<i64>,
     },
 }
 
@@ -111,7 +118,8 @@ async fn apply(
     event: &ReportEvent,
 ) -> Result<(), String> {
     let at = at_of(event.at_ms)?;
-    match &event.kind {
+    let kind = EventKind::deserialize(&event.kind).map_err(|error| error.to_string())?;
+    match &kind {
         EventKind::Started {
             source,
             continues,
@@ -168,6 +176,17 @@ async fn apply(
             client_takes::drop_take(id, take_id, *reason, at);
             Ok(())
         }
+        EventKind::TurnEnded { end, duration_ms } => persist(state)?
+            .record_turn_end(
+                session,
+                TurnEnd {
+                    at,
+                    outcome: end.clone(),
+                    duration_ms: *duration_ms,
+                },
+            )
+            .await
+            .map_err(|error| error.to_string()),
     }
 }
 

@@ -85,7 +85,7 @@ route_codex() {
   home="$BIN/../.."
   installer="$BIN/../share/mike/scripts/codex-hooks/install"
   [ -f "$home/.codex/config.toml" ] && [ -x "$installer" ] || return 0
-  "$installer" --proxy-only --route --codex-home "$home/.codex" ||
+  "$installer" --proxy-only --route --unless-off --codex-home "$home/.codex" ||
     say "Codex sessions here may not reach mike"
 }
 

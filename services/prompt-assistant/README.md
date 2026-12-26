@@ -7,7 +7,8 @@ and rewrites. It is the backend for the "Prompt assistant" panel on
 
 ## What it is
 
-- Binds `127.0.0.1:${PROMPT_ASSISTANT_PORT:-9985}`.
+- Binds `127.0.0.1:${PROMPT_ASSISTANT_PORT:-9985}`. The web page reaches it through mike at
+  `/api/assistant/*`. A request must name this machine in its Host header, and a POST must be JSON.
 - Talks to mike's inspect API (`INSPECT_URL`, default `http://127.0.0.1:9989`)
   for everything: settings, filter rules, dry-runs, the prompt-class
   catalogue, and the captured request itself. It never touches mike's
@@ -61,7 +62,7 @@ API key handling lives in this service.
 
 | Var | Default | What |
 |---|---|---|
-| `PROMPT_ASSISTANT_PORT` | `9985` | HTTP bind port |
+| `PROMPT_ASSISTANT_PORT` | `9985` | HTTP bind port. mike forwards to the port that this variable names in its own environment, which `mike service install` does not set, so an installed mike uses 9985 |
 | `PROMPT_ASSISTANT_HOST` | `127.0.0.1` | HTTP bind host |
 | `INSPECT_URL` | `http://127.0.0.1:9989` | mike's inspect REST API |
 | `PROMPT_ASSISTANT_CAPTURE_BASE_URL` | `http://localhost:9988` | `ANTHROPIC_BASE_URL` the SDK subprocess gets when `prompt_assistant.capture` is on, so its own traffic is captured by mike like any other session |

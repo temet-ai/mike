@@ -64,7 +64,7 @@ Skip the alpha.5 package commands above. [Check your build](docs/user-guide/inst
 mike spawn open /path/to/project --runtime codex
 ```
 
-This preserves your Codex approval and sandbox settings. Send one harmless prompt and look for its request and reply in **Sessions**. A terminal opening or a model answering does not prove capture. The [Codex guide](docs/user-guide/codex.md) covers setup and verification.
+This preserves your Codex approval and sandbox settings. To capture every Codex session on the machine, however it is started, [route Codex through mike](docs/user-guide/codex.md#connect-codex) once. Send one harmless prompt and look for its request and reply in **Sessions**. A terminal opening or a model answering does not prove capture. The [Codex guide](docs/user-guide/codex.md) covers setup and verification.
 
 [Antigravity](docs/CONFIGURATION.md#running-a-worker-on-antigravity-instead-of-openrouter) is an optional background model provider on `main`, not a supported session capture client.
 

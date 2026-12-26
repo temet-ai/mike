@@ -1239,6 +1239,27 @@ a resent report changes nothing. tether reports for Claude Code sessions, and th
 | `reporter` | `TEXT NOT NULL` | CHECK `tether`, `proxy` (#1066, `20261231231200`: the proxy saw that a Codex history no longer holds a prompt it gave lessons with) |
 | `received_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 
+### `state.session_turn_ends`
+
+Added by `20261231232000_session_turn_ends.sql` (#1082). The newest turn end tether reported for a session,
+one row a session. Written by `PersistHandle::record_turn_end`
+(`store/persistence/session_state/turn_ends.rs`); an older or repeated report changes nothing. Its trigger
+sends `proxy.row_changed` with table `session_turn_ends`.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `session_id` | `BIGINT` | Primary key; FK → `sessions.sessions(id)` ON DELETE CASCADE |
+| `ended_at` | `TIMESTAMPTZ NOT NULL` | When the turn ended by the client's clock; compared only with the times of its requests |
+| `outcome` | `TEXT NULL` | How it ended: `answer`, `aborted`, `refusal` or `error` |
+| `duration_ms` | `BIGINT NULL` | How long the turn ran; tells its answer from the one before it |
+| `reported_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When mike learned of it, by the database's clock; what a waiting condition is compared with |
+
+**View `state.turn_ends`** (`session_id`, `known_at`, `answered`): every turn end mike knows, once each:
+`reported_at` of a reported end, and `closed_at` for a turn that was not reported or whose main thread ran on
+for more than 2 s after the last report. `answered` is false while the reported turn's answer is not stored
+yet, for at most 10 s. Read by the `session_turn_ended` and `words` conditions. Give it one session's id as a
+value or through a lateral join: a plain join reads every turn in the database.
+
 ### `state.session_contexts`
 
 Added by `20261213100007_state_session_contexts.sql` (#626). One row per context of a session: the first
@@ -7002,7 +7023,7 @@ unaffected. `kind` has a CHECK on the ten values below.
 | `task` | `TEXT NULL` | The fleet task, for a seat of a fleet |
 | `paths` | `TEXT[] NOT NULL` | The files the event concerns, relative to the checkout |
 | `subject` | `TEXT NOT NULL` | One line: a commit subject, a note title, the first line of a mail |
-| `detail` | `JSONB NOT NULL` | Per-kind payload: the tool_use id of an edit, the candidates when no author could be named, a note's or message's id. `author` is `pending` until the first look, and `unanswered` while a row of `change_author_questions` is open. `naming` is there until the looks by code are done, with how far back they look |
+| `detail` | `JSONB NOT NULL` | Per-kind payload: the tool_use id of an edit, the candidates when no author could be named, a note's or message's id. `author` is `pending` until the first look, and `unanswered` while a row of `change_author_questions` is open. `naming` is there until the looks by code are done: how far back they look, the machine that recorded the event, the sessions by folder, and a ref move's worktrees. An open question keeps the sessions by folder in `folders` |
 | `before_sha` / `after_sha` | `TEXT NULL` | Git blob ids of a file's content before and after a change; the content itself is in the repository's object store |
 
 **Indexes:**

@@ -12,7 +12,6 @@ use crate::store::persistence::PersistHandle;
 use crate::tui::tcp_reachable;
 
 const PROMPT_ASSISTANT_KEY: &str = "prompt_assistant";
-const PROMPT_ASSISTANT_PORT: &str = "9985";
 const TOGGLE_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub(super) async fn observe(
@@ -100,11 +99,7 @@ async fn toggle_enabled(config: &ProxyConfig, key: &str) -> bool {
 }
 
 async fn prompt_assistant(enabled: bool) -> PromptAssistantFacts {
-    let port = std::env::var("PROMPT_ASSISTANT_PORT")
-        .ok()
-        .filter(|port| port.parse::<u16>().is_ok())
-        .unwrap_or_else(|| PROMPT_ASSISTANT_PORT.to_owned());
-    let addr = format!("127.0.0.1:{port}");
+    let addr = crate::web_base::prompt_assistant::address().to_string();
     let answering = enabled && tcp_reachable(&addr).await;
     PromptAssistantFacts {
         enabled,

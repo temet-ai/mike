@@ -7,6 +7,7 @@ mod presence;
 mod presence_lifecycle;
 mod spec;
 mod sql_condition;
+mod turn_ends;
 mod words;
 
 use chrono::{Duration, Utc};

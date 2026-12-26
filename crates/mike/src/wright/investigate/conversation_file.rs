@@ -16,7 +16,7 @@ use crate::store::persistence::wright::ProviderThread;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 pub(crate) const KEPT_FOR: Duration = Duration::from_secs(55 * 60);
-pub(crate) const MAX_CONTEXT_TOKENS: i64 = 120_000;
+pub(crate) const MAX_CONTEXT_TOKENS: i64 = 400_000;
 const NOT_FOUND: &str = "No conversation found";
 const TOO_LONG: &str = "prompt is too long";
 

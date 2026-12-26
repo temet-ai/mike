@@ -1,4 +1,5 @@
 use super::*;
+use crate::store::persistence::session_state::turn_ends::TurnEnd;
 
 #[tokio::test]
 async fn roster_claim_four_backed_off_sessions_leaves_fifth_eligible() -> anyhow::Result<()> {
@@ -147,5 +148,32 @@ async fn roster_reads_the_closing_answer_and_not_what_was_said_on_the_way() -> a
 
     assert_eq!(recent[0].final_text, NARRATED_ANSWER);
     assert_eq!(claimed[0].turns[0].final_text, NARRATED_ANSWER);
+    fx.db.cleanup().await
+}
+
+#[tokio::test]
+async fn roster_recent_turns_open_turn_is_read_once_its_end_is_reported() -> anyhow::Result<()> {
+    let fx = Fixture::new().await?;
+    let (id, uuid) = fx.session("interactive").await?;
+    let turn: i64 = sqlx::query_scalar(
+        "UPDATE memory.operator_turns SET closed_at = NULL WHERE session_id = $1 RETURNING id",
+    )
+    .bind(id)
+    .fetch_one(fx.persist.pool())
+    .await?;
+    narrate_turn(fx.persist.pool(), turn).await?;
+    let before = fx.persist.launch().roster_recent_turns(id, 3, 1500).await?;
+    assert!(before.is_empty());
+
+    let end = TurnEnd {
+        at: chrono::Utc::now(),
+        outcome: Some("answer".to_owned()),
+        duration_ms: None,
+    };
+    fx.persist.record_turn_end(uuid, end).await?;
+
+    let recent = fx.persist.launch().roster_recent_turns(id, 3, 1500).await?;
+    assert_eq!(recent.len(), 1);
+    assert_eq!(recent[0].final_text, NARRATED_ANSWER);
     fx.db.cleanup().await
 }

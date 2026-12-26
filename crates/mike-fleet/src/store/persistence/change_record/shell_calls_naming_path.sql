@@ -1,9 +1,15 @@
 WITH working AS (
     SELECT s.id
       FROM sessions.sessions s
-     WHERE s.cwd IS NOT NULL
+     WHERE $8
+       AND s.cwd IS NOT NULL
        AND (s.cwd = $1 OR starts_with(s.cwd, $1 || '/'))
        AND s.last_seen >= $4::timestamptz - interval '1 hour'
+       AND s.id <> ALL ($6::bigint[])
+     UNION ALL
+    SELECT recorded.session_id
+      FROM unnest($6::bigint[], $7::text[]) AS recorded(session_id, cwd)
+     WHERE recorded.cwd = $1 OR starts_with(recorded.cwd, $1 || '/')
 )
 SELECT u.session_id,
        u.id AS tool_use_id,

@@ -8,7 +8,7 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::relay_test_support::{
-    REQUEST, STREAM, body, captured, harness, next_recorded, sse_upstream,
+    Harness, REQUEST, STREAM, body, captured, harness, next_recorded, sse_upstream,
 };
 use super::routes;
 use crate::store::persistence::runtime_repo::RuntimePersist as _;
@@ -129,21 +129,20 @@ async fn unknown_oversized_response_frames_remain_fully_captured() -> anyhow::Re
     Ok(())
 }
 
-#[tokio::test]
-async fn interrupted_staging_recovers_complete_received_bytes_under_the_same_session()
--> anyhow::Result<()> {
+const PARTIAL: &[u8] = b"event: future.partial\ndata: {\"text\":\"kept entirely\"}\n\n";
+
+async fn interrupted(
+    h: &Harness,
+    session: Uuid,
+) -> anyhow::Result<std::sync::Arc<super::spool::Spool>> {
     use super::spool::{Manifest, Spool};
     use crate::store::persistence::runtime::capture::CaptureExchangeInput;
-    let h = harness("http://127.0.0.1:1", "http://127.0.0.1:1")
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("capture test requires the test database"))?;
     let root = h
         .state
         .capture_root
         .as_deref()
         .ok_or_else(|| anyhow::anyhow!("capture directory missing"))?;
     let spool = Spool::create(root).await?;
-    let session = Uuid::new_v4();
     h.persist.ensure_runtime_session(session).await?;
     let manifest = Manifest {
         identity: Default::default(),
@@ -172,12 +171,22 @@ async fn interrupted_staging_recovers_complete_received_bytes_under_the_same_ses
         upstream_accepted: false,
     };
     tokio::fs::write(spool.directory.join("request"), REQUEST).await?;
-    let partial = b"event: future.partial\ndata: {\"text\":\"kept entirely\"}\n\n";
-    tokio::fs::write(spool.directory.join("response"), partial).await?;
+    tokio::fs::write(spool.directory.join("response"), PARTIAL).await?;
     spool
         .write_manifest(&manifest)
         .await
         .map_err(anyhow::Error::msg)?;
+    Ok(spool)
+}
+
+#[tokio::test]
+async fn interrupted_staging_recovers_complete_received_bytes_under_the_same_session()
+-> anyhow::Result<()> {
+    let h = harness("http://127.0.0.1:1", "http://127.0.0.1:1")
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("capture test requires the test database"))?;
+    let session = Uuid::new_v4();
+    let spool = interrupted(&h, session).await?;
     super::recovery::recover(h.state.clone()).await;
     assert!(
         h.persist
@@ -204,7 +213,7 @@ async fn interrupted_staging_recovers_complete_received_bytes_under_the_same_ses
     let response = capture
         .response_document_id
         .ok_or_else(|| anyhow::anyhow!("missing partial response"))?;
-    assert_eq!(body(&h, response).await?, partial);
+    assert_eq!(body(&h, response).await?, PARTIAL);
     assert!(
         h.persist
             .runtime()
@@ -339,5 +348,35 @@ async fn recovery_staging_with_only_a_lock_is_removed_and_one_with_a_body_is_kep
     super::recovery::recover(h.state.clone()).await;
     assert!(!empty.exists());
     assert!(orphan.join("request").exists());
+    Ok(())
+}
+
+#[tokio::test]
+async fn staging_cut_off_before_its_manifest_is_recovered_or_cleared() -> anyhow::Result<()> {
+    let h = harness("http://127.0.0.1:1", "http://127.0.0.1:1")
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("capture test requires the test database"))?;
+    let session = Uuid::new_v4();
+    let mut staged = Vec::new();
+    for empty in [false, true] {
+        let spool = interrupted(&h, session).await?;
+        let directory = spool.directory.clone();
+        tokio::fs::rename(
+            directory.join("manifest.json"),
+            directory.join("manifest.new"),
+        )
+        .await?;
+        if empty {
+            tokio::fs::write(directory.join("request"), b"").await?;
+            tokio::fs::write(directory.join("response"), b"").await?;
+        }
+        staged.push((spool.id, directory, empty));
+    }
+    super::recovery::recover(h.state.clone()).await;
+    for (id, directory, empty) in staged {
+        assert!(!directory.exists(), "{}", directory.display());
+        let recovered = h.persist.runtime().get_capture_exchange(id).await?;
+        assert_eq!(recovered.is_none(), empty);
+    }
     Ok(())
 }

@@ -22,6 +22,7 @@ async fn waiting_change_with_a_finding(
     let project_id = project(handle.pool()).await?;
     let mut change = event(project_id, ChangeKind::ShellChange, &["src/a.rs"]);
     change.at = at;
+    change.detail = json!({"author": "pending"});
     let ids = handle.fleet().insert_change_events(&[change]).await?;
     let machine = handle
         .host_machine()

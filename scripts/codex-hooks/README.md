@@ -16,7 +16,8 @@ No hook trust review is needed for the proxy integration; see
 
 `--route` sends every session of the Codex home through Mike's sidecar by writing the top-level
 key `openai_base_url` in `config.toml`; it includes `--proxy-only`. `--unroute` removes the key
-again and changes nothing else. Both keep an address that isn't Mike's, and running either twice
+again, changes no other setting and leaves the note `mike/route-off`, which `--route --unless-off`
+respects; deploys and the shell shortcuts pass that flag. Both keep an address that isn't Mike's, and running either twice
 changes nothing the second time. `--sidecar` names another address than `http://127.0.0.1:9987`.
 
 Without hooks there is no `SessionEnd`. The workspace reaper ends a session once its Codex

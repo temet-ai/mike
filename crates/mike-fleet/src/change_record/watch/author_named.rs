@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use super::author::{Authorship, Window};
 use crate::change_record::ShellRun;
+use crate::change_record::placed::Placed;
 use crate::launch::fleet::FleetDefinition;
 use crate::launch::fleet::checks::normal;
 use crate::launch::fleet::commit::covers;
@@ -63,13 +64,14 @@ pub async fn named_shell(
     (root, relative, absolute): (&str, &str, &str),
     window: Window,
     runs: &[ShellRun],
+    placed: &Placed,
 ) -> Result<Option<Authorship>, PersistError> {
     if !could_name(runs) {
         return Ok(None);
     }
     let calls = persist
         .fleet()
-        .shell_calls_naming_path(root, (relative, absolute), window.from, window.to)
+        .shell_calls_naming_path(root, (relative, absolute), window.from, window.to, placed)
         .await?;
     Ok(from_named_calls(&calls))
 }

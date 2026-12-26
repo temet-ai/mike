@@ -3,25 +3,12 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Utc};
 
 use crate::store::persistence::fleet::{BackgroundEnd, TreeResultRow};
-
-const BACKGROUND_REPLY: &str = "Command running in background";
-
-fn result_text(content: &serde_json::Value) -> String {
-    match content {
-        serde_json::Value::String(text) => text.clone(),
-        serde_json::Value::Array(blocks) => blocks
-            .iter()
-            .filter_map(|b| b.get("text").and_then(serde_json::Value::as_str))
-            .collect::<Vec<_>>()
-            .join("\n"),
-        _ => String::new(),
-    }
-}
+use crate::work_items::parse::{after_bash_launch, result_text};
 
 pub fn launched_in_background(row: &TreeResultRow) -> bool {
     row.content
         .as_ref()
-        .is_some_and(|c| result_text(c).starts_with(BACKGROUND_REPLY))
+        .is_some_and(|c| after_bash_launch(result_text(c).trim_start()).is_some())
 }
 
 pub fn completion_unknown(row: &TreeResultRow) -> bool {
