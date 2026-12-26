@@ -62,16 +62,6 @@ pub fn lane(point: &str) -> Lane {
     }
 }
 
-pub const EVERY_POINT: &str = "all";
-
-fn names(list: &str, point: &str) -> bool {
-    list.split(',').map(str::trim).any(|named| named == point)
-}
-
-pub fn asks_jev(jev_points: &str, point: &str) -> bool {
-    names(jev_points, EVERY_POINT) || names(jev_points, point)
-}
-
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Correction {
@@ -179,15 +169,6 @@ impl Corrections {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_setting_names_all_points_some_or_none() {
-        assert!(asks_jev("all", "turn_judge"));
-        assert!(asks_jev("thread_pick, turn_judge", "turn_judge"));
-        assert!(!asks_jev("thread_pick", "turn_judge"));
-        assert!(!asks_jev("none", "turn_judge"));
-        assert!(!asks_jev("", "turn_judge"));
-    }
 
     #[test]
     fn every_point_named_here_is_a_registered_point() {

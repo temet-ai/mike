@@ -89,3 +89,39 @@ fn entrypoint_string_system_reads_sdk_value() {
     assert_eq!(entrypoint(&parsed).as_deref(), Some("sdk-ts"));
     assert_eq!(entrypoint(&json!({"system": []})), None);
 }
+
+#[test]
+fn codex_user_agent_says_whether_a_person_types_into_it() {
+    for (agent, version, entrypoint) in [
+        (
+            "codex-tui/0.179.0 (Arch Linux Rolling Release; x86_64) ghostty (codex-tui; 0.179.0)",
+            "0.179.0",
+            "cli",
+        ),
+        (
+            "Codex Desktop/26.1209 (Mac OS 26.5.1; arm64)",
+            "26.1209",
+            "cli",
+        ),
+        (
+            "codex_chatgpt_android_remote/0.179.0 (Arch Linux; x86_64)",
+            "0.179.0",
+            "cli",
+        ),
+        (
+            "codex_exec/0.179.0 (Arch Linux Rolling Release; x86_64) unknown (codex_exec; 0.179.0)",
+            "0.179.0",
+            "sdk-codex_exec",
+        ),
+        (
+            "codex_sdk_ts/0.180.0 (Mac OS 26.5.1; arm64)",
+            "0.180.0",
+            "sdk-codex_sdk_ts",
+        ),
+    ] {
+        let facts = client_facts(Some(agent), None);
+        assert_eq!(facts.client.as_deref(), Some(CODEX_CLIENT), "{agent}");
+        assert_eq!(facts.client_version.as_deref(), Some(version), "{agent}");
+        assert_eq!(facts.entrypoint.as_deref(), Some(entrypoint), "{agent}");
+    }
+}

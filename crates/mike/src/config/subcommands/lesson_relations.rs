@@ -212,7 +212,6 @@ async fn run_detection_with_clients(
         .map(|rows| rows.iter().any(|(key, on, _)| key == "decisions" && *on))
         .unwrap_or(false);
     let env = crate::llm::decisions::env::DecisionEnv::new(
-        proposer_client.clone(),
         handle.clone(),
         decisions_on,
         Arc::new(setup.overlay.clone()),

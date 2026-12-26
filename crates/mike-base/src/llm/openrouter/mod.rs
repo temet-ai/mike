@@ -26,7 +26,6 @@ pub mod call;
 pub mod claude_call;
 pub mod cli_call;
 pub mod codex_call;
-pub mod jev_call;
 mod kept;
 pub mod key_guard;
 pub mod key_probe;
@@ -85,7 +84,6 @@ struct Inner {
     tier: Option<ModelTier>,
     call_context: LlmCallContext,
     reservation: Option<Reservation>,
-    decision_store: Option<crate::store::persistence::PersistHandle>,
     admission_id: Option<i64>,
     fallback_limit: Option<u32>,
     somebody_waits: bool,
@@ -137,7 +135,6 @@ impl OpenRouterClient {
                 tier: None,
                 call_context: LlmCallContext::default(),
                 reservation: None,
-                decision_store: None,
                 admission_id: None,
                 fallback_limit: None,
                 somebody_waits: false,
@@ -203,6 +200,14 @@ impl OpenRouterClient {
     pub fn with_limiter(&self, limiter: Arc<CallLimiter>) -> Self {
         let mut inner = (*self.inner).clone();
         inner.limiter = limiter;
+        Self {
+            inner: Arc::new(inner),
+        }
+    }
+
+    pub fn with_timeout(&self, timeout: Duration) -> Self {
+        let mut inner = (*self.inner).clone();
+        inner.timeout = timeout;
         Self {
             inner: Arc::new(inner),
         }

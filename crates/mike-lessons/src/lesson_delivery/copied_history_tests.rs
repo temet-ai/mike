@@ -16,7 +16,7 @@ use crate::lesson_delivery::LESSONS_HEADING;
 use crate::lesson_delivery::copied_history;
 use crate::lesson_delivery::origin::TETHER_LESSON_PREFIX;
 use crate::lesson_delivery::supplied::{SupplyCapture, spawn_supply_records};
-use crate::llm::OpenRouterClient;
+use crate::llm::decisions::typed_stub;
 use crate::pipeline::StageBody;
 use crate::pipeline::held::{self, BindOutcome};
 use crate::reminders::supply_floor;
@@ -324,18 +324,12 @@ async fn fork_mike_did_not_launch_holds_the_lines_of_its_first_request() -> anyh
 #[tokio::test]
 async fn first_request_that_arrives_while_lessons_are_chosen_takes_its_lines_out()
 -> anyhow::Result<()> {
-    let mut w = World::boot().await?;
+    let w = World::boot().await?;
     let chances: Vec<(i64, f64)> = w.lessons.iter().map(|id| (*id, 0.9)).collect();
     let model = BlockedModel::start(200, reply(&chances)).await?;
-    w.state.judge_llm = Some(OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(model.base.clone()),
-        None,
-    )?);
     w.state
-        .steerer_openrouter_key
-        .store(Arc::new(Some(secrecy::SecretString::new("sk-test".into()))));
+        .in_force
+        .update_settings(|settings| typed_stub::answer_from(settings, &model.base));
     let mut toggles = (*w.state.in_force.toggles()).clone();
     toggles.decisions = true;
     w.state.in_force.set_toggles(toggles);

@@ -1,8 +1,7 @@
 use chrono::{DateTime, Duration, Utc};
-use mike::llm::OpenRouterClient;
 use mike::llm::decisions::point::Decider;
 use mike::llm::decisions::record::DecisionMode;
-use mike::settings::SettingsOverlay;
+use mike::llm::decisions::typed_stub;
 use mike::steerer::correction_classifier::POINT;
 use mike::steerer::fleet::interjection_backfill::{self, Tally};
 use mike::store::persistence::PersistHandle;
@@ -116,15 +115,8 @@ async fn interjections_backfill_counts_in_a_dry_run_and_classifies_once_on_execu
         .expect(2)
         .mount(&jev)
         .await;
-    let client = OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "test/model".to_owned(),
-        Some(jev.uri()),
-        None,
-    )?;
-    let overlay = SettingsOverlay::default();
-    let decider = Decider::with_mode(&client, &db, &overlay, POINT, DecisionMode::On)
-        .ok_or_else(|| anyhow::anyhow!("no decider"))?;
+    let overlay = typed_stub::overlay(&jev.uri());
+    let decider = Decider::with_mode(&db, &overlay, POINT, DecisionMode::On);
     let done = interjection_backfill::run(&db, from, Some(&decider)).await?;
     let both = Tally {
         found: 2,

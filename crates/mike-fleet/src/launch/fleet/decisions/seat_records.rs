@@ -34,7 +34,7 @@ pub async fn document(persist: &PersistHandle, fleet_id: i64, run_id: &str) -> V
         .await
         .unwrap_or_default();
     json!({
-        "basis": "the newest stop-check, check-triage and commit-message decisions Jev answered for this fleet, per seat and point, newest first; `verdict` is what the point composed and `applied` what it did. `check_triage` lists every triage line printed in this run's receipts, whether rules or Jev wrote it, with the seats that asked for the check",
+        "basis": "the newest stop-check, check-triage and commit-message decisions the decision model answered for this fleet, per seat and point, newest first; `verdict` is what the point composed and `applied` what it did. `check_triage` lists every triage line printed in this run's receipts, whether rules or Jev wrote it, with the seats that asked for the check",
         "limit": LIMIT,
         "by_seat": by_seat(rows),
         "check_triage": triage,

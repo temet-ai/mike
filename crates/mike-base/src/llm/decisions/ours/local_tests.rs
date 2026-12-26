@@ -7,11 +7,11 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::local::LocalModel;
 use super::routes::Lane;
+use crate::llm::LlmError;
 use crate::llm::decisions::outcome_sync_support_tests::Env;
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::{DecisionMode, DecisionSubject};
 use crate::llm::decisions::{Answer, DecisionRequest, NoulCriteria, Question};
-use crate::llm::{LlmError, OpenRouterClient};
 use crate::settings::SettingsOverlay;
 
 fn reply(tokens: &[(&str, f64)]) -> ResponseTemplate {
@@ -174,8 +174,8 @@ async fn a_slow_answer_is_given_up_and_another_machine_is_not_asked_without_leav
 }
 
 #[tokio::test]
-async fn the_setting_moves_a_point_to_our_answerer_without_a_key_and_the_record_says_who_answered()
--> anyhow::Result<()> {
+async fn a_point_is_answered_without_a_key_and_the_record_says_who_answered() -> anyhow::Result<()>
+{
     let Some(env) = Env::boot(0).await? else {
         return Ok(());
     };
@@ -188,29 +188,12 @@ async fn the_setting_moves_a_point_to_our_answerer_without_a_key_and_the_record_
     )
     .await;
     serve(&server, "Which one?", 0, reply(&[("A", 1.0)])).await;
-    let no_key = OpenRouterClient::new(String::new(), "typesafe/jev-1.14".to_owned(), None, None)?;
-    let decider = |jev_points: &str| {
-        let overlay = SettingsOverlay {
-            decisions_jev_points: jev_points.to_owned(),
-            decisions_local_url: server.uri(),
-            decisions_local_model: "small-1".to_owned(),
-            ..SettingsOverlay::default()
-        };
-        Decider::with_mode(
-            &no_key,
-            &env.handle,
-            &overlay,
-            "project_merge",
-            DecisionMode::On,
-        )
+    let overlay = SettingsOverlay {
+        decisions_local_url: server.uri(),
+        decisions_local_model: "small-1".to_owned(),
+        ..SettingsOverlay::default()
     };
-    assert!(
-        decider("all").is_none(),
-        "Jev cannot be asked without a key"
-    );
-    assert!(decider("turn_judge, project_merge").is_none());
-
-    let ours = decider("turn_judge").ok_or_else(|| anyhow::anyhow!("no decider"))?;
+    let ours = Decider::with_mode(&env.handle, &overlay, "project_merge", DecisionMode::On);
     let request = asked();
     let answered = ours
         .ask(

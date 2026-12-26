@@ -162,10 +162,6 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 		description: 'Guaranteed share for offline evaluation runs.',
 		hint: `${BUDGET_SHARE_HINT} At 0 evaluation uses only the unreserved pool; raise it for a measurement window and put it back afterwards.`
 	},
-	'llm.budget.decision.share_pct': {
-		description: 'Guaranteed share for Jev decisions.',
-		hint: `${BUDGET_SHARE_HINT} When the pool is gone, a decision point behaves as if decisions were off.`
-	},
 	'llm.budget.other.share_pct': {
 		description:
 			'Guaranteed share for other callers: operator assists and the correction classifier.',
@@ -416,10 +412,6 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 	'llm.local.api_key_env': {
 		description: 'Name of the environment variable holding the local server’s API key.',
 		hint: 'Read at call time. A missing or empty variable sends no key, which suits a llama-server started without --api-key. The name must contain LLM or LLAMA and end in KEY or TOKEN.'
-	},
-	'decisions.daily_spend_ceiling_usd': {
-		description:
-			'Most Jev calls may cost in a day starting 02:00 SAST, in USD. Past it the points Jev answers are skipped. 0 means no limit.'
 	},
 	'judge_lessons.auto_promote_min_evidence': {
 		description:

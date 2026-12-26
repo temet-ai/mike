@@ -118,7 +118,7 @@ fn partially_runnable_value_is_stored_with_not_run_on() -> anyhow::Result<()> {
         machine("ha", true, Capabilities::default()),
     ];
     let Ok(not_run_on) = check(
-        "decisions.model",
+        "judge_worker.model",
         &model("agy/gemini-low"),
         &ProviderPolicy::default(),
         &machines[..2],
@@ -134,7 +134,7 @@ fn partially_runnable_value_is_stored_with_not_run_on() -> anyhow::Result<()> {
     );
 
     let Ok(not_run_on) = check(
-        "decisions.model",
+        "judge_worker.model",
         &model("claude/haiku"),
         &ProviderPolicy::default(),
         &machines,

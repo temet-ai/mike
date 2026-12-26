@@ -89,7 +89,7 @@ async fn route_note_a_question_the_coordinator_can_answer_is_tagged_and_mailed()
         return Ok(());
     };
     let server = stub_jev(200, noul_body(&[(NEEDS, 0.1)])).await;
-    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On)?;
+    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On);
     let note = raised(&fx).await?;
     route_note(&decider, &fx.handle, fx.worker, &note).await;
     let after = fx
@@ -119,7 +119,7 @@ async fn route_note_a_question_for_the_operator_is_left_alone() -> anyhow::Resul
         return Ok(());
     };
     let server = stub_jev(200, noul_body(&[(NEEDS, 0.9)])).await;
-    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On)?;
+    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On);
     let note = raised(&fx).await?;
     route_note(&decider, &fx.handle, fx.worker, &note).await;
     assert_eq!(coordinator_mail(&fx).await?, 0);
@@ -133,7 +133,7 @@ async fn route_note_with_a_failing_client_leaves_the_question_with_the_operator(
         return Ok(());
     };
     let server = stub_jev(500, json!({})).await;
-    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On)?;
+    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On);
     let note = raised(&fx).await?;
     route_note(&decider, &fx.handle, fx.worker, &note).await;
     assert_eq!(coordinator_mail(&fx).await?, 0);

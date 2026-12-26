@@ -18,7 +18,7 @@ const LONGEST_COOLDOWN: Duration = Duration::from_secs(10 * 60);
 static HTTP: LazyLock<Option<reqwest::Client>> = LazyLock::new(|| match client() {
     Ok(http) => Some(http),
     Err(error) => {
-        tracing::error!(%error, "local judge: no HTTP client; Jev decides every turn");
+        tracing::error!(%error, "local judge: no HTTP client; the turn judge decides every turn");
         None
     }
 });
@@ -98,7 +98,7 @@ impl LocalJudge {
             return None;
         }
         if let Some(reason) = refused_address(&settings.url, may_leave_the_machine(in_force)) {
-            tracing::warn!(reason, "local judge: not asked; Jev decides");
+            tracing::warn!(reason, "local judge: not asked; the turn judge decides");
             return None;
         }
         Self::over(settings, ANSWER_WITHIN)
@@ -134,7 +134,10 @@ impl LocalJudge {
                 None
             }
             Err(_) => {
-                tracing::warn!(latency_ms, "local judge: no answer in time; Jev decides");
+                tracing::warn!(
+                    latency_ms,
+                    "local judge: no answer in time; the turn judge decides"
+                );
                 None
             }
         }
@@ -142,5 +145,5 @@ impl LocalJudge {
 }
 
 fn log_no_answer(error: &Unavailable) {
-    tracing::warn!(%error, "local judge: no answer; Jev decides");
+    tracing::warn!(%error, "local judge: no answer; the turn judge decides");
 }

@@ -64,7 +64,6 @@ async fn run_tick(
         backoff_base_secs: t.judge_cfg.backoff_base_secs,
         backoff_max_secs: t.judge_cfg.backoff_max_secs,
         jev: crate::llm::decisions::point::Decider::for_point(
-            t.llm,
             t.persist,
             t.decisions_on,
             t.overlay,

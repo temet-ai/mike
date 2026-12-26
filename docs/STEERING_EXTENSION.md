@@ -46,7 +46,7 @@ Where it goes depends on what its answer does.
   question in its prompt. For example, "did this turn start a server and leave it running" is one row,
   not code: it runs once per finished turn and keeps every limit above. When a keyword can rule out
   most turns, set `invocation = 'pattern'` so that no model is asked about them.
-- **The answer is a fact about the turn.** Put it with the turn judge, which already asks Jev fixed
+- **The answer is a fact about the turn.** Put it with the turn judge, which already asks the decision model fixed
   questions about each finished turn. For example, `backed_by_a_check` ("does the end of the turn show
   the result of a check that was run") is one entry in `analysis/judge/jev/questions.rs`, read by
   `analysis/judge/jev/compose.rs`. A changed set of questions gets a new `QUESTION_SET` version, so

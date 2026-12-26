@@ -45,7 +45,6 @@ const RELATIONS: &[(&str, &str)] = &[
 
 pub struct PairJev {
     decider: Decider,
-    model: String,
     answers_left: AtomicUsize,
 }
 
@@ -54,13 +53,12 @@ impl PairJev {
         let env = env?;
         Some(Self {
             decider: env.decider(POINT)?,
-            model: env.model(),
             answers_left: AtomicUsize::new(max_calls),
         })
     }
 
     pub fn model(&self) -> &str {
-        &self.model
+        self.decider.model()
     }
 
     fn may_ask(&self) -> bool {

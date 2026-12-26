@@ -1,9 +1,8 @@
 use super::recovery::{Model, make_due, number, pause};
 use super::*;
 use crate::llm::OpenRouterClient;
-use crate::llm::decisions::point::noul;
-use crate::llm::decisions::record::{DecisionContext, DecisionMode};
-use crate::llm::decisions::{DecisionOutcome, DecisionRequest};
+use crate::llm::decisions::point::{Asked, Decider, noul};
+use crate::llm::decisions::record::DecisionSubject;
 use std::collections::BTreeMap;
 
 const STEERER: &str = "openrouter/steerer";
@@ -38,21 +37,26 @@ impl Held {
     }
 }
 
-async fn decided(llm: &OpenRouterClient) -> DecisionOutcome {
-    let request = DecisionRequest {
-        model: "test/model".to_owned(),
-        state: serde_json::json!({"ending": "done"}),
-        questions: BTreeMap::from([("ends".to_owned(), noul("Does it end?", "yes", "no"))]),
-    };
-    let context = DecisionContext::new("unit_test", DecisionMode::On, "unit_test_v1");
-    llm.decide(&request, &context).await
+async fn decided(decider: &Decider) -> Asked {
+    let questions = BTreeMap::from([("ends".to_owned(), noul("Does it end?", "yes", "no"))]);
+    let state = serde_json::json!({"ending": "done"});
+    let thresholds = serde_json::json!({});
+    decider
+        .ask(
+            "unit_test_v1",
+            state,
+            questions,
+            DecisionSubject::default(),
+            thresholds,
+        )
+        .await
 }
 
 #[tokio::test]
 async fn a_kept_decision_keeps_its_record() -> anyhow::Result<()> {
     let held = Held::new().await?;
     let db = &held.fx.persist;
-    let decider = held.llm.with_decision_store(db.clone());
+    let decider = held.model.decider(db);
     let job = held.fx.take().await?;
     let mut first = None;
     let waited = execution::scoped(db, &job, async {
@@ -66,7 +70,7 @@ async fn a_kept_decision_keeps_its_record() -> anyhow::Result<()> {
     let mut again = None;
     let done = execution::scoped(db, &retry, async {
         let outcome = decided(&decider).await;
-        assert!(outcome.result.is_ok_and(|r| r.noul("ends") == Some(0.9)));
+        assert_eq!(outcome.noul("ends"), Some(0.9));
         again = outcome.record_id;
         Completion::Empty
     })

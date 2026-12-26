@@ -5,10 +5,9 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::questions::{key, situation_key};
 use super::rows::keep_rows;
 use super::{Candidate, Context, POINT};
-use crate::llm::OpenRouterClient;
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionMode;
-use crate::settings::SettingsOverlay;
+use crate::llm::decisions::typed_stub;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{TestDb, TestDbHandle};
 
@@ -35,7 +34,7 @@ pub fn reply_with_situations(chances: &[(i64, f64, Option<f64>)]) -> Value {
         }
     }
     json!({
-        "model": "typesafe/jev-1.14",
+        "model": "small-1",
         "answers": answers,
         "usage": {"input_tokens": 10, "output_tokens": 1, "cost": 0.00001}
     })
@@ -44,28 +43,20 @@ pub fn reply_with_situations(chances: &[(i64, f64, Option<f64>)]) -> Value {
 pub async fn stub(status: u16, body: Value) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/alpha/decisions"))
+        .and(path(typed_stub::PATH))
         .respond_with(ResponseTemplate::new(status).set_body_json(body))
         .mount(&server)
         .await;
     server
 }
 
-pub fn decider(server: &MockServer, persist: &PersistHandle) -> anyhow::Result<Decider> {
-    let client = OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(server.uri()),
-        None,
-    )?;
+pub fn decider(server: &MockServer, persist: &PersistHandle) -> Decider {
     Decider::with_mode(
-        &client,
         persist,
-        &SettingsOverlay::default(),
+        &typed_stub::overlay(&server.uri()),
         POINT,
         DecisionMode::On,
     )
-    .ok_or_else(|| anyhow::anyhow!("no decider"))
 }
 
 pub async fn asked_bodies(server: &MockServer) -> Vec<String> {
@@ -126,7 +117,7 @@ async fn keep_rows_on_keeps_rows_at_the_floor_and_holds_the_rest() -> anyhow::Re
     let db = shared_db().await?;
     let persist = db.persist().await?;
     let server = stub(200, reply(&[(1, 0.9), (2, 0.2)])).await;
-    let decider = decider(&server, &persist)?;
+    let decider = decider(&server, &persist);
     let session = ready_session(&persist).await?;
     let context = Context {
         session: &session,
@@ -147,7 +138,7 @@ async fn keep_rows_failing_call_returns_every_row() -> anyhow::Result<()> {
     let db = shared_db().await?;
     let persist = db.persist().await?;
     let server = stub(500, json!({})).await;
-    let decider = decider(&server, &persist)?;
+    let decider = decider(&server, &persist);
     let session = ready_session(&persist).await?;
     let context = Context {
         session: &session,
@@ -167,7 +158,7 @@ async fn keep_rows_does_not_ask_again_about_a_held_row() -> anyhow::Result<()> {
     let db = shared_db().await?;
     let persist = db.persist().await?;
     let server = stub(200, reply(&[(1, 0.9), (2, 0.2)])).await;
-    let decider = decider(&server, &persist)?;
+    let decider = decider(&server, &persist);
     let session = ready_session(&persist).await?;
     let context = Context {
         session: &session,

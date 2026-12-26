@@ -48,22 +48,19 @@ export function windowFacts(score: PointScore): WindowFact[] {
 		{
 			label: 'Failed',
 			value: share(counts.fail_open, counts.calls),
-			tip: 'Calls without a usable answer. mike then did what it does with decisions off.'
+			tip: 'Calls without a usable answer. A point that a session waits for then acts as with decisions off; background work tries again later.'
 		}
 	];
 	if (counts.refused > 0)
 		facts.push({
 			label: 'Not sent',
 			value: formatCount(counts.refused),
-			tip: 'Calls the decision model did not get, because it was busy or because of a rate limit, a spend ceiling or a missing key.'
+			tip: 'Calls the model did not take because it was busy with others. Before 26 December 2026 also calls stopped by a limit or a missing key.'
 		});
 	if (counts.schema_errors > 0)
 		facts.push({ label: 'Unreadable answers', value: formatCount(counts.schema_errors) });
 	if (counts.question_refusals > 0)
-		facts.push({
-			label: 'Questions the model declined',
-			value: formatCount(counts.question_refusals)
-		});
+		facts.push({ label: 'Questions Jev declined', value: formatCount(counts.question_refusals) });
 	facts.push({ label: '95% answered within', value: formatMs(counts.latency_p95_ms) });
 	if (score.auroc !== null)
 		facts.push({
@@ -71,7 +68,7 @@ export function windowFacts(score: PointScore): WindowFact[] {
 			value: score.auroc.toFixed(2),
 			tip: 'How often a right answer scored higher than a wrong one. 0.50 is chance.'
 		});
-	facts.push({ label: 'Spend', value: formatSpend(counts.cost_usd) });
+	if (counts.cost_usd > 0) facts.push({ label: 'Spend', value: formatSpend(counts.cost_usd) });
 	if (score.labels_short > 0)
 		facts.push({
 			label: 'Labels needed',

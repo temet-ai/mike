@@ -298,7 +298,7 @@ arm. When the toggle is on and the session's client has asked the route, the les
 leaves the request unchanged (`session_lessons_held_by_client` in the transformation
 manifest). The route declares the `lessons` client stage (`client_stages::LESSONS`) before it does
 anything that can wait; the stage list is written to `sessions.client_stages` and reloaded at
-startup for the last seven days, so a deploy does not send them back to proxy injection. tether waits 600 ms for the route, which asks Jev the `lesson_supply`
+startup for the last seven days, so a deploy does not send them back to proxy injection. tether waits 600 ms for the route, which asks mike's decision model the `lesson_supply`
 question about the lessons it picked (about 500 ms) and writes that decision's row after it
 has answered (`llm/decisions/deferred.rs`: retried, and logged as an error when it cannot be
 written). An answer after the wait reaches the running turn through tether's push stream

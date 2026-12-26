@@ -6,11 +6,10 @@ use sqlx::PgPool;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
-use crate::llm::OpenRouterClient;
 use crate::llm::decisions::env::DecisionEnv;
+use crate::llm::decisions::typed_stub;
 use crate::semantic::SemanticConfig;
 use crate::semantic::tag_job::{TagReport, tag_tick};
-use crate::settings::SettingsOverlay;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
 use crate::store::persistence::test_support::{
@@ -57,7 +56,7 @@ fn answer(model: &Model, request: &Request) -> ResponseTemplate {
         })
         .collect();
     ResponseTemplate::new(200).set_body_json(json!({
-        "model": "typesafe/jev-1.14", "answers": answers, "usage": {}
+        "model": "small-1", "answers": answers, "usage": {}
     }))
 }
 
@@ -72,21 +71,15 @@ impl World {
         let server = MockServer::start().await;
         let answers = Arc::clone(&model);
         Mock::given(method("POST"))
-            .and(path("/alpha/decisions"))
+            .and(path(typed_stub::PATH))
             .respond_with(move |request: &Request| {
                 let model = answers.lock().map(|m| m.clone()).unwrap_or_default();
                 answer(&model, request)
             })
             .mount(&server)
             .await;
-        let client = OpenRouterClient::new(
-            "sk-test".to_owned(),
-            "typesafe/jev-1.14".to_owned(),
-            Some(server.uri()),
-            None,
-        )?;
-        let overlay = Arc::new(SettingsOverlay::default());
-        let env = DecisionEnv::new(client, persist.clone(), true, overlay);
+        let overlay = Arc::new(typed_stub::overlay(&server.uri()));
+        let env = DecisionEnv::new(persist.clone(), true, overlay);
         Ok(Self {
             db,
             persist,

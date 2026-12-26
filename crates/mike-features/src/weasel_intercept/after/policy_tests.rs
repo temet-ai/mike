@@ -5,10 +5,9 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::{Cut, ask};
 use crate::actor_test_support::{remember_view, view};
-use crate::llm::OpenRouterClient;
 use crate::llm::decisions::env::DecisionEnv;
+use crate::llm::decisions::typed_stub;
 use crate::session_state::SessionKind;
-use crate::settings::SettingsOverlay;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
 #[tokio::test]
@@ -24,17 +23,10 @@ async fn weasel_after_skips_print_session() -> anyhow::Result<()> {
         .respond_with(ResponseTemplate::new(500))
         .mount(&server)
         .await;
-    let client = OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(server.uri()),
-        None,
-    )?;
     let env = DecisionEnv::new(
-        client,
         persist.clone(),
         true,
-        Arc::new(SettingsOverlay::default()),
+        Arc::new(typed_stub::overlay(&server.uri())),
     );
     let cut = Cut {
         request_id: 1,

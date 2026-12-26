@@ -35,7 +35,6 @@ impl OpenRouterClient {
             .usage_sink
             .as_ref()
             .and_then(|sink| sink.admission_store())
-            .or_else(|| self.inner.decision_store.clone())
     }
 
     pub(crate) fn with_fallback_limit(&self, limit: u32) -> Self {

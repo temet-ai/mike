@@ -6,14 +6,13 @@ use super::{
     RecallInjectionRequest, RecallInjectorConfig, RecallOutcome, apply_recall_injection_with,
 };
 use crate::lesson_cache::LessonSnapshot;
-use crate::llm::OpenRouterClient;
 use crate::llm::decisions::env::DecisionEnv;
+use crate::llm::decisions::typed_stub;
 use crate::proxy::remote_control::ReplyStreams;
 use crate::proxy::remote_control::inject::PushDeps;
 use crate::reminders::supply_floor::rows_tests::{
     asked_bodies, ready_session_in_project, reply, shared_db, stub, wait_background,
 };
-use crate::settings::SettingsOverlay;
 use crate::store::models::RequestId;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::lessons::NewLessonWrite;
@@ -69,17 +68,10 @@ async fn seed(persist: &PersistHandle) -> anyhow::Result<Seeded> {
 }
 
 fn env(persist: &PersistHandle, server: &wiremock::MockServer) -> anyhow::Result<DecisionEnv> {
-    let client = OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(server.uri()),
-        None,
-    )?;
     Ok(DecisionEnv::new(
-        client,
         persist.clone(),
         true,
-        Arc::new(SettingsOverlay::default()),
+        Arc::new(typed_stub::overlay(&server.uri())),
     ))
 }
 

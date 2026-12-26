@@ -513,7 +513,7 @@ and a parity test.
 
 | Function | Returns |
 |---|---|
-| `sessions.kind_rule_rank(rule text) → integer` | IMMUTABLE. 13 for `launch_seat` down to 1 for `none`; `ask_kit_cwd` and `stage_cwd` share 10; the three probe rules share 7; NULL for an unknown rule |
+| `sessions.kind_rule_rank(rule text) → integer` | IMMUTABLE. 13 for `launch_seat` down to 1 for `none`; `ask_kit_cwd` and `stage_cwd` share 10; the three probe rules share 7; `codex` and `flow` share 2, so any rule that says who uses a session outranks its runtime; NULL for an unknown rule |
 | `sessions.kind_rule_supersedes(new text, old text) → boolean` | IMMUTABLE. True when `old` is NULL, `new` ranks higher, or `old = 'probe'` and `new = 'probe_rejected'` |
 | `sessions.launcher_rule_rank(rule text) → integer` | IMMUTABLE (`20261231211300`). 9 for `header` down to 1 for `none`; NULL for an unknown rule |
 | `sessions.launcher_rule_supersedes(new text, old text) → boolean` | IMMUTABLE. True when `old` is NULL or `new` ranks higher |
@@ -3557,7 +3557,7 @@ Written in the background after the answer by `record_lesson_supply_call`
 (`store/persistence/lesson_injections/supply_calls.rs`); the session is resolved from its uuid in the insert,
 so a call for a session with no `sessions.sessions` row is not recorded. Each count is the number of
 candidates one filter dropped, applied in the column order below by the shared candidate filter
-(`lesson_delivery/candidates.rs`), the relevance ranking and the Jev `lesson_supply` gate.
+(`lesson_delivery/candidates.rs`), the relevance ranking and the `lesson_supply` decision.
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -3571,12 +3571,12 @@ candidates one filter dropped, applied in the column order below by the shared c
 | `own` | `INTEGER NOT NULL DEFAULT 0` | Recorded by this session (`memory.lessons.session_id`) |
 | `held` | `INTEGER NOT NULL DEFAULT 0` | Held by the client (`held`, `held_versions`), tagged in the body, or in the session's holdings |
 | `topic_withheld` | `INTEGER NOT NULL DEFAULT 0` | Withheld because something else carries it: an installed and opened skill for its topic, a document it repeats (placement `nowhere`), or an accepted rule or agent text. With the recall injector on, the mod route leaves out every such lesson and the proxy route names it by topic. A shared lesson is left out, on both routes, only on a machine where one of the user's own rules already says it |
-| `jev_held_earlier` | `INTEGER NOT NULL DEFAULT 0` | Held by the Jev gate earlier in this context |
+| `jev_held_earlier` | `INTEGER NOT NULL DEFAULT 0` | Held by that decision earlier in this context |
 | `below_floor` | `INTEGER NOT NULL DEFAULT 0` | Ranked under the relevance floor |
 | `situation_held` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but held back by the situation rule (#705, `20261231212404`): a situation score below -0.10 on six or more judged supplies, or no use in 20 or more |
 | `unlikely` | `INTEGER NOT NULL DEFAULT 0` | Placed by the situation rule but with a probability of use under the calibration's floor (#736, `20261231223700`) |
 | `over_budget` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but past the 6,000-byte budget or the lesson limit |
-| `jev_held` | `INTEGER NOT NULL DEFAULT 0` | Held by the Jev `lesson_supply` gate on this call |
+| `jev_held` | `INTEGER NOT NULL DEFAULT 0` | Held by the `lesson_supply` decision on this call |
 | `not_yet` | `INTEGER NOT NULL DEFAULT 0` | Lessons whose situation has not come up in this prompt, by the `lesson_supply` decision (#997, `20261231229200`). They are asked about again at the next prompt |
 | `no_answer` | `INTEGER NOT NULL DEFAULT 0` | Lessons that open with a situation and were left out because no usable answer about it was there: no decision model, shadow mode, a failed call or an answer still on its way (#997, `20261231229200`) |
 | `best_score` | `REAL NULL` | The best relevance score; NULL when nothing was ranked |
@@ -3768,7 +3768,7 @@ restore the topics each session holds in its current context.
 | `card_hash` | `TEXT NULL` | The card's marker hash; set exactly for a card; not indexed |
 | `route` | `TEXT NOT NULL` | CHECK `IN ('proxy', 'mod', 'tether', 'standing')`; `standing` rows are added by the supply-verdict pass for the standing-file lessons closest to a turn (`record_standing.sql`), once per session and lesson, and only for lessons in the session's `memory.standing_lessons_seen` row, so the session's own requests carried the lesson's line in the rules file block. Unjudged standing rows recorded before that rule were deleted by `20261229100101` |
 | `score` | `DOUBLE PRECISION NULL` | Lesson: the ranker relevance that chose it, remembered in process (`lesson_delivery::remember_scores`). Card: the resolver score. NULL when not known |
-| `chance` | `DOUBLE PRECISION NULL` | Probability that a request like this is given the item: 1 for a lesson Jev kept, the let-through share (0.05) for a lesson Jev held that went out anyway (`mark_let_through.sql`, run by the supply verdict worker), 1 for a card (cards recorded before 2026-12-04 carry the 0.8 keeper share of the ended holdout); CHECK 0 to 1 |
+| `chance` | `DOUBLE PRECISION NULL` | Probability that a request like this is given the item: 1 for a lesson the decision model kept, the let-through share (0.05) for a lesson it held that went out anyway (`mark_let_through.sql`, run by the supply verdict worker), 1 for a card (cards recorded before 2026-12-04 carry the 0.8 keeper share of the ended holdout); CHECK 0 to 1 |
 | `item_text` | `TEXT NOT NULL` | The text supplied, whole |
 | `supplied_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 | `chosen_by` | `TEXT NULL` | CHECK `IN ('situation', 'text')`. The rule that chose a lesson mike supplied (#705, `20261231212401`), from the session memo `lesson_choice`; a lesson with no memo is `text`, the rule for every lesson without a situation score. NULL on cards, topics, `standing` rows, rows older than the column, and when the session's memos did not load |
@@ -3876,7 +3876,7 @@ neither for nor against a lesson. `/api/supplied-items/figures` counts the last 
 | `rationale`, `evidence` | `TEXT NOT NULL` | The model's reason and the words that decided it |
 | `model`, `input_text` | `TEXT NOT NULL` | The model and the exact input; `model` is `card_thread_call` when the session's own call on the card's thread decided a card `used` and no model was asked (#832), and `evidence` is then that call; it is `recall_tag` for a topic row whose session asked for the topic (#730) |
 | `judged_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Set again when the verdict is replaced |
-| `question_set` | `TEXT NULL` | The Jev question set that wrote the verdict (`supply_verdict_v5` now, `supply_verdict_program_v1` for a turn a launcher opened); NULL for the model judge, for `card_thread_call` and for `recall_tag`. Added by `20261230100000` (#678), which marked earlier Jev rows `supply_verdict_v4` from 2026-12-10 20:16 UTC and `supply_verdict_v3` before. The supply-verdict pass judges a Jev verdict under an older set again and replaces it, unless it has a hand verdict |
+| `question_set` | `TEXT NULL` | The decision model's question set that wrote the verdict (`supply_verdict_v5` now, `supply_verdict_program_v1` for a turn a launcher opened); NULL for the model judge, for `card_thread_call` and for `recall_tag`. Added by `20261230100000` (#678), which marked earlier Jev rows `supply_verdict_v4` from 2026-12-10 20:16 UTC and `supply_verdict_v3` before. The supply-verdict pass judges a Jev verdict under an older set again and replaces it, unless it has a hand verdict |
 | `hand_verdict` | `TEXT NULL` | Same CHECK set; NULL exactly when `hand_checked_at` is |
 | `hand_checked_by`, `hand_checked_at` | `TEXT`, `TIMESTAMPTZ` | Who checked and when |
 
@@ -5831,7 +5831,7 @@ Added by `20261114180000_llm_decisions.sql` (#229). Owned by the `llm` module of
 
 ### `decisions.records`
 
-One row per Jev call, for every outcome, written by `OpenRouterClient::decide` after the reply is read and before the caller acts on it.
+One row per call at a decision point, for every outcome, written by `Decider` (`recorded.rs`, `deferred.rs`) after the reply is read. Rows from before 26 December 2026 name Jev (`typesafe/jev-…`), an outside model on OpenRouter; later ones name mike's own model (`local/…`), whose cost is 0.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -5846,7 +5846,7 @@ One row per Jev call, for every outcome, written by `OpenRouterClient::decide` a
 | `outcome` | `TEXT NOT NULL` | CHECK `IN ('ok', 'http_error', 'timeout', 'transport_error', 'schema_error', 'refused_ceiling', 'refused_rate', 'refused_spend', 'no_key')` |
 | `error`, `response_raw` | `TEXT NULL` | The error text and the reply exactly as received, kept when it does not parse |
 | `answers` | `JSONB NULL` | Parsed answers with every probability and confidence |
-| `question_refusals` | `INTEGER NOT NULL DEFAULT 0` | How many questions Jev refused |
+| `question_refusals` | `INTEGER NOT NULL DEFAULT 0` | How many questions Jev declined; 0 for mike's own model |
 | `served_model`, `provider`, `generation_id` | `TEXT NULL` | What served the call |
 | `usage` | `JSONB NULL` | Token usage |
 | `cost_usd` | `DOUBLE PRECISION NULL` | Cost of the call in US dollars |
@@ -5864,7 +5864,7 @@ Indexes: `idx_decision_records_point_created` `(point, created_at)`; `idx_decisi
 
 ### `decisions.outcomes`
 
-Labels for records, many per record and never overwritten. The hourly `decision_labels` worker writes downstream labels from supplied-item verdicts, lesson and placement reviews, later checks, project or thread changes and a Claude model's second answers ([`DECISION_LABELS.md`](DECISION_LABELS.md); see "Jev decision points: where each outcome comes from" in [`ARCHITECTURE.md`](ARCHITECTURE.md)).
+Labels for records, many per record and never overwritten. The hourly `decision_labels` worker writes downstream labels from supplied-item verdicts, lesson and placement reviews, later checks, project or thread changes and a Claude model's second answers ([`DECISION_LABELS.md`](DECISION_LABELS.md); see "Decision points: where each outcome comes from" in [`ARCHITECTURE.md`](ARCHITECTURE.md)).
 
 | Column | Type | Notes |
 |---|---|---|
@@ -5882,13 +5882,13 @@ UNIQUE `(record_id, label_source, label)`, so sources that disagree are all kept
 
 `decisions.label_writers (label_source PRIMARY KEY, writer, whole_point, silent_label)` says who writes each source's labels; `mixed` means the SQL that copies verdicts writes the writer itself. `silent_label` is the label a source gives when nobody did anything in the days it waits (`right` for `lesson_operator_verdict`, `wrong` for `operator_merge` and `operator_status_change`), and a source that has one cannot be `whole_point` (`label_writers_silence_is_one_sided`). `decisions.retired_labels (point, label_source, reason)` lists the sources that are no longer read. `decisions.labels` is one row per label without the retired ones: `record_id`, `point`, `decided_at`, `is_right`, `label_source`, `writer`, `not_by_jev`, `whole_point`, `writer_rank`, `labelled_at`. `not_by_jev` is false for `jev`, `mixed` and `unknown`; `whole_point` is false for a source that can only say right, can only say wrong, or labels only calls that are harder or easier than the rest; `writer_rank` puts the operator first, Jev after the others and `silence` last.
 
-`decisions.let_through_lessons` is one row per lesson that Jev held and that went out anyway (`memory.supplied_items.chance` under 1): the supply, its `chance`, and once judged its `verdict`, `writer` and `hold_was_right` (the session did not use it).
+`decisions.let_through_lessons` is one row per lesson that was held and that went out anyway (`memory.supplied_items.chance` under 1): the supply, its `chance`, and once judged its `verdict`, `writer` and `hold_was_right` (the session did not use it).
 
 `decisions.verdict_writer(model, by_hand)` gives the writer of a supply verdict, and `decisions.one_writer(writers[])` the writer of a label drawn from several: `jev` as soon as one of them is Jev's.
 
 ### `decisions.local_answers`
 
-`20261231230400`, #719. What a model on one of the operator's own machines answered to a yes/no question about a decision Jev had already made, from the same stored facts. The turn judge writes the answers its verdicts took, the `local_answers` worker the rest, and the decisions page compares them with Jev's ([`DECISION_LABELS.md`](DECISION_LABELS.md#a-local-model-beside-jev)).
+`20261231230400`, #719. What a model on one of the operator's own machines answered to a yes/no question about a decision the turn judge had already made, from the same stored facts. The turn judge writes the answers its verdicts took, the `local_answers` worker the rest, and the decisions page compares them with the judge's ([`DECISION_LABELS.md`](DECISION_LABELS.md#the-model-on-one-question-of-the-turn-judge)).
 
 | Column | Type | Notes |
 |---|---|---|
@@ -5937,7 +5937,7 @@ One row per `decisions_loop` run. The loop reads the newest `finished_at` to kno
 
 `steering.evaluations`: `evaluations_arm_check` becomes `CHECK (arm IS NULL OR arm IN ('treated', 'holdback', 'precheck_held'))`, where `precheck_held` marks a fire that was held and never delivered; only history rows carry an `arm`. `evaluations_auto_label_shadow_only` becomes `CHECK (label_source IS NULL OR label_source NOT IN ('next_message', 'session_end') OR mode = 'shadow' OR COALESCE(arm, '') IN ('holdback', 'precheck_held') OR intervention_uuid IS NULL)`.
 
-`wright.checks`: the migration seeds `decisions_health` (source `capture_db`, daily, params `max_failure_share` 0.2 and `window_hours` 24; later migrations add `min_silent_calls` 20 and `fleet_points`, the points whose silence is judged only while fleets work).
+`wright.checks`: the migration seeds `decisions_health` (source `capture_db`, daily, params `max_failure_share` 0.2 and `window_hours` 24; later migrations add `min_silent_calls` 20 and `fleet_points`, the points whose silence is judged only while fleets work; `20261231231000` drops the spend ceiling and the missing key, which mike's own model does not have).
 
 The fleet layer's migration `20261114190000_fleet_decisions.sql` adds `mailbox.messages.held_until_turn`, `launch.tree_checks.triage` and `launch.request_efforts`, documented under their own tables.
 
@@ -7392,7 +7392,7 @@ Added by `20261114190000_fleet_decisions.sql`. One row per request a fleet seat 
 | `trigger` | `TEXT NOT NULL` | What started the turn: `operator`, `hook`, `mail`, `wakeup`, `tool_result`, `steering`; computed by code from the request |
 | `label` | `TEXT NULL` | `work`, `machinery` or `waiting`; NULL until labelled |
 | `decided_by` | `TEXT NULL` | `trigger` when the trigger decided the label, `jev` when the decision model did |
-| `record_id` | `BIGINT NULL` | `decisions.records.id` of the Jev call that labelled it (no FK) |
+| `record_id` | `BIGINT NULL` | `decisions.records.id` of the decision that labelled it (no FK) |
 | `created_at`, `labelled_at` | `TIMESTAMPTZ` | When the row was made and when it was labelled |
 
 **Indexes:** `idx_request_efforts_run_seat` `(run_id, seat)`; `idx_request_efforts_unlabelled` `(run_id, request_id) WHERE label IS NULL`.
@@ -7778,7 +7778,7 @@ mutation and egress toggles off on a database that has captured no requests yet.
 
 Migration `20261124160000_remove_compression_toggles.sql` deletes the `file_read_compression` and `shell_output_compression` rows. `trg_feature_toggles_change_log` records the delete in `config.change_log`.
 
-The `decisions` key is the master switch of the Jev decisions layer (`crates/mike-base/src/feature_toggles/meta.rs`: scope global, applies immediately). It needs no migration and no seeded row. Its code default is off, because the questions carry captured text to OpenRouter. The per-point modes are `config.settings` keys (`decisions.<point>.mode`), not toggles.
+The `decisions` key is the master switch of the decisions layer (`crates/mike-base/src/feature_toggles/meta.rs`: scope global, applies immediately). It needs no migration and no seeded row. Its code default is off, because the questions carry captured text to the model at `local_answers.url`, which may be another machine of the operator's. The per-point modes are `config.settings` keys (`decisions.<point>.mode`), not toggles.
 
 Migration `20260929000001_improvement_schema.sql` (JC21) adds `judge_lessons` to the closed key
 set (the lesson proposer, `crates/mike-lessons/src/lesson_proposer/`). It sends captured turn text to an

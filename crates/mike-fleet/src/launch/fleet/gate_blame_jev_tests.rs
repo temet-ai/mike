@@ -113,7 +113,7 @@ async fn judged_on_an_answered_choice_names_the_picked_commit() -> anyhow::Resul
         return Ok(());
     };
     let server = stub_jev(200, choice_body(WHOSE, "c2", &["c1", "none"])).await;
-    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On)?;
+    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On);
     let changes = vec![change(&["a.rs"]), change(&["c.rs"])];
     let commits = commits();
     let candidates = candidates_of(&commits, &changes, &[]);
@@ -132,7 +132,7 @@ async fn judged_with_a_failing_client_gives_nothing_so_the_lexical_rule_decides(
         return Ok(());
     };
     let server = stub_jev(500, json!({})).await;
-    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On)?;
+    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On);
     let changes = vec![change(&["a.rs"])];
     let commits = commits();
     let candidates = candidates_of(&commits[..1], &changes, &[]);
@@ -146,7 +146,7 @@ async fn judged_in_shadow_records_and_changes_nothing() -> anyhow::Result<()> {
         return Ok(());
     };
     let server = stub_jev(200, choice_body(WHOSE, "c1", &["none"])).await;
-    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::Shadow)?;
+    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::Shadow);
     let changes = vec![change(&["a.rs"])];
     let commits = commits();
     let candidates = candidates_of(&commits[..1], &changes, &[]);

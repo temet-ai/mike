@@ -7,9 +7,8 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::questions::key;
 use super::state::{Candidate, Reason};
 use super::{fill, verdict};
-use crate::llm::OpenRouterClient;
 use crate::llm::decisions::env::DecisionEnv;
-use crate::settings::SettingsOverlay;
+use crate::llm::decisions::typed_stub;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
 fn candidate(session_id: i64) -> Candidate {
@@ -47,26 +46,19 @@ async fn probe_skips_session_with_known_kind() -> anyhow::Result<()> {
     .await?;
     let server = MockServer::start().await;
     let reply = json!({
-        "model": "typesafe/jev-1.14",
+        "model": "small-1",
         "answers": { key(open): {"type": "noul", "noul": 0.9} },
         "usage": {"input_tokens": 10, "output_tokens": 1, "cost": 0.00001}
     });
     Mock::given(method("POST"))
-        .and(path("/alpha/decisions"))
+        .and(path(typed_stub::PATH))
         .respond_with(ResponseTemplate::new(200).set_body_json(reply))
         .mount(&server)
         .await;
-    let client = OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(server.uri()),
-        None,
-    )?;
     let env = DecisionEnv::new(
-        client,
         persist.clone(),
         true,
-        Arc::new(SettingsOverlay::default()),
+        Arc::new(typed_stub::overlay(&server.uri())),
     );
 
     fill(&env, vec![candidate(known), candidate(open)]).await;

@@ -239,8 +239,8 @@ pub struct InterjectionsBackfillArgs {
 
 #[derive(Debug, Clone, Args)]
 #[command(
-    about = "Have the Claude judge answer a number of Jev's stored questions again, as labels to score Jev on",
-    long_about = "Have the Claude judge answer a number of Jev's stored questions again, as labels to score Jev on.\n\nThe hourly worker asks about one call an hour at each decision point. This command asks about as many as you name, drawn at random by the worker's own rule, with the model of the setting judge_lessons.model. A call that already has a second answer is not asked about again. The labels count like the worker's, and do not use up its daily limit (decision_labels.second_judge_per_day). Without --execute it only prints how many calls it would ask about."
+    about = "Have the Claude judge answer a number of stored decision questions again, as labels to score the decision model on",
+    long_about = "Have the Claude judge answer a number of stored decision questions again, as labels to score the decision model on.\n\nThe hourly worker asks about one call an hour at each decision point. This command asks about as many as you name, drawn at random by the worker's own rule, with the model of the setting judge_lessons.model. A call that already has a second answer is not asked about again. The labels count like the worker's, and do not use up its daily limit (decision_labels.second_judge_per_day). Without --execute it only prints how many calls it would ask about."
 )]
 pub struct SecondAnswersArgs {
     #[arg(
@@ -254,7 +254,7 @@ pub struct SecondAnswersArgs {
         long,
         value_name = "N",
         value_parser = clap::value_parser!(u16).range(1..=1000),
-        help = "How many second answers to store at each point. A call that Jev left undecided, or whose answer failed, is replaced by another"
+        help = "How many second answers to store at each point. A call that was left undecided, or whose answer failed, is replaced by another"
     )]
     pub count: u16,
     #[arg(

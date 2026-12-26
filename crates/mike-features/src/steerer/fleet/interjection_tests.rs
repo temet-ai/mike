@@ -12,10 +12,10 @@ use super::jobs::process;
 use super::steerer_eval::tests::support::make_fleet_ctx;
 use crate::feature_toggles::FeatureToggles;
 use crate::llm::OpenRouterClient;
+use crate::llm::decisions::typed_stub;
 use crate::mike_state::InForce;
 use crate::scoped_work::{Executor, execution};
 use crate::session_jobs::Actor;
-use crate::settings::SettingsOverlay;
 use crate::steerer::registry::SteererRegistry;
 use crate::store::RequestStore;
 use crate::store::persistence::PersistHandle;
@@ -118,7 +118,8 @@ impl Fixture {
             decisions: true,
             ..FeatureToggles::default()
         };
-        ctx.toggles = InForce::new(toggles, SettingsOverlay::default());
+        ctx.toggles = InForce::new(toggles, typed_stub::overlay(&jev.uri()));
+        ctx.settings = ctx.toggles.clone();
         let rows = db.steerer().list_steerers().await?;
         ctx.steerer_registry = Arc::new(ArcSwap::from_pointee(SteererRegistry::from_rows(rows)));
         Ok(Some(Self {

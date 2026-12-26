@@ -5,6 +5,8 @@ use axum::{Json, Router, extract::State, http::StatusCode, routing::post};
 use serde_json::Value;
 use tokio::sync::Notify;
 
+use crate::llm::decisions::typed_stub;
+
 struct Gate {
     started: Notify,
     release: Notify,
@@ -36,7 +38,7 @@ impl BlockedModel {
             body,
         });
         let router = Router::new()
-            .route("/alpha/decisions", post(answer))
+            .route(typed_stub::PATH, post(answer))
             .with_state(gate.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let base = format!("http://{}", listener.local_addr()?);

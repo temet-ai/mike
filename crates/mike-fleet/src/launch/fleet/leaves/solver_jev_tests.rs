@@ -92,7 +92,7 @@ async fn solve_on_a_picked_action_records_it_without_asking_the_model() -> anyho
         return Ok(());
     };
     let server = stub_jev(200, choice_body(ACTION, "instruct_seats", &others())).await;
-    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On)?;
+    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On);
     let model = Canned::new(Vec::new());
     let solver = JevSolver { model, decider };
     let decision = solver.solve(&dossier()).await?;
@@ -107,7 +107,7 @@ async fn solve_on_escalate_asks_the_model_only_for_the_question() -> anyhow::Res
         return Ok(());
     };
     let server = stub_jev(200, choice_body(ACTION, "escalate", &others())).await;
-    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On)?;
+    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On);
     let model = Canned::new(vec![json!({"question": "Which gate owns the parser?"})]);
     let solver = JevSolver { model, decider };
     let decision = solver.solve(&dossier()).await?;
@@ -126,7 +126,7 @@ async fn solve_with_a_failing_client_takes_the_models_decision() -> anyhow::Resu
         return Ok(());
     };
     let server = stub_jev(500, json!({})).await;
-    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On)?;
+    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On);
     let model = Canned::new(vec![json!({
         "decision": "record_fault",
         "reason": "the disk was full",

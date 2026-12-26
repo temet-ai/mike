@@ -1,16 +1,13 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
-use tokio_util::task::TaskTracker;
 
 use crate::config::CliOverrides;
-use crate::config::persist_bootstrap::PersistLlmUsageSink;
-use crate::llm::decisions::record::{DecisionContext, DecisionMode};
-use crate::llm::decisions::{DecisionRequest, Question, decision_client};
-use crate::llm::{LlmUsageSink, OpenRouterClient};
+use crate::llm::decisions::Question;
+use crate::llm::decisions::point::Decider;
+use crate::llm::decisions::record::{DecisionMode, DecisionSubject};
 use crate::settings::SettingsOverlay;
 use crate::store::persistence::PersistHandle;
 
@@ -85,87 +82,35 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &PathBuf) -> Result<T> {
     serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))
 }
 
-pub struct RecordingClient {
-    pub client: OpenRouterClient,
-    pub overlay: SettingsOverlay,
-    tracker: TaskTracker,
-}
-
-async fn plain_base_client(
-    cli: CliOverrides,
-    persist: &PersistHandle,
-) -> Result<(OpenRouterClient, SettingsOverlay)> {
-    let config =
-        crate::config::load::load(cli).context("failed to resolve config for mike decisions")?;
-    let overlay = crate::settings::apply_db_rows_to_overlay(persist.fetch_settings().await?);
-    let key = crate::llm::key::cli_api_key(
-        config.steerer.openrouter_api_key.as_ref(),
-        &overlay.llm_provider,
-        None,
-        &overlay.decisions_model,
-    )
-    .map_err(|e| anyhow::anyhow!("mike decisions: {e}"))?;
-    let base = OpenRouterClient::new(
-        key,
-        overlay.decisions_model.clone(),
-        Some(config.steerer.openrouter_base_url.clone()),
-        None,
-    )?;
-    Ok((base, overlay))
-}
-
-pub(super) async fn read_only_client(
-    cli: CliOverrides,
-    persist: &PersistHandle,
-) -> Result<(OpenRouterClient, SettingsOverlay)> {
-    let (base, overlay) = plain_base_client(cli, persist).await?;
-    Ok((decision_client(&base, &overlay)?, overlay))
-}
-
-impl RecordingClient {
-    pub async fn connect(cli: CliOverrides, persist: &PersistHandle) -> Result<Self> {
-        let (base, overlay) = plain_base_client(cli, persist).await?;
-        let tracker = TaskTracker::new();
-        let sink: Arc<dyn LlmUsageSink> =
-            Arc::new(PersistLlmUsageSink::new(persist.clone(), tracker.clone()).await);
-        let base = base
-            .with_usage_sink(sink)
-            .with_decision_store(persist.clone());
-        Ok(Self {
-            client: decision_client(&base, &overlay)?,
-            overlay,
-            tracker,
-        })
-    }
-
-    pub async fn flush(self) {
-        self.tracker.close();
-        self.tracker.wait().await;
-    }
+pub(super) async fn overlay(persist: &PersistHandle) -> Result<SettingsOverlay> {
+    let rows = persist.fetch_settings().await?;
+    Ok(crate::settings::apply_db_rows_to_overlay(rows))
 }
 
 async fn ask(args: DecisionsAskArgs, cli: CliOverrides) -> Result<()> {
     let state: serde_json::Value = read_json(&args.state)?;
     let questions: BTreeMap<String, Question> = read_json(&args.questions)?;
-    let persist = super::eval::connect(cli.clone(), true).await?;
-    let recording = RecordingClient::connect(cli, &persist).await?;
-    let request = DecisionRequest {
-        model: recording.overlay.decisions_model.clone(),
-        state,
-        questions,
-    };
-    let context = DecisionContext::new("cli_ask", DecisionMode::Cli, "cli_ask");
-    let outcome = recording.client.decide(&request, &context).await;
-    recording.flush().await;
-    let answer = outcome.result?;
+    let persist = super::eval::connect(cli, true).await?;
+    let overlay = overlay(&persist).await?;
+    let decider = Decider::with_mode(&persist, &overlay, "cli_ask", DecisionMode::Cli);
+    let asked = decider
+        .ask(
+            "cli_ask",
+            state,
+            questions,
+            DecisionSubject::default(),
+            serde_json::json!({}),
+        )
+        .await;
+    if let Some(error) = &asked.error {
+        anyhow::bail!("mike decisions ask: {error}");
+    }
     println!(
         "{}",
         serde_json::to_string_pretty(&serde_json::json!({
-            "record_id": outcome.record_id,
-            "model": answer.model,
-            "answers": answer.answers,
-            "cost_usd": answer.usage.cost_usd,
-            "latency_ms": answer.usage.latency_ms,
+            "record_id": asked.record_id,
+            "model": decider.model(),
+            "answers": asked.answers,
         }))?
     );
     Ok(())
