@@ -138,7 +138,6 @@ impl KindRule {
         match self {
             KindRule::LaunchSeat => 13,
             KindRule::Wright => 12,
-            KindRule::Codex => 11,
             KindRule::AskKitCwd | KindRule::StageCwd => 10,
             KindRule::EntrypointSdk => 9,
             KindRule::Path => 8,
@@ -147,7 +146,7 @@ impl KindRule {
             KindRule::LegacyClass => 5,
             KindRule::LaunchPlain => 4,
             KindRule::EntrypointCli => 3,
-            KindRule::Flow => 2,
+            KindRule::Codex | KindRule::Flow => 2,
             KindRule::None => 1,
         }
     }
@@ -338,9 +337,6 @@ fn above_probe(evidence: &KindEvidence) -> Option<(SessionKind, KindRule)> {
     if evidence.wright {
         return Some((SessionKind::WrightEngineer, KindRule::Wright));
     }
-    if evidence.codex {
-        return Some((SessionKind::Codex, KindRule::Codex));
-    }
     let cwd = evidence.cwd.as_deref().unwrap_or_default();
     if is_ask_kit_cwd(cwd) {
         return Some((SessionKind::AskKit, KindRule::AskKitCwd));
@@ -368,6 +364,9 @@ fn below_probe(evidence: &KindEvidence) -> (SessionKind, KindRule) {
     }
     if evidence.entrypoint == Some(Entrypoint::Cli) {
         return (SessionKind::Interactive, KindRule::EntrypointCli);
+    }
+    if evidence.codex {
+        return (SessionKind::Codex, KindRule::Codex);
     }
     if evidence.flow {
         return (SessionKind::Interactive, KindRule::Flow);

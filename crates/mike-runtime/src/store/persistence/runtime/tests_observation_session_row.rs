@@ -27,8 +27,8 @@ fn facts(version: Option<&str>, model: &str, window: Option<i32>) -> SessionFact
         client_version: version.map(str::to_owned),
         model: Some(model.into()),
         context_window: window,
-        kind: Some("codex".into()),
-        kind_rule: Some("codex".into()),
+        kind: Some("print".into()),
+        kind_rule: Some("path".into()),
     }
 }
 
@@ -242,7 +242,11 @@ async fn backfill_copies_pre_deploy_ledger_row() -> anyhow::Result<()> {
     tx.commit().await?;
     assert_eq!(
         session_facts(pool, f.session_db).await?,
-        facts(Some("1"), "actual-model", Some(200_000))
+        SessionFacts {
+            kind: Some("codex".into()),
+            kind_rule: Some("codex".into()),
+            ..facts(Some("1"), "actual-model", Some(200_000))
+        }
     );
     assert_eq!(
         lifecycle(pool, f.session_db).await?,

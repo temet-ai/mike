@@ -27,6 +27,12 @@ impl RequestStore {
         }
     }
 
+    pub async fn record_finished(store: &Arc<RwLock<RequestStore>>, req: InterceptedRequest) {
+        if let Some(ctx) = Self::snapshot_context_for(store, req).await {
+            Self::record_snapshot(store, &ctx, HeldPolicy::WriteNow).await;
+        }
+    }
+
     pub(super) async fn record_snapshot(
         store: &Arc<RwLock<RequestStore>>,
         ctx: &SnapshotContext,

@@ -43,13 +43,45 @@ fn kind_template_seat_sets_role() {
 }
 
 #[test]
-fn kind_plain_managed_codex_launch_is_codex() {
-    let e = KindEvidence {
-        launch: Some(LaunchSeat::Plain),
+fn kind_codex_session_is_named_by_who_uses_it() {
+    let codex = || KindEvidence {
         codex: true,
         ..ev()
     };
-    assert_eq!(classify(&e), (SessionKind::Codex, KindRule::Codex));
+    assert_eq!(classify(&codex()), (SessionKind::Codex, KindRule::Codex));
+    let launched = KindEvidence {
+        launch: Some(LaunchSeat::Plain),
+        ..codex()
+    };
+    assert_eq!(
+        classify(&launched),
+        (SessionKind::Interactive, KindRule::LaunchPlain)
+    );
+    let in_a_stage_folder = KindEvidence {
+        cwd: Some("/work/app/.temet/worktrees/issue-7".into()),
+        ..codex()
+    };
+    assert_eq!(
+        classify(&in_a_stage_folder),
+        (SessionKind::Stage, KindRule::StageCwd)
+    );
+    for (entrypoint, named) in [
+        (
+            Entrypoint::Cli,
+            (SessionKind::Interactive, KindRule::EntrypointCli),
+        ),
+        (
+            Entrypoint::Sdk,
+            (SessionKind::Print, KindRule::EntrypointSdk),
+        ),
+    ] {
+        let seen = KindEvidence {
+            entrypoint: Some(entrypoint),
+            ..codex()
+        };
+        assert_eq!(classify(&seen), named);
+        assert!(named.1.supersedes(Some(KindRule::Codex)));
+    }
 }
 
 #[test]
