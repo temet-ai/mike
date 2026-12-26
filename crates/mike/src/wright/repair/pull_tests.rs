@@ -1,7 +1,7 @@
 use chrono::{TimeDelta, Utc};
 use serde_json::{Value, json};
 
-use super::{Check, Pull, PullState, Verdict};
+use super::{Pull, PullState, Run, Verdict};
 
 const HEAD: &str = "01c261d1a1a27ec7c6e144d9b8b55f0ff62c151e";
 
@@ -11,16 +11,21 @@ fn check(name: &str, status: &str, conclusion: &str) -> Value {
            "status": status, "workflowName": "Rust quality"})
 }
 
+fn run(workflow: &str, status: &str, conclusion: &str, created: &str) -> Value {
+    json!({"conclusion": conclusion, "status": status, "workflowName": workflow,
+           "event": "pull_request", "createdAt": created})
+}
+
 fn pull(checks: Value, minutes: i64) -> anyhow::Result<Pull> {
     Ok(serde_json::from_value(json!({
         "state": "OPEN", "mergeCommit": null, "headRefOid": HEAD, "headRefName": "wright/fixes",
-        "mergeable": "UNKNOWN", "createdAt": Utc::now() - TimeDelta::minutes(minutes),
+        "mergeable": "MERGEABLE", "createdAt": Utc::now() - TimeDelta::minutes(minutes),
         "statusCheckRollup": checks,
     }))?)
 }
 
 fn verdict(checks: Value, runs: Value, minutes: i64) -> anyhow::Result<Verdict> {
-    let runs: Vec<Check> = serde_json::from_value(runs)?;
+    let runs: Vec<Run> = serde_json::from_value(runs)?;
     Ok(pull(checks, minutes)?.verdict(runs, HEAD, Utc::now()))
 }
 
@@ -39,13 +44,17 @@ fn passed_needs_every_check_and_every_workflow_to_have_ended_well() -> anyhow::R
         check("landed through a pull request", "COMPLETED", "SKIPPED"),
         {"__typename": "StatusContext", "context": "ci/other", "state": "SUCCESS"},
     ]);
-    let done =
-        json!([{"conclusion": "success", "status": "completed", "workflowName": "Rust quality"}]);
-    let queued = json!([{"conclusion": "", "status": "queued", "workflowName": "CodeQL"}]);
+    let done = json!([run(
+        "Rust quality",
+        "completed",
+        "success",
+        "2026-12-26T14:50:00Z"
+    )]);
+    let queued = json!([run("CodeQL", "queued", "", "2026-12-26T14:50:00Z")]);
     assert_eq!(verdict(good.clone(), done, 40)?, Verdict::Passed);
     assert!(waits(&verdict(good.clone(), queued, 40)?));
     assert!(
-        waits(&verdict(good, json!([]), 1)?),
+        waits(&verdict(good, json!([]), 9)?),
         "a check may still be added"
     );
     Ok(())
@@ -71,10 +80,40 @@ fn a_check_that_ended_in_any_other_way_is_a_failure() -> anyhow::Result<()> {
             "{conclusion}: {found:?}"
         );
     }
-    let broken =
-        json!([{"conclusion": "startup_failure", "status": "completed", "workflowName": "CodeQL"}]);
+    Ok(())
+}
+
+#[test]
+fn a_workflow_that_failed_without_a_job_is_a_failure() -> anyhow::Result<()> {
     let good = json!([check("units", "COMPLETED", "SUCCESS")]);
-    assert!(stuck_on(&verdict(good, broken, 40)?, "workflow CodeQL"));
+    for conclusion in ["failure", "startup_failure", "action_required", "cancelled"] {
+        let runs = json!([run(
+            "Rust quality",
+            "completed",
+            conclusion,
+            "2026-12-26T14:50:00Z"
+        )]);
+        let found = verdict(good.clone(), runs, 40)?;
+        assert!(
+            stuck_on(&found, "workflow Rust quality"),
+            "{conclusion}: {found:?}"
+        );
+    }
+    let again = json!([
+        run(
+            "Rust quality",
+            "completed",
+            "success",
+            "2026-12-26T15:10:00Z"
+        ),
+        run(
+            "Rust quality",
+            "completed",
+            "cancelled",
+            "2026-12-26T14:50:00Z"
+        ),
+    ]);
+    assert_eq!(verdict(good, again, 40)?, Verdict::Passed);
     Ok(())
 }
 
@@ -86,6 +125,11 @@ fn a_check_run_again_counts_by_its_newest_run() -> anyhow::Result<()> {
     for checks in [json!([first, second]), json!([second, first])] {
         assert_eq!(verdict(checks, json!([]), 40)?, Verdict::Passed);
     }
+    let mut waiting = check("units", "QUEUED", "");
+    waiting["startedAt"] = json!("0001-01-01T00:00:00Z");
+    let lint = check("lint", "COMPLETED", "SUCCESS");
+    let found = verdict(json!([lint, second, waiting]), json!([]), 40)?;
+    assert!(waits(&found), "the new run has not ended: {found:?}");
     Ok(())
 }
 
@@ -115,6 +159,12 @@ fn another_commit_or_a_conflict_is_never_merged() -> anyhow::Result<()> {
     let good = json!([check("units", "COMPLETED", "SUCCESS")]);
     let moved = pull(good.clone(), 40)?.verdict(Vec::new(), "deadbeef", Utc::now());
     assert!(stuck_on(&moved, HEAD), "{moved:?}");
+    for answer in ["UNKNOWN", ""] {
+        let mut unknown = pull(good.clone(), 40)?;
+        unknown.mergeable = answer.to_owned();
+        let found = unknown.verdict(Vec::new(), HEAD, Utc::now());
+        assert!(waits(&found), "tests may not have run: {found:?}");
+    }
     let mut conflicting = pull(good, 40)?;
     conflicting.mergeable = "CONFLICTING".to_owned();
     let found = conflicting.verdict(Vec::new(), HEAD, Utc::now());

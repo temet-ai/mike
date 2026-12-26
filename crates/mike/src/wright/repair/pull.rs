@@ -9,10 +9,10 @@ use super::runner::{Cmd, CommandRunner, Program, StepError, checked};
 
 const PULL_FIELDS: &str =
     "state,mergeCommit,headRefOid,headRefName,mergeable,createdAt,statusCheckRollup";
-const RUN_FIELDS: &str = "status,conclusion,workflowName";
-const SETTLE: TimeDelta = TimeDelta::minutes(2);
+const RUN_FIELDS: &str = "status,conclusion,workflowName,event,createdAt";
+const SETTLE: TimeDelta = TimeDelta::minutes(10);
 const START_WITHIN: TimeDelta = TimeDelta::minutes(30);
-const END_WITHIN: TimeDelta = TimeDelta::hours(6);
+pub(crate) const END_WITHIN: TimeDelta = TimeDelta::hours(6);
 
 #[derive(Debug, Clone, Deserialize)]
 struct Oid {
@@ -29,6 +29,23 @@ pub(crate) struct Check {
     conclusion: Option<String>,
     state: Option<String>,
     started_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Run {
+    status: String,
+    conclusion: Option<String>,
+    workflow_name: String,
+    event: String,
+    created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Listed {
+    url: String,
+    head_ref_oid: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -107,33 +124,48 @@ impl Check {
     }
 }
 
+impl Outcome {
+    fn ended(self) -> bool {
+        !matches!(self, Outcome::NotStarted | Outcome::Running)
+    }
+}
+
 fn newest(checks: Vec<Check>) -> BTreeMap<String, Outcome> {
-    let mut kept: BTreeMap<String, Check> = BTreeMap::new();
+    let mut kept: BTreeMap<String, (bool, Option<DateTime<Utc>>, Outcome)> = BTreeMap::new();
     for check in checks {
+        let outcome = check.outcome();
+        let seen = (!outcome.ended(), check.started_at, outcome);
         let title = check.title();
         let older = kept
             .get(&title)
-            .is_some_and(|known| known.started_at > check.started_at);
+            .is_some_and(|known| (known.0, known.1) > (seen.0, seen.1));
         if !older {
-            kept.insert(title, check);
+            kept.insert(title, seen);
         }
     }
     kept.into_iter()
-        .map(|(title, check)| (title, check.outcome()))
+        .map(|(title, (_, _, outcome))| (title, outcome))
         .collect()
 }
 
-fn workflow_outcomes(runs: Vec<Check>) -> impl Iterator<Item = (String, Outcome)> {
-    runs.into_iter().filter_map(|run| {
-        let title = format!("workflow {}", run.workflow_name.clone().unwrap_or_default());
-        match (run.outcome(), run.conclusion.as_deref()) {
-            (Outcome::Failed, Some("startup_failure" | "action_required")) => {
-                Some((title, Outcome::Failed))
-            }
-            (outcome @ (Outcome::NotStarted | Outcome::Running), _) => Some((title, outcome)),
-            _ => None,
+fn workflow_outcomes(runs: Vec<Run>) -> BTreeMap<String, Outcome> {
+    let mut kept: BTreeMap<(String, String), Run> = BTreeMap::new();
+    for run in runs {
+        let key = (run.workflow_name.clone(), run.event.clone());
+        let older = kept
+            .get(&key)
+            .is_some_and(|known| known.created_at > run.created_at);
+        if !older {
+            kept.insert(key, run);
         }
-    })
+    }
+    kept.into_iter()
+        .map(|((workflow, event), run)| {
+            let outcome = progress(&run.status, run.conclusion.as_deref());
+            (format!("workflow {workflow} on {event}"), outcome)
+        })
+        .filter(|(_, outcome)| !matches!(outcome, Outcome::Passed | Outcome::Skipped))
+        .collect()
 }
 
 fn named(outcomes: &BTreeMap<String, Outcome>, wanted: &[Outcome]) -> Vec<String> {
@@ -182,6 +214,14 @@ fn judge(outcomes: &BTreeMap<String, Outcome>, age: TimeDelta) -> Verdict {
     Verdict::Passed
 }
 
+fn not_known_mergeable(age: TimeDelta) -> Verdict {
+    if age > END_WITHIN {
+        Verdict::Stuck("GitHub does not say whether it can be merged".to_owned())
+    } else {
+        Verdict::Waiting("GitHub has not said yet whether it can be merged".to_owned())
+    }
+}
+
 impl Pull {
     pub(crate) fn state(&self) -> PullState {
         match (self.state.as_str(), &self.merge_commit) {
@@ -191,7 +231,7 @@ impl Pull {
         }
     }
 
-    pub(crate) fn verdict(self, runs: Vec<Check>, pushed: &str, now: DateTime<Utc>) -> Verdict {
+    pub(crate) fn verdict(self, runs: Vec<Run>, pushed: &str, now: DateTime<Utc>) -> Verdict {
         if self.head_ref_oid != pushed {
             return Verdict::Stuck(format!(
                 "its last commit is {}, not {pushed}, which Wright pushed",
@@ -201,9 +241,13 @@ impl Pull {
         if self.mergeable == "CONFLICTING" {
             return Verdict::Stuck("it conflicts with main".to_owned());
         }
+        let age = now - self.created_at;
         let mut outcomes = newest(self.status_check_rollup.unwrap_or_default());
         outcomes.extend(workflow_outcomes(runs));
-        judge(&outcomes, now - self.created_at)
+        match judge(&outcomes, age) {
+            Verdict::Passed if self.mergeable != "MERGEABLE" => not_known_mergeable(age),
+            verdict => verdict,
+        }
     }
 }
 
@@ -233,11 +277,32 @@ pub(crate) async fn runs_of<R: CommandRunner>(
     runner: &R,
     cwd: &Path,
     sha: &str,
-) -> Result<Vec<Check>, StepError> {
+) -> Result<Vec<Run>, StepError> {
     let args = [
         "run", "list", "--commit", sha, "--limit", "100", "--json", RUN_FIELDS,
     ];
     answer(runner, cwd, &args).await
+}
+
+pub(crate) async fn open_for<R: CommandRunner>(
+    runner: &R,
+    cwd: &Path,
+    branch: &str,
+    sha: &str,
+) -> Result<Option<String>, StepError> {
+    let args = [
+        "pr",
+        "list",
+        "--head",
+        branch,
+        "--state",
+        "open",
+        "--json",
+        "url,headRefOid",
+    ];
+    let listed: Vec<Listed> = answer(runner, cwd, &args).await?;
+    let ours = listed.into_iter().find(|pull| pull.head_ref_oid == sha);
+    Ok(ours.map(|pull| pull.url))
 }
 
 pub(crate) async fn merge<R: CommandRunner>(

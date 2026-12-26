@@ -351,6 +351,23 @@ async fn delete_branch<R: CommandRunner>(
     output(runner, &Cmd::new(Program::Git, root, &delete)).await?;
     Ok(())
 }
+
+async fn park_one<R: CommandRunner>(
+    runner: &R,
+    root: &Path,
+    branch: &str,
+    held: &str,
+) -> Result<(), StepError> {
+    if branch_exists(runner, root, held).await? || !branch_exists(runner, root, branch).await? {
+        return Ok(());
+    }
+    let renamed = git(runner, root, &["branch", "--quiet", "-m", branch, held]).await;
+    match renamed {
+        Err(e) if !branch_exists(runner, root, held).await? => Err(e),
+        _ => Ok(()),
+    }
+}
+
 pub(crate) async fn park_held<R: CommandRunner>(
     runner: &R,
     repo: &RepoLayout,
@@ -359,20 +376,13 @@ pub(crate) async fn park_held<R: CommandRunner>(
 ) -> Result<Vec<String>, StepError> {
     let mut parked = Vec::with_capacity(branches.len());
     for branch in branches {
-        let suffix = branch.strip_prefix(BATCH_BRANCH).unwrap_or_default();
-        if !is_repair_branch(BATCH_BRANCH, branch)
-            || !branch_exists(runner, &repo.root, branch).await?
-        {
+        if !is_repair_branch(BATCH_BRANCH, branch) {
             parked.push(branch.clone());
             continue;
         }
+        let suffix = branch.strip_prefix(BATCH_BRANCH).unwrap_or_default();
         let held = format!("{HELD_PREFIX}{batch}{suffix}");
-        git(
-            runner,
-            &repo.root,
-            &["branch", "--quiet", "-m", branch, &held],
-        )
-        .await?;
+        park_one(runner, &repo.root, branch, &held).await?;
         parked.push(held);
     }
     Ok(parked)

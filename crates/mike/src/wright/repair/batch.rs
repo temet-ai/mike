@@ -40,6 +40,11 @@ pub(super) async fn limited<R, E, B>(
     Ok(until.filter(|until| *until > Utc::now()))
 }
 
+fn holds_shared(row: &FixBatchRow) -> bool {
+    let named = |name: &String| worktree::is_repair_branch(BATCH_BRANCH, name);
+    row.pr_url.is_none() || row.branches.iter().any(named)
+}
+
 fn needs_engineer(row: &FixBatchRow) -> bool {
     row.state == batch_states::GATING && row.gate_exit.is_some_and(|exit| exit != 0)
 }
@@ -95,7 +100,7 @@ where
     let landing = web.wright_fix_batches_to_land(ctx.machine).await?;
     if landing
         .iter()
-        .any(|batch| batch.day < today && batch.worktree == shared && batch.pr_url.is_none())
+        .any(|batch| batch.day < today && batch.worktree == shared && holds_shared(batch))
     {
         return Ok(None);
     }

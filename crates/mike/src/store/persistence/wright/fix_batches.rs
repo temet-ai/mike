@@ -34,6 +34,7 @@ pub(crate) struct FixBatchRow {
     pub(crate) gate_output: Option<String>,
     pub(crate) gate_output_bytes: Option<i32>,
     pub(crate) pr_url: Option<String>,
+    pub(crate) pushed_sha: Option<String>,
     pub(crate) merge_sha: Option<String>,
     pub(crate) reason: Option<String>,
     pub(crate) created_at: DateTime<Utc>,
@@ -80,6 +81,7 @@ pub(crate) struct BatchUpdate {
     pub(crate) gate_output: Option<String>,
     pub(crate) gate_output_bytes: Option<i32>,
     pub(crate) pr_url: Option<String>,
+    pub(crate) pushed_sha: Option<String>,
     pub(crate) merge_sha: Option<String>,
     pub(crate) reason: Option<String>,
     pub(crate) rounds_added: i32,
@@ -147,6 +149,7 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
             .bind(update.reason.as_deref())
             .bind(update.rounds_added)
             .bind(update.branches.as_deref())
+            .bind(update.pushed_sha.as_deref())
             .fetch_optional(self.pool())
             .await?;
         Ok(moved.is_some())

@@ -141,6 +141,8 @@ async fn a_conflict_and_a_refused_merge_leave_the_pull_request_open() -> anyhow:
     conflict.bench.cleanup().await?;
 
     let refused = published(|github| github.refuses_merge = true).await?;
+    assert_eq!(refused.ticked().await?, vec![], "it is tried once more");
+    assert_eq!(refused.commands("gh pr comment"), 0);
     assert_eq!(
         refused.ticked().await?,
         vec![(refused.batch, BatchEnd::Held)]
@@ -197,7 +199,16 @@ async fn a_held_pull_request_is_followed_to_its_end() -> anyhow::Result<()> {
 #[tokio::test]
 async fn a_closed_pull_request_drops_its_fixes_and_frees_the_problem() -> anyhow::Result<()> {
     let day = published(|_| {}).await?;
-    day.bench.ctx.runner.end_pr(PrState::Closed);
+    let runner = &day.bench.ctx.runner;
+    runner.set_github(|github| github.checks = Checks::Running);
+    runner.end_pr(PrState::Closed);
+    assert_eq!(day.ticked().await?, vec![]);
+    runner.end_pr(PrState::Open);
+    assert_eq!(day.ticked().await?, vec![], "closed and opened again");
+    let repair = day.bench.repair_of(day.finding).await?;
+    assert_eq!(repair.state, states::BATCHED);
+    runner.end_pr(PrState::Closed);
+    assert_eq!(day.ticked().await?, vec![]);
     assert_eq!(day.ticked().await?, vec![(day.batch, BatchEnd::Held)]);
     let repair = day.bench.repair_of(day.finding).await?;
     assert_eq!(repair.state, states::DROPPED);

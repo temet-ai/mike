@@ -271,19 +271,22 @@ fix host; every day starts it again from `main`. A committed internal repair can
 without being merged. After the UTC day ends, Wright waits for active editing and handed-off
 fixers, then closes the batch, pushes it and opens one pull request.
 
-**Wright merges that pull request only once every check on it has passed.** Before the push, a repair
+**Wright merges that pull request only once every check on it has passed,** and not in its first ten
+minutes, because checks may still be added. Before the push, a repair
 that changes Rust files gets one compile check of those crates, with the project's `build` command
 (`mike project checks`); everything else is tested by the pull request's checks alone, so a repository
 without checks gets no merge from Wright. The pull request stays open, with a comment that says why, when:
 
 - a check fails, or none starts within 30 minutes;
 - a check still runs after 6 hours;
-- it conflicts with `main`, or GitHub refuses the merge;
+- it conflicts with `main`, or GitHub refuses the merge twice;
 - its last commit is not the one Wright pushed.
 
 `GET /api/wright/fix-batches` then shows the batch as `refused` with the reason, and the session with the role `wright` gets a message. Wright
 looks again every ten minutes. It merges the pull request when its checks have passed since, records
-it when you merge it, and drops its fixes when you close it. Meanwhile the next day's batch goes on.
+it when you merge it, and drops its fixes when you close it and leave it closed. `main` may have moved
+since the checks ran; to have them run on the newest `main`, require up-to-date branches on GitHub.
+Meanwhile the next day's batch goes on.
 
 A push that is refused is tried again with corrective rounds. Inspect a failed or blocked batch
 rather than repeatedly launching the same repair. Preserve the shared worktree and its committed

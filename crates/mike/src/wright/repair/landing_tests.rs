@@ -32,7 +32,7 @@ pub(super) async fn three_batched(bench: &Bench) -> anyhow::Result<[i64; 3]> {
     Ok(findings)
 }
 
-const ALLOWED: [&str; 25] = [
+const ALLOWED: [&str; 26] = [
     "git fetch",
     "git checkout",
     "git rev-parse",
@@ -57,6 +57,7 @@ const ALLOWED: [&str; 25] = [
     "gh pr create",
     "gh pr merge",
     "gh pr view",
+    "gh pr list",
     "gh run list",
 ];
 

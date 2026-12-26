@@ -5,8 +5,8 @@ use super::batch_land::{BatchEnd, Lander, Lost};
 use super::batch_mail::tell_operator;
 use super::land::Landed;
 use super::port::RepairEngineer;
-use super::pull::{self, Pull, PullState, Verdict};
-use super::runner::{CommandRunner, StepError, git};
+use super::pull::{self, Pull, PullState, Run, Verdict};
+use super::runner::{CommandRunner, StepError};
 use super::worktree::{self, BATCH_BRANCH, is_repair_branch};
 use super::{batch_states, land};
 use crate::store::persistence::PersistError;
@@ -17,6 +17,9 @@ const FOLLOWED: &[&str] = &[
     batch_states::REFUSED,
     batch_states::FAILED,
 ];
+
+const NOT_MERGED: &str = "GitHub refused the merge";
+const CLOSED: &str = "its pull request was closed";
 
 fn log_left_open(batch: i64, url: &str, why: &str) {
     tracing::warn!(batch, url, %why, "wright repair: the day's pull request was not merged and stays open");
@@ -38,34 +41,51 @@ where
     E: RepairEngineer,
 {
     pub(super) async fn settle(&mut self, url: &str) -> Result<BatchEnd, PersistError> {
-        self.move_aside().await?;
-        let followed = match pull::read(&self.ctx.runner, &self.ctx.repo.root, url).await {
-            Ok(pull) => match pull.state() {
-                PullState::Merged(sha) => return self.merged(&pull, sha).await,
-                PullState::Closed => return self.given_up(url).await,
-                PullState::Open => self.open_pull(url, pull).await?,
-            },
-            Err(e) => Err(e),
+        if !self.move_aside().await? {
+            return self.wait(None).await;
+        }
+        let (pull, runs) = match self.look(url).await {
+            Ok(seen) => seen,
+            Err(e) => return self.unread(url, &e).await,
         };
-        match followed {
-            Ok(end) => Ok(end),
-            Err(e) => {
-                log_unread(self.row.id, url, &e);
-                self.note(None).await?;
-                Ok(BatchEnd::Waiting)
-            }
+        match pull.state() {
+            PullState::Merged(sha) => self.merged(&pull, sha).await,
+            PullState::Closed => self.closed(url).await,
+            PullState::Open => self.open_pull(url, pull, runs).await,
         }
     }
 
-    pub(super) async fn move_aside(&mut self) -> Result<(), PersistError> {
-        if !self
-            .branches
-            .iter()
-            .any(|name| is_repair_branch(BATCH_BRANCH, name))
-        {
-            return Ok(());
+    async fn look(&self, url: &str) -> Result<(Pull, Vec<Run>), StepError> {
+        let (runner, root) = (&self.ctx.runner, &self.ctx.repo.root);
+        let runs = match &self.row.pushed_sha {
+            Some(sha) => pull::runs_of(runner, root, sha).await?,
+            None => Vec::new(),
+        };
+        Ok((pull::read(runner, root, url).await?, runs))
+    }
+
+    async fn unread(&self, url: &str, error: &StepError) -> Result<BatchEnd, PersistError> {
+        log_unread(self.row.id, url, error);
+        if self.held() {
+            return self.wait(None).await;
+        }
+        if self.out_of_time() {
+            let why = format!("it could not be read any more: {error}");
+            return self.leave_open(url, &why).await;
+        }
+        self.wait(Some(format!("it is read again, because {error}")))
+            .await
+    }
+
+    pub(super) async fn move_aside(&mut self) -> Result<bool, PersistError> {
+        let shared = |name: &String| is_repair_branch(BATCH_BRANCH, name);
+        if !self.branches.iter().any(shared) {
+            return Ok(true);
         }
         self.branches = self.parked_branches().await;
+        if self.branches.iter().any(shared) {
+            return Ok(false);
+        }
         self.row.branch = self.current_branch().to_owned();
         self.advance(BatchUpdate {
             to: "",
@@ -75,7 +95,12 @@ where
             ..BatchUpdate::default()
         })
         .await
-        .map(|_| ())
+        .map(|_| true)
+    }
+
+    async fn wait(&self, reason: Option<String>) -> Result<BatchEnd, PersistError> {
+        self.note(reason).await?;
+        Ok(BatchEnd::Waiting)
     }
 
     async fn note(&self, reason: Option<String>) -> Result<(), PersistError> {
@@ -97,55 +122,50 @@ where
         &self,
         url: &str,
         pull: Pull,
-    ) -> Result<Result<BatchEnd, StepError>, PersistError> {
-        let (runner, root) = (&self.ctx.runner, &self.ctx.repo.root);
-        let pushed = match git(runner, root, &["rev-parse", &self.local_head()]).await {
-            Ok(sha) => sha,
-            Err(e) => return Ok(Err(e)),
+        runs: Vec<Run>,
+    ) -> Result<BatchEnd, PersistError> {
+        let Some(pushed) = self.row.pushed_sha.as_deref() else {
+            let why = "Wright has no record of the commit it pushed";
+            return self.leave_open(url, why).await;
         };
-        let runs = match pull::runs_of(runner, root, &pushed).await {
-            Ok(runs) => runs,
-            Err(e) => return Ok(Err(e)),
-        };
-        match pull.verdict(runs, &pushed, Utc::now()) {
-            Verdict::Waiting(why) => {
-                self.note((!self.held()).then_some(why)).await?;
-                Ok(Ok(BatchEnd::Waiting))
-            }
-            Verdict::Stuck(why) => self.leave_open(url, &why).await.map(Ok),
-            Verdict::Passed => self.merge(url, &pushed).await,
+        match pull.verdict(runs, pushed, Utc::now()) {
+            Verdict::Waiting(why) => self.wait((!self.held()).then_some(why)).await,
+            Verdict::Stuck(why) => self.leave_open(url, &why).await,
+            Verdict::Passed => self.merge(url, pushed).await,
         }
     }
 
-    fn local_head(&self) -> String {
-        format!("refs/heads/{}", self.row.branch)
-    }
-
-    async fn merge(
-        &self,
-        url: &str,
-        pushed: &str,
-    ) -> Result<Result<BatchEnd, StepError>, PersistError> {
+    async fn merge(&self, url: &str, pushed: &str) -> Result<BatchEnd, PersistError> {
         let (runner, root) = (&self.ctx.runner, &self.ctx.repo.root);
         let refused = pull::merge(runner, root, url, pushed).await.err();
         let now = match pull::read(runner, root, url).await {
             Ok(now) => now,
-            Err(e) => return Ok(Err(e)),
+            Err(e) => return self.unread(url, &e).await,
         };
         match (now.state(), refused) {
-            (PullState::Merged(sha), _) => self.merged(&now, sha).await.map(Ok),
-            (_, Some(e)) => {
-                let why = format!("GitHub refused the merge: {e}");
-                self.leave_open(url, &why).await.map(Ok)
+            (PullState::Merged(sha), _) => self.merged(&now, sha).await,
+            (_, Some(e)) if self.said(NOT_MERGED) => {
+                self.leave_open(url, &format!("{NOT_MERGED}: {e}")).await
             }
+            (_, Some(e)) => self.wait(Some(format!("{NOT_MERGED}: {e}"))).await,
             (_, None) => {
-                self.note(Some(
-                    "merged, but GitHub reports no merge commit yet".to_owned(),
-                ))
-                .await?;
-                Ok(Ok(BatchEnd::Waiting))
+                let why = "merged, but GitHub reports no merge commit yet";
+                self.wait(Some(why.to_owned())).await
             }
         }
+    }
+
+    fn said(&self, start: &str) -> bool {
+        let reason = self.row.reason.as_deref();
+        reason.is_some_and(|reason| reason.starts_with(start))
+    }
+
+    async fn closed(&self, url: &str) -> Result<BatchEnd, PersistError> {
+        if self.said(CLOSED) {
+            return self.given_up(url).await;
+        }
+        let why = format!("{CLOSED}; its fixes are dropped if it is still closed at the next look");
+        self.wait(Some(why)).await
     }
 
     async fn leave_open(&self, url: &str, why: &str) -> Result<BatchEnd, PersistError> {
@@ -202,13 +222,10 @@ where
 
     async fn merged(&self, pull: &Pull, merge_sha: String) -> Result<BatchEnd, PersistError> {
         let (runner, root) = (&self.ctx.runner, &self.ctx.repo.root);
-        let pushed = git(runner, root, &["rev-parse", &self.local_head()])
-            .await
-            .ok();
         let note = land::moved_note(runner, root, self.row.base_sha.as_deref(), &merge_sha).await;
         let end = self.finish(Landed { merge_sha, note }).await?;
-        if let Some(sha) = pushed
-            && let Err(e) = worktree::delete_remote(runner, root, &pull.head_ref_name, &sha).await
+        if let Some(sha) = &self.row.pushed_sha
+            && let Err(e) = worktree::delete_remote(runner, root, &pull.head_ref_name, sha).await
         {
             tracing::warn!(error = %e, batch = self.row.id, "wright repair: the merged branch could not be deleted on the remote");
         }
@@ -219,3 +236,7 @@ where
 #[cfg(test)]
 #[path = "batch_pull_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "batch_pull_crash_tests.rs"]
+mod crash_tests;

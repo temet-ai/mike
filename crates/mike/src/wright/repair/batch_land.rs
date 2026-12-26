@@ -4,7 +4,8 @@ use std::path::PathBuf;
 use super::batch_git::{self, Commit, locate};
 use super::land::{self, Candidate, Landed, gate, kept_output, open_pr};
 use super::port::RepairEngineer;
-use super::runner::CommandRunner;
+use super::pull::{self, END_WITHIN};
+use super::runner::{CommandRunner, StepError};
 use super::worktree;
 use super::{RepairContext, batch_states, states};
 use crate::store::persistence::PersistError;
@@ -147,6 +148,11 @@ where
         if let Some(url) = self.row.pr_url.clone() {
             return self.settle(&url).await;
         }
+        match self.pushed().await {
+            Ok(Some(cand)) => return self.publish(cand).await,
+            Ok(None) => {}
+            Err(e) => return self.stalled(&e.to_string()).await,
+        }
         if let Err(reason) = self.prepare().await {
             return self.stalled(&reason).await;
         }
@@ -167,6 +173,17 @@ where
             Gated::Stop(end) => Ok(end),
             Gated::Refused(..) => Ok(BatchEnd::Held),
         }
+    }
+
+    async fn pushed(&self) -> Result<Option<Candidate>, StepError> {
+        let (Some(sha), Some(base)) = (self.row.pushed_sha.clone(), self.row.base_sha.clone())
+        else {
+            return Ok(None);
+        };
+        let (runner, root) = (&self.ctx.runner, &self.ctx.repo.root);
+        let branch = self.current_branch().to_owned();
+        let there = batch_git::remote_sha(runner, root, &branch).await?;
+        Ok((there.as_deref() == Some(sha.as_str())).then_some(Candidate { branch, base, sha }))
     }
 
     async fn prepare(&self) -> Result<(), String> {
@@ -337,6 +354,7 @@ where
             gate_exit: Some(exit),
             gate_output: stored,
             gate_output_bytes: Some(bytes),
+            pushed_sha: result.passed.then(|| cand.sha.clone()),
             ..BatchUpdate::default()
         })
         .await?;
@@ -349,19 +367,32 @@ where
         Ok(Gated::Refused(cand, result.output))
     }
 
-    async fn publish(&mut self, cand: Candidate) -> Result<BatchEnd, PersistError> {
-        let fixes = self
-            .ctx
-            .persist
-            .web()
-            .wright_fix_batch_fixes(self.row.id)
-            .await?;
+    async fn opened(&self, cand: &Candidate) -> Result<Result<String, String>, PersistError> {
+        let runner = &self.ctx.runner;
+        match pull::open_for(runner, &self.path, &cand.branch, &cand.sha).await {
+            Ok(Some(url)) => return Ok(Ok(url)),
+            Ok(None) => {}
+            Err(e) => return Ok(Err(e.to_string())),
+        }
+        let web = self.ctx.persist.web();
+        let fixes = web.wright_fix_batch_fixes(self.row.id).await?;
         let title = format!("fix: Wright's fixes for {}", self.row.day);
         let body = pr_body(&self.row, &fixes);
-        let runner = &self.ctx.runner;
-        let pr = match open_pr(runner, &self.path, &cand.branch, &title, &body).await {
+        Ok(open_pr(runner, &self.path, &cand.branch, &title, &body).await)
+    }
+
+    pub(super) fn out_of_time(&self) -> bool {
+        let closed = self.row.closed_at;
+        closed.is_some_and(|at| chrono::Utc::now() - at > END_WITHIN)
+    }
+
+    async fn publish(&mut self, cand: Candidate) -> Result<BatchEnd, PersistError> {
+        let pr = match self.opened(&cand).await? {
             Ok(pr) => pr,
-            Err(reason) => return self.hold(batch_states::FAILED, reason).await,
+            Err(reason) if self.out_of_time() => {
+                return self.hold(batch_states::FAILED, reason).await;
+            }
+            Err(reason) => return self.stalled(&reason).await,
         };
         tracing::info!(batch = self.row.id, url = %pr, "wright repair: the day's pull request is open; it is merged once its checks have passed");
         self.advance(BatchUpdate {

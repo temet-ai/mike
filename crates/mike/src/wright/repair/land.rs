@@ -80,15 +80,6 @@ pub(crate) async fn gate<R: CommandRunner>(
     })
 }
 
-fn existing_pull(refused: &StepError) -> Option<String> {
-    refused
-        .detail
-        .contains("already exists")
-        .then(|| refused.detail.split_whitespace())
-        .and_then(|mut words| words.find(|word| word.starts_with("https://")))
-        .map(str::to_owned)
-}
-
 pub(crate) async fn open_pr<R: CommandRunner>(
     runner: &R,
     worktree: &Path,
@@ -99,12 +90,10 @@ pub(crate) async fn open_pr<R: CommandRunner>(
     let args: [&str; 10] = [
         "pr", "create", "--base", MAIN, "--head", branch, "--title", title, "--body", body,
     ];
-    match checked(runner, &Cmd::new(Program::Gh, worktree, &args)).await {
-        Ok(out) => Ok(out.lines().last().unwrap_or_default().trim().to_owned()),
-        Err(e) => {
-            existing_pull(&e).ok_or_else(|| failed("the pull request could not be opened")(e))
-        }
-    }
+    let out = checked(runner, &Cmd::new(Program::Gh, worktree, &args))
+        .await
+        .map_err(failed("the pull request could not be opened"))?;
+    Ok(out.lines().last().unwrap_or_default().trim().to_owned())
 }
 
 pub(crate) async fn main_now<R: CommandRunner>(
