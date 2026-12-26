@@ -99,30 +99,41 @@ async fn labels_our_model_wrote_before_it_had_a_writer_get_it_from_the_migration
     let start = OUR_MODEL.find("UPDATE decisions.outcomes");
     let rewrite = start.and_then(|at| OUR_MODEL[at..].split(';').next());
     let rewrite = rewrite.ok_or_else(|| anyhow::anyhow!("the migration rewrites no labels"))?;
-    let mut stored = Vec::new();
-    for (source, before, after) in [
-        ("sent_lesson_verdict", "unknown", "our_model"),
-        ("supplied_card_verdict", "unknown", "our_model"),
-        ("held_lesson_verdict", "mixed", "mixed"),
-        ("sent_lesson_verdict", "claude", "claude"),
-        ("never_listed", "unknown", "unknown"),
-    ] {
-        let record = env.record(NewRecord::new("lesson_supply", "sent")).await?;
-        sqlx::query(
-            "INSERT INTO decisions.outcomes (record_id, label, label_source, writer)
-             VALUES ($1, 'right', $2, $3)",
-        )
-        .bind(record)
-        .bind(source)
-        .bind(before)
-        .execute(env.handle.pool())
-        .await?;
-        stored.push((record, source, after));
-    }
+    let record = env.record(NewRecord::new("lesson_supply", "sent")).await?;
+    sqlx::query(
+        "INSERT INTO decisions.outcomes (record_id, label, label_source, writer)
+         SELECT $1, label, source, writer
+           FROM unnest(ARRAY['right', 'right', 'right', 'wrong', 'right'],
+                       ARRAY['sent_lesson_verdict', 'supplied_card_verdict', 'held_lesson_verdict',
+                             'sent_lesson_verdict', 'never_listed'],
+                       ARRAY['unknown', 'unknown', 'mixed', 'claude', 'unknown'])
+             AS l(label, source, writer)",
+    )
+    .bind(record)
+    .execute(env.handle.pool())
+    .await?;
     sqlx::query(rewrite).execute(env.handle.pool()).await?;
-    for (record, source, after) in stored {
-        assert_eq!(env.writer(record).await?, after, "{source}");
-    }
+    let writers: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT label_source, label, writer FROM decisions.outcomes
+          WHERE record_id = $1 ORDER BY label_source, label",
+    )
+    .bind(record)
+    .fetch_all(env.handle.pool())
+    .await?;
+    let writers: Vec<(&str, &str, &str)> = writers
+        .iter()
+        .map(|(source, label, writer)| (source.as_str(), label.as_str(), writer.as_str()))
+        .collect();
+    assert_eq!(
+        writers,
+        [
+            ("held_lesson_verdict", "right", "mixed"),
+            ("never_listed", "right", "unknown"),
+            ("sent_lesson_verdict", "right", "our_model"),
+            ("sent_lesson_verdict", "wrong", "claude"),
+            ("supplied_card_verdict", "right", "our_model"),
+        ]
+    );
     env.finish().await
 }
 

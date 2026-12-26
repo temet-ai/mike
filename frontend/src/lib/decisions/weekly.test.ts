@@ -88,7 +88,7 @@ describe('detailLines', () => {
 			'Median time',
 			'Right, all labels',
 			'Labels by Claude',
-			"Labels by mike's own model",
+			"Own model's labels",
 			'Labels by several writers',
 			'Held lessons sent anyway',
 			'Holding was right'

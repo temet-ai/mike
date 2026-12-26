@@ -61,8 +61,8 @@ const WRITER_LINES: readonly { writer: LabelWriter; label: string; tip?: string 
 	{ writer: 'jev', label: 'Labels by Jev' },
 	{
 		writer: 'our_model',
-		label: "Labels by mike's own model",
-		tip: 'The model judged the outcome itself. Not counted in any share of right answers.'
+		label: "Own model's labels",
+		tip: "mike's own model judged the outcome itself. Not counted in any share of right answers."
 	},
 	{
 		writer: 'mixed',
