@@ -11,10 +11,11 @@ use super::model::{Model, Script};
 use super::scene::{Scene, author, by, command, two_sessions, waiting};
 use super::{events, quick, stop, wait_for};
 use crate::change_record::ChangeKind;
+use crate::change_record::placed::Placed;
 use crate::change_record::watch::asker::{Asker, Pass};
-use crate::change_record::watch::author_ref::Moved;
+use crate::change_record::watch::author_ref::{Moved, worktrees};
 use crate::change_record::watch::naming::Namer;
-use crate::change_record::watch::record::{Burst, Changed, Unnamed, Windows, unfinished};
+use crate::change_record::watch::record::{Burst, Changed, Moment, Unnamed, Windows};
 use crate::change_record::watch::{Checkout, Decide, Git, WatchStats, start_with};
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 
@@ -54,7 +55,12 @@ async fn changes_a_stopped_mike_left_pending_are_named_when_the_checkout_is_watc
     let path = "src/a.txt";
     command(&scene.db, scene.editor, "sed -i s/a/b/ src/a.txt", scene.at).await?;
     let windows = Windows::of_files(scene.at, Span::seconds(2), Span::seconds(30));
-    let naming = unfinished(&windows, None);
+    let moment = Moment {
+        windows,
+        placed: Placed::default(),
+        machine: scene.db.persist.host_machine(),
+    };
+    let naming = moment.naming();
     let detail = json!({"author": "pending", "naming": naming});
     let left = scene.event(ChangeKind::ShellChange, path, detail);
     let finished = scene.event(ChangeKind::ShellChange, path, json!({"author": "unknown"}));
@@ -114,6 +120,7 @@ async fn a_burst_whose_query_failed_is_looked_at_again() -> anyhow::Result<()> {
     );
     send.send(Burst {
         windows: Windows::of_files(scene.at, Span::seconds(2), Span::seconds(30)),
+        placed: Placed::default(),
         changes: vec![Unnamed {
             id: ids[0],
             change: Changed::File {
@@ -122,6 +129,7 @@ async fn a_burst_whose_query_failed_is_looked_at_again() -> anyhow::Result<()> {
                 after_sha: None,
             },
             marked: None,
+            owner: None,
         }],
     })?;
     let stopped = CancellationToken::new();
@@ -159,13 +167,16 @@ async fn push_seen_in(scene: &Scene, root: &str, tip: &str, decide: Decide) -> a
         moved: Moved::Remote {
             tip: tip.to_owned(),
         },
+        worktrees: worktrees(&scene.repo.git).await.map(Arc::new),
     };
     let burst = Burst {
         windows: Windows::of_refs(scene.at, Span::seconds(2)),
+        placed: Placed::default(),
         changes: vec![Unnamed {
             id: ids[0],
             change,
             marked: None,
+            owner: None,
         }],
     };
     scene.named_by_code(root, burst, decide).await

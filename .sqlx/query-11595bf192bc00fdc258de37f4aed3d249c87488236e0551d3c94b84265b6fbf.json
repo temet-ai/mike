@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH forgotten AS (\n    DELETE FROM workspace.change_author_questions\n     WHERE machine_uuid = $1\n       AND changed_at < $2::timestamptz - interval '3 days'\n    RETURNING change_event_id, settled_at\n)\nUPDATE workspace.change_events e\n   SET detail = (e.detail - 'folders') || '{\"author\": \"unknown\"}'::jsonb\n  FROM forgotten f\n WHERE e.id = f.change_event_id\n   AND f.settled_at IS NULL\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "11595bf192bc00fdc258de37f4aed3d249c87488236e0551d3c94b84265b6fbf"
+}

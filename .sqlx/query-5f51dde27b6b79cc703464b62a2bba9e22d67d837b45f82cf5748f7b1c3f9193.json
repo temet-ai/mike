@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id AS \"session_id!\",\n       s.cwd AS \"cwd!\"\n  FROM sessions.sessions s\n WHERE s.last_seen >= $2::timestamptz - interval '2 hours'\n   AND s.cwd IS NOT NULL\n   AND EXISTS (\n       SELECT 1\n         FROM unnest($1::text[]) AS wanted(folder)\n        WHERE s.cwd = wanted.folder\n           OR starts_with(s.cwd, wanted.folder || '/')\n           OR starts_with(wanted.folder, s.cwd || '/')\n   )\n ORDER BY 1\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "session_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "cwd!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "cwd"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "5f51dde27b6b79cc703464b62a2bba9e22d67d837b45f82cf5748f7b1c3f9193"
+}

@@ -247,15 +247,17 @@ async fn tag_tick_with_a_model_that_is_down_stores_no_pattern_and_later_passes_s
 }
 
 #[tokio::test]
-async fn tag_tick_past_its_call_budget_stores_the_nearest_pattern() -> anyhow::Result<()> {
+async fn tag_tick_past_its_call_budget_leaves_the_rest_to_the_next_pass() -> anyhow::Result<()> {
     let world = World::with_corrections(50).await?;
     world.model_is(Model::Chooses);
 
-    let report = world.pass(Some(&world.env)).await?;
+    let first = world.pass(Some(&world.env)).await?;
+    let second = world.pass(Some(&world.env)).await?;
 
-    assert_eq!((report.written, report.unanswered), (50, 0));
-    assert_eq!(world.stored(CHOSEN).await?.len(), 48);
-    assert_eq!(world.stored(NEAREST).await?.len(), 2);
+    assert_eq!((first.written, first.unanswered), (48, 2));
+    assert_eq!((second.written, second.unanswered), (2, 0));
+    assert_eq!(world.stored(CHOSEN).await?, world.corrections().await?);
+    assert!(world.stored(NEAREST).await?.is_empty());
     world.close().await
 }
 

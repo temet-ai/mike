@@ -1,5 +1,6 @@
 pub mod answers;
 pub mod code_scan;
+pub mod placed;
 pub mod types;
 pub mod watch;
 pub mod writers;

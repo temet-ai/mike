@@ -7,6 +7,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use super::{Db, Repo, db, events, repo, wait_for};
+use crate::change_record::placed::Placed;
 use crate::change_record::watch::naming::Namer;
 use crate::change_record::watch::record::{Burst, Changed, Unnamed, Windows};
 use crate::change_record::watch::{Decide, WatchStats};
@@ -148,11 +149,16 @@ impl Scene {
                     after_sha: None,
                 },
                 marked: None,
+                owner: None,
             })
             .collect();
         let windows = Windows::of_files(self.at, Span::seconds(2), Span::seconds(30));
-        self.named_by_code(&self.repo.root, Burst { windows, changes }, decide)
-            .await
+        let burst = Burst {
+            windows,
+            placed: Placed::default(),
+            changes,
+        };
+        self.named_by_code(&self.repo.root, burst, decide).await
     }
 
     pub async fn authors(&self) -> anyhow::Result<Vec<(String, Option<i64>)>> {

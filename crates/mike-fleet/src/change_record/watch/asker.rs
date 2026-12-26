@@ -174,11 +174,10 @@ impl Asker {
         now: DateTime<Utc>,
     ) -> Result<Pass, PersistError> {
         let git = Git::new(waiting.checkout.clone());
-        let windows = waiting.burst.windows;
         let shells = shells_of(&self.persist, &git, &waiting.burst).await?;
         let mut open = Vec::new();
         for unnamed in &waiting.burst.changes {
-            let look = look(&self.persist, &git, unnamed, windows, &shells).await?;
+            let look = look(&self.persist, &git, unnamed, &waiting.burst, &shells).await?;
             match look.ask.filter(|_| decider.is_some()) {
                 Some(facts) => open.push(Open {
                     unnamed: unnamed.clone(),

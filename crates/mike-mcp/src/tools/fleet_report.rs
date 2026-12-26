@@ -143,7 +143,7 @@ fn report_tool() -> Tool {
              check's verdict at that commit, whether the check ran after your last change and \
              the brief version you read; and gives the judge the floor result, the diffs of \
              your task's commits, the typed fields with the end of the newest Bash run of the \
-             exercised command, and up to four checks cited as `receipt <id>` in `output_ref` or \
+             exercised command (a background run once it has ended), and up to four checks cited as `receipt <id>` in `output_ref` or \
              `unestablished`, never your summary, `look_at` or evidence files. Also refused, naming the \
              problem, when your session does not hold the task, a criterion is not the \
              task's, or `slice` is empty. Returns `{report: {note, status, task, slice, criteria, \
