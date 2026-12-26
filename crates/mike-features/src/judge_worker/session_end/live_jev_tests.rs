@@ -65,6 +65,14 @@ async fn stub(status: u16, body: Value) -> MockServer {
     server
 }
 
+async fn assert_original_exchange(server: &MockServer) {
+    let sent = server.received_requests().await.unwrap_or_default();
+    assert_eq!(sent.len(), 1);
+    let sent = String::from_utf8_lossy(&sent[0].body);
+    assert!(sent.contains("Please implement the retry"));
+    assert!(!sent.contains("Now undo it"), "sent after the cutoff");
+}
+
 async fn apply(reply: Option<(u16, Value)>) -> anyhow::Result<Option<(bool, SessionJudgementV3)>> {
     let Some(databases) = TestDb::bootstrap().await? else {
         return Ok(None);
@@ -78,8 +86,18 @@ async fn apply(reply: Option<(u16, Value)>) -> anyhow::Result<Option<(bool, Sess
     )
     .await?;
     let updated = sqlx::query(
-        "UPDATE memory.operator_turns SET user_prompt = 'Please implement the retry',
-            final_assistant_text = 'Implemented and tested the retry.' WHERE session_id = $1",
+        "WITH asked AS (
+             UPDATE memory.operator_turns
+                SET user_prompt = 'Please implement the retry',
+                    final_assistant_text = 'Implemented and tested the retry.',
+                    created_at = now() - interval '2 hours'
+              WHERE session_id = $1
+             RETURNING session_id, project_id, start_request_id, end_request_id)
+         INSERT INTO memory.operator_turns
+             (session_id, project_id, start_request_id, end_request_id, user_prompt, created_at)
+         SELECT session_id, project_id, start_request_id, end_request_id, 'Now undo it',
+                now() - interval '1 minute'
+           FROM asked",
     )
     .bind(session.id)
     .execute(persist.pool())
@@ -116,10 +134,13 @@ async fn apply(reply: Option<(u16, Value)>) -> anyhow::Result<Option<(bool, Sess
         jev: decider.as_ref(),
         config_memo: Default::default(),
     };
-    let mut judged = judged_by_model();
+    let mut judged = SessionJudgementV3 {
+        as_of: chrono::Utc::now() - chrono::Duration::hours(1),
+        ..judged_by_model()
+    };
     let decided = poll.apply_jev(session.id, &mut judged).await.is_some();
     if let Some(server) = server {
-        assert_eq!(server.received_requests().await.map_or(0, |r| r.len()), 1);
+        assert_original_exchange(&server).await;
     }
     persist.pool().close().await;
     db.cleanup().await?;

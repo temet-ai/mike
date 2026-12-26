@@ -165,8 +165,11 @@ async fn roster_recent_turns_open_turn_is_read_once_its_end_is_reported() -> any
     let before = fx.persist.launch().roster_recent_turns(id, 3, 1500).await?;
     assert!(before.is_empty());
 
+    let at = sqlx::query_scalar("SELECT clock_timestamp()")
+        .fetch_one(fx.persist.pool())
+        .await?;
     let end = TurnEnd {
-        at: chrono::Utc::now(),
+        at,
         outcome: Some("answer".to_owned()),
         duration_ms: None,
     };

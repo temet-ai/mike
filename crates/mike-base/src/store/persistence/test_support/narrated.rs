@@ -24,6 +24,48 @@ pub async fn seed_text_blocks(
     Ok(())
 }
 
+pub async fn seed_stop(pool: &PgPool, request_id: i64, reason: &str) -> anyhow::Result<()> {
+    sqlx::query(
+        "INSERT INTO responses.responses (request_id, response_status, stop_reason_id, completed_at)
+         SELECT $1, 200, w.id, now() FROM responses.stop_reasons w WHERE w.code = $2",
+    )
+    .bind(request_id)
+    .bind(reason)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn seed_final_answers(pool: &PgPool, turn_ids: &[i64]) -> anyhow::Result<()> {
+    sqlx::query(
+        "WITH opened AS (
+             UPDATE requests.requests r SET operator_turn_id = t.id
+               FROM memory.operator_turns t
+              WHERE t.id = ANY($1) AND r.id = t.start_request_id
+             RETURNING r.id AS request_id, r.session_id, t.final_assistant_text AS answer
+         ), said AS (
+             INSERT INTO responses.stream_blocks (request_id, session_id, seq_ord, content, byte_size,
+                                                  content_sha256, block_type_id)
+             SELECT o.request_id, o.session_id, 0, o.answer, octet_length(o.answer),
+                    encode(sha256(convert_to(o.answer, 'UTF8')), 'hex'), bt.id
+               FROM opened o
+               JOIN responses.stream_block_types bt ON bt.code = 'text'
+              WHERE o.answer IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM responses.stream_blocks b
+                                 WHERE b.request_id = o.request_id)
+         )
+         INSERT INTO responses.responses (request_id, response_status, stop_reason_id, completed_at)
+         SELECT o.request_id, 200, w.id, now()
+           FROM opened o
+           JOIN responses.stop_reasons w ON w.code = 'end_turn'
+          WHERE NOT EXISTS (SELECT 1 FROM responses.responses p WHERE p.request_id = o.request_id)",
+    )
+    .bind(turn_ids)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 async fn seed_later_request(pool: &PgPool, turn_id: i64, origin: &str) -> anyhow::Result<i64> {
     Ok(sqlx::query_scalar(
         "INSERT INTO requests.requests (
@@ -56,8 +98,10 @@ pub async fn narrate_turn(pool: &PgPool, turn_id: i64) -> anyhow::Result<()> {
     .fetch_one(pool)
     .await?;
     seed_text_blocks(pool, opening, &["I'll read the log first."]).await?;
+    seed_stop(pool, opening, "tool_use").await?;
     let answer = seed_later_request(pool, turn_id, "primary").await?;
     seed_text_blocks(pool, answer, &["The disk was full.", "I freed 4 GB."]).await?;
+    seed_stop(pool, answer, "end_turn").await?;
     let side = seed_later_request(pool, turn_id, "monitor_sidecar").await?;
     seed_text_blocks(pool, side, &["All quiet."]).await?;
     sqlx::query("UPDATE memory.operator_turns SET final_assistant_text = $2 WHERE id = $1")

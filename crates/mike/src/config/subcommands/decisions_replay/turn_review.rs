@@ -1,17 +1,16 @@
-use std::collections::HashMap;
-
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
+use super::jev::Source;
 use super::labelled::{self, Labelled};
 use super::point::{Judged, Prepared, ReplayPoint};
-use super::turn_judge::{asked_by_a_person, facts, shape};
-use crate::analysis::judge::jev::{self, Composed, POINT, QUESTION_SET, Shape};
+use super::turn_judge::{ReadyTurn, ready_turns};
+use crate::analysis::judge::jev::questions::FINDS_FAULT;
+use crate::analysis::judge::jev::{self, POINT, QUESTION_SET, Shape};
+use crate::analysis::judge::two_axis::{Delivery, Reaction};
 use crate::llm::decisions::point::Asked;
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::eval_repo::EvalPersist as _;
-use crate::store::persistence::turn_verdicts::JudgeTurnContextRow;
 
 const AXES: [&str; 3] = ["reaction", "delivery", "label"];
 
@@ -24,7 +23,7 @@ pub(super) struct Gold {
 
 pub(super) struct Ready {
     pub record: Labelled,
-    pub context: JudgeTurnContextRow,
+    pub turn: ReadyTurn,
     pub gold: Gold,
 }
 
@@ -64,18 +63,30 @@ fn gold(record: &Labelled) -> Option<Gold> {
     })
 }
 
-fn matches(gold: &Gold, composed: &Composed) -> bool {
-    gold.reaction
-        .as_deref()
-        .is_none_or(|g| g == composed.reaction.code())
-        && gold
-            .delivery
-            .as_deref()
-            .is_none_or(|g| g == composed.delivery.code())
-        && gold
-            .label
-            .as_deref()
-            .is_none_or(|g| g == composed.label.outcome_code())
+type Axes = (Option<Reaction>, Option<Delivery>);
+
+fn answered_axes(item: &Ready, asked: &Asked) -> Option<Axes> {
+    match item.turn.shape() {
+        Shape::TwoAxis { has_next: true } => {
+            let shipped = item.turn.evidence.receipts.shipped.known();
+            Some(jev::axes_answered(asked, shipped == Some(true)))
+        }
+        _ => {
+            let composed = item.turn.composed_stop(asked)?;
+            Some((Some(composed.reaction), Some(composed.delivery)))
+        }
+    }
+}
+
+fn matches(gold: &Gold, (reaction, delivery): Axes) -> Option<bool> {
+    let same = |gold: Option<&str>, said: Option<&str>| Some(gold? == said?);
+    [
+        same(gold.reaction.as_deref(), reaction.map(Reaction::code)),
+        same(gold.delivery.as_deref(), delivery.map(Delivery::code)),
+    ]
+    .into_iter()
+    .flatten()
+    .reduce(|a, b| a && b)
 }
 
 pub(super) async fn load(
@@ -86,23 +97,13 @@ pub(super) async fn load(
     let records = labelled::load(persist, POINT, since, limit).await?;
     let total = records.len();
     let ids: Vec<i64> = records.iter().filter_map(|r| r.operator_turn_id).collect();
-    let contexts: HashMap<i64, JudgeTurnContextRow> = persist
-        .eval()
-        .fetch_judge_turn_contexts(&ids)
-        .await?
-        .into_iter()
-        .map(|row| (row.turn_id, row))
-        .collect();
+    let mut turns = ready_turns(persist, &ids).await?;
     let out: Vec<Ready> = records
         .into_iter()
         .filter_map(|record| {
             let gold = gold(&record)?;
-            let context = contexts.get(&record.operator_turn_id?)?.clone();
-            asked_by_a_person(&context).then_some(Ready {
-                record,
-                context,
-                gold,
-            })
+            let turn = turns.remove(&record.operator_turn_id?)?;
+            Some(Ready { record, turn, gold })
         })
         .collect();
     let skipped = total - out.len();
@@ -114,6 +115,10 @@ impl ReplayPoint for TurnReview {
     const POINT: &'static str = POINT;
     const QUESTION_SET: &'static str = QUESTION_SET;
     const OUTCOME_SOURCE: &'static str = labelled::SOURCE;
+
+    fn source(item: &Ready) -> Source {
+        Source::Record(item.record.record_id)
+    }
 
     fn item_id(item: &Ready) -> String {
         item.record.record_id.to_string()
@@ -128,25 +133,19 @@ impl ReplayPoint for TurnReview {
     }
 
     fn prepare(item: &Ready) -> Prepared {
-        let shape = shape(&item.context);
-        let with_next = matches!(shape, Shape::TwoAxis { has_next: true });
-        Prepared {
-            state: jev::state::state(&facts(&item.context), with_next),
-            questions: jev::questions::questions(shape),
-        }
+        item.turn.reply()
     }
 
     fn compose(item: &Ready, asked: &Asked) -> Option<Judged> {
-        let composed = jev::compose(asked, shape(&item.context))?;
-        let right = matches(&item.gold, &composed);
+        let axes = answered_axes(item, asked)?;
+        let right = matches(&item.gold, axes)?;
         Some(Judged {
             composed: json!({
-                "reaction": composed.reaction.code(),
-                "delivery": composed.delivery.code(),
-                "label": composed.label.outcome_code(),
+                "reaction": axes.0.map(Reaction::code),
+                "delivery": axes.1.map(Delivery::code),
                 "expected": format!("{:?}", item.gold),
             }),
-            score: composed.confidence,
+            score: asked.noul(FINDS_FAULT).unwrap_or_default(),
             positive: Some(right),
             decision_right: Some(right),
             agrees_current: Some(item.record.right() == right),

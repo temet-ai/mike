@@ -7,7 +7,7 @@
 		PROPOSAL_EXISTING_RULE,
 		PROPOSAL_NEW_RULE
 	} from '$lib/test-support/proposalsFixtures';
-	import type { Proposal } from '$lib/api/proposals';
+	import type { DeclineReason, Proposal, ProposalDecision } from '$lib/api/proposals';
 
 	const onDecide = fn();
 
@@ -21,6 +21,8 @@
 		user_prompt: `ci fails on \`cargo fmt --check\` again, run it before you push\n\n${'The log says the same on every run.\n'.repeat(30)}`
 	};
 
+	const REFUSED = 'mike is on its fallback database, so nothing was stored.';
+
 	const box = (el: Element): DOMRect => el.getBoundingClientRect();
 
 	const { Story } = defineMeta({
@@ -28,6 +30,23 @@
 		component: ProposalRow,
 		tags: ['autodocs']
 	});
+</script>
+
+<script lang="ts">
+	let decision = $state<ProposalDecision | null>(null);
+	let declinedFor = $state<DeclineReason | null>(null);
+	let error = $state<string | null>(null);
+
+	/** Refuses the first answer and takes every later one. */
+	let refusedOnce = false;
+	function answer(next: 'accept' | 'decline' | 'clear', reason?: DeclineReason): void {
+		error = refusedOnce ? null : REFUSED;
+		if (refusedOnce) {
+			decision = next === 'clear' ? null : next === 'accept' ? 'accepted' : 'declined';
+			declinedFor = reason ?? null;
+		}
+		refusedOnce = true;
+	}
 </script>
 
 <Story
@@ -46,23 +65,55 @@
 		await expect(shortPrompt).toBeInTheDocument();
 		await expect(shortPrompt).not.toHaveAttribute('tabindex');
 		await expect(getComputedStyle(shortPrompt).maskImage).toBe('none');
-		await expect(fresh.getByRole('button', { name: 'Undo decision' })).toBeDisabled();
+		await expect(fresh.getByRole('button', { name: 'Undo decision' })).toHaveAttribute(
+			'aria-disabled',
+			'true'
+		);
 		await userEvent.click(fresh.getByRole('button', { name: 'Accept' }));
 		await expect(onDecide).toHaveBeenCalledWith('accept');
+
+		const reasons = within(fresh.getByRole('group', { name: 'Decline, because it is' }));
+		await expect(reasons.getAllByRole('button').map((b) => b.textContent?.trim())).toEqual([
+			'already said elsewhere',
+			'not for this file',
+			'badly worded',
+			'not worth having'
+		]);
 
 		const accepted = within(canvas.getByTestId('existing-rule'));
 		await expect(accepted.getByText('.claude/rules/frontend-copy.md')).toBeInTheDocument();
 		await expect(accepted.getByText(/^Adds to/)).toBeInTheDocument();
-		await expect(accepted.getByRole('button', { name: 'Accept' })).toBeDisabled();
+		await expect(accepted.getByRole('button', { name: 'Accept' })).toHaveAttribute(
+			'aria-disabled',
+			'true'
+		);
+		await expect(
+			accepted.queryByRole('group', { name: 'Decline, because it is' })
+		).not.toBeInTheDocument();
 		await expect(
 			accepted.getByText(/add the text above to \.claude\/rules\/frontend-copy\.md yourself/)
 		).toBeInTheDocument();
 
 		const agent = within(canvas.getByTestId('agent'));
 		await expect(agent.getByText('.claude/agents/release-reviewer.md')).toBeInTheDocument();
+
+		// A refusal, a reason and the outcome all stand in the room held for them.
+		const answered = canvas.getByTestId('answered');
+		const row = within(answered);
+		const height = box(answered).height;
+		await userEvent.click(row.getByRole('button', { name: 'badly worded' }));
+		await expect(row.getByRole('alert')).toHaveTextContent(REFUSED);
+		await expect(row.getByRole('button', { name: /^badly worded\s?, chosen$/ })).toHaveFocus();
+		await expect(box(answered).height).toBe(height);
+		await userEvent.click(row.getByRole('button', { name: 'not worth having' }));
 		await expect(
-			agent.getByText(/never changes an agent definition on its own/)
+			row.getByText(/^Declined because it is not worth having\. It stays a lesson/)
 		).toBeInTheDocument();
+		await expect(row.getByRole('button', { name: 'Decline' })).toHaveFocus();
+		await expect(box(answered).height).toBe(height);
+		await userEvent.click(row.getByRole('button', { name: 'Undo decision' }));
+		await expect(row.getByRole('button', { name: 'badly worded' })).toBeInTheDocument();
+		await expect(box(answered).height).toBe(height);
 
 		const coded = canvas.getByTestId('with-code');
 		const lesson = coded.querySelector<HTMLElement>('[data-slot="proposal-text"]')!;
@@ -91,6 +142,14 @@
 				<ProposalRow proposal={PROPOSAL_EXISTING_RULE} {onDecide} />
 			</div>
 			<div data-testid="agent"><ProposalRow proposal={PROPOSAL_AGENT} {onDecide} /></div>
+			<div data-testid="answered">
+				<ProposalRow
+					proposal={{ ...PROPOSAL_AGENT, lesson_id: 1331, decision }}
+					{declinedFor}
+					{error}
+					onDecide={answer}
+				/>
+			</div>
 			<div data-testid="with-code"><ProposalRow proposal={PROPOSAL_WITH_CODE} {onDecide} /></div>
 		</div>
 	{/snippet}

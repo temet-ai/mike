@@ -1,4 +1,8 @@
+use super::considered::ConsideredRow;
+use super::early_draw::Enrolled;
 use crate::lesson_cache::relevance::Selection;
+use crate::lesson_cache::{DrawStage, NearStep, STEP_FLOOR};
+use crate::reminders::supply_floor::commit;
 use crate::reminders::supply_floor::rows::ForPrompt;
 use crate::state::AppState;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
@@ -82,13 +86,51 @@ impl SupplyTally {
         self.best_probability = selection.best_probability;
         self.floor = selection.floor;
         self.semantic_ready = Some(selection.semantic_ready);
+        self.considered = selection.considered.iter().map(ConsideredRow::of).collect();
+    }
+
+    pub fn near_a_step(&mut self, no_advice: usize, found: &NearStep<'_>) {
+        self.not_injection = self.not_injection.saturating_add(count(no_advice));
+        self.below_floor = count(found.below_floor);
+        self.over_budget = count(found.over_budget);
+        self.best_score = found.best_match;
+        self.floor = Some(STEP_FLOOR);
+        self.semantic_ready = Some(found.semantic_ready);
+    }
+
+    pub fn answered_at_a_step(&mut self, sent: usize, held: usize, no_answer: usize) {
+        self.supplied = count(sent);
+        self.jev_held = count(held);
+        self.no_answer = count(no_answer);
+    }
+
+    pub fn enrolled(&mut self, draws: &[Enrolled<'_>]) {
+        for one in draws {
+            let row = self
+                .considered
+                .iter_mut()
+                .find(|row| row.lesson_id == one.lesson.id);
+            if let Some(row) = row {
+                row.draw = Some(one.draw);
+            }
+            if one.draw.drawn {
+                let left_at = match one.draw.stage {
+                    DrawStage::Learned | DrawStage::Model => &mut self.unlikely,
+                    DrawStage::Match => &mut self.below_floor,
+                    DrawStage::Step => &mut self.jev_held,
+                };
+                *left_at = left_at.saturating_sub(1);
+            }
+        }
     }
 
     pub fn jev_kept<T>(&mut self, asked: usize, kept: &ForPrompt<T>) {
         let left_out = asked.saturating_sub(kept.rows.len());
         self.not_yet = count(kept.not_yet);
         self.no_answer = count(kept.no_answer);
-        self.jev_held = count(left_out.saturating_sub(kept.not_yet + kept.no_answer));
+        self.over_budget = self.over_budget.saturating_add(count(kept.no_room));
+        let not_judged = kept.not_yet + kept.no_answer + kept.no_room;
+        self.jev_held = count(left_out.saturating_sub(not_judged));
         self.supplied = count(kept.rows.len());
     }
 
@@ -134,6 +176,7 @@ pub fn spawn_record_supply(state: &AppState, session: &str, route: &'static str,
     let Some(persist) = state.persist.clone() else {
         return;
     };
+    commit::commit(state, session, &call.tally.considered);
     let call = SupplyCall {
         session_uuid: session.to_owned(),
         route,

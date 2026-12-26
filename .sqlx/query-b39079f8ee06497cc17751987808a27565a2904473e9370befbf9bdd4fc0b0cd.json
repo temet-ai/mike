@@ -1,0 +1,102 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.commit_sha AS \"failed_sha!\",\n       r.created_at AS \"decided_at!\",\n       r.state AS \"state!\",\n       r.question_set AS \"variant!\",\n       r.questions AS \"questions!\",\n       r.answers,\n       COALESCE(f.run_id, '') AS \"run_id!\",\n       COALESCE(g.runs, '[]'::jsonb) AS \"runs!: sqlx::types::Json<Vec<GateRun>>\"\n  FROM decisions.records r\n  LEFT JOIN LATERAL (\n        SELECT e.run_id, e.checkout, e.detail ->> 'command' AS command\n          FROM workspace.change_events e\n         WHERE e.kind = 'check'\n           AND e.after_sha = r.commit_sha\n           AND e.detail ->> 'label' = 'gate'\n         ORDER BY e.id DESC\n         LIMIT 1\n       ) f ON true\n  LEFT JOIN LATERAL (\n        SELECT jsonb_agg(jsonb_build_object('sha', e.after_sha, 'passed', (e.detail ->> 'passed')::boolean, 'at', e.at)\n                         ORDER BY e.at) AS runs\n          FROM workspace.change_events e\n         WHERE e.kind = 'check'\n           AND e.checkout = f.checkout\n           AND e.detail ->> 'label' = 'gate'\n           AND e.detail ->> 'command' = f.command\n           AND e.detail ->> 'source_verified' = 'true'\n           AND e.at > r.created_at - interval '7 days'\n       ) g ON true\n WHERE r.point = 'gate_blame'\n   AND r.mode = 'on'\n   AND r.commit_sha IS NOT NULL\n   AND r.created_at >= $1\n   AND r.state <> '{}'::jsonb\n ORDER BY r.id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "failed_sha!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "decisions.records",
+            "name": "commit_sha"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "decided_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "decisions.records",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "state!",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "decisions.records",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "variant!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "decisions.records",
+            "name": "question_set"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "questions!",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "decisions.records",
+            "name": "questions"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "answers",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "decisions.records",
+            "name": "answers"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "run_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "runs!: sqlx::types::Json<Vec<GateRun>>",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "b39079f8ee06497cc17751987808a27565a2904473e9370befbf9bdd4fc0b0cd"
+}

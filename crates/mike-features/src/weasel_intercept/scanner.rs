@@ -1,3 +1,5 @@
+use crate::point_evidence::place::place_so_far;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hit {
     pub word: String,
@@ -43,9 +45,12 @@ impl DeltaScanner {
         self.forbidden
             .iter()
             .filter(|word| window.contains(word.as_str()))
-            .map(|word| Hit {
-                word: word.clone(),
-                start: self.start_in_window(window_start, word),
+            .filter_map(|word| {
+                let start = self.start_in_own_words(window_start, word)?;
+                Some(Hit {
+                    word: word.clone(),
+                    start,
+                })
             })
             .min_by_key(|hit| hit.start)
     }
@@ -62,9 +67,16 @@ impl DeltaScanner {
         self.max_word_len.saturating_sub(1)
     }
 
-    fn start_in_window(&self, window_start: usize, word: &str) -> usize {
-        find_case_insensitive(&self.delta_acc[window_start..], word)
-            .map_or(window_start, |(start, _)| window_start + start)
+    fn start_in_own_words(&self, window_start: usize, word: &str) -> Option<usize> {
+        let mut from = window_start;
+        while let Some((start, end)) = find_case_insensitive(self.delta_acc.get(from..)?, word) {
+            let at = from + start;
+            if place_so_far(&self.delta_acc[..at]).is_the_authors_own_words() {
+                return Some(at);
+            }
+            from += end;
+        }
+        None
     }
 
     fn overlap_byte_len(&self) -> usize {
@@ -225,6 +237,27 @@ mod tests {
         assert!(scanner.push("That feature is out").is_none());
         let hit = scanner.push(" of scope for now.");
         assert_eq!(word(hit).as_deref(), Some("out of scope"));
+    }
+
+    #[test]
+    fn push_quoted_or_code_words_are_let_through() {
+        for text in [
+            "The column is called `pre-existing` here.",
+            "The rule names \"pre-existing\" as a phrase.",
+            "> pre-existing\n",
+            "```\npre-existing\n```\n",
+        ] {
+            let mut scanner = DeltaScanner::new(&["pre-existing".to_string()]);
+            assert!(scanner.push(text).is_none(), "{text}");
+        }
+    }
+
+    #[test]
+    fn push_finds_the_own_words_after_a_quoted_one_in_the_same_chunk() {
+        let mut scanner = DeltaScanner::new(&["robust".to_string()]);
+        let text = "The label \"robust\" is fine, and it is robust.";
+        let hit = scanner.push(text);
+        assert_eq!(hit.map(|hit| hit.start), text.rfind("robust"));
     }
 
     #[test]

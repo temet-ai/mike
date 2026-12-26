@@ -1,6 +1,7 @@
 use sqlx::PgPool;
 
 pub mod before_replay;
+pub mod findings;
 pub mod id_map;
 pub mod insert;
 pub mod replay;
@@ -169,6 +170,9 @@ impl ResyncEngine {
             sent_messages::SENT_MESSAGES,
             self.replay_sent_messages().await?,
         );
+        for (table, rows) in self.replay_findings().await? {
+            report.add(table, rows);
+        }
         for spec in tables_agents_memory::TABLES_AGENTS_MEMORY {
             report.add(spec.name, self.replay_table(spec).await?);
         }
@@ -192,6 +196,6 @@ impl ResyncEngine {
                 return Ok(true);
             }
         }
-        self.has_pending_sent_messages().await
+        Ok(self.has_pending_sent_messages().await? || self.has_pending_findings().await?)
     }
 }

@@ -72,7 +72,7 @@ async fn store_an_unmatched_failure_gets_jevs_choice_in_the_receipt_line() -> an
     let row = failed_check(&fx, "s1", Some(1), "assertion failed: left == right").await?;
     store(&fx.handle, Some(&found), Mode::On, &row).await;
     let line = fx.handle.fleet().tree_check_triage(row.id).await?;
-    assert!(line.is_some_and(|l| l.starts_with("triage (jev): retry")));
+    assert!(line.is_some_and(|l| l.starts_with("triage (model): retry")));
     fx.finish().await
 }
 

@@ -17,8 +17,10 @@ SELECT $4, 'base_rate', 'share', q.population,
   FROM unnest($3::int[]) AS w(days)
   CROSS JOIN LATERAL (
     WITH pop AS (
-        SELECT p.operator_turn_id, p.project_id, p.is_replied, p.ended_on, p.next_state, p.legacy_outcome, p.bundle_label
+        SELECT p.operator_turn_id, p.project_id, p.is_replied, p.ended_on, p.next_state, p.legacy_outcome, p.bundle_label,
+               coalesce(t.outcome_source IN ('review', 'operator'), false) AS is_set_by_hand
           FROM eval.turn_population_v p
+          JOIN memory.operator_turns t ON t.id = p.operator_turn_id
          WHERE p.is_real AND p.created_at < $2 AND p.created_at >= $2 - make_interval(days => w.days)
     ),
     ranked AS (
@@ -27,7 +29,7 @@ SELECT $4, 'base_rate', 'share', q.population,
                                   ORDER BY CASE l.tier WHEN 'gold' THEN 1 WHEN 'relayed' THEN 2
                                                        WHEN 'seed' THEN 3 ELSE 4 END,
                                            l.created_at DESC, l.id DESC) AS rk
-          FROM eval.labels_as_of($1) l
+          FROM eval.counted_labels_as_of($1) l
          WHERE l.split = 'dev'
            AND ((l.subject_kind = 'turn' AND l.axis = 'reaction')
                 OR (l.subject_kind = 'session_end' AND l.axis = 'session_end'))
@@ -49,7 +51,7 @@ SELECT $4, 'base_rate', 'share', q.population,
         SELECT coalesce(p.ended_on, 'unknown') AS ended_on, p.project_id,
                p.legacy_outcome = 'corrected' AS pos, p.bundle_label
           FROM pop p
-         WHERE p.is_replied
+         WHERE p.is_replied AND NOT p.is_set_by_hand
     ),
     parts AS (
         SELECT 'reaction' AS axis, 'corrected' AS class, 'replied_real_turns' AS population,

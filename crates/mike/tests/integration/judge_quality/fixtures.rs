@@ -1,8 +1,21 @@
 use crate::test_db::seed_project_once;
 use chrono::DateTime;
 use chrono::Utc;
+use mike::store::persistence::eval_rejudge::RejudgeWindow;
+use mike::store::persistence::operator_turns::judge_claim::HistoryClaim;
 use sqlx::PgPool;
 use uuid::Uuid;
+
+pub(super) fn history_claim(window: RejudgeWindow, limit: i64) -> HistoryClaim<'static> {
+    HistoryClaim {
+        bundle_id: window.bundle_id,
+        since: window.since,
+        until: window.until,
+        held_back: &[],
+        worth_judging: false,
+        limit,
+    }
+}
 
 pub(super) async fn bootstrap_project_session(
     pool: &PgPool,

@@ -6,7 +6,7 @@ use axum::extract::State;
 use serde_json::json;
 
 use super::supply_calls_tests::{PROJECT_ID, interactive, judged_by, route_on, snapshot};
-use super::{ForPromptRequest, let_through_share, post_for_prompt};
+use super::{ForPromptRequest, deadline::typed, let_through_share};
 use crate::lesson_cache::{LessonSnapshot, SessionAudience};
 use crate::reminders::supply_floor::let_through::Share;
 use crate::reminders::supply_floor::rows_tests::{
@@ -56,7 +56,7 @@ async fn given_for(
         "prompt": prompt,
         "card": false,
     }))?;
-    let answer = post_for_prompt(State(state.clone()), Json(request))
+    let answer = typed(State(state.clone()), Json(request))
         .await
         .map_err(|status| anyhow::anyhow!("route answered {status}"))?;
     let lessons = answer.lessons.iter().map(|lesson| lesson.id).collect();

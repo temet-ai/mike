@@ -1,4 +1,5 @@
 use crate::store::persistence::launch_repo::LaunchPersist as _;
+use crate::store::persistence::mailbox::ReplyOrigin;
 use axum::http::StatusCode;
 use axum::response::Response;
 
@@ -12,6 +13,7 @@ pub struct ReplyContext {
     pub from_session_uuid: Option<uuid::Uuid>,
     pub from_session_id: Option<i64>,
     pub in_reply_to_id: Option<i64>,
+    pub reply_origin: Option<ReplyOrigin>,
 }
 
 pub async fn build_reply_context(
@@ -55,6 +57,9 @@ pub async fn build_reply_context(
         from_session_uuid,
         from_session_id,
         in_reply_to_id,
+        reply_origin: body
+            .reply_origin
+            .filter(|origin| in_reply_to_id.is_some() && origin.is_stated()),
     })
 }
 

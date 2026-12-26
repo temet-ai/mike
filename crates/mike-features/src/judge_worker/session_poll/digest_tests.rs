@@ -1,5 +1,5 @@
 use super::digest::*;
-use crate::store::persistence::judge::JudgeDigestRow;
+use super::jev::exchanges::Exchange;
 
 #[test]
 fn judge_verdict_deserializes_from_json() -> anyhow::Result<()> {
@@ -42,121 +42,85 @@ fn outcome_code_mapping_is_correct() {
     assert_eq!(outcome_code_to_id("garbage"), 1);
 }
 
-#[test]
-fn build_digest_empty_returns_message() {
-    let digest = build_digest(&[], 40, 0);
-    assert!(digest.contains("No operator turns"));
+fn said(message: &str, closing_reply: Option<&str>) -> Exchange {
+    Exchange {
+        opened_by: Some("operator".to_owned()),
+        prompt_kind: Some("genuine".to_owned()),
+        message: message.to_owned(),
+        closed: true,
+        closing_reply: closing_reply.map(str::to_owned),
+        missing: closing_reply.is_none().then(|| "still_working".to_owned()),
+    }
 }
 
 #[test]
-fn build_digest_formats_turns() {
-    let turns = vec![
-        JudgeDigestRow {
-            request_id: 1,
-            user_prompt: "Fix the bug".to_string(),
-            stop_response: Some("Done.".to_string()),
-        },
-        JudgeDigestRow {
-            request_id: 2,
-            user_prompt: "Add a test".to_string(),
-            stop_response: None,
-        },
-    ];
-    let digest = build_digest(&turns, 40, 0);
-    assert!(digest.contains("Turn 1"));
-    assert!(digest.contains("Fix the bug"));
-    assert!(digest.contains("Done."));
-    assert!(digest.contains("Turn 2"));
-    assert!(digest.contains("Add a test"));
+fn whole_digest_of_no_turns_says_so() {
+    assert!(whole_digest(&[]).contains("No operator turns"));
 }
 
 #[test]
-fn build_digest_caps_each_turns_response_from_the_end() {
-    let turns = vec![JudgeDigestRow {
-        request_id: 1,
-        user_prompt: "Fix the bug".to_string(),
-        stop_response: Some(
-            "OPENING-NARRATION filler filler filler CLOSING-DELIVERY: fixed.".to_string(),
-        ),
-    }];
-    let digest = build_digest(&turns, 40, 30);
-    assert!(
-        digest.contains("CLOSING-DELIVERY: fixed."),
-        "the delivery must survive truncation, got: {digest}"
-    );
-    assert!(
-        !digest.contains("OPENING-NARRATION"),
-        "the opening narration is what should be cut, got: {digest}"
-    );
-}
-
-#[test]
-fn build_digest_zero_max_chars_per_turn_means_no_cap() {
-    let long_response = "x".repeat(10_000);
-    let turns = vec![JudgeDigestRow {
-        request_id: 1,
-        user_prompt: "Fix the bug".to_string(),
-        stop_response: Some(long_response.clone()),
-    }];
-    let digest = build_digest(&turns, 40, 0);
-    assert!(digest.contains(&long_response));
-}
-
-#[test]
-fn build_digest_caps_retains_first_turn_and_marks_omitted() {
-    let turns: Vec<JudgeDigestRow> = (1..=10)
-        .map(|i| JudgeDigestRow {
-            request_id: i,
-            user_prompt: format!("prompt {i}"),
-            stop_response: None,
-        })
-        .collect();
-    let digest = build_digest(&turns, 3, 0);
-    assert!(
-        digest.contains("request_id=1)"),
-        "the earliest turn must be retained under the cap"
-    );
-    assert!(
-        !digest.contains("request_id=2)"),
-        "middle turns must be omitted, not silently kept"
-    );
-    assert!(
-        digest.contains("7 earlier turn(s) omitted"),
-        "the omitted count must be named explicitly; got: {digest}"
-    );
-    assert!(digest.contains("request_id=9)"));
-    assert!(digest.contains("request_id=10)"));
-}
-
-#[test]
-fn build_digest_uncapped_matches_prior_format_bytewise() {
-    let turns = vec![
-        JudgeDigestRow {
-            request_id: 5,
-            user_prompt: "  do X  ".to_string(),
-            stop_response: Some("  done X  ".to_string()),
-        },
-        JudgeDigestRow {
-            request_id: 6,
-            user_prompt: "do Y".to_string(),
-            stop_response: None,
-        },
-    ];
-    let digest = build_digest(&turns, 40, 0);
+fn whole_digest_holds_every_message_and_closing_reply_and_says_why_one_is_missing() {
+    let notice = Exchange {
+        opened_by: Some("machine".to_owned()),
+        prompt_kind: Some("task-notification".to_owned()),
+        ..said(
+            "<task-notification>build done</task-notification>",
+            Some("It passed."),
+        )
+    };
+    let digest = whole_digest(&[
+        said("  do X  ", Some("  done X  ")),
+        said("do Y", None),
+        notice,
+    ]);
     let expected = "SESSION TURN DIGEST\n\
 ===================\n\n\
---- Turn 1 (request_id=5) ---\n\
-USER PROMPT:\n\
+--- Turn 1 (from: operator) ---\n\
+PROMPT:\n\
 do X\n\
 \n\
-ASSISTANT RESPONSE:\n\
+ASSISTANT'S CLOSING REPLY:\n\
 done X\n\
 \n\
---- Turn 2 (request_id=6) ---\n\
-USER PROMPT:\n\
+--- Turn 2 (from: operator) ---\n\
+PROMPT:\n\
 do Y\n\
+\n\
+NO CLOSING REPLY: the next message came while it worked\n\
+\n\
+--- Turn 3 (from: task notification) ---\n\
+ASSISTANT'S CLOSING REPLY:\n\
+It passed.\n\
 \n";
     assert_eq!(digest, expected);
+}
+
+#[test]
+fn whole_digest_leaves_out_and_shortens_nothing_of_a_long_session() {
+    let reply = |turn: usize| format!("{} CLOSING-{turn}", "x".repeat(10_000));
+    let session: Vec<Exchange> = (1..=60)
+        .map(|turn| {
+            said(
+                &format!("ASK-{turn} {}", "p".repeat(500)),
+                Some(&reply(turn)),
+            )
+        })
+        .collect();
+    let digest = whole_digest(&session);
+    for (turn, exchange) in session.iter().enumerate() {
+        assert!(digest.contains(&exchange.message), "ask {}", turn + 1);
+        assert!(digest.contains(&reply(turn + 1)), "reply {}", turn + 1);
+    }
+    assert!(!digest.contains("omitted"));
+}
+
+#[test]
+fn not_judged_is_an_unknown_outcome_with_the_reason() {
+    let verdict = JudgeVerdict::not_judged("the session is too long");
+    assert_eq!(verdict.outcome, "unknown");
+    assert!(verdict.quality_unknown);
+    assert!(verdict.rationale.contains("the session is too long"));
+    assert!(verdict.overview.is_empty());
 }
 
 #[test]

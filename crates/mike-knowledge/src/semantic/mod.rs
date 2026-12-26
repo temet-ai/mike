@@ -15,6 +15,8 @@ pub mod floors;
 pub mod floors_job;
 pub mod knowledge_state;
 pub mod neighbours;
+pub mod pattern_examples;
+pub mod pattern_numbers;
 pub mod record;
 pub mod retrieve;
 pub mod sections;

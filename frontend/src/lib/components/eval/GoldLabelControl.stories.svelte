@@ -150,7 +150,7 @@
 		await userEvent.type(canvas.getByRole('textbox', { name: 'Note' }), 'Looks fine to me');
 		await expect(save).toBeEnabled();
 		await userEvent.click(save);
-		await waitFor(() => expect(canvas.getByText('Your notes')).toBeTruthy());
+		await waitFor(() => expect(canvas.getByText('Notes')).toBeTruthy());
 		await waitFor(() => expect(canvas.getByText('Looks fine to me')).toBeTruthy());
 		await waitFor(() =>
 			expect(canvas.getByRole('link', { name: 'session notebook' })).toBeTruthy()

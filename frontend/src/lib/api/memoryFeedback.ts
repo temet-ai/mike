@@ -1,6 +1,7 @@
 import { ApiError } from '$lib/api';
 import { cachedGet, invalidateApiCache } from '$lib/stores/cache/apiCache.svelte';
 import type { Paged } from './memoryDecisions';
+import { sendJson } from './sendJson';
 
 export type RelationKind = 'supersedes' | 'refines' | 'recurs' | 'contradicts';
 export type RelationMethod =
@@ -89,34 +90,26 @@ export async function getLessonOutcomes(): Promise<LessonOutcomeSummary[]> {
 	});
 }
 
-async function postRelationDecision(
+/** What two lessons are to each other when the kind mike gave is wrong. */
+export type RightKind = RelationKind | 'unrelated';
+
+async function decideRelation(
 	id: number,
-	action: 'confirm' | 'reject'
+	action: 'confirm' | 'reject',
+	body?: { right_kind: RightKind }
 ): Promise<LessonRelation> {
 	const path = `/api/memory/relations/${id}/${action}`;
-	const res = await fetch(path, { method: 'POST', headers: { accept: 'application/json' } });
-	if (!res.ok) {
-		let message = `POST ${path} failed: ${res.status} ${res.statusText}`;
-		try {
-			const errBody = (await res.json()) as { error?: string };
-			if (errBody && typeof errBody.error === 'string' && errBody.error.length > 0) {
-				message = errBody.error;
-			}
-		} catch {
-			// The error response has no JSON body; keep the message built from the status.
-		}
-		throw new ApiError(message, res.status, path);
-	}
+	const decided = await sendJson<LessonRelation>('POST', path, body);
 	void invalidateApiCache('/api/memory/relations');
-	return (await res.json()) as LessonRelation;
+	return decided;
 }
 
-export async function confirmLessonRelation(id: number): Promise<LessonRelation> {
-	return postRelationDecision(id, 'confirm');
+export function confirmLessonRelation(id: number): Promise<LessonRelation> {
+	return decideRelation(id, 'confirm');
 }
 
-export async function rejectLessonRelation(id: number): Promise<LessonRelation> {
-	return postRelationDecision(id, 'reject');
+export function rejectLessonRelation(id: number, rightKind?: RightKind): Promise<LessonRelation> {
+	return decideRelation(id, 'reject', rightKind ? { right_kind: rightKind } : undefined);
 }
 
 const RELATION_KIND_LABELS: Record<RelationKind, string> = {
@@ -135,7 +128,7 @@ const RELATION_METHOD_LABELS: Record<RelationMethod, string> = {
 	artifact_reference: 'Artifact reference',
 	adjudicated: 'Adjudicated',
 	operator: 'Operator-authored',
-	write_time: 'Decided when the lesson was written',
+	write_time: 'Found when the lesson was written',
 	rewritten: 'Rewritten into a rule'
 };
 

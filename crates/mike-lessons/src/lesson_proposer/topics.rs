@@ -9,6 +9,7 @@ use super::topic_pick;
 use crate::llm::OpenRouterClient;
 use crate::llm::decisions::env::DecisionEnv;
 use crate::store::persistence::PersistHandle;
+use crate::store::persistence::lessons::changes::Cause;
 use crate::store::persistence::lessons::topics::UntopicedLesson;
 
 #[cfg(test)]
@@ -16,6 +17,7 @@ use crate::store::persistence::lessons::topics::UntopicedLesson;
 mod tests;
 
 pub const BATCH: i64 = 30;
+pub const NAMED: &str = "topic_named";
 const MAX_TOPIC_CHARS: usize = 40;
 const KIND_WORDS: [&str; 4] = ["warning", "correction", "convention", "preference"];
 
@@ -143,7 +145,7 @@ pub async fn run_pass(
     }
     let remaining: Vec<UntopicedLesson> = batch
         .into_iter()
-        .filter(|l| !chosen.ids.contains(&l.id))
+        .filter(|l| !chosen.iter().any(|filed| filed.ids.contains(&l.id)))
         .collect();
     if remaining.is_empty() {
         return report;
@@ -153,18 +155,17 @@ pub async fn run_pass(
 
 async fn write_chosen(
     persist: &PersistHandle,
-    chosen: &topic_pick::Assigned,
+    chosen: &[topic_pick::Filed],
     report: &mut TopicPassReport,
 ) -> Result<(), String> {
-    if chosen.ids.is_empty() {
-        return Ok(());
+    for filed in chosen {
+        let cause = Cause::of(topic_pick::POINT, filed.attempt_id);
+        report.assigned += persist
+            .lessons()
+            .set_lesson_topics(&filed.ids, &filed.topics, &cause)
+            .await
+            .map_err(|e| format!("write: {e}"))?;
     }
-    let n = persist
-        .lessons()
-        .set_lesson_topics(&chosen.ids, &chosen.topics)
-        .await
-        .map_err(|e| format!("write: {e}"))?;
-    report.assigned += n;
     Ok(())
 }
 
@@ -184,7 +185,12 @@ async fn name_remaining(
         Err(e) => return failed(report, format!("model: {e}")),
     };
     let (ids, topics) = accepted(remaining, answer);
-    match persist.lessons().set_lesson_topics(&ids, &topics).await {
+    let cause = Cause::of(NAMED, None);
+    match persist
+        .lessons()
+        .set_lesson_topics(&ids, &topics, &cause)
+        .await
+    {
         Ok(n) => report.assigned += n,
         Err(e) => return failed(report, format!("write: {e}")),
     }

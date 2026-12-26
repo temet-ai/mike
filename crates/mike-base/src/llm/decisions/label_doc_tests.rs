@@ -20,7 +20,7 @@ fn every_decision_point_has_a_row_in_the_label_table() {
 
 #[tokio::test]
 async fn every_source_and_writer_in_the_table_is_the_databases() -> anyhow::Result<()> {
-    let Some(env) = Env::boot(0).await? else {
+    let Some(env) = Env::boot_shared().await? else {
         return Ok(());
     };
     let known: Vec<(String, String, bool)> = sqlx::query_as(

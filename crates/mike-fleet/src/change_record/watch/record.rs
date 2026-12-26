@@ -71,14 +71,7 @@ impl Windows {
 pub struct Unnamed {
     pub id: i64,
     pub change: Changed,
-    pub marked: Option<Marked>,
     pub owner: Option<i64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Marked {
-    pub candidates: Vec<i64>,
-    pub ref_home: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -182,7 +175,6 @@ pub fn file_unnamed(ids: &[i64], deltas: &[FileDelta]) -> Vec<Unnamed> {
                 before_sha: d.before_sha.clone(),
                 after_sha: d.after_sha.clone(),
             },
-            marked: None,
             owner: None,
         })
         .collect()
@@ -304,7 +296,6 @@ pub fn ref_unnamed(ids: &[i64], events: &[NewChangeEvent], facts: &[RefFacts]) -
                 moved: facts.moved.clone(),
                 worktrees: facts.worktrees.clone(),
             },
-            marked: None,
             owner: None,
         })
         .collect()

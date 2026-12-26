@@ -10,20 +10,32 @@ use serde_json::json;
 use crate::api::eval::labels::spa_origin;
 use crate::api::eval::projection::project_after_gold;
 use crate::api::improvement::actions::{EffectView, lesson_effect};
+use crate::api::lesson_filing::decisions_are_kept;
 use crate::eval::labels;
+use crate::lesson_evidence::reviews::{self, LessonReview};
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::eval_labels::{GoldEntry, GoldWrite, Subject};
 use crate::store::persistence::improvement::effect::EFFECT_WINDOW_DAYS;
 use crate::store::persistence::improvement::interval::READ_POINT_N;
 use crate::store::persistence::lessons::cases::MAX_CASES;
+use crate::store::persistence::lessons::filing::LessonFiledAs;
 use crate::store::persistence::lessons::proposals::ProposalError;
 use crate::store::persistence::lessons::{
     LessonCases, LessonDecision, LessonEvidenceRow, LessonInjectionSummary, LessonOutcome,
     LessonRetirement,
 };
 
-const REASONS: [&str; 4] = ["not_a_correction", "too_specific", "wrong", "other"];
+const ONLY_A_STATUS: &str = "only_a_status";
+const REASONS: [&str; 6] = [
+    "not_a_correction",
+    "too_specific",
+    "wrong",
+    ONLY_A_STATUS,
+    "duplicate",
+    "other",
+];
+const THROUGH_THE_API: &str = "api";
 const DEFAULT_LIMIT: i64 = 100;
 const GOLD_FORBIDDEN: &str =
     "rejecting with not_a_correction writes a gold label from the mike UI only";
@@ -74,6 +86,8 @@ pub(crate) struct LessonDetail {
     candidate: crate::store::persistence::lessons::LessonCandidateRow,
     #[serde(flatten)]
     behind: LessonCases,
+    #[serde(flatten)]
+    filed: Option<LessonFiledAs>,
     reinforcements: Vec<LessonEvidenceRow>,
     injections: LessonInjectionSummary,
     #[serde(flatten)]
@@ -108,6 +122,17 @@ async fn lesson_outcomes(persist: &PersistHandle, id: i64) -> LessonOutcome {
                 lesson_id: id,
                 ..LessonOutcome::default()
             }
+        })
+}
+
+async fn lesson_filed_as(persist: &PersistHandle, id: i64) -> Option<LessonFiledAs> {
+    persist
+        .lessons()
+        .lesson_filed_as(id)
+        .await
+        .unwrap_or_else(|e| {
+            log_detail_read_failed("filing", id, &e);
+            None
         })
 }
 
@@ -183,6 +208,7 @@ pub(crate) async fn get_candidate(State(state): State<AppState>, Path(id): Path<
     };
     let detail = LessonDetail {
         behind,
+        filed: lesson_filed_as(persist, id).await,
         measured_from: READ_POINT_N,
         measured_days: EFFECT_WINDOW_DAYS,
         reinforcements: lesson_reinforcements(persist, id).await,
@@ -203,19 +229,29 @@ pub(crate) struct ApproveBody {
 
 pub(crate) async fn approve_candidate(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(id): Path<i64>,
     body: Option<Json<ApproveBody>>,
 ) -> Response {
     let Some(persist) = state.persist() else {
         return unavailable();
     };
+    if let Err(refused) = decisions_are_kept(persist) {
+        return *refused;
+    }
     let text = body.and_then(|Json(b)| b.text);
+    let decided_by = decider_of(&headers, &state);
     match persist
         .lessons()
-        .approve_lesson_candidate(id, text.as_deref(), "operator")
+        .approve_lesson_candidate(id, text.as_deref(), decided_by)
         .await
     {
-        Ok(()) => Json(json!({ "id": id, "stage": "daily" })).into_response(),
+        Ok(()) => {
+            if decided_by == reviews::OPERATOR && text.is_none() {
+                reviews::reviewed(persist, id, LessonReview::KeptAsWritten).await;
+            }
+            Json(json!({ "id": id, "stage": "daily" })).into_response()
+        }
         Err(e) => proposal_error(&e),
     }
 }
@@ -224,6 +260,14 @@ pub(crate) async fn approve_candidate(
 pub(crate) struct RejectBody {
     reason: String,
     note: Option<String>,
+}
+
+fn decider_of(headers: &HeaderMap, state: &AppState) -> &'static str {
+    if spa_origin(headers, state).is_some() {
+        reviews::OPERATOR
+    } else {
+        THROUGH_THE_API
+    }
 }
 
 fn validate_reject(body: &RejectBody) -> Option<Response> {
@@ -259,6 +303,7 @@ async fn write_not_a_correction_label(
         holdout_percent: holdout,
         context: "improvement",
         eval_run_id: None,
+        review: None,
     };
     match persist.eval().write_gold_labels(&write).await {
         Ok(written) => {
@@ -281,6 +326,10 @@ pub(crate) async fn reject_candidate(
     if let Some(resp) = validate_reject(&body) {
         return resp;
     }
+    if let Err(refused) = decisions_are_kept(persist) {
+        return *refused;
+    }
+    let decided_by = decider_of(&headers, &state);
     if body.reason == "not_a_correction" {
         let Some(candidate) = persist
             .lessons()
@@ -305,10 +354,15 @@ pub(crate) async fn reject_candidate(
     }
     match persist
         .lessons()
-        .reject_lesson_candidate(id, &body.reason, body.note.as_deref())
+        .reject_lesson_candidate(id, &body.reason, body.note.as_deref(), decided_by)
         .await
     {
-        Ok(()) => Json(json!({ "id": id, "stage": "archived" })).into_response(),
+        Ok(()) => {
+            if decided_by == reviews::OPERATOR && body.reason == ONLY_A_STATUS {
+                reviews::reviewed(persist, id, LessonReview::OnlyAStatus).await;
+            }
+            Json(json!({ "id": id, "stage": "archived" })).into_response()
+        }
         Err(e) => proposal_error(&e),
     }
 }

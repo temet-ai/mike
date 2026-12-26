@@ -1,0 +1,33 @@
+#!/bin/sh
+# A fake hyprctl for tests. Each test links it into a folder of its own, which holds the answers it prepared.
+# It is a file here and not written by the test: macOS checks a new program for 0.1 to 0.7 s on its first run.
+DIR=${0%/*}
+{ for a in "$@"; do printf '%s\037' "$a"; done; printf '\n'; } >> "$DIR/argv.log"
+case "$1" in
+  clients)
+    if [ -f "$DIR/clients.empty" ]; then printf '[]'; exit 0; fi
+    printf '['
+    first=1
+    if [ -f "$DIR/windows.log" ]; then
+      while read -r pid app_id; do
+        if kill -0 "$pid" 2>/dev/null; then
+          [ "$first" -eq 0 ] && printf ','
+          first=0
+          printf '{"pid":%s,"class":"%s"}' "$pid" "$app_id"
+        fi
+      done < "$DIR/windows.log"
+    fi
+    printf ']'
+    exit 0
+    ;;
+  version)
+    if [ -f "$DIR/version.fail" ]; then cat "$DIR/version.fail" >&2; exit 1; fi
+    if [ -f "$DIR/version.json" ]; then cat "$DIR/version.json"; exit 0; fi
+    printf '{"version":"0.56.2"}'
+    exit 0
+    ;;
+  *)
+    printf "unknown command %s\n" "$1" >&2
+    exit 1
+    ;;
+esac

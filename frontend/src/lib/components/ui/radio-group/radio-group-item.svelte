@@ -112,8 +112,7 @@
 		align-items: center;
 		justify-content: center;
 		background: var(--surface-2);
-		border: 1px solid var(--border-strong);
-		transform: rotate(45deg);
+		border: var(--hairline) solid var(--border-strong);
 	}
 
 	.rgi__dot {
@@ -122,12 +121,12 @@
 	}
 
 	.rgi:has(input:checked) .rgi__marker {
-		border-color: var(--funk-cyan-border);
+		border-color: var(--interactive-active-border);
+		background: var(--interactive-active-bg);
 	}
 
 	.rgi:has(input:checked) .rgi__dot {
-		background: var(--signal-active);
-		box-shadow: var(--glow-cyan);
+		background: var(--interactive-active-fg);
 	}
 
 	.rgi__text {

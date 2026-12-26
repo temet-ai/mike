@@ -74,7 +74,7 @@ pub(crate) async fn legacy(
     verdict: &JudgeVerdict,
     neighbours: &[Uuid],
     digest: &[u8],
-) -> Result<(), PersistError> {
+) -> Result<Option<i64>, PersistError> {
     let mut tx = ctx.persist.pool().begin().await?;
     job.lock(&mut tx).await?;
     let id = if session.needs_verdict {
@@ -118,7 +118,8 @@ pub(crate) async fn legacy(
     .execute(&mut *tx)
     .await?;
     let related = RelatedSessions::by_centroid(neighbours);
-    save(tx, job, id, verdict, related, &[]).await
+    save(tx, job, id, verdict, related, &[]).await?;
+    Ok(id)
 }
 
 pub(crate) async fn v3(
@@ -127,7 +128,7 @@ pub(crate) async fn v3(
     row: &session_end::SessionVerdictV3Row<'_>,
     judged: &SessionJudgementV3,
     previous: Option<i64>,
-) -> Result<(), PersistError> {
+) -> Result<i64, PersistError> {
     let mut tx = poll.persist.pool().begin().await?;
     job.lock(&mut tx).await?;
     let id = session_end::insert_v3_on(&mut *tx, row).await?;
@@ -154,7 +155,8 @@ pub(crate) async fn v3(
         RelatedSessions::NOT_READ,
         &turns,
     )
-    .await
+    .await?;
+    Ok(id)
 }
 
 pub(crate) async fn save(
@@ -330,7 +332,7 @@ impl LegacyResult {
         ctx: &SessionJudgeCtx<'_>,
         breaker: &mut CircuitBreaker,
         session: &SessionForJudgment,
-    ) -> bool {
+    ) -> Option<i64> {
         if let Some(job) = execution::current() {
             let stored = legacy(
                 ctx,
@@ -341,9 +343,9 @@ impl LegacyResult {
                 &self.digest,
             )
             .await;
-            return committed(stored);
+            return committed(stored).flatten();
         }
-        let stored = super::verdict_write::write_verdict_and_related(
+        let written = super::verdict_write::write_verdict_and_related(
             ctx,
             breaker,
             session,
@@ -352,19 +354,20 @@ impl LegacyResult {
             self.neighbour_ids,
         )
         .await;
-        super::verdict_write::record_attempt(ctx, session, self.attempted_at, !stored).await;
-        if stored {
+        super::verdict_write::record_attempt(ctx, session, self.attempted_at, written.is_err())
+            .await;
+        if written.is_ok() {
             super::digest_repeat::remember(ctx, session, &self.digest).await;
         }
-        stored
+        written.ok().flatten()
     }
 }
 
-pub(crate) fn committed(result: Result<(), PersistError>) -> bool {
-    if let Err(error) = result {
-        tracing::warn!(%error,"session commit failed");
-        failed();
-        return false;
-    }
-    true
+pub(crate) fn committed<T>(result: Result<T, PersistError>) -> Option<T> {
+    result
+        .map_err(|error| {
+            tracing::warn!(%error,"session commit failed");
+            failed();
+        })
+        .ok()
 }

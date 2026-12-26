@@ -1,97 +1,173 @@
+<!--
+@component
+One relation between two lessons: what mike says they are to each other, both lessons in full, the
+answer to it and the evidence. Rejecting can say in the same press what they are instead. The answer
+line and the line under it keep their height, so an answer or a refusal moves nothing.
+-->
 <script lang="ts">
-	import { Check, X } from '@lucide/svelte';
 	import InlineMarkdown from '$lib/components/shared/InlineMarkdown.svelte';
+	import ReasonChoices from '$lib/components/improvement/ReasonChoices.svelte';
+	import { focusAfterAnswer } from '$lib/components/improvement/focusAfterAnswer';
+	import { formatDay } from '$lib/components/eval/evalReview';
+	import { Button } from '$lib/components/ui/button';
 	import {
-		describeRelationKind,
 		describeRelationMethod,
 		relationStatusTone,
 		isDecidableRelation,
-		type LessonRelation
+		type LessonRelation,
+		type RightKind
 	} from '$lib/api/memoryFeedback';
 	import { formatRelative, formatClockAbsolute } from '$lib/time';
+	import { otherKinds, rejectLabel, relationClaim } from './relationWords';
 
 	interface Props {
 		relation: LessonRelation;
 		onConfirm?: (relation: LessonRelation) => void;
-		onReject?: (relation: LessonRelation) => void;
+		onReject?: (relation: LessonRelation, rightKind?: RightKind) => void;
 		deciding?: boolean;
 		decideError?: string | null;
+		/** What the answer given on this visit did. */
+		result?: string | null;
 	}
 
-	let { relation, onConfirm, onReject, deciding = false, decideError = null }: Props = $props();
+	let {
+		relation,
+		onConfirm,
+		onReject,
+		deciding = false,
+		decideError = null,
+		result = null
+	}: Props = $props();
 
-	const kindLabel = $derived(describeRelationKind(relation.kind));
+	const claimId = $props.id();
 	const canDecide = $derived(isDecidableRelation(relation.status) && (!!onConfirm || !!onReject));
 	const evidenceEntries = $derived(Object.entries(relation.evidence_json ?? {}));
 	const evidenceJsonText = $derived(
 		evidenceEntries.length > 0 ? JSON.stringify(relation.evidence_json, null, 2) : null
 	);
+	let pressed = $state<'confirm' | 'reject' | RightKind | null>(null);
+	const happenedAt = $derived(relation.decided_at ?? relation.proposed_at);
+	/** The answer given on this card is the one that is stored. */
+	const answeredHere = $derived(
+		result !== null &&
+			pressed !== null &&
+			relation.status === (pressed === 'confirm' ? 'confirmed' : 'rejected')
+	);
+	const happened = $derived.by(() => {
+		if (relation.decided_at === null) return 'proposed';
+		return relation.decided_by === 'operator' ? 'answered' : 'decided';
+	});
+	const when = $derived(
+		answeredHere ? 'answered just now' : `${happened} ${formatRelative(happenedAt)}`
+	);
 
-	function handleConfirm(): void {
+	let card = $state<HTMLElement | null>(null);
+	let answerLine = $state<HTMLElement | null>(null);
+	const pressedKind = $derived(pressed === 'confirm' || pressed === 'reject' ? null : pressed);
+
+	function confirm(): void {
+		if (deciding) return;
+		pressed = 'confirm';
 		onConfirm?.(relation);
 	}
-	function handleReject(): void {
-		onReject?.(relation);
+	function reject(rightKind?: RightKind): void {
+		if (deciding) return;
+		pressed = rightKind ?? 'reject';
+		if (rightKind === undefined) onReject?.(relation);
+		else onReject?.(relation, rightKind);
 	}
+
+	// Only the card that was answered here takes the focus, not one paged back to.
+	$effect(() => {
+		if (result !== null && pressed !== null) focusAfterAnswer([answerLine], card);
+	});
 </script>
 
+{#snippet lesson(id: number, createdAt: string, text: string)}
+	{@const day = formatDay(createdAt)}
+	<div class="lrc-compare-cell">
+		<span class="lrc-compare-label">Lesson {id}{day ? ` · ${day}` : ''}</span>
+		<p class="lrc-compare-text" data-lesson-text><InlineMarkdown {text} /></p>
+	</div>
+{/snippet}
+
 <article
+	bind:this={card}
 	class="lrc-card"
 	data-design="funk"
 	data-status={relation.status}
 	data-augmented-ui="tl-clip br-clip border"
 	data-relation-id={relation.id}
+	data-answer-row
+	aria-labelledby={claimId}
+	tabindex="-1"
 >
 	<header class="lrc-head">
-		<span class="badge-nx badge-muted">{kindLabel}</span>
-		<span class="badge-nx badge-{relationStatusTone(relation.status)}">{relation.status}</span>
-		<span class="lrc-chip">{describeRelationMethod(relation.method)}</span>
-		<span
-			class="lrc-when font-mono text-micro tabular-nums text-[var(--text-faint)]"
-			title={formatClockAbsolute(relation.decided_at ?? relation.proposed_at)}
-		>
-			{relation.decided_at
-				? `decided ${formatRelative(relation.decided_at)}`
-				: `proposed ${formatRelative(relation.proposed_at)}`}
-		</span>
-		{#if canDecide}
-			<div class="lrc-actions">
-				<button type="button" class="lrc-confirm" disabled={deciding} onclick={handleConfirm}>
-					<Check size={12} aria-hidden="true" />
-					{deciding ? 'Working…' : 'Confirm'}
-				</button>
-				<button type="button" class="lrc-reject" disabled={deciding} onclick={handleReject}>
-					<X size={12} aria-hidden="true" />
-					{deciding ? 'Working…' : 'Reject'}
-				</button>
-			</div>
+		<h3 class="lrc-claim" id={claimId}>{relationClaim(relation)}</h3>
+		{#if relation.status !== 'proposed'}
+			<span class="badge-nx badge-{relationStatusTone(relation.status)}">{relation.status}</span>
 		{/if}
 	</header>
 
-	{#if decideError}
-		<p class="lrc-decide-error" role="alert">Couldn't record that decision: {decideError}</p>
+	<div class="lrc-compare-grid">
+		{@render lesson(
+			relation.from_lesson_id,
+			relation.from_lesson_created_at,
+			relation.from_lesson_text
+		)}
+		{@render lesson(relation.to_lesson_id, relation.to_lesson_created_at, relation.to_lesson_text)}
+	</div>
+
+	{#if canDecide || result !== null}
+		<div class="lrc-answer" bind:this={answerLine}>
+			{#if canDecide}
+				{#if onConfirm}
+					<Button
+						size="sm"
+						class={pressed === 'confirm' ? 'aria-disabled:opacity-100' : undefined}
+						aria-disabled={deciding}
+						aria-busy={deciding && pressed === 'confirm'}
+						onclick={confirm}
+					>
+						Confirm
+					</Button>
+				{/if}
+				{#if onReject}
+					<Button
+						size="sm"
+						variant="outline"
+						class={pressed === 'reject' ? 'aria-disabled:opacity-100' : undefined}
+						aria-disabled={deciding}
+						aria-busy={deciding && pressed === 'reject'}
+						onclick={() => reject()}
+					>
+						Reject
+					</Button>
+					<div class="lrc-reasons">
+						<ReasonChoices
+							label={rejectLabel(relation)}
+							choices={otherKinds(relation.kind)}
+							chosen={pressedKind}
+							locked={deciding}
+							saving={deciding}
+							onPick={reject}
+						/>
+					</div>
+				{/if}
+			{:else}
+				<p class="lrc-result">{result}</p>
+			{/if}
+		</div>
 	{/if}
 
-	<p class="lrc-summary">
-		Lesson #{relation.from_lesson_id}
-		<strong>{kindLabel.toLowerCase()}</strong>
-		lesson #{relation.to_lesson_id}.
+	<p class="lrc-foot" class:lrc-foot--refused={decideError !== null}>
+		{#if decideError !== null}
+			<span role="alert">{decideError}</span>
+		{:else}
+			{describeRelationMethod(relation.method)} ·
+			<span title={formatClockAbsolute(happenedAt)}>{when}</span>
+		{/if}
 	</p>
-
-	<div class="lrc-compare-grid">
-		<div class="lrc-compare-cell">
-			<span class="lrc-compare-label">From — lesson #{relation.from_lesson_id}</span>
-			<p class="lrc-compare-text" data-lesson-text>
-				<InlineMarkdown text={relation.from_lesson_text} />
-			</p>
-		</div>
-		<div class="lrc-compare-cell">
-			<span class="lrc-compare-label">To — lesson #{relation.to_lesson_id}</span>
-			<p class="lrc-compare-text" data-lesson-text>
-				<InlineMarkdown text={relation.to_lesson_text} />
-			</p>
-		</div>
-	</div>
 
 	<div class="lrc-evidence">
 		<span class="lrc-evidence__label">Evidence</span>
@@ -152,23 +228,9 @@
 	.lrc-head {
 		display: flex;
 		align-items: center;
+		justify-content: space-between;
 		gap: var(--space-2);
 		flex-wrap: wrap;
-	}
-
-	.lrc-when {
-		margin-left: auto;
-	}
-
-	.lrc-chip {
-		display: inline-flex;
-		align-items: center;
-		border-radius: 4px;
-		background: var(--surface-2);
-		color: var(--text-2);
-		padding: 2px 6px;
-		font-size: var(--text-label);
-		font-family: var(--font-mono, monospace);
 	}
 
 	.lrc-card[data-status='proposed'] {
@@ -191,67 +253,45 @@
 		--aug-border-bg: linear-gradient(135deg, var(--signal-edge), var(--line) 55%);
 	}
 
-	.lrc-actions {
-		display: flex;
-		gap: var(--space-2);
-	}
-
-	.lrc-confirm,
-	.lrc-reject {
-		display: inline-flex;
-		align-items: center;
-		gap: var(--space-1);
-		border: var(--hairline) solid var(--line);
-		background: var(--surface-2);
-		color: var(--text-1);
-		border-radius: var(--r-tol);
-		padding: var(--space-1) var(--space-2);
-		font-size: var(--text-xs);
-		font-family: var(--font-mono, monospace);
-		cursor: pointer;
-		transition:
-			color var(--dur-1) var(--ease-io),
-			border-color var(--dur-1) var(--ease-io),
-			box-shadow var(--dur-1) var(--ease-io);
-	}
-	.lrc-confirm:hover:not(:disabled) {
-		border-color: var(--green-border);
-		color: var(--signal-complete);
-	}
-	.lrc-reject:hover:not(:disabled) {
-		border-color: var(--red-border);
-		color: var(--signal-error);
-	}
-	.lrc-confirm:focus-visible,
-	.lrc-reject:focus-visible {
-		outline: 2px solid var(--focus);
-		outline-offset: 2px;
-	}
-	.lrc-confirm:disabled,
-	.lrc-reject:disabled {
-		opacity: 0.6;
-		cursor: default;
-	}
-
-	.lrc-confirm:focus-visible,
-	.lrc-reject:focus-visible {
+	.lrc-card:focus-visible {
 		outline: 2px solid var(--interactive-focus-ring);
-		outline-offset: 2px;
+		outline-offset: -2px;
 	}
 
-	.lrc-decide-error {
+	.lrc-claim {
 		margin: 0;
-		font-size: var(--text-label);
+		font-size: var(--text-sm);
+		font-weight: var(--weight-medium);
+		color: var(--text-1);
+	}
+
+	/* As high as a size="sm" Button, also when the result stands in place of the controls. */
+	.lrc-answer {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2);
+		min-block-size: 1.75rem;
+	}
+	.lrc-reasons {
+		min-width: 0;
+		margin-left: var(--space-2);
+	}
+	.lrc-result {
+		margin: 0;
+		font-size: var(--text-sm);
+		color: var(--text-1);
+	}
+
+	.lrc-foot {
+		margin: 0;
+		min-block-size: 1lh;
+		font-size: var(--text-xs);
+		color: var(--text-3);
+		overflow-wrap: anywhere;
+	}
+	.lrc-foot--refused {
 		color: var(--status-danger-fg);
-	}
-
-	.lrc-summary {
-		margin: 0;
-		font-size: max(12px, var(--text-floor, 0px));
-		color: var(--text-2);
-	}
-	.lrc-summary strong {
-		color: var(--text-strong);
 	}
 
 	.lrc-compare-grid {

@@ -1,0 +1,24 @@
+# Managed by scripts/decisions/language/schedule.py
+[Unit]
+Description=Compare local readers against independently labelled Mike sessions
+ConditionHost=@HOST@
+
+[Service]
+Type=oneshot
+WorkingDirectory=@ROOT@
+ExecStart="@PYTHON@" -B "@ROOT@/worker.py" --run-on "@HOST@" --base "@BASE@" --pause-file "%h/.pause-decider-fit" --seconds 14400 --max-tokens 3500
+Environment="XDG_STATE_HOME=@STATE@"
+Environment=PYTHONNOUSERSITE=1
+UnsetEnvironment=PYTHONPATH PYTHONHOME
+UMask=0077
+TimeoutStartSec=4h5min
+TimeoutStopSec=20s
+Restart=no
+NoNewPrivileges=yes
+CPUWeight=idle
+CPUQuota=100%
+IOSchedulingClass=idle
+MemoryHigh=17G
+MemoryMax=20G
+MemorySwapMax=0
+LimitCORE=0

@@ -40,6 +40,7 @@ fn prelabel(uncertain: bool) -> Prelabel {
         probability: if uncertain { 0.5 } else { 0.95 },
         uncertain,
         record_id: None,
+        version: "v".to_owned(),
     }
 }
 
@@ -63,6 +64,7 @@ impl Stub {
     }
 
     fn page(&self, scan: &RunItemsFilter) -> Result<RunItemsPage, PersistError> {
+        assert!(scan.without_left_out, "the count would hold more turns");
         self.calls.fetch_add(1, Ordering::Relaxed);
         if self.fail {
             return Err(PersistError::MissingDatabaseUrl);
@@ -74,7 +76,7 @@ impl Stub {
         Ok(RunItemsPage {
             items: self.all[from..to].to_vec(),
             total: i64::try_from(self.all.len()).unwrap_or(0),
-            reviewed: 7,
+            reviewed: 0,
         })
     }
 }
@@ -114,21 +116,29 @@ fn needs_review_keeps_uncertain_and_missing_and_drops_confident() {
 
 #[tokio::test]
 async fn uncertain_page_with_no_prelabels_returns_every_item() -> anyhow::Result<()> {
-    let stub = Stub::of(store(5));
+    let mut all = store(5);
+    all[2].reviewed_at = Some(Utc::now());
+    let stub = Stub::of(all);
     let filter = RunItemsFilter {
         limit: 50,
         ..RunItemsFilter::default()
     };
-    let page = uncertain_page(&filter, &stub, |_| BTreeMap::new()).await?;
+    let page = uncertain_page(&filter, &stub, |_| BTreeMap::new())
+        .await?
+        .page;
     assert_eq!(ids(&page), vec![1, 2, 3, 4, 5]);
     assert_eq!(page.total, 5);
-    assert_eq!(page.reviewed, 7);
+    assert_eq!(page.reviewed, 1);
     Ok(())
 }
 
 #[tokio::test]
 async fn uncertain_page_drops_confident_items_and_pages_over_the_rest() -> anyhow::Result<()> {
-    let stub = Stub::of(store(6));
+    let mut all = store(6);
+    for reviewed in [0, 1, 3] {
+        all[reviewed].reviewed_at = Some(Utc::now());
+    }
+    let stub = Stub::of(all);
     let lookup = |_: &[i64]| {
         BTreeMap::from([
             (1, prelabel(false)),
@@ -141,15 +151,18 @@ async fn uncertain_page_drops_confident_items_and_pages_over_the_rest() -> anyho
         offset: 0,
         ..RunItemsFilter::default()
     };
-    let page = uncertain_page(&first, &stub, lookup).await?;
+    let queue = uncertain_page(&first, &stub, lookup).await?;
+    let left_out: Vec<i64> = queue.left_out.into_keys().collect();
+    assert_eq!(left_out, vec![1, 4]);
+    let page = queue.page;
     assert_eq!(ids(&page), vec![2, 3]);
-    assert_eq!(page.total, 4);
+    assert_eq!((page.reviewed, page.total), (1, 4));
     let second = RunItemsFilter {
         limit: 2,
         offset: 2,
         ..RunItemsFilter::default()
     };
-    let page = uncertain_page(&second, &stub, lookup).await?;
+    let page = uncertain_page(&second, &stub, lookup).await?.page;
     assert_eq!(ids(&page), vec![5, 6]);
     Ok(())
 }
@@ -162,7 +175,9 @@ async fn uncertain_page_reads_every_batch_of_a_long_run() -> anyhow::Result<()> 
         offset: 0,
         ..RunItemsFilter::default()
     };
-    let page = uncertain_page(&filter, &stub, |_| BTreeMap::new()).await?;
+    let page = uncertain_page(&filter, &stub, |_| BTreeMap::new())
+        .await?
+        .page;
     assert_eq!(stub.calls.load(Ordering::Relaxed), 3);
     assert_eq!(page.total, BATCH * 2 + 30);
     assert_eq!(page.items.len(), 10);

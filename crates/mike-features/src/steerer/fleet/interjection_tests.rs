@@ -24,7 +24,7 @@ use crate::store::persistence::scoped_work::inputs::Completion;
 use crate::store::persistence::session_claim::Selection;
 use crate::store::persistence::steerer_repo::SteererPersist as _;
 use crate::store::persistence::test_support::{
-    TestDbHandle, acquire_ephemeral_db, seed_machine, seed_project,
+    TestDbHandle, acquire_ephemeral_db, seed_final_answers, seed_machine, seed_project,
 };
 use crate::store::retention::RetentionPolicy;
 
@@ -188,11 +188,7 @@ impl Fixture {
         .bind(opened_by)
         .fetch_one(self.db.pool())
         .await?;
-        sqlx::query("UPDATE requests.requests SET operator_turn_id = $1 WHERE id = $2")
-            .bind(turn)
-            .bind(request)
-            .execute(self.db.pool())
-            .await?;
+        seed_final_answers(self.db.pool(), &[turn]).await?;
         Ok(Prompt {
             session,
             request,
@@ -368,7 +364,7 @@ async fn intake_of_an_interjection_records_its_words_and_kind() -> anyhow::Resul
         "temet-work started this session for mike#629 review (reviewer)"
     );
     assert_eq!(
-        asked[0]["state"]["prior_turn_end"],
+        asked[0]["state"]["assistant_turn_end"],
         "I ran the tests again."
     );
     f.cleanup().await

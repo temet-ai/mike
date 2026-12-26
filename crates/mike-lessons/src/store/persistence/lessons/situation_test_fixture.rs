@@ -1,7 +1,11 @@
 use uuid::Uuid;
 
+use super::selection::FitRow;
 use super::shape_apply::{RewrittenRule, ShapeRewrite, Terms, rewrite_on};
+use crate::lesson_use::evidence::Evidence;
+use crate::lesson_use::examples::records_at;
 use crate::store::persistence::PersistHandle;
+use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::test_support::{
     TestDb, TestDbHandle, seed_project, seed_session_turns,
 };
@@ -40,6 +44,14 @@ impl SituationFixture {
 
     pub async fn isolated() -> anyhow::Result<Self> {
         Self::on(Self::server().await?.acquire_isolated().await?, "current").await
+    }
+
+    pub async fn put_in_force(&self, fit: &FitRow) -> anyhow::Result<i64> {
+        let id = self.handle.lessons().store_selection_fit(fit).await?;
+        let trial = ("a test", &serde_json::json!({}));
+        let done = self.handle.lessons().put_in_force(id, trial).await?;
+        anyhow::ensure!(done, "fit {id} did not come in force");
+        Ok(id)
     }
 
     async fn server() -> anyhow::Result<TestDb> {
@@ -227,6 +239,83 @@ impl SituationFixture {
         .execute(self.handle.pool())
         .await?;
         Ok(())
+    }
+
+    pub async fn received(&self, lesson: i64, turn: usize, verdict: &str) -> anyhow::Result<i64> {
+        self.received_on(lesson, turn, verdict, "tether").await
+    }
+
+    pub async fn received_on(
+        &self,
+        lesson: i64,
+        turn: usize,
+        verdict: &str,
+        route: &str,
+    ) -> anyhow::Result<i64> {
+        Ok(sqlx::query_scalar(
+            "WITH item AS (
+                 INSERT INTO memory.supplied_items
+                        (session_id, request_id, item_kind, lesson_id, route, item_text, supplied_at)
+                 SELECT s.id, $2, 'lesson', l.id, $5, l.text, now() - interval '2 hours'
+                   FROM sessions.sessions s, memory.lessons l
+                  WHERE s.session_uuid = $1 AND l.id = $3
+                 RETURNING id, supplied_at)
+             INSERT INTO decisions.lesson_receipts
+                    (supplied_item_id, revision, verdict, unsettled, applicable, both_ways,
+                     available_at,
+                     writer, source, source_key, exposed_at)
+             SELECT id, 1, nullif($4, 'applied'),
+                    CASE WHEN $4 = 'applied' THEN 'adherence_unknown' END, $4 <> 'not_applicable', true,
+                    now() - interval '1 hour', 'session', 'lesson_action_v1', 'tool:' || id,
+                    supplied_at
+               FROM item
+             RETURNING supplied_item_id",
+        )
+        .bind(self.session)
+        .bind(self.request(turn)?)
+        .bind(lesson)
+        .bind(verdict)
+        .bind(route)
+        .fetch_one(self.handle.pool())
+        .await?)
+    }
+
+    pub async fn checked_by_hand(&self, item: i64, verdict: &str) -> anyhow::Result<()> {
+        sqlx::query(
+            "INSERT INTO memory.supplied_item_verdicts
+                    (supplied_item_id, verdict, rationale, model, input_text, hand_verdict,
+                     hand_checked_by, hand_checked_at)
+             VALUES ($1, 'ignored', 'test', 'claude/sonnet', '', $2, 'operator',
+                     now() - interval '30 minutes')",
+        )
+        .bind(item)
+        .bind(verdict)
+        .execute(self.handle.pool())
+        .await?;
+        Ok(())
+    }
+
+    pub async fn database_now(&self) -> anyhow::Result<chrono::DateTime<chrono::Utc>> {
+        Ok(sqlx::query_scalar("SELECT clock_timestamp()")
+            .fetch_one(self.handle.pool())
+            .await?)
+    }
+
+    pub async fn rebuilt(&self) -> anyhow::Result<Evidence> {
+        let lessons = self.handle.lessons();
+        let known_at = self.database_now().await?;
+        let evidence = lessons
+            .selection_evidence(known_at, (&self.embedder_key, &self.model))
+            .await?;
+        lessons
+            .replace_lesson_receipt_records(
+                &records_at(&evidence, known_at),
+                known_at,
+                &self.model,
+                &evidence.basis,
+            )
+            .await?;
+        Ok(evidence)
     }
 
     async fn supplied_and_judged(

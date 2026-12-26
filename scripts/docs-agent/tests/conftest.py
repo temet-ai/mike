@@ -10,8 +10,11 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import client
 
+# A test that undoes the stub below still cannot reach the mike that runs on this machine.
+client.INSPECT_URL = "http://127.0.0.1:1"
+
 
 @pytest.fixture(autouse=True)
 def no_decisions_call(monkeypatch):
     """No test reaches mike's decisions route unless it stubs the call."""
-    monkeypatch.setattr(client, "decide", lambda state, questions, point=None: None)
+    monkeypatch.setattr(client, "decide", lambda *args, **kwargs: None)

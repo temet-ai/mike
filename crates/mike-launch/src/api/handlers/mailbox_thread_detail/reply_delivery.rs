@@ -41,6 +41,7 @@ pub async fn deliver_post_only(
             "failed to post to thread".to_string(),
         ));
     }
+    note_origin(handle, ctx, post_message_uuid).await;
     touch_thread_best_effort(handle, ctx.thread_id, ctx.thread_uuid).await;
     Ok((
         StatusCode::CREATED,
@@ -173,7 +174,10 @@ async fn insert_reply_message(
         )
         .await
     {
-        Ok(Some(queued_at)) => Ok((message_uuid, queued_at)),
+        Ok(Some(queued_at)) => {
+            note_origin(handle, ctx, message_uuid).await;
+            Ok((message_uuid, queued_at))
+        }
         Ok(None) => Err(FailedDeliveryDto {
             to_session_uuid: to_uuid,
             reason: "recipient_closed",
@@ -185,6 +189,16 @@ async fn insert_reply_message(
                 reason: "insert_failed",
             })
         }
+    }
+}
+
+async fn note_origin(handle: &PersistHandle, ctx: &ReplyContext, message_uuid: uuid::Uuid) {
+    let Some(origin) = ctx.reply_origin else {
+        return;
+    };
+    let noted = handle.launch().note_reply_origin(message_uuid, origin);
+    if let Err(e) = noted.await {
+        tracing::warn!(error = %e, %message_uuid, "post_thread_message: who named the parent could not be stored");
     }
 }
 

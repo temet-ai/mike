@@ -1,20 +1,23 @@
 use std::collections::BTreeMap;
 use std::pin::Pin;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
+use super::asked::settled;
+pub use super::asked::{Asked, SKIPPED_PREFIX};
 use super::breaker::SHARED;
 use super::deferred::Unrecorded;
+use super::fitted::{Fitted, LEARNED};
+use super::learning;
 use super::ours::{Answered, Ours};
 use super::record::{Applied, DecisionContext, DecisionMode, DecisionSubject};
 use super::recorded::recorded;
-use super::{Answer, DecisionRequest, DecisionResponse, Question};
+use super::trace::{self, Asking, Draft, ItemEffect};
+use super::{DecisionRequest, DecisionResponse, Question};
 use crate::llm::LlmError;
 use crate::session_state::actors::{self, Decision, Policy, Skip};
 use crate::settings::SettingsOverlay;
 use crate::store::persistence::PersistHandle;
-
-pub const SKIPPED_PREFIX: &str = "left alone: ";
 
 pub const INLINE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(2500);
 
@@ -24,13 +27,6 @@ fn breaks(error: &crate::llm::LlmError) -> bool {
         crate::llm::LlmError::Timeout
             | crate::llm::LlmError::Transport(_)
             | crate::llm::LlmError::Http { .. }
-    )
-}
-
-fn concerns_this_item_only(error: &crate::llm::LlmError) -> bool {
-    matches!(
-        error,
-        crate::llm::LlmError::Schema(_) | crate::llm::LlmError::SessionCapReached { .. }
     )
 }
 
@@ -45,16 +41,7 @@ pub struct Decider {
     pub point: &'static str,
     pub mode: DecisionMode,
     policy: Option<&'static Policy>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Asked {
-    pub record_id: Option<i64>,
-    pub answers: BTreeMap<String, Answer>,
-    pub expected: usize,
-    pub error: Option<String>,
-    pub this_item_only: bool,
-    pub cost_usd: Option<f64>,
+    asks_fits: bool,
 }
 
 pub fn point_mode(toggle_on: bool, overlay: &SettingsOverlay, point: &str) -> Option<DecisionMode> {
@@ -79,7 +66,11 @@ impl Decider {
         overlay: &SettingsOverlay,
         point: &'static str,
     ) -> Option<Self> {
-        let mode = point_mode(toggle_on, overlay, point)?;
+        let Some(mode) = point_mode(toggle_on, overlay, point) else {
+            let off = if toggle_on { "point_off" } else { "layer_off" };
+            trace::passed_over(persist, point, off, 1);
+            return None;
+        };
         Some(Self::with_mode(persist, overlay, point, mode))
     }
 
@@ -97,12 +88,45 @@ impl Decider {
             point,
             mode,
             policy: None,
+            asks_fits: true,
+        }
+    }
+
+    #[must_use]
+    pub fn without_fits(mut self) -> Self {
+        self.asks_fits = false;
+        self
+    }
+
+    #[must_use]
+    pub fn one_answerer<'a>(
+        &self,
+        variant: &str,
+        calls: impl Iterator<Item = (&'a Value, &'a BTreeMap<String, Question>)>,
+    ) -> Self {
+        if learning::answers_all(self.point, variant, calls) {
+            self.clone()
+        } else {
+            self.clone().without_fits()
         }
     }
 
     pub fn with_policy(mut self, policy: &'static Policy) -> Self {
         self.policy = Some(policy);
         self
+    }
+
+    pub fn beside(&self, point: &'static str) -> Option<Self> {
+        let in_force = self.persist.in_force();
+        let mode = in_force.map_or(Some(self.mode), |in_force| {
+            point_mode(true, &in_force.settings(), point)
+        });
+        (mode == Some(self.mode)).then(|| Self {
+            ours: self.ours.beside(point),
+            point,
+            policy: None,
+            ..self.clone()
+        })
     }
 
     pub fn screen(&self, subject: &DecisionSubject) -> Option<Skip> {
@@ -144,27 +168,74 @@ impl Decider {
         &self.persist
     }
 
+    pub(super) fn within(&self) -> std::time::Duration {
+        #[cfg(any(test, feature = "test-seams"))]
+        if let Some(typed) = &self.typed {
+            return typed.within;
+        }
+        self.ours.within()
+    }
+
+    pub fn answerer_revision(&self, variant: &str) -> String {
+        let model = self.ours.revision();
+        let fitted = learning::version(self.point, variant).filter(|_| self.asks_fits);
+        match fitted {
+            Some(fitted) => format!("{model}+{fitted}"),
+            None => model,
+        }
+    }
+
+    async fn hear(&self, request: &DecisionRequest, fitted: &Fitted) -> Answered {
+        if fitted.answers_all(&request.questions) {
+            return fitted.alone(request);
+        }
+        let sent = tokio::time::Instant::now();
+        let answer = self.answer(request).await;
+        fitted.after_fallback(answer, request.questions.len(), sent.elapsed())
+    }
+
     pub async fn ask(
         &self,
         question_set: &'static str,
-        state: Value,
+        mut state: Value,
         questions: BTreeMap<String, Question>,
-        subject: DecisionSubject,
+        mut subject: DecisionSubject,
         thresholds: Value,
     ) -> Asked {
-        if let Some(skip) = self.screen(&subject) {
-            return Asked::skipped(skip, questions.len());
-        }
-        let (context, request) = self.prepare(question_set, state, questions, subject, thresholds);
-        let expected = request.questions.len();
-        let now = std::time::Instant::now();
-        let _trial = match breaker_gate(now, expected) {
-            Ok(trial) => trial,
-            Err(refused) => return refused,
+        let prepared = if self.asks_fits
+            && matches!(self.mode, DecisionMode::On | DecisionMode::Shadow)
+        {
+            learning::dialogue::prepare(self, question_set, &mut state, &questions, &mut subject)
+                .await
+        } else {
+            None
         };
-        let answer = self.answer(&request);
-        let outcome = recorded(&self.persist, &request, &context, answer).await;
-        self.settle(expected, outcome.record_id, outcome.result)
+        let mut call = match self.open(question_set, state, questions, subject, thresholds) {
+            Ok(call) => call,
+            Err(asked) => return asked,
+        };
+        if let Some(start) = prepared {
+            call.draft.include_context(start.into_std());
+            call.fitted.include_context(start);
+        }
+        let answer = self.hear(&call.request, &call.fitted);
+        let outcome = recorded(
+            &self.persist,
+            &call.request,
+            &call.context,
+            answer,
+            (&mut call.draft, &call.fitted),
+        )
+        .await;
+        Asked {
+            attempt_id: call.draft.finish(),
+            ..self.settle(
+                &call.fitted,
+                call.expected,
+                outcome.record_id,
+                outcome.result,
+            )
+        }
     }
 
     pub async fn ask_unrecorded(
@@ -175,66 +246,133 @@ impl Decider {
         subject: DecisionSubject,
         thresholds: Value,
     ) -> (Asked, Option<Unrecorded>) {
-        if let Some(skip) = self.screen(&subject) {
-            return (Asked::skipped(skip, questions.len()), None);
-        }
-        let (context, request) = self.prepare(question_set, state, questions, subject, thresholds);
-        let expected = request.questions.len();
-        let now = std::time::Instant::now();
-        let _trial = match breaker_gate(now, expected) {
-            Ok(trial) => trial,
-            Err(refused) => return (refused, None),
+        let mut call = match self.open(question_set, state, questions, subject, thresholds) {
+            Ok(call) => call,
+            Err(asked) => return (asked, None),
         };
-        let asked_at = chrono::Utc::now();
-        let (body, call, result) = self.answer(&request).await;
-        let asked = self.settle(expected, None, result);
+        let (body, answered, result) = self.hear(&call.request, &call.fitted).await;
+        call.draft.heard(call.expected, &result, &call.fitted);
+        let asked = Asked {
+            attempt_id: call.draft.attempt_id(),
+            ..self.settle(&call.fitted, call.expected, None, result)
+        };
         let pending = Unrecorded {
             persist: self.persist.clone(),
-            context,
-            request,
+            context: call.context,
+            request: call.request,
             body,
-            call,
-            asked_at,
+            call: answered,
+            asked_at: call.asked_at,
             fail_open: asked.failed(),
+            draft: call.draft,
         };
         (asked, Some(pending))
     }
 
+    fn open(
+        &self,
+        question_set: &'static str,
+        mut state: Value,
+        questions: BTreeMap<String, Question>,
+        subject: DecisionSubject,
+        thresholds: Value,
+    ) -> Result<Call, Asked> {
+        let expected = questions.len();
+        let asking = Asking {
+            point: self.point,
+            variant: question_set,
+            state: &state,
+            questions: &questions,
+            subject: &subject,
+            mode: self.mode,
+            at: chrono::Utc::now(),
+        };
+        if let Some(skip) = self.screen(&subject) {
+            trace::skipped(&self.persist, &asking, skip.as_str());
+            return Err(Asked::skipped(skip, expected));
+        }
+        let mut draft = Draft::of(self, &asking, &thresholds);
+        let asked_at = asking.at;
+        let fitted = if self.asks_fits {
+            Fitted::of(self.point, question_set, &state, &questions)
+        } else {
+            Fitted::default()
+        };
+        let without_a_model = fitted.answers_all(&questions);
+        let gate = if without_a_model {
+            Ok(None)
+        } else {
+            breaker_gate(std::time::Instant::now(), expected)
+        };
+        let trial = match gate {
+            Ok(trial) => trial,
+            Err(refused) => {
+                return Err(Asked {
+                    attempt_id: draft.refused_by_breaker(refused.error.as_deref(), &fitted),
+                    answers: fitted.answers(),
+                    ..refused
+                });
+            }
+        };
+        trace::take_features(&mut state);
+        let model = if without_a_model {
+            LEARNED
+        } else {
+            self.model()
+        };
+        draft.answered_by(model);
+        let mut context = DecisionContext::new(self.point, self.mode, question_set);
+        context.subject = subject;
+        context.thresholds = thresholds;
+        Ok(Call {
+            context,
+            request: DecisionRequest {
+                model: model.to_owned(),
+                state,
+                questions,
+            },
+            expected,
+            asked_at,
+            draft,
+            fitted,
+            _trial: trial,
+        })
+    }
+
     fn settle(
         &self,
+        fitted: &Fitted,
         expected: usize,
         record_id: Option<i64>,
         result: Result<DecisionResponse, LlmError>,
     ) -> Asked {
         match &result {
+            Ok(response) if response.model == LEARNED => {}
             Ok(_) => SHARED.succeeded(),
             Err(LlmError::Timeout) if self.ours.is_waited_for() => {}
             Err(e) if breaks(e) => SHARED.failed(std::time::Instant::now()),
             Err(_) => {}
         }
-        settled(expected, record_id, result)
-    }
-
-    fn prepare(
-        &self,
-        question_set: &'static str,
-        state: Value,
-        questions: BTreeMap<String, Question>,
-        subject: DecisionSubject,
-        thresholds: Value,
-    ) -> (DecisionContext, DecisionRequest) {
-        let mut context = DecisionContext::new(self.point, self.mode, question_set);
-        context.subject = subject;
-        context.thresholds = thresholds;
-        let request = DecisionRequest {
-            model: self.model().to_owned(),
-            state,
-            questions,
-        };
-        (context, request)
+        let failed = result.is_err();
+        let mut asked = settled(expected, record_id, result);
+        if failed {
+            asked.answers = fitted.answers();
+        }
+        asked
     }
 
     pub async fn mark(&self, asked: &Asked, composed: Value, applied: &'static str) {
+        self.mark_items(asked, composed, applied, &[]).await;
+    }
+
+    pub async fn mark_items(
+        &self,
+        asked: &Asked,
+        composed: Value,
+        applied: &'static str,
+        effects: &[ItemEffect],
+    ) {
+        trace::came_to(self, asked.attempt_id, (&composed, applied), effects);
         let Some(id) = asked.record_id else {
             return;
         };
@@ -258,6 +396,16 @@ impl Decider {
     }
 }
 
+struct Call {
+    context: DecisionContext,
+    request: DecisionRequest,
+    expected: usize,
+    asked_at: chrono::DateTime<chrono::Utc>,
+    draft: Draft,
+    fitted: Fitted,
+    _trial: Option<super::breaker::Trial<'static>>,
+}
+
 fn breaker_gate(
     now: std::time::Instant,
     expected: usize,
@@ -269,36 +417,6 @@ fn breaker_gate(
         }),
         super::breaker::Gate::Probe => Ok(Some(SHARED.trial())),
         super::breaker::Gate::Closed => Ok(None),
-    }
-}
-
-fn settled(
-    expected: usize,
-    record_id: Option<i64>,
-    result: Result<DecisionResponse, LlmError>,
-) -> Asked {
-    match result {
-        Ok(response) => answered_by(record_id, expected, response),
-        Err(error) => Asked {
-            record_id,
-            expected,
-            this_item_only: concerns_this_item_only(&error),
-            ..Asked::failed_with(&error.to_string())
-        },
-    }
-}
-
-fn answered_by(
-    record_id: Option<i64>,
-    expected: usize,
-    response: super::DecisionResponse,
-) -> Asked {
-    Asked {
-        record_id,
-        answers: response.answers,
-        expected,
-        cost_usd: response.usage.cost_usd,
-        ..Asked::default()
     }
 }
 
@@ -314,76 +432,6 @@ pub async fn record_outcome(
         .await
     {
         tracing::warn!(%error, record = record_id, "decisions: outcome insert failed");
-    }
-}
-
-impl Asked {
-    pub fn skipped(skip: Skip, expected: usize) -> Self {
-        Self {
-            expected,
-            error: Some(format!("{SKIPPED_PREFIX}{}", skip.as_str())),
-            ..Self::default()
-        }
-    }
-
-    pub fn failed_with(error: &str) -> Self {
-        Self {
-            error: Some(error.to_owned()),
-            expected: 1,
-            ..Self::default()
-        }
-    }
-
-    pub fn answered(answers: BTreeMap<String, Answer>) -> Self {
-        let expected = answers.len();
-        Self {
-            answers,
-            expected,
-            ..Self::default()
-        }
-    }
-
-    pub fn failed(&self) -> bool {
-        self.error.is_some()
-            || self.answers.len() < self.expected
-            || self.answers.values().any(Answer::is_refusal)
-    }
-
-    pub fn next_would_fail(&self) -> bool {
-        self.error.is_some() && !self.this_item_only
-    }
-
-    pub fn noul(&self, question: &str) -> Option<f64> {
-        self.answers.get(question).and_then(Answer::noul)
-    }
-
-    pub fn choice(&self, question: &str) -> Option<(&str, f64)> {
-        match self.answers.get(question)? {
-            Answer::Choice {
-                choice,
-                probabilities,
-                confidence,
-            } => {
-                let p = probabilities
-                    .get(choice)
-                    .copied()
-                    .or(*confidence)
-                    .unwrap_or(1.0);
-                Some((choice.as_str(), p))
-            }
-            _ => None,
-        }
-    }
-
-    pub fn score(&self, question: &str) -> Option<f64> {
-        match self.answers.get(question)? {
-            Answer::Score { score, .. } => Some(*score),
-            _ => None,
-        }
-    }
-
-    pub fn composed(&self, verdict: Value) -> Value {
-        json!({ "verdict": verdict, "answers": self.answers, "error": self.error })
     }
 }
 

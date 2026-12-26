@@ -87,6 +87,15 @@ const RUN_BY_A_PROGRAM: [Launcher; 4] = [
     Launcher::OtherProgram,
 ];
 
+pub fn of_a_program(session: &str, audience: &SessionAudience) -> bool {
+    matches!(audience, SessionAudience::FleetSeat { .. })
+        || Uuid::parse_str(session)
+            .ok()
+            .and_then(actors::calls::cached_by_uuid)
+            .and_then(|view| view.launcher)
+            .is_some_and(|launcher| RUN_BY_A_PROGRAM.contains(&launcher))
+}
+
 pub fn run_by_a_program(session: &str, audience: &SessionAudience) -> bool {
     if matches!(audience, SessionAudience::FleetSeat { .. }) {
         return true;

@@ -4,30 +4,11 @@
     reason = "tests assert on fixtures they built themselves; a broken fixture must fail loudly"
 )]
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
-const SCRIPT: &str = r#"#!/bin/sh
-DIR="$(dirname "$0")"
-{ for a in "$@"; do printf '%s\037' "$a"; done; printf '\n'; } >> "$DIR/argv.log"
-key="$1${2:+ $2}"
-k=$(printf '%s' "$key" | tr -c 'A-Za-z0-9' '_')
-d="$DIR/answers/$k"
-if [ ! -d "$d" ]; then
-  printf '%s' "{\"error\":{\"code\":\"no_canned_answer\",\"message\":\"$key\"},\"id\":\"fake\"}" >&2
-  exit 1
-fi
-n=$(cat "$d/count" 2>/dev/null || echo 0)
-echo $((n+1)) > "$d/count"
-f="$d/$n"
-[ -e "$f.code" ] || f="$d/last"
-[ -e "$f.hang" ] && sleep 30
-cat "$f.out"
-cat "$f.err" >&2
-exit "$(cat "$f.code")"
-"#;
+use crate::launch::test_programs;
 
 pub struct FakeHerdr {
     dir: tempfile::TempDir,
@@ -36,9 +17,7 @@ pub struct FakeHerdr {
 impl FakeHerdr {
     pub fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let bin = dir.path().join("herdr");
-        std::fs::write(&bin, SCRIPT).unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        test_programs::link("herdr", &dir.path().join("herdr")).unwrap();
         Self { dir }
     }
 

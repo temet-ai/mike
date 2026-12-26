@@ -312,6 +312,74 @@ on conflict (`project_merge.rs`).
 
 ---
 
+### `projects.pair_decisions`
+
+Added by `20270101002000_routing_evidence.sql`. What a person decided about two projects: a row per
+decision, written by `POST /api/projects/{project_path}/merge` and
+`POST /api/projects/{project_path}/different` (`crates/mike/src/project_pairs/decided.rs`). The newest
+row of a pair counts. A pair without a row was not decided, which says nothing.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
+| `source_project_id` / `target_project_id` | `BIGINT NOT NULL` | FK → `projects.projects(id)` ON DELETE CASCADE; CHECK two different projects |
+| `decision` | `TEXT NOT NULL` | CHECK `same`, `different` |
+| `mikes_answer` | `TEXT NOT NULL` | CHECK `shown`, `unknown`, `not_shown`: whether mike's answer about the pair had been given to a person before, in the list of suggestions or on the Decisions page. `unknown`: a build that kept no offers had suggested it, or it could not be read (`20270101014100`, in place of `suggested`) |
+| `came_through` | `TEXT NULL` | CHECK `web_app`, `api`: whether the call came from mike's own page. Neither proves who decided. Only `web_app` becomes an example, for review |
+| `facts` | `JSONB NULL` | What mike knew about both projects then: the question's facts, the numbers a fit reads and the repository family |
+| `decided_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When it was decided |
+
+**Indexes:** `idx_pair_decisions_source` and `idx_pair_decisions_target`, on `(source_project_id, id DESC)`
+and `(target_project_id, id DESC)`: the foreign keys' own lookups.
+
+---
+
+### `projects.pair_offers` and the view `projects.pairs_shown`
+
+Added by `20270101014100_project_pairs_shown.sql`. Every pair that `GET /api/projects/merge-suggestions` suggests is
+written here before the answer goes out (`crates/mike/src/project_pairs/offers.rs`); when it cannot be written, nothing
+is suggested. So a restart or another machine knows what was listed. A row shows that mike sent the pair, not that
+somebody read it.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
+| `pair_key` | `TEXT NOT NULL` | `pair:<smaller project uuid>/<larger one>`, the `item_key` of `decisions.items` at `project_merge` |
+| `version` | `TEXT NOT NULL` | The question set and who answered: the model with its revision, or the rules' version and the rule. A pair seen in any version was seen |
+| `attempt_id` | `UUID NULL` | The `decisions.attempts` row whose answer was sent. No foreign key: attempts are written in the background, an offer is not |
+| `offered_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | The first time |
+
+**Constraint:** `pair_offers_once`, UNIQUE NULLS NOT DISTINCT `(pair_key, version, attempt_id)`.
+
+`pairs_shown` (`pair_key`, `shown_at`, `is_known`) adds the suggestions of builds that kept no offers, read from
+`decisions.records` with `is_known` false: they may have been listed. It also has the held-back pairs that somebody asked to
+see (`projects.pair_samples`). `decisions.answer_was_shown` reads the view, so a blind check is not drawn on such a pair,
+and an answer given after the pair was listed does not count.
+
+---
+
+### `projects.pair_samples`
+
+Added by `20270101014110_project_pairs_held_back.sql`. Every pair that mike compares and no rule settles gets a row before
+mike is asked about it (`crates/mike/src/project_pairs/samples.rs`, `enter_samples.sql`). One in five is held back from the
+list of suggestions, at random and whatever the answer turns out to be. The row is the proof that a blind check on the pair
+belongs to a fair sample.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `pair_key` | `TEXT` | Primary key, as in `projects.pair_offers` |
+| `entered_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When it was first compared |
+| `chance` | `DOUBLE PRECISION NULL` | The chance to be held back, 0.2 for every pair. NULL: an earlier build had asked about it, so it took no part and is not held |
+| `is_held` | `BOOLEAN NOT NULL` | What the draw said. It never changes |
+| `held_until` | `TIMESTAMPTZ NULL` | 14 days after the draw; set exactly when `is_held` |
+| `released_at` | `TIMESTAMPTZ NULL` | When somebody asked to see the held-back pairs (`include_held=true`). That ends the hold for all of them, because a pair missing from the full list gives mike's answer away as well |
+
+`projects.pair_is_held(pair_key)` says whether a pair is kept off the list now: held, not released, no blind check on it
+answered, and either before `held_until` or with a check open that can still be answered. The trigger
+`trg_blind_check_random_pair` on `decisions.blind_checks` refuses `is_uniform` at `project_merge` for a pair that is not held.
+
+---
+
 ### `projects.locations`
 
 Added by `20260920000008_project_knowledge.sql`. A machine-qualified checkout of a logical project;
@@ -514,7 +582,7 @@ and a parity test.
 | Function | Returns |
 |---|---|
 | `sessions.kind_rule_rank(rule text) → integer` | IMMUTABLE. 13 for `launch_seat` down to 1 for `none`; `ask_kit_cwd` and `stage_cwd` share 10; the three probe rules share 7; `codex` and `flow` share 2, so any rule that says who uses a session outranks its runtime; NULL for an unknown rule |
-| `sessions.kind_rule_supersedes(new text, old text) → boolean` | IMMUTABLE. True when `old` is NULL, `new` ranks higher, or `old = 'probe'` and `new = 'probe_rejected'` |
+| `sessions.kind_rule_supersedes(new text, old text) → boolean` | IMMUTABLE. True when `old` is NULL, `new` ranks higher, or `old` is `probe` or `jev_probe` and `new = 'probe_rejected'` |
 | `sessions.is_driven_by_a_program(launcher text, cwd text) → boolean` | IMMUTABLE (migration `20261231234500`, #1088). True for the launchers `mike_job`, `ask_kit` and `other_program`, and for a scratch folder that Claude Code makes for itself. The second judge draws no decision of such a session, and `decisions.labels` leaves out its labels of the points that read the operator's words |
 | `sessions.a_program_drives(session_id bigint) → boolean` | STABLE. The same for a stored session; false for NULL or an unknown id. `decisions.labels` and the second judge's sample read it |
 | `sessions.launcher_rule_rank(rule text) → integer` | IMMUTABLE (`20261231211300`). 9 for `header` down to 1 for `none`; NULL for an unknown rule |
@@ -978,10 +1046,11 @@ the merged project had read. A row applies while the verdict keeps that `judged_
 ### `state.project_verdicts_waiting` (view)
 
 Each verdict on a lesson that a project's review has still to read: `project_id`,
-`supplied_item_id`, `judged_at`, `lesson_id`, `session_id`, `verdict` (a hand verdict replaces the
-model's) and `rationale`. Verdicts by mike's own model are left out (`20261231235200`, #1126). The claim,
+`supplied_item_id`, `judged_at` (when the receipt became available), `lesson_id`, `session_id`, `verdict`
+and `rationale` (said from the receipt). It holds only what `decisions.independent_supply_verdicts` has:
+no model's verdict and no check by hand (`20270101010200`, #1126, #718). The claim,
 the review and the project state read this view. A project
-without a review row counts as having read up to 24 hours ago.
+without a review row counts as having read up to 90 days ago.
 
 ### `state.session_resource_pause`
 
@@ -2152,6 +2221,33 @@ One row per weasel-pattern analyzer finding. Every field carries the full analyz
 
 ---
 
+### `requests.diagnostic_decisions`
+
+One row per phrase finding as it was detected, whether it was kept, and when a reminder carried it. `requests.diagnostics` holds the findings in effect: a dropped finding is moved from there to `requests.diagnostic_withdrawals` and its decision stays here. `request_id` has no foreign key, because a decision can be stored before the request's row.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `request_id`, `category`, `match_start` | `BIGINT`, `TEXT`, `INTEGER` | Primary key. `match_start` and `match_end` are byte offsets in the reply |
+| `analyzer`, `matched_text`, `advice` | `TEXT` | The finding as detected |
+| `kept` | `BOOLEAN` | False when the finding was dropped |
+| `decided_by` | `TEXT` | `place_rule` (quoted, code or copied text), `answer` or `no_answer` |
+| `written_as` | `TEXT` | `own_words`, `quoted`, `code` or `copied` |
+| `record_id` | `BIGINT NULL` | The `decisions.records` row that was asked |
+| `delivered_at`, `delivered_request_id` | `TIMESTAMPTZ`, `BIGINT`, both `NULL` | When a reminder carried the finding, and in which request. No request when the client carried it |
+| `other_hits`, `found_at` | `JSONB`, `TIMESTAMPTZ`, both `NULL` | As detected. A finding that was dropped before it was stored exists only here |
+
+The first decision that is stored counts. A replay with another answer changes neither it nor the findings: `store_phrase_decisions` stores first and then acts on the view `requests.findings_decided`, in one transaction, and the finding held in memory follows the same view.
+
+### `requests.diagnostic_withdrawals`
+
+Every finding that was deleted from `requests.diagnostics` because the stored decision drops it, with each column it had: `diagnostic_id` (its old `id`), `request_id` (cascades with the request), `category`, `match_start`, `analyzer`, `advice`, `matched_text`, `match_range`, `other_hits` and `created_at`, and `withdrawn_at` and `restored_at`. `requests.withdraw_findings(ids)` deletes and keeps them in one statement; nothing else deletes a finding for a decision.
+
+`requests.restore_findings(ids bigint[] DEFAULT NULL)` puts them back as they were, all or the withdrawals with the given ids, and returns `restored` for each. It is false where the finding was captured again since, or withdrawn again later: the newer one stands. A restored finding counts as kept in `requests.findings_decided` and is not withdrawn again.
+
+### `requests.response_cuts`
+
+Where the interceptor cut a reply. `request_id` is the primary key. `word`, `word_start` (byte offset) and `sentence` say what was cut; `judged_weasel`, `judged_probability` and `judged_at` hold what `weasel_after` answered, or are all `NULL`.
+
 ### `requests.tools`
 
 One row per tool **declared** in `body.tools[]`, preserving declaration order. Semantically distinct from
@@ -2433,6 +2529,7 @@ old per-delta reconstruction.
 | `block_type_id` | `BIGINT NOT NULL` | FK → `responses.stream_block_types(id)`: `text`(1) \| `thinking`(2) \| `tool_use`(3) |
 | `seq_ord` | `INTEGER NOT NULL` | 0-based block order within the request (CHECK >= 0) |
 | `content` | `TEXT NOT NULL` | Full block text; never truncated. Empty string for `tool_use` blocks |
+| `phase` | `TEXT NULL` | What the model called this message when it sent it: `commentary`, `final_answer` or a later name. NULL when it named none, as Claude does. `memory.turn_closings` leaves commentary out of the final answer |
 | `signature` | `TEXT NULL` | Thinking-block signature, captured going forward; NULL for text/tool_use blocks and for historical thinking blocks migrated from the per-delta record |
 | `wire_tool_use_id` | `TEXT NULL` | For `tool_use` blocks: the provider's verbatim tool_use id, joined against `tools.uses.wire_tool_use_id` for name/input. NULL otherwise (`stream_blocks_wire_id_only_tool_use` CHECK) |
 | `content_sha256` | `TEXT NOT NULL` | SHA-256 fingerprint of `content` for integrity/display only; never indexed, never joined/matched |
@@ -2964,7 +3061,7 @@ Migration `20260925000300_turn_outcome_projection.sql` adds the projection colum
 | `reaction` | `TEXT` | `corrected`, `redirected`, `accepted`, `no_response`, `unclear` |
 | `delivery` | `TEXT` | `shipped`, `delivered`, `partial`, `none`, `question`, `not_applicable` |
 | `live_verdict_id` | `BIGINT` FK `memory.turn_verdicts(id)` `ON DELETE SET NULL` | the live verdict the label came from; NULL for an operator label or no verdict |
-| `outcome_source` | `TEXT` | `judge`, `operator`, `frustration_close`, `no_verdict`; NULL = never projected (a legacy label, or a turn still waiting) |
+| `outcome_source` | `TEXT` | `judge`; `review`, a label set on the review page, where nobody can show who set it; `operator`, the operator's answer to a blind check while its proof stands; `frustration_close`; `no_verdict`; NULL = never projected (a legacy label, or a turn still waiting) |
 | `outcome_projection_version` | `SMALLINT` | the mapping version that last wrote the row |
 | `outcome_projected_at` | `TIMESTAMPTZ` | when the projection last changed the row |
 
@@ -2973,8 +3070,8 @@ Migration `20260925000300_turn_outcome_projection.sql` adds the projection colum
 Added in `20261231212500_interjections.sql` (#697). One row per prompt a person typed into a session a program
 started, other than the session's first; the rule is `session_state::interjection` in `mike-base`. Written by
 the steering intake step and by `mike interjections-backfill`; the dossier builder's worker fills a missing kind
-once an hour for the last three days (#1050). The rows are read by `/api/interjections`,
-`/api/interjections/weekly` and the lesson proposer. The launcher and what the session was for are read from
+once an hour for the last three days (#1050). `/api/interjections`, `/api/interjections/weekly` and the lesson
+proposer read them through `memory.interjection_kinds_v`. The launcher and what the session was for are read from
 `sessions.sessions`, and the turn from `memory.operator_turns.start_request_id`.
 
 | Column | Type | Purpose |
@@ -2989,6 +3086,50 @@ once an hour for the last three days (#1050). The rows are read by `/api/interje
 | `classified_at` | `TIMESTAMPTZ NULL` | When the kind was stored. CHECK `interjections_classified_check`: `kind`, `probability` and `classified_at` are all set or all NULL |
 
 **Indexes:** `idx_interjections_created_at` on `created_at`; `idx_interjections_session_id` on `session_id`.
+
+**`memory.interjection_kinds_v`** (`20270101006000_interjection_kinds.sql`, #719) gives each row with the kind in force: the operator's answer to a blind check about that message while its proof stands, else `kind`. `first_kind` is what the model said. `refuted_by` names the operator's words that say the message did not correct how a stage works. Nothing is overwritten, so taking a proof back brings the first kind back.
+
+### `memory.ask_kind_rewrites`
+
+Added in `20270101011220_send_backs_are_no_corrections.sql` (#719). One row per ask ledger entry whose kind a migration changed: `was_kind`, `was_kind_source` and `was_updated_at` as they were, `became_kind`, `became_kind_source` and `became_updated_at` as they were left, `reason` (`sent_by_a_program`, `set_on_the_review_page`), and `restored_at`. The words of the entry are not copied. **`memory.restore_ask_kinds(entries)`** gives the old kind back, to all entries or to those named, and leaves an entry alone that was changed since (`restored` is then false).
+
+### `memory.reply_links`
+
+Added in `20270101011230_reply_links.sql` (#719). One row per message a person sent into a session that already had a turn. Written by the dossier builder and its hourly pass (`mike-features/src/store/persistence/reply_links/`).
+
+| Column | Type | Purpose |
+|---|---|---|
+| `message_id` | `BIGINT` | Primary key, FK → `requests.requests(id)` ON DELETE CASCADE; the request the message opened |
+| `session_id` | `BIGINT NOT NULL` | FK → `sessions.sessions(id)` ON DELETE CASCADE |
+| `later_turn_id`, `earlier_turn_id` | `BIGINT NULL` | FK → `memory.operator_turns(id)` ON DELETE SET NULL; the two exchanges the message can be about |
+| `read_as` | `TEXT NULL` | What the text says: `the_later_exchange`, `the_earlier_exchange`, NULL when it quotes several older answers |
+| `is_quoted` | `BOOLEAN NOT NULL` | Whether the message holds a line of an earlier answer |
+| `open_because` | `TEXT NULL` | `typed_ahead` or `several_quotes`; NULL when the text settles it |
+| `seconds_after` | `REAL NULL` | Seconds between the end of the session's last request and the message |
+| `fitted_as` | `TEXT NULL` | What a fitted model says of an open link |
+| `said_as`, `said_by_check` | `TEXT NULL`, `BIGINT NULL` | What the operator answered, and the FK → `decisions.blind_checks(id)` ON DELETE SET NULL; both NULL again when its proof no longer stands |
+| `read_at`, `asked_at` | `TIMESTAMPTZ` | When the text was read, and when the decision was recorded for a blind check |
+| `changed_at` | `TIMESTAMPTZ NULL` | When the link in force last became another than the order gives; facts built before it are built again |
+
+**`memory.reply_links_v`** gives the link in force: `turn_id`, `says`, and `source` (`operator`, `fitted_model`, `quote`, `order`). `turn_id` is NULL when the message answers neither exchange, and when nobody can tell; `says` is then NULL too. While `is_open` holds, nothing takes the message for a reaction to the turn. **`memory.still_answers(message, turn)`** says whether a message is still linked to a turn, the link is not open, and a person wrote it. **`memory.live_corrections_v`** lists the corrections in force (`id` of the verdict, `operator_turn_id`, `message_id`, `projected`, `created_at`): the newest live verdict on a turn and its present reply, when it says `corrected` and the link is not open.
+
+### `memory.lesson_withdrawals`
+
+Added in `20270101006000_interjection_kinds.sql` (#719). One row per lesson that was archived with the reason `correction_withdrawn`, because the operator's own words refuted every correction it was made from. The lesson proposer writes it and puts the lesson back once the words no longer refute them all.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `lesson_id` | `BIGINT` | Primary key, FK → `memory.lessons(id)` ON DELETE CASCADE |
+| `stage_id` | `BIGINT NOT NULL` | FK → `memory.lesson_stages(id)`; the stage the lesson goes back to |
+| `proof` | `TEXT NOT NULL` | `check:<id>/turn:<id>` identifies a blind review and the turn that answered it. One proof is stored here when several apply. |
+| `withdrawn_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When it was taken out |
+| `restored_at`, `restored_by` | `TIMESTAMPTZ NULL`, `TEXT NULL` | When it came back, and through whom: `mike`, or `person` for a restore by hand, which the next sweep notes. Both NULL while it is out (`20270101012200`) |
+
+### `memory.lesson_refutations` and the view `memory.refuted_lesson_evidence_v`
+
+Added in `20270101012200_overruled_refutations.sql` (#719). One row per piece of evidence and the words that took a lesson out for it: `evidence_id` (FK → `memory.lesson_proposal_evidence(id)`, cascades) and `proof` are the key, `lesson_id` the lesson taken out, `withdrawn_at` when, and `overruled_at` when a person's restore by hand was seen. Overruled words refute that evidence no more, for good: also after newer words took the lesson out, and when the evidence moved to a reworded, joined or newer lesson.
+
+The view has the evidence that is refuted now, without overruled words. A lesson is taken out while all its evidence is in the view.
 
 ---
 
@@ -3008,7 +3149,7 @@ Columns added by the judgement-context migrations (definition as migrated):
 | `rationale` | text NULL |
 | `unmet_ask` | text NULL |
 | `evidence_quality` | text NULL |
-| `judge_failure_reason` | text NULL |
+| `judge_failure_reason` | text NULL: `permanent`, `transient_exhausted`, or `nothing_to_judge` (no final answer and no reply; a reply makes it eligible again) |
 | `snapshot_at` | timestamptz NOT NULL DEFAULT now() |
 
 ### `eval.holdout_split(turn_id bigint, holdout_percent bigint)`
@@ -3021,7 +3162,7 @@ a split between runs.
 
 Every insert, update and delete publishes `proxy.row_changed` (table `rejudge_runs`, `20261120166400`), so both judge workers look for an active run again only after a run row changed.
 
-The D9 history re-judge: `bundle_id`, `window_since`, `window_until`, `daily_call_cap`, `status` (`queued`, `running`, `done`, `cancelled`), `estimated_calls`, `estimated_usd`, `created_by`, and timestamps. A unique partial index allows one queued or running run. Progress and cost are read from `memory.turn_verdicts` at request time.
+The D9 history re-judge: `bundle_id`, `window_since`, `window_until`, `daily_call_cap`, `status` (`queued`, `running`, `done`, `cancelled`), `estimated_calls`, `estimated_usd`, `created_by`, and timestamps. A unique partial index allows one queued or running run. Progress and cost are read from `memory.turn_verdicts` at request time. A verdict counts only while its `next_genuine_request_id` is still the turn's. `created_by` is `catch_up` for a run the judge worker started itself.
 
 Columns added by the judgement-context migrations (definition as migrated):
 
@@ -3566,8 +3707,8 @@ the set of client sessions. New rows are always `mod`; `control` rows are from t
 | `last_call_at` | `TIMESTAMPTZ NULL` | The client's last call; added in `20261117160000_lesson_holdings.sql` |
 | `declared_at` | `TIMESTAMPTZ NULL` | No longer written since #631: tether's `lessons` declaration is the `lessons` stage in `sessions.client_stages`. Added in `20261117170000_lesson_client_declared.sql` |
 | `last_delivery_at` | `TIMESTAMPTZ NULL` | Set only by a delivery that carried at least one lesson |
-| `deliveries` | `INTEGER NOT NULL DEFAULT 0` | Count of deliveries that carried at least one lesson |
-| `lessons_delivered` | `INTEGER NOT NULL DEFAULT 0` | Running total of lessons delivered |
+| `deliveries` | `INTEGER NOT NULL DEFAULT 0` | How many captured requests of the session carried at least one lesson that its client had put in. An answer of `/api/lessons/for-prompt` alone counts nothing since #718 |
+| `lessons_delivered` | `INTEGER NOT NULL DEFAULT 0` | Running total of the lessons those requests carried, one for each row they added to `memory.supplied_items` |
 | `bytes_delivered` | `BIGINT NOT NULL DEFAULT 0` | Running total of bytes delivered |
 
 **Indexes:**
@@ -3579,7 +3720,8 @@ the set of client sessions. New rows are always `mod`; `control` rows are from t
 
 Added in `20261226100000_lesson_supply_calls.sql` (#342). One row per lesson selection: route `mod` for
 every answer of `POST /api/lessons/for-prompt`, route `proxy` for each run of the `session_lessons` stage that
-ranked lessons (not when it stood aside for a client, or for a subagent, tool-loop or project-less request).
+ranked lessons (not when it stood aside for a client, or for a subagent, tool-loop or project-less request),
+route `step` for each time a client asked after a tool step.
 Written in the background after the answer by `record_lesson_supply_call`
 (`store/persistence/lesson_injections/supply_calls.rs`); the session is resolved from its uuid in the insert,
 so a call for a session with no `sessions.sessions` row is not recorded. Each count is the number of
@@ -3602,7 +3744,7 @@ candidates one filter dropped, applied in the column order below by the shared c
 | `below_floor` | `INTEGER NOT NULL DEFAULT 0` | Ranked under the relevance floor |
 | `situation_held` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but held back by the situation rule (#705, `20261231212404`): a situation score below -0.10 on six or more judged supplies, or no use in 20 or more |
 | `unlikely` | `INTEGER NOT NULL DEFAULT 0` | Placed by the situation rule but with a probability of use under the calibration's floor (#736, `20261231223700`) |
-| `over_budget` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but past the 6,000-byte budget or the lesson limit |
+| `over_budget` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but past the 6,000-byte budget or the lesson limit. Includes a worked example if the prompt has fewer than two questions left. |
 | `jev_held` | `INTEGER NOT NULL DEFAULT 0` | Held by the `lesson_supply` decision on this call |
 | `not_yet` | `INTEGER NOT NULL DEFAULT 0` | Lessons whose situation has not come up in this prompt, by the `lesson_supply` decision (#997, `20261231229200`). They are asked about again at the next prompt |
 | `no_answer` | `INTEGER NOT NULL DEFAULT 0` | Lessons that open with a situation and were left out because no usable answer about it was there: no decision model, shadow mode, a failed call or an answer still on its way (#997, `20261231229200`) |
@@ -3704,6 +3846,56 @@ for the expiry count.
 
 ---
 
+### `memory.lesson_changes`
+
+Added in `20270101003000_lesson_changes.sql`. One row per change of a lesson's text, topic, audience, home or
+archive reason, with the value it had before. The trigger `trg_lessons_record_change` on `memory.lessons` writes
+it, so changes by an older build, a file import or plain SQL are there too. Undoing a topic merge, resolving a
+topic's former name and rebuilding what a lesson looked like at an earlier time read it
+(`crates/mike-lessons/src/store/persistence/lessons/topic_merges.rs`, `topics.rs`, `lesson_evidence/sql/`).
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | `BIGINT PRIMARY KEY` | Identity |
+| `lesson_id` | `BIGINT NOT NULL` | FK → `memory.lessons(id)` ON DELETE CASCADE |
+| `field` | `TEXT NOT NULL` | CHECK `IN ('text', 'topic', 'audience', 'placement', 'archived')` |
+| `old_value`, `new_value` | `TEXT NULL` | The value before and after; never equal |
+| `lesson_revision` | `INTEGER NOT NULL` | The lesson's revision after the change |
+| `cause` | `TEXT NULL` | What changed it, as the writer said in the transaction setting `mike.lesson_change`. NULL: it did not say |
+| `attempt_id` | `UUID NULL` | The decision behind it, `decisions.attempts.id` |
+| `batch` | `UUID NULL` | Changes made together, such as one topic merge |
+| `changed_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+
+**Indexes:** `lesson_changes_lesson`, `lesson_changes_batch`, `lesson_changes_attempt`, and `lesson_changes_topic`
+on `(old_value, id DESC)` for topics.
+
+---
+
+### `memory.topic_merges`
+
+Added in `20270101003000_lesson_changes.sql`. Two topics of a project and what became of the question whether they
+are one: `suggested`, `merged`, `undone` or `kept_apart`. The proposer writes the first two
+(`apply_topic_merges`), the web app the others through `POST /api/lessons/topic-merges/{id}/decision`. A pair that
+is `undone` or `kept_apart` is never compared again. `found_by` says how the pair was found (`same_name`,
+`shared_words`, `meaning`), `probability` how sure the answer was, and `batch` which rows of
+`memory.lesson_changes` an undo takes back. `lessons` is how many the last change of `status` moved: into the other
+topic for `merged`, back for `undone` (fewer than before when some were filed elsewhere since), and 0 for
+`suggested` and `kept_apart`. Unique on `(project_id, from_topic, to_topic)`. A merge moves only lessons that are
+placed in a skill and not archived. `GET /api/lessons/topic-merges` counts those for both topics as they are now, and
+`GET /api/lessons/topic-merges/{id}/lessons` lists them, with `moved` on those that the merge brought over.
+
+---
+
+### `memory.proposal_impressions`
+
+Added in `20270101003000_lesson_changes.sql`. What a review list showed: one row per open proposal and place, at
+most one an hour for the same place. `subject` is `lesson:<id>`, `skill_draft:<id>` or `directive:<id>`,
+`ordering` is `suggested`, `shuffled` or `oldest_first`, `chance` is how likely the proposal was to get that place,
+and `accept` is the guess shown beside it, NULL when none was. A decision made beside a guess is kept as assisted
+and teaches nothing. Written and read by `crates/mike-base/src/llm/decisions/proposal_list.rs`.
+
+---
+
 ### `memory.recall_topics`
 
 Added in `20261209110010_recall_topics.sql`. The recall injector's answers for topics that matched no
@@ -3718,6 +3910,7 @@ and load at most 2,000 rows, newest first. A project merge moves the source proj
 | `topic` | `TEXT NOT NULL` | The topic a session asked for |
 | `mapped` | `TEXT NULL` | The known topic it maps to; NULL is a negative answer (asked, nothing known) |
 | `seen_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When the answer was last written |
+| `policy` | `TEXT NULL` | The question set that gave the answer (`20270101003000_lesson_changes.sql`). Readers load only rows of the current one |
 
 **Primary key:** `(project_id, topic)`. **Index:** `recall_topics_seen` on `seen_at DESC`.
 **Triggers:** `trg_recall_topics_generation_ins` / `_upd` / `_del` bump the `recall_topics` row of
@@ -3750,6 +3943,8 @@ route, score and chance `memory.supplied_items` copies for a card.
 
 **Indexes:**
 - `idx_keeper_supplies_session_thread`: `(session_uuid, thread_id)` (BTree)
+
+The view `memory.sent_cards` (`20270101012400`, #718) has the first delivery of each card text in a session with the one decision that is known to have sent it: `keeper_supply_id`, `session_uuid`, `thread_id`, `block_hash`, `signals`, `sent_at`, `supplied_item_id` and `supplied_at`. A text that two decisions had sent before it arrived has no row.
 
 ---
 
@@ -3795,62 +3990,95 @@ restore the topics each session holds in its current context.
 | `card_hash` | `TEXT NULL` | The card's marker hash; set exactly for a card; not indexed |
 | `route` | `TEXT NOT NULL` | CHECK `IN ('proxy', 'mod', 'tether', 'standing')`; `standing` rows are added by the supply-verdict pass for the standing-file lessons closest to a turn (`record_standing.sql`), once per session and lesson, and only for lessons in the session's `memory.standing_lessons_seen` row, so the session's own requests carried the lesson's line in the rules file block. Unjudged standing rows recorded before that rule were deleted by `20261229100101` |
 | `score` | `DOUBLE PRECISION NULL` | Lesson: the ranker relevance that chose it, remembered in process (`lesson_delivery::remember_scores`). Card: the resolver score. NULL when not known |
-| `chance` | `DOUBLE PRECISION NULL` | Probability that a request like this is given the item: 1 for a lesson the decision model kept, the let-through share for a lesson it held that went out anyway (`decision_labels.let_through_percent`, or `let_through_percent_programs` in a session that a program runs) (`mark_let_through.sql`, run by the supply verdict worker), 1 for a card (cards recorded before 2026-12-04 carry the 0.8 keeper share of the ended holdout); CHECK 0 to 1 |
+| `chance` | `DOUBLE PRECISION NULL` | Probability that a request like this is given the item: 1 for a lesson the decision model kept, the let-through share for a lesson it held that went out anyway (`decision_labels.let_through_percent`, or `let_through_percent_programs` in a session that a program runs), written with the row from the session memo `lesson_assignment`; 1 for a card (cards recorded before 2026-12-04 carry the 0.8 keeper share of the ended holdout). A lesson's chance under 1 without a `decision_attempt` was put there before #718 by session, lesson and time, and counts for neither arm. CHECK 0 to 1. NULL on a lesson that a decision did send, when it cannot be told which decision, for which words or for which place |
 | `item_text` | `TEXT NOT NULL` | The text supplied, whole |
 | `supplied_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
-| `chosen_by` | `TEXT NULL` | CHECK `IN ('situation', 'text')`. The rule that chose a lesson mike supplied (#705, `20261231212401`), from the session memo `lesson_choice`; a lesson with no memo is `text`, the rule for every lesson without a situation score. NULL on cards, topics, `standing` rows, rows older than the column, and when the session's memos did not load |
+| `chosen_by` | `TEXT NULL` | CHECK `IN ('situation', 'text', 'step')`; `step` is a lesson given after a tool step (`20270101009100`). The rule that chose a lesson mike supplied (#705, `20261231212401`), from the session memo `lesson_choice`; a lesson with no memo is `text`, the rule for every lesson without a situation score. NULL on cards, topics, `standing` rows, rows older than the column, and when the session's memos did not load |
 | `situation_score` | `DOUBLE PRECISION NULL` | The situation score that ranked it; NULL unless `chosen_by` is `situation` |
-| `use_probability` | `DOUBLE PRECISION NULL` | The probability of use that let the lesson through (#736, `20261231223600`), from the session memo `lesson_choice`; NULL where `chosen_by` may be NULL, for a lesson with no memo, and on rows older than the column |
-| `fan` | `INTEGER NULL` | How many lessons passed the text cut in the selection that chose it; NULL as `use_probability` |
-| `matched_by_words` | `BOOLEAN NULL` | Whether the match score came from shared words alone, with no vector for the request or the lesson yet; NULL as `use_probability`. For a row without it the daily fit asks the supply call, and then the score itself: with the weight of the lesson's record at that time taken out, one under 0.40 cannot come from a vector |
-| `calibration_id` | `BIGINT NULL` | FK → `memory.lesson_use_calibrations(id)` ON DELETE SET NULL; NULL also while the built-in calibration is in force |
+| `use_probability` | `DOUBLE PRECISION NULL` | The chance that the session uses the lesson, as the fit in force saw it (`memory.lesson_selection_fits`, #717), from the session memo `lesson_choice`; before `20261231237000`, as a calibration fitted on verdicts of models saw it. NULL while the fit in force has too few cases that were not used to know it, and while no fit is in force, where `chosen_by` may be NULL, for a lesson with no memo, and on rows older than the column |
+| `fan` | `INTEGER NULL` | How many lessons passed the text cut in the selection that chose it; NULL for a lesson with no memo and on rows older than the column |
+| `matched_by_words` | `BOOLEAN NULL` | Whether the match score came from shared words alone, with no vector for the request or the lesson yet; NULL as `fan` |
+| `calibration_id` | `BIGINT NULL` | FK → `memory.lesson_use_calibrations(id)` ON DELETE SET NULL; NULL on rows since `20261231237000`. The attempt in `decision_attempt` says what decided |
+| `lesson_revision` | `INTEGER NULL` | The revision whose words the request carried, read from the request (`20261231236600`). `item_text` holds those words, not the lesson's newest text. NULL when they match no known revision, and on older rows |
+| `given_at` | `TEXT NULL` | `prompt` or `step`: whether the lesson came with a prompt or after a tool step, read from the request |
+| `decision_known` | `BOOLEAN NULL` | true: exactly one decision (`decision_attempt`) sent these very words for this place with this `chance`. false: no decision was involved (chance 1), or nobody can tell which. NULL: a row from before the column. A fit or a delivery check reads only true |
 
 **Indexes:** `idx_supplied_items_request` (`request_id`), `idx_supplied_items_session_supplied`
 (`session_id, supplied_at`), `idx_supplied_items_lesson` (`lesson_id`, partial), `idx_supplied_items_thread`
 (`thread_id`, partial), `idx_supplied_items_supplied_at` (`supplied_at`).
 
-### `memory.lesson_use_calibrations`
+### `memory.lesson_selection_fits`
 
-Added in `20261231223500_lesson_use_calibrations.sql` (#736). One row per daily fit of the probability that
-a supplied lesson is used, written by the supply-verdict pass (`supply_verdict/use_fit.rs`,
-`store/persistence/lessons/use_calibrations.rs`). Lesson selection uses the newest adopted row.
+Added in `20261231237000_lesson_selection_fits.sql` (#717). One row per fit of the model that selects lessons,
+those that lost included. Written by the supply-verdict pass (`supply_verdict/selection_fit.rs`,
+`store/persistence/lessons/selection.rs`, `fit_trials.rs`). In force: the newest `activated` row of the running feature version
+and of today's `gates` that was not taken back, can be used and is reached by no exclusion. `store/persistence/lesson_fits.rs` in mike-base alone
+decides that; lesson supply, the fitting pass and the Decisions page all ask it.
 
 | Column | Type | Purpose |
 |---|---|---|
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
-| `fitted_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | The next fit is due a day after the newest one |
-| `adopted` | `BOOLEAN NOT NULL` | Whether its log loss on the held-out supplies was no worse than that of the calibration in force |
-| `weights` | `JSONB NOT NULL` | `base`, `score`, `used_odds`, `applicable_odds`, `fan`, `situation`, `by_words` |
-| `floor` | `DOUBLE PRECISION NOT NULL` | The lowest probability that is supplied |
-| `train_rows` | `INTEGER NOT NULL` | Judged supplies fitted on: the older four fifths of the last 45 days |
-| `held_out_rows` | `INTEGER NOT NULL` | Judged supplies checked on: the newest fifth |
-| `held_out_log_loss` | `DOUBLE PRECISION NOT NULL` | Of this fit on the held-out supplies |
-| `in_force_log_loss` | `DOUBLE PRECISION NOT NULL` | Of the calibration in force on the same supplies |
-| `bands` | `JSONB NOT NULL` | Used of judged per fifth of the held-out supplies: `probability`, `probability_not_jev` (labels Jev did not write) and `score` (by match score alone); each `{from, to, used, judged}` |
-| `at_floor` | `JSONB NOT NULL` | Of the held-out supplies, how many were judged, used and not applicable, and how many of each the floor lets through |
+| `fitted_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | The next fit is at least an hour later |
+| `exclusions_known` | `BIGINT[] NOT NULL DEFAULT '{}'` | The exclusions in force in the snapshot the evidence was read from. Any other one is new to this fit (`20270101014200`) |
+| `model_digest` | `TEXT NULL` | SHA-256 of `model` as text, set by `trg_lesson_fit_digest` when the row is inserted and never again; NULL exactly when `model` is. A model that no longer matches it was changed since and is not used (`20270101014380`) |
+| `known_at` | `TIMESTAMPTZ NOT NULL` | The newest receipt it could read; the same time reads the same evidence |
+| `feature_version` | `INTEGER NOT NULL` | `FEATURE_VERSION` of the mike that fitted it; another version is never read |
+| `manifest` | `TEXT NOT NULL` | SHA-256 over every example with its inputs, target, chance and receipt revision |
+| `decision` | `TEXT NOT NULL` | `candidate` (proven on past cases, on trial beside real prompts), `activated` (a candidate that new sessions and real prompts confirmed), `kept_what_runs`, `took_back` or `too_little` |
+| `gates` | `INTEGER NOT NULL DEFAULT 0` | Which set of proofs the row was held to (`20270101014400`). 0: from before there were such proofs. Only today's is loaded, and an activated row that has one must have `confirmed_at` |
+| `waits_for` | `TEXT NULL` | What a candidate still has to show, as of the last pass |
+| `confirmed_at` | `TIMESTAMPTZ NULL` | When a candidate came in force. `fitted_at` is when it was made |
+| `reason` | `TEXT NOT NULL` | Why, in one sentence |
+| `compared_with_id` | `BIGINT NULL` | The fit in force at that time |
+| `model` | `JSONB NULL` | `features`, the weights of `applicable` and `used`, `priors`, `cuts`; NULL only for `too_little` |
+| `report` | `JSONB NOT NULL` | The three parts with dates and counts, what was left out, the proof of each cut, every method on the test week, and the fit in force there. `learning_curve`: up to three steps (25, 50 and 100 percent of the sessions it could learn from, oldest results first), all tested on the same newer cases, with how often the model alone is right about whether a lesson applies and how often always giving one answer would be. A run with too few cases has one too, as a trial with everything known before the test, and a step that cannot be measured says why. `equal_text`: used lessons for each 1,000 characters, as sent and with this fit, in whole lessons; `estimate_with_parts_of_lessons` in it is a diagnostic. `trial`: what a confirmed candidate showed on new sessions, and its time on each machine |
+| `taken_back_at`, `taken_back_why`, `taken_back_by` | `TIMESTAMPTZ`, `TEXT NULL`, `TEXT NULL` | Set together when an activated fit or a candidate is taken back. `taken_back_by` (`20270101012100`) is `mike` when a pass found harm or withdrawn evidence, and `operator` when a person did it on the decisions page |
 
-### `memory.lesson_situations`
+### `memory.lesson_fit_results` (view)
 
-Added in `20261231212400_lesson_situations.sql` (#705). One row per lesson and embedding model: the mean
-session state of the lesson's supplies judged `used`, and of those judged `ignored` or `not_applicable`
-(a hand verdict wins; `corrected_anyway` and `came_back` are in neither). A supply's state is the mean of
-its turn's `turn_prompt` vector in `memory.semantic_items` and the three before it in the session; the
-turn is the session's latest one that started at or before the supply's request, and a supply whose turn
-has no vector on the embedder of record is not counted. A lesson in `memory.prompt_only_lessons` has the
-supplies of every text of its line, without the `standing` ones, so a reworded lesson has its means at the next
-pass, before it has a verdict of its own. Written by the supply-verdict pass
-(`store/persistence/lessons/refresh_situations.sql`), read by lesson selection
-(`lesson_worker/relevance.rs`) and `state.lesson_situation_reach`.
+Added in `20270101014400_lesson_fit_gates.sql` (#717). What came of each fit, in the words of the Decisions page:
+`fit_id`, `result` (`activated`, `candidate` while on trial, `insufficient`, or `kept` for one that was not put in
+use), `said` (why, with what a candidate waits for or why it failed) and `in_use_from`.
+
+### `memory.lesson_selection_evidence`
+
+Added in `20270101012100_lesson_selection_evidence.sql` (#717). One row per settled supply that a candidate lesson fit was
+trained, cut or tested on, with what its receipt said then. Written with the fit (`store_selection_fit`) and read by
+the pass that fits: a fit whose case is gone, belongs to a family now kept for evaluation, or says something else is
+taken back (`lesson_use/standing.rs`).
 
 | Column | Type | Purpose |
 |---|---|---|
-| `lesson_id` | `BIGINT NOT NULL` | FK → `memory.lessons(id)` ON DELETE CASCADE |
-| `embedding_model` | `TEXT NOT NULL` | The model of the vectors; primary key `(lesson_id, embedding_model)` |
-| `used_mean` | `VECTOR(768) NULL` | NULL exactly when `used_n` is 0 |
-| `used_n` | `INTEGER NOT NULL` | Supplies behind `used_mean` |
-| `not_used_mean` | `VECTOR(768) NULL` | NULL exactly when `not_used_n` is 0 |
-| `not_used_n` | `INTEGER NOT NULL` | Supplies behind `not_used_mean` |
-| `refreshed_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | A newer verdict, or a day, makes the row due again |
+| `fit_id` | `BIGINT` | Primary key with `item_id`, FK → `memory.lesson_selection_fits(id)` ON DELETE CASCADE |
+| `item_id` | `BIGINT NOT NULL` | The supply. No foreign key, so that a deleted supply stays visible here |
+| `family_id` | `BIGINT NOT NULL` | The oldest ancestor of its session |
+| `revision` | `INTEGER NOT NULL` | The receipt's revision then |
+| `applied`, `used` | `BOOLEAN NULL` | What it said; at least one is set |
+
+### `memory.lesson_receipt_records`
+
+Added in `20261231237000_lesson_selection_fits.sql` (#717). One row per lesson that a prompt was given and that a
+receipt settled: what sessions did with it. A receipt that a verdict set by hand denies is left out. Rebuilt whole by the same pass when a newer receipt is
+there, read by lesson selection (`lesson_worker/relevance.rs`) and `state.lesson_situation_reach`. What the rules
+file gave and session families kept back for evaluation are left out. A lesson that a project review rewrote has
+the older text's record too. Whatever orders lessons reads `memory.lesson_records_in_use` (`20270101014300`): no
+record while an exclusion they did not know reaches their receipts, and none of a lesson reworded since.
+`memory.lesson_receipt_basis` holds the one row that says what they were worked out from: `known_at`,
+`exclusions_known` and `rebuilt_at`, written in the same statement.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `lesson_id` | `BIGINT` | Primary key, FK → `memory.lessons(id)` ON DELETE CASCADE |
+| `judged`, `applicable`, `told`, `used` | `INTEGER NOT NULL` | Sessions, each counted once. `judged`: a receipt that could have said either shows whether the lesson applied; `applicable`: it did. `told`: it is known whether it was followed; `used`: it was |
+| `embedding_model` | `TEXT NOT NULL` | The model of the vectors |
+| `applied_mean`, `applied_n` | `VECTOR(768) NULL`, `INTEGER NOT NULL` | The mean session state where it applied, and of how many supplies. A state is the mean of the supply turn's prompt vector and the three before it |
+| `beside_mean`, `beside_n` | `VECTOR(768) NULL`, `INTEGER NOT NULL` | The same where it did not |
+| `known_at` | `TIMESTAMPTZ NOT NULL` | The newest receipt behind it |
+| `lesson_revision` | `INTEGER NOT NULL DEFAULT 0` | The revision of the lesson whose words the record is about. 0: written before this was kept, and not used |
+
+`memory.lesson_use_calibrations` (`20261231223500`) and `memory.lesson_situations` (`20261231212400`) held the
+earlier fit and situations, made from verdicts that models wrote. Only a mike older than `20261231237000` still
+writes and reads them.
 
 ### `state.lesson_situation_reach` (view)
 
@@ -3901,25 +4129,28 @@ neither for nor against a lesson. `/api/supplied-items/figures` counts the last 
 | `supplied_item_id` | `BIGINT PRIMARY KEY` | FK → `memory.supplied_items(id)` ON DELETE CASCADE |
 | `verdict` | `TEXT NOT NULL` | CHECK `IN ('used', 'came_back', 'corrected_anyway', 'ignored', 'not_applicable')` |
 | `rationale`, `evidence` | `TEXT NOT NULL` | The model's reason and the words that decided it |
-| `model`, `input_text` | `TEXT NOT NULL` | The model and the exact input; `model` is `card_thread_call` when the session's own call on the card's thread decided a card `used` and no model was asked (#832), and `evidence` is then that call; it is `recall_tag` for a topic row whose session asked for the topic (#730) |
+| `model`, `input_text` | `TEXT NOT NULL` | The model and the exact input; `model` is `card_thread_call` when the session's own call on the card's thread decided a card `used` and no model was asked (#832), and `evidence` is then that call; it is `recall_tag` for a topic row whose session asked for the topic (#730), and `lesson_receipt` when `decisions.lesson_receipts` had settled the item (#718) |
 | `judged_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Set again when the verdict is replaced |
-| `question_set` | `TEXT NULL` | The decision model's question set that wrote the verdict (`supply_verdict_v5` now, `supply_verdict_program_v1` for a turn a launcher opened); NULL for the model judge, for `card_thread_call` and for `recall_tag`. Added by `20261230100000` (#678), which marked earlier Jev rows `supply_verdict_v4` from 2026-12-10 20:16 UTC and `supply_verdict_v3` before. The supply-verdict pass judges a Jev verdict under an older set again and replaces it, unless it has a hand verdict |
+| `question_set` | `TEXT NULL` | The decision model's question set that wrote the verdict (`supply_verdict_v6` now, `supply_verdict_program_v2` for a turn a launcher opened; `supply_verdict_v5` and `supply_verdict_program_v1` asked the same questions but showed what the turn judge had said, and are not asked again); NULL for the model judge, for `lesson_receipt`, for `card_thread_call` and for `recall_tag`. Added by `20261230100000` (#678), which marked earlier Jev rows `supply_verdict_v4` from 2026-12-10 20:16 UTC and `supply_verdict_v3` before. The supply-verdict pass judges a Jev verdict under an older set again and replaces it, unless it has a hand verdict |
 | `hand_verdict` | `TEXT NULL` | Same CHECK set; NULL exactly when `hand_checked_at` is |
 | `hand_checked_by`, `hand_checked_at` | `TEXT`, `TIMESTAMPTZ` | Who checked and when |
+| `decision_attempt` | `UUID NULL` | `decisions.attempts.id` of the decision that wrote the verdict (#718, `20261231236200`); NULL for the model judge and for older rows |
 
-Verdicts by mike's own model (`model` starts with `local/`) without a hand verdict are kept and count
-nowhere (#1126): it judged 1 of 363 supplies as used, where the model before it judged 69 of 336. Retiring,
-trimming, a lesson's record and situations, the daily estimate of use, the project review and
-`mike decisions replay` leave them out with
-`decisions.verdict_writer(model, hand_verdict IS NOT NULL) <> 'our_model'`. Lists of supplied items and the
-counts of verdicts written still show them.
+Verdicts by mike's own model (`model` starts with `local/`) are kept and count nowhere (#1126): it judged
+1 of 363 supplies as used, where the model before it judged 69 of 336. Since #718 no other model's verdict
+retires, trims or counts a lesson either, nor does a check by hand: retiring, trimming, a lesson's counts,
+the project review and `mike decisions replay --point lesson_supply` read
+`decisions.independent_supply_verdicts`. Lists of supplied items and the counts of verdicts written still
+show every verdict.
 
 **Indexes:** `idx_supplied_item_verdicts_judged_at` (`judged_at`).
 
 ### `memory.lesson_verdicts` (view)
 
-One row for each judged supply of a lesson, without the verdicts of mike's own model. The project review and
-`retire_by_outcome.sql` read verdicts only through it.
+Legacy, from `20261231235400`: no code reads it. The project review and `retire_by_outcome.sql` read
+`decisions.independent_supply_verdicts` (#718). Do not build on it: it has the verdicts of models and checks
+by hand, and its `disputes` rests on them. One row for each judged supply of a lesson, without the verdicts
+of mike's own model.
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -4297,6 +4528,7 @@ to it; one whose asking session is not known stays.
 | `kind_filter` | `TEXT NULL` | The `kind` argument of a knowledge search |
 | `returned` | `JSONB NOT NULL DEFAULT '[]'` | Array, in the order the caller saw it, of `{reference, score, rerank_score?}`; `score` is the plain fused rank (knowledge) or rank (turns). `search_session_content` stores `{reference: "session:<uuid>", matches: <n>}` per session; `find_text` stores `{reference: "request:<id>"}` per distinct request with a match, at most 50 |
 | `rerank_state` | `TEXT NOT NULL` | CHECK `IN ('reranked', 'loading', 'off', 'unavailable')`, as in the answer's `rerank.state` |
+| `decided_as` | `UUID` | The search as the decision about its order names it (`decisions.opportunities.subject_key` is `search:<decided_as>`); NULL when no fitted model was in force for the order. Added by `20270101005000_retrieval_learning_sources.sql` |
 | `used_references` | `TEXT[] NOT NULL DEFAULT '{}'` | Returned references the same session read with `read_project_knowledge` or `get_operator_turn`, or named in a turn's final reply, from the request after the search through the fifth following operator turn; a returned `session:<uuid>` or `request:<id>` counts when a later call names that session id or request id |
 | `used_checked_at` | `TIMESTAMPTZ NULL` | When the worker last evaluated the row; open rows are taken oldest-checked first |
 | `used_final_at` | `TIMESTAMPTZ NULL` | Set when the five following turns have closed or the row is a day old; the used columns no longer change |
@@ -4327,7 +4559,7 @@ an event deletes its grade.
 | `reranked_positions` | `INT[] NOT NULL` | The same after the top `rerank.candidates` are reordered by `rerank_score` |
 | `first_ten` | `JSONB NOT NULL DEFAULT '[]'` | CHECK array. The first ten results the search returned, in order: `{reference, position, query_score\|null, turn_score\|null, relevant\|null}` (`20261111170600_search_grades_all.sql`) |
 | `turn_prompt` | `TEXT NULL` | The asking turn's `user_prompt`; NULL when the request belongs to no turn |
-| `relevant_references` | `TEXT[] NOT NULL DEFAULT '{}'` | The `first_ten` references graded relevant; the tuner counts them with `used_references` |
+| `relevant_references` | `TEXT[] NOT NULL DEFAULT '{}'` | The `first_ten` references graded relevant; a ranking change that would lose them from the top five is not kept |
 | `grader` | `SMALLINT NOT NULL DEFAULT 1` | Version of the grader that wrote the row (`20261202190000_search_grades_grader.sql`). 1: a first-ten result was scored only when the re-run found it; 2: each is scored from its own text. A row below the worker's version is graded again |
 
 **Indexes:** `idx_search_grades_graded_at`: `(graded_at)` (BTree) — the tuner's 14-day read.
@@ -4559,6 +4791,14 @@ that names the message, so inserting mail changes nothing it returns.
 
 ---
 
+### `memory.left_out_verdicts_v`
+
+The verdicts made from words of a turn, or of a reply to it, that `eval.population_exclusions` leaves out now (`20270101013120`, #719). Nothing is deleted: the verdict stays as the record of what was judged, and it comes back when the exclusion is withdrawn. The verdict routes, the items of an accuracy run and their review give `input_text`, `rationale` and `unmet_ask` as null with `input_is_left_out: true`, and `memory.live_corrections_v`, `memory.live_turn_verdicts_v` and the thread cards leave the verdict out, so no search, pattern, lesson or card uses it. The review of one item (`GET /api/eval/runs/{id}/items/{turn_id}/review`) withholds the turn's prompt, answer and last words, and the reply, by the same rule: `is_left_out` and `reply_is_left_out` say which, and `prompt_state`, `assistant_state` and `next_message_state` read `left_out`.
+
+### `eval.left_out_labels_v`
+
+The labels about a turn that `eval.population_exclusions` leaves out now, or whose reply is in such a turn (`20270101013150`, #719). A label can quote the turn, so the review of an item and `GET /api/eval/labels` then give it with `words_are_left_out: true` and without `evidence` and `note`. Of `provenance` and `verdict_snapshot` only the fields that never hold words are kept (`eval_labels/left_out.rs`). The label itself stays and counts as before, and its words come back when the exclusion is withdrawn.
+
 ### `memory.live_turn_verdicts_v`
 
 Added in `20261109160000_session_memory_knowledge_kinds.sql`. The newest live (`mode = 'live'`) verdict
@@ -4635,7 +4875,9 @@ Columns added by the judgement-context migrations (definition as migrated):
 | `projected` | boolean NOT NULL DEFAULT false |
 | `next_genuine_request_id` | bigint |
 | `as_of` | timestamptz NOT NULL |
-| `input_text` | text NOT NULL |
+| `input_text` | text NOT NULL; the exact message the judge was given. For a verdict in `memory.left_out_verdicts_v` it is kept and handed to nobody |
+| `facts` | jsonb NULL; what the judge took for true, apart from what was only said: `delivery`, and for `shipment` and `check` each `happened` (proven by the turn's own calls, null when they cannot tell), `likely` (a model's estimate, never a proof) and `claimed`. NULL on older rows (`20270101013130`, #719) |
+| `attempts` | uuid[] NOT NULL DEFAULT `{}`; the decisions (`decisions.attempts.id`) the verdict was made from. Empty on older rows |
 | `generation_id` | text |
 | `cost_usd` | double precision |
 | `failure_tags` | text[] |
@@ -4645,6 +4887,12 @@ Columns added by the judgement-context migrations (definition as migrated):
 | `latency_ms` | integer |
 | `corrected_by` | text NULL, `20261231230600`: the model that decided whether the turn was corrected. It can differ from `model`, which gave the rest. NULL without a next message, on `legacy_label` rows and on older rows |
 | `created_at` | timestamptz NOT NULL DEFAULT now() |
+
+### `memory.turn_closings(bigint[])` and `memory.turn_answers(bigint[])`
+
+How a turn ended (`20270101011210_turn_final_answers.sql`, #719). `turn_closings` gives one row per turn: `request_id` is its last main request, `stop_reason` why that one stopped, and `answer` what it said, when the session stopped there (`end_turn`, `stop_sequence`, `max_tokens`, `refusal`). A main request is the conversation's own: no side request, no request of an agent, no session recap. Without a final answer `answer` is NULL and `missing` says why: `no_request`, `cut_off`, `still_working` (it went on with a tool, for example when the next message came while it worked) or `said_nothing`. `last_words` is then what the session last said. It is never the final answer.
+
+`turn_answers` gives `(turn_id, answer)` from it. Nothing stands in for a missing answer. For everything said in a turn read `operator_turns.final_assistant_text`.
 
 ### `memory.turn_facts`
 
@@ -4677,7 +4925,7 @@ on insert.
 | `text_cut_at` | `INTEGER NOT NULL` | character offset just after the last text block from a non-sidecar request; `text_cut_at < text_chars` exactly when the turn ends in sidecar text |
 | `last_text_origin` | `TEXT` | origin of the last text block's request |
 | `text_spans` | `JSONB NOT NULL` | runs of consecutive text blocks from one origin, in string order: `origin`, `start`, `end`, `first_request_id`, `last_request_id`, offsets in characters into `final_assistant_text`; no assistant text is copied |
-| `stop_request_id` | `BIGINT` | the last primary text-bearing request of the turn |
+| `stop_request_id` | `BIGINT` | the request that gave the turn's final answer, as `memory.turn_closings` names it; NULL when the turn has none. Rows built before `20270101011210` hold the last request with text, which can be a session recap or one that went on with a tool |
 | `stop_reason` | `TEXT` | its stop reason (`end_turn`, `max_tokens`, `stop_sequence`, `tool_use`, `pause_turn`, `error`, `refusal`), or `aborted` when it has no response |
 | `aborted` | `BOOLEAN NOT NULL` | `stop_reason = 'aborted'` or `close_cause = 'abort'` |
 | `interrupted` | `BOOLEAN NOT NULL` | a primary request in the turn carried `[Request interrupted by user` |
@@ -4751,6 +4999,7 @@ The ask ledger gains the request that carried each ask and who set its kind. `ki
 | `request_id` | `BIGINT NULL` | `requests.requests.id` of the prompt; no FK; unique when present (`uq_ask_ledger_entries_request`) |
 | `kind_source` | `TEXT NOT NULL DEFAULT 'keyword'` | `keyword`, `judge` or `operator` |
 | `keyword_kind` | `TEXT NULL` | the keyword classifier's kind at insert, never changed; NULL before JC03 |
+| `judged_kind`, `judged_at` | `TEXT NULL`, `TIMESTAMPTZ NULL` | what the correction classifier wrote and when, whatever the kind is now; NULL when someone else had decided first (`20270101013140`, #719) |
 | `kind_updated_at` | `TIMESTAMPTZ NULL` | when a judge or operator last changed `kind` |
 
 `operator_turn_id` is now filled by the dossier builder, which links each row to the turn its
@@ -5335,6 +5584,9 @@ for a hold that has been open for 14 days.
 | `resolution` | `TEXT NULL` | CHECK `none_needed \| rewritten \| not_a_lesson \| kept`; NULL = open |
 | `resolved_at` | `TIMESTAMPTZ NULL` | Set exactly when `resolution` is |
 | `replacement_lesson_id` | `BIGINT NULL` | FK → `memory.lessons(id)` ON DELETE SET NULL; the first rule a rewrite produced |
+
+`rule_probability` (`20270101003000_lesson_changes.sql`) is how sure the decision model was that the text states a
+rule, NULL when it was not asked.
 
 **Constraints:** `lesson_shape_findings_resolution_consistent` (`resolution` and `resolved_at` are
 both NULL or both set); `lesson_shape_findings_rule_needs_nothing` (`shape = 'rule'` exactly when
@@ -5952,11 +6204,54 @@ UNIQUE `(record_id, label_source, label)`, so sources that disagree are all kept
 
 ### `decisions.label_writers`, `decisions.retired_labels` and the view `decisions.labels`
 
-`decisions.label_writers (label_source PRIMARY KEY, writer, whole_point, silent_label)` says who writes each source's labels; `mixed` means the SQL that copies verdicts writes the writer itself. `silent_label` is the label a source gives when nobody did anything in the days it waits (`right` for `lesson_operator_verdict`, `wrong` for `operator_merge` and `operator_status_change`), and a source that has one cannot be `whole_point` (`label_writers_silence_is_one_sided`). `decisions.retired_labels (point, label_source, reason)` lists the sources that are no longer read. `decisions.labels` is one row per label without the retired ones: `record_id`, `point`, `decided_at`, `is_right`, `label_source`, `writer`, `not_by_jev`, `whole_point`, `writer_rank`, `labelled_at`. `not_by_jev` is true for a label that counts as proof: it is false for `jev`, `our_model`, `mixed` and `unknown`; `whole_point` is false for a source that can only say right, can only say wrong, or labels only calls that are harder or easier than the rest; `writer_rank` puts the operator first, Jev after the others, then `silence`, and `our_model` last (`20261231231300`, #1075).
+`decisions.label_writers (label_source PRIMARY KEY, writer, whole_point, silent_label)` says who writes each source's labels; `mixed` means the SQL that copies verdicts writes the writer itself, and `unknown` that nobody can show who gave the label, which then counts in no rate. No source has the writer `operator` since `20270101012900`; a row that claimed him without proof keeps that in `evidence.claimed_writer`. `silent_label` is the label a source gives when nobody did anything in the days it waits (`right` for `lesson_operator_verdict`, `wrong` for `operator_merge` and `operator_status_change`), and a source that has one cannot be `whole_point` (`label_writers_silence_is_one_sided`). `decisions.retired_labels (point, label_source, reason)` lists the sources that are no longer read. `decisions.labels` is one row per label without the retired ones and without those of `mode = 'replay'` records: `record_id`, `point`, `decided_at`, `is_right`, `label_source`, `writer`, `not_by_jev`, `whole_point`, `writer_rank`, `labelled_at`. `not_by_jev` is true for a label that counts as proof: it is false for `jev`, `our_model`, `mixed` and `unknown`; `whole_point` is false for a source that can only say right, can only say wrong, or labels only calls that are harder or easier than the rest; `writer_rank` puts the operator first, Jev after the others, then `silence`, and `our_model` last (`20261231231300`, #1075).
 
-`decisions.let_through_lessons` is one row per lesson that was held and that went out anyway (`memory.supplied_items.chance` under 1): the supply, its `chance`, and once judged its `verdict`, `writer` and `hold_was_right` (the session did not use it).
+### `decisions.lesson_receipts`, `decisions.lesson_receipt_log` and `decisions.lesson_receipt_sources`
+
+`20261231236000`, #718. What a session did with a supplied lesson, card or topic, read from its own tool calls and from no model. Written by the `lesson_receipts` worker (`crates/mike-lessons/src/lesson_receipts/`). `lesson_receipts` has the receipt in force, one row per `supplied_item_id`. `lesson_receipt_log` has every `revision`, with `superseded_at`.
+
+| Column | Meaning |
+|---|---|
+| `verdict` | `used`, `ignored` or `not_applicable`. NULL is a mask, never a no; `unsettled` then says what is missing: `not_exposed`, `no_capture`, `no_checkable_action`, `already_doing`, `told_by_prompt`, `conflict`, `opportunity_unclear`, `adherence_unknown`, `accessed_only` |
+| `available_at` | When it could first be used. Live: when it was written. The first receipt of an item whose window had closed before its source was installed: that close plus 30 minutes. A later revision: when it was written |
+| `writer`, `source`, `source_key` | `session`; the extractor with its version, a row of `lesson_receipt_sources`; the tool call (`tool:<id>`) or turn (`turn:<id>`) that shows it |
+| `exposed_at` | When the first answered request that carried the item was sent. NULL: the session never saw it |
+| `applicable`, `followed`, `before_supply`, `accessed`, `action_failed` | Each NULL when not known. A session that already did it is never `used`. Whether the operator corrected the work is not in a receipt: see `decisions.corrected_supplies` |
+| `both_ways` | Whether the lesson's text lets code see that it applied and also that it did not. A lesson that only names a command can only ever show that it applied, and one about a moment that code cannot pin down only that it did not. `applicable` of such a lesson must not teach whether lessons apply |
+
+As of time t, read the log: `verdict IS NOT NULL AND available_at <= t AND (superseded_at IS NULL OR superseded_at > t)`, at most one row per item. A trigger refuses a changed receipt without the next revision, and a revision that is available before the one it replaces.
+
+The view `decisions.independent_supply_verdicts` is what lessons are judged on. It has the supplies that a receipt settled: no model's verdict and no check by hand, because `hand_checked_by` is free text and nothing proves who wrote it. A receipt that a check by hand contradicts is left out. Lessons are counted, trimmed, retired and reviewed on it. A receipt that is `used` and `corrected` reads `came_back` there, which counts as followed and as corrected, and one that is `ignored` and `corrected` reads `corrected_anyway`. Neither occurs until something writes `corrected`; whatever does puts the operator's words in `evidence` under `correction`.
+
+The view `decisions.corrected_supplies` (`20270101013510`) has `supplied_item_id` and `corrected_at` for each supply on which the operator says that his next message corrected the work. The proof is a blind check of the question `next_message_corrects_memory` about that one supply, looked at again on every read. His yes stops counting when its proof falls, when he also said no, when another message answers the turn, when a program wrote the turn's prompt, or when a turn it was read from is left out. The message he was shown is the `request` in `decisions.snapshots.sources`. With such a yes, `decisions.independent_supply_verdicts` gives `came_back` for a receipt of `used` and `corrected_anyway` for one of `ignored`, available from the later of the two; a receipt of `not_applicable` stays as it is. A supply that is not in the view is not known to be corrected.
+
+### `decisions.lesson_draws` and the view `decisions.let_through_lessons`
+
+`20261231236000`, #718. `lesson_draws` has one row for each held lesson that the let-through draw could send, `drawn` or not, with its `stage` and `chance`. Stage `step` (`20270101014370`) is a lesson held after a tool step: at most one row per session, context and lesson (a unique index), written before the lesson goes out, and none when another draw already had the lesson in that context. The supply a draw became is the `memory.supplied_items` row with the same `decision_attempt`, lesson and chance, and nothing else links them. Draws from before supplies carried an attempt are added once by the `lesson_receipts` worker with the stage `legacy`, and have no known result. `let_through_lessons` is one row per drawn lesson: its supply, when it was exposed, and its `verdict`, `writer` and `hold_was_right` (the session did not use it). A check by hand is shown there with the writer `unknown`, which no rate counts. A draw that never reached a request stays, with no supply.
 
 `decisions.verdict_writer(model, by_hand)` gives the writer of a supply verdict, and `decisions.one_writer(writers[])` the writer of a label drawn from several: `our_model` as soon as one of them is by a `local/` model, else `jev` as soon as one is Jev's.
+
+### `decisions.lesson_draw_outcomes`
+
+`20261231236400`, #714 and #718. What the session did after a draw of `lesson_draws`, one row per draw, `drawn` or not, both read the same way by the `lesson_receipts` worker (`lesson_receipts/draws.rs`). The window is the turn of the request the decision was made for (`decisions.attempt_requests`) and the machine turns after it. It never depends on whether the lesson arrived, so a delivery that failed stays in its group.
+
+- `orders`, `bans`, `names_moment`: what the lesson's text lets the reader look for. Known before the draw.
+- `did`, `broke`, `came_up`: the session ran what the lesson orders, ran what it bans, or came to its moment. `false` needs a whole capture. It is a fact about the session, not that it ignored a lesson.
+- `did_before`, `told`: it had done so before the draw, or the opening prompt named it.
+- `delivered`: this very draw put these words into a request that completed. `reached_otherwise` and `reached_later`: the same words reached the same agent through another decision, in the window or after it. NULL when a supply does not say which words or whose decision it was.
+- `later_requests`, `did_later`, `broke_later`: the same up to the end of the session's context, once that has ended or the session was quiet for a day. A supply on the way does not end it, since that would end only one of the groups.
+- `censored`: why nothing is known (`no_request`, `no_capture`, `text_changed`, `nothing_to_check`). Never a no.
+- `revision`, `available_at`: a changed outcome is the next revision, available from then. A draw without a row is not read yet.
+
+### `decisions.attempt_requests`
+
+`20261231236500`, #718. The captured request that a decision attempt was made for, one row per `attempt_id`, written by `llm/decisions/asked_for.rs` when that request is stored. The pipeline shapes a request under a number of the process and reserves its id only when it captures it, and a client asks before it sends its prompt, so `opportunities.request_id` is NULL for `lesson_supply` and `recall_topic`.
+
+- `how` = `request`: mike decided while it shaped this very request.
+- `how` = `prompt`: a client had asked about this prompt, and this is the first request of the same session that carried all of its text, on whole lines. Two open questions about the same text belong to no request, nor does a request that repeats an earlier one.
+- An attempt without a row is tied to no request. It is never matched by time.
+
+`how` = `tool_result`: a client asked after a tool step and named the tool call the step ended with (`tool_context.tool_use`, Claude Code's own id). The first request of the same session with the result of that call is the one, for a lesson that was sent and for one that was held alike. A later request that sends the history again is never linked, nor is a step whose client does not name the call.
 
 ### `decisions.local_answers`
 
@@ -5992,6 +6287,103 @@ UNIQUE `(record_id, question, model)`, which also serves the foreign key. `local
 | `moved_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 
 `moves_figures_together` allows all five figures or none of them.
+
+### `decisions.learning_examples` and the models fitted on them
+
+`20261231235900`, #718. [`ARCHITECTURE.md`](ARCHITECTURE.md#models-fitted-on-what-happened) says how they work together.
+
+| Table | One row per | Notes |
+|---|---|---|
+| `learning_sources` | point, axis, source | Which sources count, with their version, writer and role: `fit`, `test_only` or `review`. `whole_point` is false for a source that proves only cases easier or harder than the rest: they train and are reported, and no model goes in force on them. `axis` `*` covers every question of the point |
+| `learning_policies` | point, axis | What a model has to show: least gain, protected answers, answers that may never be missed (`critical`) or given wrongly (`never_wrongly`), cost of a mistake per answer, the chance each answer needs before its callers act on it (`cutoffs`; NULL: none goes live), whether its caller compares the answers of one call (`whole_call`), least number of test groups. No row: the defaults |
+| `learning_reserved_groups` | group | Groups that never train or calibrate, at any point |
+| `learning_examples` | piece of evidence, with revisions | `features` (named numbers), `target`, `incumbent` (what mike answered, NULL when it was not asked), `origins` (the rows it came from, with a digest of their text) and `ask_digest`. UPDATE is refused by a trigger. An insert sends `learning_examples` on `proxy.row_changed` |
+| `learning_texts` | example | `ask`: state and questions for a replay. A loan: NULL once erased, with `erased_at` and `erased_why` (`replaced`, `withdrawn`, `expired`) |
+| `learning_replays` | example, answerer | What today's model said on a test case it was never asked about. `answer` is what the caller would have made of it, `answers` every answer of that call. For the comparison only |
+| `learning_artifacts` | fitted model | `model` as JSON, with the SHA-256 of what mike wrote as `digest` |
+| `learning_runs` | fit, or attempt without enough examples | The example ids of each part, windows, counts, policy, figures (`metrics`, with `calibration` and `benchmarks`; a figure that could not be taken has `measured` false and `why`), `decision` (`activated`, `kept`, `insufficient`) and the reason |
+| `learning_activations` | change of the model in force | The newest row of a point, variant and axis counts. `artifact_id` NULL: none. An insert notifies `mike.config_changed` |
+| `learning_loads` | machine, point, variant, axis | What that machine made of the model in force: `loaded`, `corrupt`, `too_new`, or `stopped` when nothing is in force any more |
+
+`learning_example_stands(id)` says whether an example's session and origins are all still there, unchanged and not excluded; `learning_origin_now(kind, id)`, `learning_session_stands`, `learning_turn_stands` and `learning_judged_turn_stands` are its parts (`20270101013000`).
+
+**`decisions.judged_turns_v`** (`20270101013100`, #719) holds the turns that may teach the turn judge: closed, opened by a person or by the program that runs the session, not by an agent, in a session of a kind that counts, and not left out. `learning_judged_turn_stands(id)` asks it, so a turn that is reclassified or left out later stops teaching.
+
+Views: `learning_evidence` (the examples that count now; `known_at` is when the target could first be used) and `learning_in_force`. Functions: `learning_axis(question_key)`, which takes the numbers out of a question key, and `learning_group(session_id)`, the oldest ancestor of a session. Runs, activations and loads refer to an artifact together with its point, variant and axis, so a model can't be put in force at another question.
+
+### The decisions themselves: `decisions.opportunities` and the tables under it
+
+`20261231235700_decision_opportunities.sql`, #718. `decisions.records` has a row per call to a model. These tables have a row for every decision that was due, asked or not, and one row per item where a call asked about several. `Decider` writes them behind the answer (`crates/mike-base/src/llm/decisions/trace/`), so nothing waits for them.
+
+| Table | One row per | What it says |
+|---|---|---|
+| `opportunities` | Decision that was due. `id` is made from the point, the question set, the subject and the facts, so asking again about the same facts finds the same row | `eligibility`: `eligible`, `policy_skip`, `settled_by_rule`, `no_candidates` or `evidence_missing`, with `reason` for all but the first; `mode`, `on` as soon as the point was on when it was asked about these facts, else `shadow`; the subject ids of `decisions.records`; `subject_key` and `group_key`; `known_until`, the latest moment a fact in it may come from; `client` and `role`, the session's kind at that time |
+| `items` | Question about one thing, UNIQUE `(opportunity_id, question_key)` | `axis` (the question key with `*` for digits), `item_key` (the thing judged, such as `turn:55` or `turn:55/lesson:12`), the options on offer, and `left_out_by` for a candidate a filter dropped before the question. Its own `session_id`, turn, request and group when a call asks about things of several sessions |
+| `snapshots` | Opportunity | `state_hash`; `features`, the numbers a fitted model reads for each question, which no prompt and no row of `decisions.records` holds: what the caller gave under `state._learning`, else what `learning::features_of` reads from the facts of a live decision, with `feature_version` `read_from_the_facts_1`. A decision that a rule settled, or that was filled in from an old record, has only what the caller gave; the sources; what was missing or cut. `state` and `questions` only when no record holds them, as when a rule or a fitted model answered alone, and never for a decision skipped by policy. `text_withdrawn_at` says when `state`, `questions` and `features` were emptied |
+| `attempts` | Time an answer was sought | `role` (`active`, or `comparison` for a point in shadow), `origin` (`fresh`, `reused`, `kept`, `rule`), `outcome` (`answered`, `partly_answered`, `timeout`, `http_error`, `transport_error`, `schema_error`, `refused`, `breaker_open`, `cancelled`), `record_id`, and `answerer_revision`: the model, its corrections and the fitted models in force. Where a rule of the caller answers unless a fitted model decides (`trace::by_default`), it is `rule/default@<version>` with the fitted models in force, for both. `timing` has the microseconds measured for such an answer: `lookup_us`, `fallback_us` (the rule), `elapsed_us`, `decided` and `remaining`. No model was called, so there is no `record_id`, and no `deadline_ms` because these callers have none |
+| `attempt_answers` | Attempt, item and method | The answer in the words of `learning_examples.target`, its probability, and `decides` on the one the caller received, at most one per item. `set_aside_by` says why a fitted model's answer did not decide: `not_sure_enough`, `caller_cut_off` or `no_cut_off_known` |
+| `effects` | Attempt, item, consumer and destination | What the caller did (`action`), the value it acted on, `overridden_by`, the `chance` it was drawn with, and `status`. `intended` is the caller's word. `delivered` needs a `receipt`, the row that proves it, or, where nothing is stored, the word of the program that used it. `no_action` stays: a receipt for the same place never turns it into `delivered` |
+| `passed_over` | Day, machine, point and reason | How often a caller had a case and did not ask, where a row per case would be too many. `point_off` and `layer_off`: a caller wanted the point while it, or all decisions, were switched off |
+| `capture_gaps` | Loss | Rows of these tables that did not reach the database, and why |
+
+`effects` and `attempt_answers` carry the `opportunity_id` of their attempt in both foreign keys, so neither can name an item of another decision. An `effects` row without `item_id` says what was done with a call as a whole and counts for none of its items.
+
+An answer is used again (`Decider::reuse`) only when it was in force, for the same facts and questions, under the same `answerer_revision`. The attempt that reads it belongs to the decision the answer came from when the subject is the same, also when it was read without the numbers. `Decider::beside(point)` reads another point's answers the same way, and gives nothing while that point is off or in another mode.
+
+`memory.supplied_items.decision_attempt` (`20261231235800`) names the attempt that sent a lesson. A sent lesson counts as delivered only when a supply names its attempt with the same chance.
+
+### `decisions.evidence`
+
+`20261231235750_decision_evidence.sql`, #718. One observation about one item on one axis, UNIQUE `(point, axis, item_key, source, source_key, source_version, observation)`. Rows are added and never changed (`trg_evidence_as_written`). `state` is `settled` (`value` is the answer), `excluded` (`value` was a wrong answer), `unknown` or `censored`; the last two are never a no. `assisted` says that the writer saw a model's answer first, `partial` that the source sees only part of the question.
+
+`decisions.observe(jsonb)` writes an array of observations and returns how many rows it added. The same ones again add nothing. A changed one, or one with `withdrawn`, becomes the next observation of its event with `supersedes_id`, and its `available_at` is the moment it was written; `stated_at` keeps what the source gave. Writers of one source take turns.
+
+The view `decisions.resolved_evidence` gives the settled value of each item: the operator before git, sessions and code, without assisted, withdrawn or model-written observations. Where equally strong sources disagree, `conflicting` is true and `value` is NULL. Which sources may fit a model is said by `decisions.learning_sources`.
+
+**Whose text a decision holds** (`20270101012950`, #719; `20270101013200`, #718). A decision about one turn also shows words of the turns around it: the request and answer before a short request, the last answer before a late reply, and the message itself. `decisions.snapshots.sources` names each of them as `{"kind": "turn", "id"}`. `decisions.turns_read_v` lists per decision every session and turn whose text it may hold: its subject, the turn of its message, its items and the turns named in `sources`. A decision that names no turn gets every left-out turn of its session as well, because nobody knows which ones it read. `decisions.made_from_left_out(uuid[])` says which of the given decisions hold text of a turn that is left out or has been gone for a day: by that view, and by any session, request, tool use, lesson, mail, skill draft or work thread named in `sources` or in an item key (a supplied item stands for its lesson or thread). A session named in `sources` stands for all of its text, so any left-out turn of it counts; one in an item key only says what the decision is about. A `skill_draft` counts by the lessons it was written from. A thread counts when anything of a session that wrote to it is left out, also a single turn, because its entries do not say which turn they come from. `decisions.holds_left_out_text(opportunity)` asks it about one decision. A caller that puts text of another session into its facts has to name it in `Trace.sources`; otherwise it cannot be followed.
+
+**What a replay may read** (`20270101013400`, #718). `mike decisions replay` builds its question again from the turns around the one it is about, so its rule is stricter than `decisions.learning_session_stands`. `decisions.replay_may_read_session(session)`: the session is there and `eval.population_exclusions` leaves out neither it nor any of its turns. `mike decisions export` and `mike eval run` ask the same functions. `decisions.replay_sessions_of(records)`: every session that stored decisions have text from, as `(record_id, session_id)`, through its session, turn, request, mail or note, and the turns in `decisions.turns_read_v`; a NULL row stands for one that is gone or not known. `decisions.replay_may_count_records(records)`: those of the given decisions whose sessions may all be read, whose text was not withdrawn, and which took nothing else from a session that is left out, such as a lesson or a mail (`decisions.made_from_left_out`). That is asked at once and does not wait for the hourly pass that empties texts; `decisions.replay_may_read_record(record)` asks it for one. A decision that names no session may not be read. The migration also takes `mode = 'replay'` records out of `decisions.labels`: `import-replay` stores no session with them, so no rate may rest on them.
+
+**Whose words a stored decision holds.** That rule is enough for answers and numbers. For text, `decisions.replay_may_read_records` also asks `decisions.knows_whose_text(records)`. A decision says whose words it holds in one of three ways. `decisions.its_text_is_from(point)` is `its_own_session` when the point is only ever given words of the session it names, or `its_items` when there is one question for each lesson, card, turn or session it was shown; every one of those must still be there. Any other point must list its sources, which only decisions made since the sources are noted do. A decision that does none of the three gives no text to a replay or an export with text. `decisions.why_text_is_held(record)` is the same for the Decisions page: `withdrawn`, `left_out`, or `sources_not_known` for a decision from before the sources were noted. The page then gets no facts, no wording of the questions, no error text and no notes of a label (`text_held` says why); answers, times and results stay.
+
+**Text on loan** (`20270101013200`, #718). mike's copies of a turn do not keep its text once the turn is left out (`eval.is_excluded`) or has been gone for a day. `decisions.withdraw_texts()` then empties `state`, `questions` and `features` of `decisions.snapshots`, and `state`, `request_body`, `response_raw`, `facts` and the wording of `questions` of `decisions.records`, and sets `text_withdrawn_at` on both, for every decision that `decisions.made_from_left_out` finds. The hash of the facts, the answers, what was done and every other table stay. The hourly `decision_labels` pass runs it before anything is learned from or sent to another model, and does neither when it fails. A new decision is checked in the transaction that writes its attempt. Only records written since then are on loan (`text_on_loan`); older ones are never emptied. `decisions.local_answers` holds one fixed question and no text of a turn. Not covered: `composed` and `decisions.items.item_key`, which can hold a topic or thread name.
+
+The view `decisions.decided_items` has one row per item of every decision: the facts, the answer in force, what was done with it and whether that arrived. `decisions.capture_backfills` says how far the filling of these tables from older rows of `decisions.records` has come.
+
+### `decisions.blind_checks`
+
+Decisions the operator judges without seeing what mike answered ([`DECISION_LABELS.md`](DECISION_LABELS.md#blind-checks)). One row per drawn `item_id` (`decisions.items`, unique).
+
+| Column | Meaning |
+|---|---|
+| `key` | Random UUID, the address of its page |
+| `session_id` | The one session whose prompts can answer it. No FK, as elsewhere in `decisions` |
+| `offered` | The words that count as an answer and the value each stands for: `[{"answer": "yes", "value": "true"}, …]` |
+| `stratum`, `chance`, `is_uniform` | `uncertain`, `confident` or `settled` (code had settled the decision, which says nothing about this question); the probability of the draw; true for a random draw from the half of all items that only random draws may take, false for a hard case that was picked |
+| `drawn_at`, `opened_at` | When it was drawn, and when the page first showed the facts |
+| `said_at`, `answered_at`, `answer`, `proof` | When the reply was typed, when mike stored it, its value, and `check:<id>/turn:<id>`. All set or all `NULL` |
+
+`trg_blind_check_as_drawn` refuses a change to what was drawn, opened or answered.
+
+| Function | Says |
+|---|---|
+| `decisions.is_a_reviewers_session(session)` | whether prompts of this session can answer a check |
+| `decisions.blind_replies(check)` | every prompt of the session that names the check, with `refused_because`, `NULL` for a proven answer |
+| `decisions.blind_state(check)` | `waiting`, `ready`, `stored`, `unknown`, `taken_back` or `closed`, and why |
+| `decisions.blind_proof_stands(proof)` | whether the answer is still proven. Never `NULL` |
+| `decisions.blind_source(is_uniform)` | the source of the answer: `blind_check` or `blind_check_hard` |
+
+The view `decisions.blind_observations` gives each answered check as an observation, withdrawn when its proof doesn't stand.
+
+### `decisions.answers_shown`
+
+One row per `item_id` whose answer the Decisions page has shown, with `shown_at`.
+
+The view `decisions.visible_answers` (`20270101014120`) combines these rows with `projects.pairs_shown`.
+A blind draw leaves out every item whose `point`, `axis` and `item_key` match a disclosure by the time of
+the draw. A pair shown on the projects page has a `NULL` axis, so the disclosure covers every question
+about that pair at `project_merge`. When a reply arrives, `decisions.answer_was_shown(item, until)` checks
+the same view again through the time of the reply.
 
 ### `decisions.loop_runs`
 
@@ -6403,6 +6795,23 @@ Columns added by the judgement-context migrations (definition as migrated):
 | `approved_text` | text |
 | `superseded_by` | bigint REFERENCES memory.directive_proposals(id) ON DELETE SET NULL |
 
+### `memory.directive_withdrawals`
+
+Added in migration `20270101001500_directive_withdrawals.sql`. One row for each directive that mike withdrew because the operator did not write the prompt, and for each standing-preference proposal that expired because too few sessions still support it. The statement that changes the row writes the history as well.
+
+| Column | Definition |
+|---|---|
+| `id` | bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY |
+| `entry_id` | bigint REFERENCES memory.dossier_entries(id) ON DELETE CASCADE |
+| `proposal_id` | bigint REFERENCES memory.directive_proposals(id) ON DELETE CASCADE; exactly one of the two is set |
+| `reason` | text NOT NULL: `not_the_operators_prompt` for an entry, `too_few_sessions_left` for a proposal |
+| `facts` | jsonb NOT NULL: `opened_by` and `prompt_kind`, or `sessions_left` and `sessions_needed` |
+| `before`, `after` | jsonb NOT NULL: the columns the withdrawal changes, before and after it |
+| `withdrawn_at` | timestamptz NOT NULL DEFAULT now() |
+| `restored_at`, `restored_because` | set together; `the_operator_wrote_it` when mike learns that the operator wrote the prompt after all, else `by_hand` |
+
+A row has at most one withdrawal that is not restored. `memory.restore_directive_withdrawals(ids bigint[] DEFAULT NULL, because text DEFAULT 'by_hand')` gives back all of them, or those with the given ids. It returns one row per withdrawal. `restored` is false for a row that no longer equals `after`, and for a proposal when a newer one of the same kind is open. Neither is touched. What is restored by hand is not withdrawn again.
+
 ## Domain: `mailbox`
 
 ### `mailbox.runtime_notifications`
@@ -6445,6 +6854,7 @@ sends and SET NULL if the sending session is deleted.
 | `delivery_attempts` | `INT NOT NULL DEFAULT 0` | Count of successful envelope injections (first send + every redelivery) |
 | `channel_delivered_at` | `TIMESTAMPTZ NULL` | Added by `20260923180000_mailbox_channel_delivery.sql`. Stamped when a session's `mike-mcp` claims the message for its channel; every other delivery path then leaves it alone |
 | `channel_claim` | `UUID NULL` | Added by `20261231226000_channel_claim_can_be_repeated.sql`. The `claim_id` of the claim that last stamped `channel_delivered_at`. The same id gets the message again, so a claim whose answer was lost can be repeated; any other claim does not, unless the message was released first (`channel_delivered_at` NULL) |
+| `reply_origin` | `TEXT NULL` | Added by `20270101002000_routing_evidence.sql`. Who named the message this one answers; CHECK `sender` (the sending session's own call), `reply_action` (picked with Reply in the conversation view; who pressed it is not known), `inferred` (mike worked it out, `api/mail_reply_link.rs`), `newest` (a client took the newest message because mike did not decide), `none` (mike decided that it answers nothing). NULL: not said, which is every message before 27 December 2026 |
 | `held_until_turn` | `BOOLEAN NOT NULL DEFAULT false` | Added by `20261114190000_fleet_decisions.sql`. The fleet wake check judged that the message need not wake its seat; the channel claim skips it while the check is on, the drain delivers it with the seat's next turn. Lifting the hold (true to false, by `release_held_message` when the wake check answers `wake`) publishes `proxy.row_changed`, as does releasing a claim (`claimed_at` back to NULL, `unclaim_message`, `release_abandoned_claims`), since `20261120166100`: the channel claim and the dead-letter revive remember per recipient that they found nothing until the mailbox changes. Setting `claimed_at` publishes nothing |
 
 **Indexes:**
@@ -7096,13 +7506,25 @@ checkout, and deletes its rows three days after the change (`change_record/watch
 | `machine_uuid` | `UUID NOT NULL` | FK → `projects.machines(machine_uuid)` ON DELETE CASCADE; the machine that asks |
 | `edits_from` / `shells_from` | `TIMESTAMPTZ NOT NULL` | Where the windows for edit calls and for shell commands start |
 | `changed_at` | `TIMESTAMPTZ NOT NULL` | When the change was seen; both windows end here |
-| `ref_home` | `TEXT NULL` | For a commit or push, the worktree that held the ref when the change was marked; its shell commands count too |
+| `ref_home` | `TEXT NULL` | Not written since 27 December 2026, when commits and pushes stopped being asked about |
 | `tries` | `INTEGER NOT NULL` | How often the model gave this change no usable answer or was too slow; a model that cannot be reached does not count |
 | `ask_after` | `TIMESTAMPTZ NOT NULL` | Not asked about before this time |
 | `settled_at` | `TIMESTAMPTZ NULL` | When the author was stored, a session or nobody; NULL while the question is open |
 
 **Indexes:** `idx_change_author_questions_machine_ask_after` `(machine_uuid, ask_after)`: the machine's due
 questions, and the foreign key's own lookups.
+
+### `workspace.change_author_history`
+
+Added by `20270101002000_routing_evidence.sql`. How far a machine has read back through its own file
+changes that code could not name, to keep those whose author is proven by a command's text as learning
+examples (`change_record/watch/author_history.rs`). It reads from the newest to the oldest, once.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `machine_uuid` | `UUID PRIMARY KEY` | FK → `projects.machines(machine_uuid)` ON DELETE CASCADE |
+| `before_id` | `BIGINT NOT NULL` | Changes with a smaller `workspace.change_events.id` are still to be read |
+| `done_at` | `TIMESTAMPTZ NULL` | When nothing was left to read |
 
 ### `workspace.change_places`
 
@@ -7925,6 +8347,11 @@ Migration `20260924230000_eval_rates_alarms.sql`. Local SQL only; nothing here c
 - **`eval.alarms`**: episodes, one open per `(kind, subject)` (partial unique index `uq_eval_alarms_open`), extended while firing and cleared after three quiet evaluations; a later firing opens a new row. Kinds: `label_mix_shift`, `label_band`, `unjudged_backlog`, `judge_stalled`, `budget_refusals`, `change_without_gate`, `gold_label_by_agent`, `embedding_drift`, `judge_call_loop`, `steer_question_demoted` (a steerer switched off by its reply labels), `shadow_disagreement`, `metric_drop`. The CHECK also accepts `steer_question_eligible`, `steer_holdback_harm` and `steer_wrong_wake_ceiling`, which only history rows carry. `acknowledged_at` and `ack_note` are the operator's and do not clear the episode.
 - **`eval.class_map`**: which production class is scored against which label value (three legacy rows; `20260924230100_class_map_two_axis.sql` adds the eleven reaction and delivery rows).
 - **`eval.turn_population_v`**: closed turns with `is_real` (JC02 operator session and genuine prompt, no agent-id start request, not in `eval.population_exclusions`), `is_replied`, `next_state`, `ended_on`, `close_cause`, the outcome's `bundle_id`/`bundle_label` and `writer_role`.
+- **`eval.is_excluded(session, turn)`** (`20261231236800`, #718): whether `eval.population_exclusions` keeps this turn out, by an exclusion of its whole session or of the turn itself. A withdrawn exclusion does not count. Read where lesson receipts teach a fit, retire a lesson or are compared by draw; the receipts themselves are still written.
+- **`eval.has_seen_excluded(session, by_request, by_time, already_known)`** (`20270101013350`, `20270101014200`, #717): whether something that `eval.population_exclusions` leaves out had reached this session by that request or time: the session itself, one it came from without a clear, or a turn of either that had begun. `already_known` lists exclusions that are not asked about. For learning that uses what a session was shown before, where `eval.is_excluded` asks about one turn only. Read by the lesson fit's evidence.
+- **`eval.lesson_has_seen_excluded(lesson, already_known)`** (`20270101014200`, #717): the same for where a lesson came from, its session or its turn, by the time it was written.
+- **`memory.lesson_fit_sees_excluded(fit)`** (`20270101014200`, #717): whether an exclusion that the fit did not know reaches a receipt it could have read, by the session that was given the lesson or by where the lesson came from. Asked when a fit is stored, whenever it is loaded and at every pass.
+- **`memory.lesson_receipts_see_excluded(recorded_until, already_known)`** (`20270101014300`, #717): the same question for anything worked out from the lesson receipts recorded until then. A new, changed or withdrawn exclusion is announced on `mike.config_changed`, so every mike asks again at once.
 - **`eval.wilson_low(p, n)`, `eval.wilson_high(p, n)`**: the Wilson 95% interval every family uses; NULL when n is 0.
 
 ## Evaluation runs and gates (`eval` schema, JC10)
@@ -8080,6 +8507,8 @@ true statement (the operator confirmed them) and changes no future label set's v
 `eval.run_items`, the seed rows it points at and the run's report are never rewritten, and
 `eval.labels_as_of(run.labels_as_of)` still reproduces the labels the run was scored on.
 
+**What counts.** `eval.labels_as_of(at)` has every label that stood at that time, and is for showing them. `eval.counted_labels_as_of(at)` (`20270101013300`, #718) leaves out the unverified reviews (`eval.is_unverified_review`): a label clicked on the review page, and one a session passed on whose quoted words are in no turn the operator typed. Accuracy runs, `eval.rates`, promotion gates, and the corrections that mike groups and searches read the second. The labels of tier `seed` were given by models, so a score is agreement with those models and no proof. A turn whose shown answer is not the judge's (`operator_turns.outcome_source` is `review` or `operator`) is left out of the judge's accuracy. `EvalRunRow.unverified_reviews` counts the turns of a run that were scored with one; `mike eval gate` refuses such a run.
+
 ### `eval.population_exclusions`
 
 | Column | Definition |
@@ -8130,14 +8559,15 @@ true statement (the operator confirmed them) and changes no future label set's v
 
 ### `eval.repeat_pair_answers`
 
-Added by `20261231223000_eval_repeats_kept.sql`. Whether two of the operator's messages ask for the same thing, as the decision point `repeats_group` answered it, for "What you keep saying" on `/sessions/improvement`. Written and read by `store/persistence/improvement/repeats_kept.rs`. An answer counts for its two texts in whatever turns they stand; it is found by the texts and the question, so a changed text or question is asked again. Two versions of mike with different question sets each keep their own answer.
+Added by `20261231223000_eval_repeats_kept.sql`, without copies of the messages since `20270101014350`. Whether two of the operator's messages ask for the same thing, as the decision point `repeats_group` answered it, for "What you keep saying" on `/sessions/improvement`. Written and read by `store/persistence/improvement/repeats_kept.rs`. An answer counts for its two texts in whatever turns they stand; it is found by their digests, the question and the model that answered (`question` holds both), so a change of any of them is asked again. Two versions of mike with different question sets each keep their own answer.
 
 | Column | Definition |
 |---|---|
 | `turn_a_id`, `turn_b_id` | bigint NOT NULL REFERENCES memory.operator_turns(id) ON DELETE CASCADE; CHECK (turn_a_id < turn_b_id); PRIMARY KEY (turn_a_id, turn_b_id, question_set) |
 | `question_set` | text NOT NULL; the version of the question, as in `decisions.records.question_set` |
 | `question` | jsonb NOT NULL; the question as it was put to the model |
-| `text_a`, `text_b` | text NOT NULL; the two messages as they were judged, whole |
+| `digest_a`, `digest_b` | text; `decisions.learning_text_digest` (SHA-256) of the two messages as they were judged. NULL in older rows |
+| `text_a`, `text_b` | text; the messages themselves, only in older rows. They are compared and never read out. CHECK: each message has a digest or a text, not both |
 | `same` | double precision CHECK (same BETWEEN 0 AND 1); 0.8 or above counts as the same. NULL when the model was asked and gave no answer for the pair, which is then not asked again |
 | `record_id` | bigint; `decisions.records.id` of the call that answered (no FK) |
 | `answered_at` | timestamptz NOT NULL DEFAULT now() |
@@ -8146,13 +8576,15 @@ Index: `idx_repeat_pair_answers_turn_b` `(turn_b_id)`, for the cascade.
 
 ### `eval.repeat_results`
 
-Added by `20261231223000_eval_repeats_kept.sql`. The last result of `GET /api/improvement/repeats` as the page asks for it, so one row, with the operator's messages whole. The page is answered from it; a renewal runs behind once it is 15 minutes old.
+Added by `20261231223000_eval_repeats_kept.sql`. The last result of `GET /api/improvement/repeats` as the page asks for it, so one row, with the operator's messages whole. The page is answered from it; a renewal runs behind once it is 15 minutes old. A result is not served, and a renewal is due at once, when a session or turn was left out (`eval.population_exclusions`) after its messages were read. The queries that read the messages skip what is left out.
 
 | Column | Definition |
 |---|---|
 | `weeks` | bigint PRIMARY KEY CHECK (weeks BETWEEN 1 AND 52); the number of weeks the page shows |
 | `result` | jsonb; the response body. NULL until the first renewal has ended |
 | `computed_at` | timestamptz; NULL exactly when `result` is |
+| `read_at` | timestamptz; the messages in `result` were read after this. NULL when not known |
+| `claimed_at` | timestamptz; when the newest renewal was claimed, and `read_at` once it stores its result |
 | `claim` | bigint NOT NULL; counts the renewals. A renewal stores its result only while its own number is the newest |
 | `claimed_until` | timestamptz; until when the newest renewal may run, NULL once it has stored its result |
 | `machine_uuid` | uuid; the machine that claimed the newest renewal |

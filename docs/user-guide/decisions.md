@@ -12,11 +12,17 @@ changes what mike does, such as holding a lesson back or waking a session. It do
 type or what Claude Code sends to Anthropic.
 
 Decisions are off until you turn them on. The text a question needs goes to the address in
-`local_answers.url`, which is your own machine unless you name another. See [Privacy](privacy.md).
+`local_answers.url`, which is your own machine unless you name another. At points whose answers
+nothing else checks, up to 10 stored decisions a day also go to a Claude model for
+[a second answer](#what-shows-that-an-answer-was-right). See [Privacy](privacy.md).
 
-Open **Settings** in the menu, then **Steering**, <http://localhost:9990/settings/steering>. The
-**Decisions** section at the top holds the switch and the model's settings. The **Decision points**
-section below it lists every point and how often its answers were right, week by week.
+There are two places to go:
+
+- **Decisions** in the menu, under Insight, <http://localhost:9990/decisions>, lists every decision
+  point: how often it was asked, how long an answer took and what shows that the answers were right.
+  Each point has a page of its own, where you set its mode.
+- **Settings**, then **Steering**, <http://localhost:9990/settings/steering>, has a **Decisions** section
+  with the switch for all of them and the model's settings.
 
 This is a fictional example. The `docs` session in `~/projects/site` is a small demonstration;
 nothing here comes from a real capture.
@@ -35,10 +41,11 @@ corrected.
 1. Open **Judge** and check that **Labelling** reads **On**.
 2. Open the `docs` session a little later and find the turn before your correction. Its label says
    how you took it.
-3. Open **Settings**, then **Steering**, and click **Turn judge** in the **Decision points** table.
-   In the opened row, **Calls** went up for this week.
-4. Treat the label as a model's judgement. If it is wrong, set the right one on the turn; the table
-   compares the model's answers with the labels you set.
+3. Open **Decisions** and click **Turn judge**. **Asked** has gone up.
+4. Click the point's **Decisions** tab, then the time in the newest row that names the `docs` session.
+   The page shows the facts the model was given, what it answered and what mike did with it.
+5. Treat the label as a model's judgement. If it is wrong, set the right one on the turn. If the model's
+   answer was the cause, [mark it as a mistake](#mark-a-mistake).
 
 ## Switch decisions on
 
@@ -62,17 +69,16 @@ corrected.
    `semantic.allow_remote_embedding`. The port has no password, so use it only on a network you
    trust.
 2. Open **Settings**, then **Steering**, and switch on **Enabled** in the **Decisions** section.
-3. Look at the **Decision points** table. A point that has not made a call in the last eight weeks
-   reads **no calls**.
+3. Click **Open** beside **Decision points** in the same section. The **Decisions** page opens. A point
+   that no work has reached yet reads **Never asked** and is **Inactive**.
 
 The switch applies to the next decision, with no restart. While it is off, no point calls the model,
 whatever the point's own mode says.
 
 ## What you see when decisions are off
 
-Where a status line is shown for decisions, **off: the decisions toggle is off** means the switch is
-off. The table stays visible under a **Decisions off** note when earlier
-calls exist, so you can still read their history.
+The **Decisions** page shows **Decisions are off** at the top, with an **Open settings** button that takes
+you to the switch. Every point reads **Inactive**. Figures from earlier calls stay on the page, in grey.
 
 With decisions off, every point but one falls back to the keyword list, threshold or larger model it
 used before. A single call can also fail: the model is not running, is busy, takes too long (2.5
@@ -86,19 +92,21 @@ left out. See [Lessons that open with a situation](memory.md#lessons-that-open-w
 
 ## Set a mode for one point
 
-Each point has a mode. Click its row in the **Decision points** table and set it with the **Mode**
-selector. A row shows **off** or **shadow** after the point's name, and nothing when the point is on.
+1. Open **Decisions** and click the point's name.
+2. On the **Overview** tab, find **Now in use** and choose a **Mode**:
+   - **On** is the default. mike acts on the answer.
+   - **Record only**: mike asks and stores the answer, and does nothing with it. Use it to watch a point
+     before you trust it.
+   - **Off**: mike does not ask.
+3. Go back to the list. **record only** or **off** now stands after the point's name. A point with
+   neither is on.
 
-- **On** is the default. The answer is acted on.
-- **Shadow** records the answer and compares it with what happened, but mike does not act on
-  it. Use it to watch a point before you trust it, or while you are debugging one.
-- **Off** stops that point from calling the model.
-
-The five points that belong to fleets read **set per fleet** instead of a selector. They are set in
+The five points that belong to fleets read **set per fleet** and have no selector. They are set in
 the fleet's definition, under its `decisions` keys: `stop_check`, `wake_check`, `triage`,
-`commit_message` and `effort`, each `off`, `shadow` or `on`. A worker can override them for
-itself. See [Write a fleet definition](fleets/definition.md). The switch on the Steering page
-still turns all of them off at once.
+`commit_message` and `effort`, each `off`, `shadow` or `on`. There `shadow` is the word for
+**Record only**. A worker can override them for itself. See
+[Write a fleet definition](fleets/definition.md). The switch on the Steering page still turns all of
+them off at once.
 
 ## Which model answers
 
@@ -121,43 +129,174 @@ mike's author runs another model of his own, which is not published. mike's own 
 one, so the two settings above are needed. To use any other model, start its server yourself and set the
 same two settings. They count from the next question.
 
-## See how well each point does
+## Read the Decisions page
 
-mike records every call: the question, the answer, how long it took and whether it changed
-anything. There are two places to read the results.
+The page has three views:
 
-- **Decision points** on **Settings**, **Steering**. Each row is one point and each column is one of
-  the last eight weeks. A cell shows the share of answers that were right, then the number of
-  labels, leaving out the labels written by mike's own model and by Jev, the outside model that
-  mike used until 26 December 2026. When more than one model has answered at a point, each
-  has its own line, with its name. With fewer than 10 labels it shows the number
-  right out of the total, such as **3/4**. An empty bar means calls and no labels, and a blank cell
-  means no calls. **1 finding** after a name is a problem the periodic review found.
+- **Now** covers the last 24 hours, 7 days or 28 days. Each row is a point, and the line under its name
+  says why it is in its state.
+- **By week** shows the last eight weeks, so you can see whether a point changed.
+- **Retired** lists the points mike no longer asks. They count in no figure on the other views.
 
-  Click a row to open it. It shows each week's calls, the median time of a call and who wrote the
-  labels. Below that are the last 14 days: **Applied** counts the answers that changed what mike did,
-  **Failed** the calls without a usable answer. **Spend** is shown when a call cost something, which
-  only calls to Jev did. The findings are written out at the end. Points mike no longer asks are in the last group, **No longer asked**.
-- For a fleet, open the fleet, click a session, and read the **Decisions** group in the
-  inspector.
+In **Now**, the first columns follow a question to its result. **Asked** is how often mike asked the
+model, **Answered** how often an answer came back, and **Applied** how often mike acted on it. **Took
+effect** counts the results that are known to have arrived where they were meant to go; a blank there
+means only that nothing was recorded. **Time** is the median, so half of the calls took that long or
+less.
 
-### Do not mistake a score for proof
+Click a point for its own page:
 
-Compare a decision point with simple baselines, such as always answering yes or always answering
-no, on the same labelled examples and question-set version. Better wording alone cannot supply a
-fact the point did not have when it answered.
+| Tab | What it shows |
+|---|---|
+| **Overview** | What the point decides, its mode, what would prove an answer, where questions were lost, and times by version and machine |
+| **Evidence** | Where the proof, the clues and the matching answers came from, and how many answers have no known outcome |
+| **Learning** | How far each question is: the proven cases it has and needs, how each attempt to fit a model on them did, and which model is chosen |
+| **Questions** | The exact questions and the answers on offer |
+| **Decisions** | The decisions themselves, newest first, each with a page of its own |
 
-Read the label's evidence, sample size and whether it came from a replay or a later live
-outcome. A high **Applied** count is not measured accuracy. Do not turn a point off or change its
-threshold solely because one replay looks poor; first identify the fact or failure mode
-that would justify a change and compare like-for-like results.
+For a fleet, you can also open the fleet, click a session and read the **Decisions** group in the
+inspector.
+
+**Export** saves the figures of the chosen period as a JSON file. It holds counts,
+shares, times and dates, and no text that you, a session or a model wrote: no questions, facts, notes or
+error messages. Your machines are numbered, not named. A name that mike does not know to be harmless,
+such as a topic, is written as `other`.
+
+### The four states
+
+| State | What it means |
+|---|---|
+| **Learned** | A model fitted on proven cases has answered at least one of the point's questions in the last 28 days |
+| **Rule** | In the last 28 days, a fixed rule settled more cases than the model was asked about |
+| **Unresolved** | The usual model answers, and no learned model has answered yet. The line under the name says what is missing |
+| **Inactive** | mike is not asking: the point or the feature that uses it is off, no work has reached it, or it was not asked in the last 28 days |
+
+**Unresolved** is not a fault. While the point's mode is **On**, mike acts on its answers.
+
+### What shows that an answer was right
+
+Three columns answer three different questions, and the page never adds them up.
+
+- **Proven right**: did the answer turn out to be right? Something other than a model settled the whole
+  question, such as you in a blind check, git, a later step in the session or a fixed rule. The number beside the share
+  counts the cases. With fewer than 10 it shows the number right out of the total, such as **3/4**.
+- **Clues**: did something later point to right or wrong? A clue leaves room for doubt or settles only the
+  easy cases, so clues are counted **for** and **against** and get no percentage.
+- **Same answer as**: did another model say the same? mike puts some stored questions to a Claude model
+  again and counts how often the answers match. Two models can make the same mistake, so a match is no
+  proof. Older records can also name Jev, an outside model that mike used until 26 December 2026.
+
+The second answers send the stored facts of those decisions to Claude. **Second answers per point and
+day**, in the **Decisions** section of the settings, limits them (10 unless you change it); 0 asks none. See [Privacy](privacy.md).
+
+### Why a new installation has no proven cases
+
+At first every point shows **0 cases** under **Proven right**, and the page says **No point has a proven
+case yet**. This is expected. It means that nothing has settled an answer yet, and says nothing about
+whether the answers were wrong.
+
+The column fills from your ordinary work, when something that happens there settles a question. A commit or a
+test run in a turn shows that the turn shipped or checked something. A mail that names the message it
+answers shows which message it belongs to. Some points need events that are rare, so they can stay at
+0 cases for a long time. **Proof needed** on a point's **Overview** tab says what that point waits for.
+You can add cases yourself: see [Give an answer of your own](#give-an-answer-of-your-own).
+
+Proven cases are also the only ones that can train and test a learned model. Once a point has enough of
+them, mike fits a model, and chooses it only when it passes a test on newer cases. Each machine then
+loads it before it answers. To go back to mike's usual answer, take the model out of use on the
+**Learning** tab.
+
+### See whether a point is learning
+
+Open the point, then its **Learning** tab. **Progress** has a row for each question:
+
+- **No fit yet**: how many cases the question has and what a first fit needs. If it has none, the page
+  says where cases can come from.
+- **Too few cases**: how much it has of each thing a fit needs. If there are enough cases for a try-out,
+  **Preview** shows how that went. A preview makes no model and answers nothing.
+- **Tested**: its newest fits, up to 20, oldest on the left. The two bars of a fit are **Before**, how
+  often mike was right without the model, and **After**, how often it is right with it, on the same newer
+  cases. A bright bar is the model that is chosen now, a dim one a model that was chosen before, and an
+  outlined one a model that was not chosen. **On trial** means that a model did well on past cases and is now tried beside real prompts. Its
+  answers are not used yet.
+
+**Learning curve** shows what the model gets right by itself after learning from a quarter, half and all of
+its sessions. A model can look good only because one answer is right most of the time. So the grey area shows
+the most that anyone would get right by always giving one same answer. The sentence below the curve says
+which of these holds:
+
+- **Nothing is learned yet**: the model is not above the grey area.
+- **Too close to tell**: it is above, but on fewer than 10 test cases, or by so little that luck alone gives
+  such a lead 5 times in 100 or more.
+- **This does not show whether anything was learned**: the most that one answer gets is not known. That is
+  usual for questions where every case has its own options.
+- Only the two counts: the lead is clear.
+
+The line is cyan only for a model with a clear lead. In every other case, and in a preview, it is grey.
+
+A percentage stands only where there are enough cases and all of them settle the whole question. Tests on
+hard or partial cases show counts, and don't tell you how good the point is.
+
+Click a fit to see its figures and its curve. Click its date to open it under **Fits**, where every number
+is.
+
+## Give an answer of your own
+
+mike learns only from answers that it knows are yours. In a **blind check** you judge a past decision
+without seeing what mike answered.
+
+1. On the Decisions page click **Blind checks**. A point's **Evidence** tab has **New blind check**.
+2. Choose the Claude Code session you will type in, then the point, and click **Draw a check**.
+3. Read the question and the facts. If you already know what mike decided, answer `unsure`.
+4. In that session, type one of the lines the page shows, such as `blind check 12: yes`. Type it by
+   hand and on its own. A pasted line does not count.
+
+A few seconds after Claude has answered that prompt, the page shows that your answer is stored, or
+why it is not. Claude sees the number and your answer. The facts stay on the page.
+
+A check stays open for 7 days, also when you close the page. Once your answer is stored, **Open
+decision** shows what mike answered. Until you open it, a different reply cancels yours.
+
+## Mark a mistake
+
+1. Open the point, then its **Decisions** tab. **Wrong** lists the decisions that later evidence
+   disagrees with, **Failed** the calls without a usable answer, and **Unlabelled** the answers that nothing
+   has checked.
+2. Click a decision's time to open it.
+3. Click **Mark as a mistake**. If the decision had several questions, choose the one that went wrong.
+4. Choose **Right answer** and pick it. If the right answer was not on offer, choose **Wrong answer**, pick
+   the one that was wrong, and use the cause **Missing candidate**.
+5. Choose a **Cause**. Under **Change made** you can note what you did about it.
+6. Click **Save**. Your review stands at the foot of the decision's page, with **Edit** and **Remove**.
+
+The review is kept, and it never trains a model or counts as proof. The page showed you mike's answer
+before you gave yours, and seeing an answer first can sway the person who judges it. Saving a review
+does not change how mike decides. To stop mike acting on a point's answers, set the point to
+**Record only** or **Off**.
+
+## Export the answers
+
+`mike decisions export --out <FILE>` writes the recorded answers, one per line, with the model,
+the time, the chances it gave and whether mike used the answer. `--with-outcomes` adds the labels.
+Only you can read the file. The state, the questions, the raw reply and a label's evidence are
+empty, because they can hold what sessions said.
+
+`--with-text` fills them in. It needs `--out`, and mike refuses to write such a file inside a git
+repository. Delete the file once you have used it: mike cannot erase it when you leave a session
+out later.
+
+An export leaves out the answers about a session that is gone, or that is left out of evaluation
+in whole or for one of its turns. It also leaves out every answer that does not say which session
+it is about, such as those about log lines and those loaded with `import-replay`. At the end it
+prints how many it left out.
 
 ## Replay without overclaiming
 
 Current post-alpha.5 source builds provide `mike decisions replay` to ask today's questions
 about historical evidence and compare the answers with labels. It is not an offline dry
-run. It calls mike's decision model at `local_answers.url` and sends it the reconstructed
-context. It sends nothing
+run. It calls mike's decision model and sends it the reconstructed context, which holds what
+sessions said. So it runs only where that model is served: when `local_answers.url` points to
+another machine, it stops before it reads any session. It sends nothing
 to a live session and does not establish how one would respond. Switching off live
 decisions is not a promise that an explicitly requested CLI replay makes no model calls.
 
@@ -169,9 +308,18 @@ labelled set for a separate evaluation before generalizing an improvement.
 
 Before running a replay, check `mike decisions replay --help` for the installed point names
 and options. Choose a bounded `--limit` and, where useful, `--since`; without them the source
-implementation considers all available history. `--out` is required and overwrites an
-existing file, so choose a fresh private output path. The JSONL includes request context,
-labels and answers, not just aggregate scores. Review and redact it before sharing.
+implementation considers all available history. `--out` is required and replaces an
+existing file. Only you can read the file. Each line has the labels, the answers and a digest
+of what was asked, and none of the sessions' words.
+
+`--with-text` adds what was asked, with those words. mike refuses to write such a file inside
+a git repository. It also cannot erase it when you leave a session out later, so delete the
+file once you have used it.
+
+A replay leaves out every session that is left out of evaluation, or that has a turn that is,
+and every session that is gone. The same goes for a stored decision that does not say which
+session its text is from. mike checks this when it reads the items and again before each
+question. For the points that replay reviewed decisions it prints how many it did not read.
 
 The replay may reconstruct context rather than reproduce the original request exactly:
 
@@ -181,7 +329,8 @@ The replay may reconstruct context rather than reproduce the original request ex
   searched for a repository containing that SHA, not a list of paths or a repository by
   itself. Missing repositories leave that reconstruction without freshly loaded test names.
   The output lookup uses a case-insensitive substring match on the command text within
-  the previous 24 hours and is not scoped to the original session. Check that the selected output really belongs to the reported
+  the previous 24 hours, in the sessions that the decision was about. Check that the selected
+  output really belongs to the reported
   work before treating it as proof; a matching command is not unique provenance.
 
 Read skipped-context counts, failures and any early-stop reason along with the score.
@@ -192,18 +341,21 @@ performed for this guide or confirmation that an installed release includes the 
 
 ## What it costs and how it is limited
 
-A call costs nothing but the time of the machine that runs the model, and the memory of its graphics card while the model is loaded: about 1.6 GB for d1-2B. Background calls go one at a
+A call to the local model costs nothing but the time of the machine that runs the model, and the memory of its graphics card while the model is loaded: about 1.6 GB for d1-2B. Background calls go one at a
 time, so that a session's question does not wait behind them. `local_answers.model` names the model
-and `local_answers.url` says where it listens. Settings are listed in [Settings](settings.md).
+and `local_answers.url` says where it listens. The second answers from Claude
+are the exception: they use the Claude model that also judges lessons. Settings are listed in
+[Settings](settings.md).
 
 ## If something looks wrong
 
 | You see | What it means | What to do |
 |---|---|---|
-| **off: the decisions toggle is off** | The switch is off | Switch on **Enabled** in the **Decisions** section |
-| A row reading **no calls** | No calls in the last eight weeks | Wait for the point to come up, or check it is not set to **Off** |
-| A high **Failed** share in an opened row | The model's server is down, slow or busy | Check that it runs at `local_answers.url`; points that a session waits for use the old path meanwhile |
-| **set per fleet** in an opened row | The mode comes from a fleet definition | Change it in the definition |
+| **Decisions are off** | The switch is off | Click **Open settings** and switch on **Enabled** |
+| **Never asked** under a point's name | No work has reached the point yet | Nothing to do; it fills when the question comes up |
+| **0 cases** under **Proven right** | Nothing has settled an answer yet | Nothing to do; see [Why a new installation has no proven cases](#why-a-new-installation-has-no-proven-cases) |
+| Many calls **failed**, **timed out** or **not sent** under **Answered** | The model's server is down, slow or busy | Check that it runs at `local_answers.url`; **Calls without an answer** on the point's **Overview** tab gives the reasons |
+| **set per fleet** on a point's page | The mode comes from a fleet definition | Change it in the definition |
 
 Related pages: [The judge](judge.md) for how turns are labelled, [Steering](steering.md) for the
 notes a session gets, and [Fleets](fleets/README.md).

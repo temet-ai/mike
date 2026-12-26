@@ -5,8 +5,13 @@ use super::injected::is_injected;
 use super::questions::{CORRECTS, INTERJECTION_SET, KIND, KINDS, QUESTION_SET};
 use super::state::state;
 use super::{Asking, InterjectionContext, Message};
+use crate::analysis::exchange::{Closing, Exchange};
+use crate::analysis::judge::evidence::TurnEvidence;
+use crate::analysis::judge::jev::state::reply_state;
+use crate::analysis::judge::jev::{Stop, TurnFacts};
 use crate::llm::decisions::Answer;
 use crate::llm::decisions::point::Asked;
+use crate::wire::genuine::PromptAuthor;
 
 fn answered(p: f64) -> Asked {
     Asked::answered(BTreeMap::from([(
@@ -86,13 +91,47 @@ fn json_scores_a_clarification_by_the_chance_it_is_not_a_correction() {
     assert!((score.unwrap_or(-1.0) - 0.9).abs() < 1e-9);
 }
 
+fn answered_with(answer: &str) -> Exchange {
+    Exchange {
+        turn_id: 7,
+        request: "fix the parser and add a test for it, then tell me what you changed".to_owned(),
+        answer: Some(answer.to_owned()),
+        ..Exchange::default()
+    }
+}
+
 #[test]
-fn state_keeps_the_closing_claim_of_the_prior_turn() {
-    let prior = format!("{}All tests pass.", "z".repeat(9_000));
-    let s = state("no, that is wrong", &prior);
-    let end = s["prior_turn_end"].as_str().unwrap_or_default();
-    assert!(end.ends_with("All tests pass."));
-    assert_eq!(end.chars().count(), 2_500);
+fn state_has_the_whole_answer_the_message_is_about() {
+    let answer = format!("The parser is fixed. {} All tests pass.", "z".repeat(9_000));
+    let s = state("no, that is wrong", &answered_with(&answer));
+    assert_eq!(s["assistant_turn_end"], answer);
+    assert_eq!(s["operator_next_message"], "no, that is wrong");
+}
+
+#[test]
+fn state_is_the_same_text_the_turn_judge_reads_for_the_same_reply() {
+    let evidence = TurnEvidence {
+        exchange: Some(answered_with("Done.")),
+        ..TurnEvidence::default()
+    };
+    let request = "fix the parser and add a test for it, then tell me what you changed";
+    let facts = TurnFacts {
+        turn_id: 7,
+        session_id: Some(1),
+        asker: PromptAuthor::Person,
+        request,
+        closing: Closing::answered("Done."),
+        tool_call_count: 2,
+        tool_error_count: 0,
+        next_message: Some("no, that is wrong"),
+        stop: Stop::default(),
+        evidence: &evidence,
+    };
+    let judged = facts
+        .next_prompt()
+        .map(|next| reply_state(&facts, &next))
+        .unwrap_or_default();
+    assert_eq!(judged, state("no, that is wrong", &answered_with("Done.")));
 }
 
 fn chosen(corrects: f64, kind: &str, probability: f64) -> Asked {
@@ -115,12 +154,16 @@ fn chosen(corrects: f64, kind: &str, probability: f64) -> Asked {
     ]))
 }
 
-fn asking(interjection: Option<&InterjectionContext>) -> Asking {
+fn asking(interjection: Option<&InterjectionContext>, turn_id: i64) -> Asking {
+    let exchange = Exchange {
+        turn_id,
+        ..Exchange::default()
+    };
     let message = Message {
         session_db_id: 1,
         request_id: 2,
         operator_text: "why are you rerunning tests",
-        prior_turn: "",
+        exchange: &exchange,
         interjection,
     };
     Asking::of(&message, message.operator_text)
@@ -131,19 +174,31 @@ fn an_interjection_asks_both_questions_in_one_set() {
     let context = InterjectionContext {
         stage: "temet-work started this session for mike#629 review (reviewer)".to_owned(),
     };
-    let asked = asking(Some(&context));
+    let asked = asking(Some(&context), 7);
     assert_eq!(asked.set, INTERJECTION_SET);
     assert_eq!(
         asked.questions.keys().collect::<Vec<_>>(),
         vec![CORRECTS, KIND]
     );
     assert_eq!(asked.state["stage"], context.stage);
-    assert_eq!(asked.state["prior_turn_end"], "");
+    assert!(
+        asked.state.get("assistant_turn_end").is_none(),
+        "a turn without a final answer shows none"
+    );
 }
 
 #[test]
-fn a_message_in_a_persons_session_asks_the_v1_question_alone() {
-    let asked = asking(None);
+fn an_interjection_that_answers_no_known_turn_is_not_asked_whether_it_corrects_one() {
+    let context = InterjectionContext {
+        stage: "a review".to_owned(),
+    };
+    let asked = asking(Some(&context), 0);
+    assert_eq!(asked.questions.keys().collect::<Vec<_>>(), vec![KIND]);
+}
+
+#[test]
+fn a_message_in_a_persons_session_asks_the_one_question() {
+    let asked = asking(None, 7);
     assert_eq!(asked.set, QUESTION_SET);
     assert_eq!(asked.questions.keys().collect::<Vec<_>>(), vec![CORRECTS]);
     assert!(asked.state.get("stage").is_none());
@@ -185,6 +240,30 @@ fn reading_of_a_v1_answer_applies_and_records_what_it_did_before() {
         assert!(reading.interjection.is_none());
         assert_eq!(reading.json(&answered(p))["score"], score, "{p}");
     }
+}
+
+#[test]
+fn an_open_link_keeps_the_answer_and_acts_on_nothing_but_the_kind_of_an_interjection() {
+    let asked = chosen(0.95, "stage_correction", 0.9);
+    let held = Reading::of(&asked).held_while_open(true);
+    assert_eq!(held.ask, None);
+    assert_eq!(
+        held.interjection.map(|kind| kind.code),
+        Some("stage_correction")
+    );
+    assert_eq!(held.json(&asked)["score"], 0.95);
+    for effect in held.effects(&asked, 12) {
+        let is_held = effect.question_key == CORRECTS;
+        assert_eq!(
+            effect.overridden_by.is_some(),
+            is_held,
+            "{}",
+            effect.question_key
+        );
+        assert_eq!(effect.effective.is_none(), is_held);
+    }
+    let settled = Reading::of(&asked).held_while_open(false);
+    assert_eq!(settled.ask.map(|ask| ask.kind), Some("correction"));
 }
 
 #[test]

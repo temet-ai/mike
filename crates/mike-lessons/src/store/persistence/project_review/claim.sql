@@ -7,7 +7,7 @@ WITH rows AS (
 ), waiting AS (
     SELECT q.project_id, min(q.judged_at) AS oldest
       FROM state.project_verdicts_waiting q
-     WHERE q.judged_at >= (SELECT least(now() - interval '24 hours', r.oldest, b.oldest)
+     WHERE q.judged_at >= (SELECT least(now() - interval '90 days', r.oldest, b.oldest)
                              FROM rows r, behind b)
      GROUP BY q.project_id
     HAVING count(*) >= $3
@@ -28,7 +28,7 @@ WITH rows AS (
 )
 INSERT INTO state.project_work AS w
        (project_id, purpose, machine_uuid, boot_id, fence, expires_at, read_judged_at, read_item_id)
-SELECT d.id, 'memory_review', $1, $2, 1, now() + interval '5 minutes', now() - interval '24 hours', 0
+SELECT d.id, 'memory_review', $1, $2, 1, now() + interval '5 minutes', now() - interval '90 days', 0
   FROM due d
     ON CONFLICT (project_id, purpose) DO UPDATE
    SET machine_uuid = EXCLUDED.machine_uuid, boot_id = EXCLUDED.boot_id, fence = w.fence + 1,

@@ -2,21 +2,24 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Instant;
 
-use arc_swap::ArcSwap;
+use arc_swap::{ArcSwap, ArcSwapOption};
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
+use super::facts::{Facts, considered};
+use super::fit_cost;
+use super::fit_in_use::FitInUse;
 use super::holdings::SessionHoldings;
-use super::marks::{ChangeMark, LessonOutcome};
+use super::marks::ChangeMark;
 use super::outcome;
+use super::selection_model::ActiveSelection;
 use super::session_audience::SessionAudience;
 use super::situation::{
-    Known, LessonSituation, Placed, SessionStates, SituationCall, Situations, WantedState,
-    best_probability, estimates, likely, mean_state, place,
+    Placed, SessionStates, Situations, StateNow, WantedState, best_probability, judged, sorted,
 };
 use super::snapshot::{InjectableLesson, LessonSnapshot, Repeats};
 use super::supply_hold;
-use super::use_probability::{SEMANTIC_FLOOR, UseCalibration};
+use super::wording::{Wording, query_weights};
 
 #[cfg(test)]
 #[path = "relevance_tests.rs"]
@@ -37,24 +40,28 @@ const EMBEDS_PER_PASS: usize = 8;
 const MAX_QUERY_BYTES: usize = 8192;
 const ABSOLUTE_FLOOR: f32 = 0.05;
 const RELATIVE_FLOOR: f32 = 0.5;
+const NEAREST_BELOW_FLOOR: usize = 3;
 
 #[derive(Debug, Default)]
 pub struct LessonRelevance {
-    state: Mutex<State>,
+    pub(super) state: Mutex<State>,
     holdings: SessionHoldings,
-    calibration: ArcSwap<UseCalibration>,
+    model: FitInUse,
+    on_trial: FitInUse,
+    shares: ArcSwapOption<DrawShares>,
+    pub(super) provable: ArcSwap<HashSet<i64>>,
 }
 
 #[derive(Debug, Default)]
-struct State {
-    model: String,
+pub(super) struct State {
+    pub(super) model: String,
     pending: VecDeque<(String, String, String)>,
-    queries: HashMap<String, Vec<f32>>,
-    documents: HashMap<i64, Vec<f32>>,
+    pub(super) queries: HashMap<String, Vec<f32>>,
+    pub(super) documents: HashMap<i64, Vec<f32>>,
     vectors_key: Option<VectorsKey>,
-    outcomes: outcome::Outcomes,
-    situations: Situations,
-    states: SessionStates,
+    pub(super) outcomes: outcome::Outcomes,
+    pub(super) situations: Situations,
+    pub(super) states: SessionStates,
 }
 
 #[derive(Debug, Default)]
@@ -66,6 +73,7 @@ pub struct Pending {
 #[derive(Debug, Default)]
 pub struct Selection<'a> {
     pub chosen: Vec<&'a InjectableLesson>,
+    pub considered: Vec<Considered<'a>>,
     pub below_floor: usize,
     pub situation_held: usize,
     pub unlikely: usize,
@@ -76,6 +84,28 @@ pub struct Selection<'a> {
     pub semantic_ready: bool,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct DrawShares {
+    pub held_from_a_person: f64,
+    pub held_from_a_program: f64,
+    pub below_the_match: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeftAt {
+    Chosen,
+    BelowFloor,
+    SituationHeld,
+    Unlikely,
+    OverBudget,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Considered<'a> {
+    pub placed: Placed<'a>,
+    pub left_at: LeftAt,
+}
+
 #[derive(Debug, Clone)]
 pub struct Ask<'q> {
     pub session: &'q str,
@@ -83,6 +113,7 @@ pub struct Ask<'q> {
     pub limit: usize,
     pub audience: SessionAudience,
     pub topic_only: Option<&'q HashSet<i64>>,
+    pub program: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -119,70 +150,79 @@ impl LessonRelevance {
         ask: Ask<'_>,
         repeats: &Repeats,
     ) -> Selection<'a> {
-        let Ask {
-            session,
-            query,
-            limit,
-            audience,
-            topic_only,
-        } = ask;
-        let key = fingerprint(query);
+        let key = fingerprint(ask.query);
         let mut state = self.state.try_lock().ok();
         if let Some(state) = state.as_mut() {
-            queue_query(state, session, &key, query);
+            queue_query(state, ask.session, &key, ask.query);
         }
-        let semantic_ready = state
-            .as_deref()
-            .is_some_and(|state| state.queries.contains_key(&key));
-        let terms = terms(query);
-        let weights = query_weights(&terms, lessons);
-        let supplies = supply_hold::supplies(session);
+        let provable = self.provable.load();
+        let facts = Facts {
+            provable: &provable,
+            state: state.as_deref(),
+            key: &key,
+            wording: Wording::of(ask.query),
+            ask: &ask,
+        };
+        let ranked = self.ranked(lessons, &facts);
+        let floor = supply_floor(ask.query, &ranked);
+        let passing = ranked
+            .iter()
+            .take_while(|(_, relevance)| *relevance >= floor)
+            .count();
+        let (above, below) = ranked.split_at(passing);
+        let now = Instant::now();
+        let model = self.model.at(now);
+        let judge = |rows| judged(model.as_deref(), rows, |lesson| facts.known(lesson));
+        let found = sorted(judge(above), ask.topic_only);
+        let probability = best_probability(&found.likely, ask.topic_only)
+            .into_iter()
+            .chain(best_probability(&found.unlikely, ask.topic_only))
+            .reduce(f32::max);
+        let distinct = newest_of_each_rule(&found.likely, repeats);
+        let chosen = within_budget(&distinct, ask.limit);
+        super::scores::remember_chosen(ask.session, &chosen);
+        let nearest = below.get(..below.len().min(NEAREST_BELOW_FLOOR));
+        let nearest = nearest.filter(|_| floor.is_finite()).unwrap_or_default();
+        let selection = Selection {
+            below_floor: below.len(),
+            situation_held: found.situation_held.len(),
+            unlikely: found.unlikely.len(),
+            over_budget: found.likely.len() - chosen.len(),
+            best_score: ranked.first().map(|(_, relevance)| *relevance),
+            best_probability: probability,
+            floor: floor.is_finite().then_some(floor),
+            semantic_ready: facts.semantic_ready(),
+            considered: considered(&found, &chosen, judge(nearest)),
+            chosen: chosen.into_iter().map(|placed| placed.lesson).collect(),
+        };
+        if let Some(fit) = self.on_trial.at(now).or(model) {
+            fit_cost::time(&fit, &selection.considered, ask.topic_only);
+        }
+        selection
+    }
+
+    fn ranked<'a>(
+        &self,
+        lessons: &[&'a InjectableLesson],
+        facts: &Facts<'_, '_>,
+    ) -> Vec<(&'a InjectableLesson, f32)> {
+        let weights = query_weights(
+            facts.wording.terms(),
+            lessons.iter().map(|lesson| lesson.text.as_str()),
+        );
+        let supplies = supply_hold::supplies(facts.ask.session);
         let mut ranked: Vec<_> = lessons
             .iter()
             .copied()
             .filter(|lesson| lesson.agent_id.is_none())
-            .filter(|lesson| audience.admits(lesson))
+            .filter(|lesson| facts.ask.audience.admits(lesson))
             .filter_map(|lesson| {
                 let fade = self.standing(&supplies, lesson).factor()?;
-                let matched = score(state.as_deref(), session, &key, &weights, lesson);
-                Some((lesson, matched * fade as f32))
+                Some((lesson, facts.score(&weights, lesson) * fade as f32))
             })
             .collect();
         ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
-        let floor = supply_floor(query, &ranked);
-        let best_score = ranked.first().map(|(_, relevance)| *relevance);
-        let above: Vec<_> = ranked
-            .iter()
-            .copied()
-            .take_while(|(_, relevance)| *relevance >= floor)
-            .collect();
-        let calibration = self.calibration.load();
-        let judged = estimates(&calibration, &above, |lesson_id| {
-            let record = state
-                .as_deref()
-                .map(|state| state.outcomes.record(lesson_id));
-            Known {
-                record: record.unwrap_or_default(),
-                call: situation_call(state.as_deref(), session, &key, lesson_id),
-                by_words: meaning(state.as_deref(), &key, lesson_id).is_none(),
-            }
-        });
-        let placed = place(&judged);
-        let best_probability = best_probability(&placed, topic_only);
-        let likely = likely(&calibration, &placed, topic_only);
-        let chosen = within_budget(&newest_of_each_rule(&likely, repeats), limit);
-        super::scores::remember_chosen(session, &chosen);
-        Selection {
-            below_floor: ranked.len() - above.len(),
-            situation_held: above.len() - placed.len(),
-            unlikely: placed.len() - likely.len(),
-            over_budget: likely.len() - chosen.len(),
-            best_score,
-            best_probability,
-            floor: floor.is_finite().then_some(floor),
-            semantic_ready,
-            chosen: chosen.into_iter().map(|placed| placed.lesson).collect(),
-        }
+        ranked
     }
 
     pub fn query_ready(&self, session: &str, query: &str) -> bool {
@@ -222,44 +262,58 @@ impl LessonRelevance {
         if state.model != model {
             return false;
         }
-        let mean = mean_state(prompt, earlier);
-        state.states.note(&wanted.session, wanted.key.clone(), mean);
+        let now = StateNow::of(prompt, earlier);
+        state.states.note(&wanted.session, wanted.key.clone(), now);
         true
     }
 
-    pub async fn replace_situations(&self, model: &str, rows: Vec<LessonSituation>) {
-        let mut state = self.state.lock().await;
-        if state.model == model {
-            state.situations.replace(rows, Instant::now());
-        }
+    pub fn replace_model(&self, model: Option<ActiveSelection>) {
+        self.model.confirm(model, Instant::now());
     }
 
-    pub async fn situations_due(&self) -> bool {
-        self.state.lock().await.situations.due(Instant::now())
+    pub fn replace_candidate(&self, candidate: Option<ActiveSelection>) {
+        self.on_trial.confirm(candidate, Instant::now());
     }
 
-    pub async fn touch_situations(&self) {
-        self.state.lock().await.situations.touch(Instant::now());
+    #[cfg(test)]
+    fn fit_on_trial(&self) -> Option<i64> {
+        self.on_trial.at(Instant::now()).map(|fit| fit.fit_id)
     }
 
-    pub async fn replace_outcomes(&self, rows: Vec<LessonOutcome>) {
-        self.state
-            .lock()
-            .await
-            .outcomes
-            .replace(rows, Instant::now());
+    pub fn replace_provable(&self, lessons: HashSet<i64>) {
+        self.provable.store(Arc::new(lessons));
     }
 
-    pub fn replace_calibration(&self, calibration: UseCalibration) {
-        self.calibration.store(Arc::new(calibration));
+    pub fn replace_shares(&self, shares: DrawShares) {
+        self.shares.store(Some(Arc::new(shares)));
     }
 
-    pub async fn outcomes_due(&self) -> bool {
-        self.state.lock().await.outcomes.due(Instant::now())
+    pub fn shares(&self) -> DrawShares {
+        self.shares.load().as_deref().copied().unwrap_or_default()
     }
 
-    pub async fn touch_outcomes(&self) {
-        self.state.lock().await.outcomes.touch(Instant::now());
+    pub fn prompt_match(&self, session: &str, query: &str, lesson_id: i64) -> Option<f32> {
+        let state = self.state.try_lock().ok()?;
+        let now = state.states.of(session, &fingerprint(query))?;
+        Some(cosine(&now.prompt, state.documents.get(&lesson_id)?))
+    }
+
+    pub(super) async fn meanings(
+        &self,
+        query: &str,
+        lessons: &[&InjectableLesson],
+    ) -> Option<HashMap<i64, f32>> {
+        let state = self.state.lock().await;
+        let query = state.queries.get(&fingerprint(query))?;
+        let matched = |lesson: &&InjectableLesson| {
+            let document = state.documents.get(&lesson.id)?;
+            Some((lesson.id, cosine(query, document)))
+        };
+        Some(lessons.iter().filter_map(matched).collect())
+    }
+
+    pub fn fit_in_force(&self) -> Option<i64> {
+        self.model.at(Instant::now()).map(|model| model.fit_id)
     }
 
     pub async fn holds_vectors(&self, key: &VectorsKey) -> bool {
@@ -342,20 +396,7 @@ fn newest_chunks(query: &str) -> String {
     chunks.join("\n")
 }
 
-fn situation_call(
-    state: Option<&State>,
-    session: &str,
-    key: &str,
-    lesson_id: i64,
-) -> SituationCall {
-    state
-        .and_then(|s| Some((&s.situations, s.states.of(session, key)?)))
-        .map_or(SituationCall::Text, |(situations, now)| {
-            situations.score(lesson_id, now)
-        })
-}
-
-fn newest_of_each_rule<'a>(likely: &[Placed<'a>], repeats: &Repeats) -> Vec<Placed<'a>> {
+pub(super) fn newest_of_each_rule<'a>(likely: &[Placed<'a>], repeats: &Repeats) -> Vec<Placed<'a>> {
     let newer_than = |older: &InjectableLesson| {
         let newer = repeats.get(&older.id)?;
         likely
@@ -378,7 +419,7 @@ fn newest_of_each_rule<'a>(likely: &[Placed<'a>], repeats: &Repeats) -> Vec<Plac
         .collect()
 }
 
-fn within_budget<'a>(placed: &[Placed<'a>], limit: usize) -> Vec<Placed<'a>> {
+pub(super) fn within_budget<'a>(placed: &[Placed<'a>], limit: usize) -> Vec<Placed<'a>> {
     let mut remaining = MOST_BYTES;
     placed
         .iter()
@@ -408,64 +449,6 @@ pub(super) fn fingerprint(text: &str) -> String {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
-}
-
-fn terms(text: &str) -> HashSet<String> {
-    text.split(|c: char| !c.is_alphanumeric())
-        .filter(|word| word.len() > 2)
-        .map(str::to_lowercase)
-        .filter(|word| {
-            !matches!(
-                word.as_str(),
-                "the" | "and" | "for" | "that" | "this" | "with" | "you" | "are"
-            )
-        })
-        .collect()
-}
-
-fn query_weights(query: &HashSet<String>, lessons: &[&InjectableLesson]) -> HashMap<String, f32> {
-    let documents: Vec<_> = lessons.iter().map(|lesson| terms(&lesson.text)).collect();
-    query
-        .iter()
-        .map(|word| {
-            let frequency = documents
-                .iter()
-                .filter(|words| words.contains(word))
-                .count();
-            let weight = ((documents.len() as f32 + 1.0) / (frequency as f32 + 1.0)).ln() + 0.1;
-            (word.clone(), weight)
-        })
-        .collect()
-}
-
-fn score(
-    state: Option<&State>,
-    _session: &str,
-    key: &str,
-    query: &HashMap<String, f32>,
-    lesson: &InjectableLesson,
-) -> f32 {
-    let words = terms(&lesson.text);
-    let matching: f32 = query
-        .iter()
-        .filter(|(word, _)| words.contains(*word))
-        .map(|(_, weight)| weight)
-        .sum();
-    let total: f32 = query.values().sum();
-    let lexical = matching / total.max(1.0) / (1.0 + words.len() as f32 / 40.0);
-    let matched = match meaning(state, key, lesson.id) {
-        Some(meaning) if meaning >= SEMANTIC_FLOOR => lexical + meaning,
-        Some(_) => 0.0,
-        None => lexical,
-    };
-    matched * state.map_or(1.0, |s| s.outcomes.weight(lesson.id))
-}
-
-fn meaning(state: Option<&State>, key: &str, lesson_id: i64) -> Option<f32> {
-    let state = state?;
-    let query = state.queries.get(key)?;
-    let document = state.documents.get(&lesson_id)?;
-    Some(cosine(query, document))
 }
 
 pub fn eligible_ids(snapshot: &LessonSnapshot) -> HashSet<i64> {

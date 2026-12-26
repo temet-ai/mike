@@ -68,9 +68,11 @@ async fn writing_action_effect_rows_uses_a_stable_action_effect_rollup_generatio
 
 async fn gold_reaction_label(pool: &PgPool, turn_id: i64, label: &str) -> anyhow::Result<()> {
     sqlx::query(
-        "INSERT INTO eval.labels (subject_kind, subject_id, operator_turn_id, session_id, session_uuid,
-                                  axis, label, tier, method, split, source)
-         SELECT 'turn', t.id, t.id, t.session_id, s.session_uuid, 'reaction', $2, 'gold', 'operator_click', 'dev', 'test'
+        "WITH typed AS (UPDATE memory.operator_turns SET opened_by = 'operator' WHERE id = $1)
+         INSERT INTO eval.labels (subject_kind, subject_id, operator_turn_id, session_id, session_uuid,
+                                  axis, label, tier, method, split, source, provenance)
+         SELECT 'turn', t.id, t.id, t.session_id, s.session_uuid, 'reaction', $2, 'gold',
+                'operator_confirmed_relay', 'dev', 'test', jsonb_build_object('quote_turn_id', t.id)
            FROM memory.operator_turns t JOIN sessions.sessions s ON s.id = t.session_id
           WHERE t.id = $1",
     )

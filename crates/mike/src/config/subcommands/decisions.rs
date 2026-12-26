@@ -4,8 +4,10 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
 
+use super::decisions_replay::Output;
 use crate::config::CliOverrides;
 use crate::llm::decisions::Question;
+use crate::llm::decisions::export::ExportOf;
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::{DecisionMode, DecisionSubject};
 use crate::settings::SettingsOverlay;
@@ -36,6 +38,12 @@ pub struct DecisionsExportArgs {
     pub with_outcomes: bool,
     #[arg(long)]
     pub out: Option<PathBuf>,
+    #[arg(
+        long,
+        requires = "out",
+        help = "Also write the text the model was given and what it said. Needs --out."
+    )]
+    pub with_text: bool,
 }
 
 async fn decisions_loop(args: DecisionsLoopArgs, cli: CliOverrides) -> Result<()> {
@@ -51,22 +59,38 @@ async fn decisions_loop(args: DecisionsLoopArgs, cli: CliOverrides) -> Result<()
 }
 
 async fn export(args: DecisionsExportArgs, cli: CliOverrides) -> Result<()> {
-    use std::io::Write as _;
+    let out = args
+        .out
+        .as_deref()
+        .map(|path| Output::at(path, args.with_text))
+        .transpose()?;
     let persist = super::eval::connect(cli, false).await?;
-    let since = args
-        .since
-        .unwrap_or(chrono::DateTime::<chrono::Utc>::UNIX_EPOCH);
-    let rows = crate::llm::decisions::store(&persist)
-        .export_decisions(since, args.point.as_deref(), args.with_outcomes)
-        .await?;
-    let mut out: Box<dyn std::io::Write> = match &args.out {
-        Some(path) => Box::new(std::fs::File::create(path)?),
-        None => Box::new(std::io::stdout().lock()),
+    let of = ExportOf {
+        since: args
+            .since
+            .unwrap_or(chrono::DateTime::<chrono::Utc>::UNIX_EPOCH),
+        point: args.point.as_deref(),
+        with_outcomes: args.with_outcomes,
+        with_text: args.with_text,
     };
-    for row in &rows {
-        writeln!(out, "{row}")?;
+    let exported = crate::llm::decisions::store(&persist)
+        .export_decisions(&of)
+        .await?;
+    match out {
+        Some(out) => out.write(&exported.rows)?,
+        None => {
+            for row in &exported.rows {
+                println!("{row}");
+            }
+        }
     }
-    eprintln!("exported {} decision records", rows.len());
+    eprintln!("exported {} decision records", exported.rows.len());
+    if exported.left_out > 0 {
+        eprintln!(
+            "{} more were left out, because their text is from a session that is left out or gone, or they do not say whose it is",
+            exported.left_out
+        );
+    }
     Ok(())
 }
 

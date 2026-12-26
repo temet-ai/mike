@@ -5,6 +5,7 @@ One lesson, waiting or decided: what its state is and what can still be done in 
 earlier corrections, and once it is live how many sessions got it and what came of that.
 -->
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { ArrowLeft } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
@@ -16,6 +17,15 @@ earlier corrections, and once it is live how many sessions got it and what came 
 	import { Button } from '$lib/components/ui/button';
 	import { disclose } from '$lib/components/ui/motion';
 	import CaseRow from '$lib/components/improvement/CaseRow.svelte';
+	import LessonFiling from '$lib/components/improvement/LessonFiling.svelte';
+	import ReasonChoices from '$lib/components/improvement/ReasonChoices.svelte';
+	import { decideLesson, type LessonAnswer } from '$lib/components/improvement/decideLesson';
+	import { focusAfterAnswer } from '$lib/components/improvement/focusAfterAnswer';
+	import {
+		REJECT_LABEL,
+		REJECT_NOTE,
+		rejectReasons
+	} from '$lib/components/improvement/rejectReasons';
 	import EffectVerdict from '$lib/components/improvement/EffectVerdict.svelte';
 	import {
 		STATE_TITLE,
@@ -26,10 +36,12 @@ earlier corrections, and once it is live how many sessions got it and what came 
 	import { approveLessonCandidate, rejectLessonCandidate } from '$lib/api/improvement';
 	import type {
 		EvidenceCorrection,
+		LessonDetail,
 		LessonKind,
 		LessonSource,
 		RejectReason
 	} from '$lib/api/improvement';
+	import { failureOf } from '$lib/decisions/loaded.svelte';
 	import { projectHref } from '$lib/projectHref';
 	import type { LessonDetailPageData } from './+page';
 
@@ -69,15 +81,6 @@ earlier corrections, and once it is live how many sessions got it and what came 
 			? 'Why the judge made this a rule'
 			: 'Why the judge called this a correction'
 	);
-	const REASONS = $derived<{ reason: RejectReason; text: string }[]>([
-		{
-			reason: 'not_a_correction',
-			text: isFind ? 'Nothing was left out here' : "This wasn't something I was correcting"
-		},
-		{ reason: 'too_specific', text: 'Too specific to be a general rule' },
-		{ reason: 'wrong', text: 'Just wrong' },
-		{ reason: 'other', text: 'Something else' }
-	]);
 
 	type OpenKey = 'rationale' | 'similar';
 
@@ -90,56 +93,96 @@ earlier corrections, and once it is live how many sessions got it and what came 
 		similar: true
 	});
 	let rejecting = $state(false);
-	let showOtherNote = $state(false);
 	let otherNote = $state('');
-	let saving = $state<'approve' | RejectReason | null>(null);
-	let decisionError = $state<string | null>(null);
-	let decided = $state<{ as: 'approved' | 'rejected'; at: string } | null>(null);
+	let chosen = $state<RejectReason | null>(null);
+	let saving = $state<'approve' | 'reject' | null>(null);
+	let refusal = $state<{ of: LessonAnswer; text: string } | null>(null);
+	let decided = $state.raw<{ as: LessonAnswer; lesson: LessonDetail } | null>(null);
+
+	let decideBand = $state<HTMLElement | null>(null);
+	let reasonsBand = $state<HTMLElement | null>(null);
+	let rejectButton = $state<HTMLElement | null>(null);
+	let answerText = $state<HTMLElement | null>(null);
 
 	const textChanged = $derived((data.lesson?.text ?? '') !== editedText);
-	const isEditable = $derived(data.lesson?.stage === 'raw' && decided === null);
-	const shown = $derived.by(() => {
-		if (!data.lesson || decided === null) return data.lesson;
-		return decided.as === 'approved'
-			? {
-					...data.lesson,
-					stage: 'daily' as const,
-					approvedBy: 'operator' as const,
-					wentLiveAt: decided.at
-				}
-			: {
-					...data.lesson,
-					stage: 'archived' as const,
-					archivedAt: decided.at,
-					archivedReason: 'rejected_by_operator'
-				};
-	});
+	/** It waited when the page was loaded; its two bands keep their place once it is decided. */
+	const cameWaiting = $derived(data.lesson?.stage === 'raw');
+	const locked = $derived(saving !== null || decided !== null);
+	/** Why a reason was refused stands with the reasons, and under Approve once those are closed. */
+	const refusedInBand = $derived(rejecting && refusal?.of === 'rejected');
+	const shown = $derived(decided?.lesson ?? data.lesson);
 	const lessonIs = $derived(shown ? lessonState(shown) : null);
+	const answerWord = $derived.by(() => {
+		if (decided?.as === 'approved') return 'Approved';
+		return lessonIs === 'archived' ? 'Archived' : 'Rejected';
+	});
 	const title = $derived(lessonIs ? STATE_TITLE[lessonIs] : 'Lesson');
-	const shownRule = $derived(decided?.as === 'approved' ? editedText : (data.lesson?.text ?? ''));
 
 	function resetText(): void {
 		editedText = data.lesson?.text ?? '';
 	}
 
-	async function approve(): Promise<void> {
-		if (!data.lesson) return;
-		saving = 'approve';
-		decisionError = null;
+	/** The lesson as an answer that was just stored leaves it. */
+	function decidedNow(lesson: LessonDetail, as: LessonAnswer): LessonDetail {
+		const at = new Date().toISOString();
+		return as === 'approved'
+			? { ...lesson, stage: 'daily', approvedBy: 'operator', wentLiveAt: at }
+			: {
+					...lesson,
+					stage: 'archived',
+					archivedAt: at,
+					archivedReason: 'rejected_by_operator'
+				};
+	}
+
+	async function answer(asked: LessonAnswer, send: () => Promise<unknown>): Promise<void> {
+		const { lesson } = data;
+		if (lesson === null) return;
+		saving = asked === 'approved' ? 'approve' : 'reject';
+		refusal = null;
 		try {
-			await approveLessonCandidate(data.lesson.id, textChanged ? editedText : undefined);
-			decided = { as: 'approved', at: new Date().toISOString() };
-			rejecting = false;
+			const { as, read } = await decideLesson(lesson.id, asked, send);
+			decided = { as, lesson: read ?? decidedNow(lesson, as) };
+			// It had been approved already, so the reason picked here was not kept.
+			if (as === 'approved') chosen = null;
+			// A rejected lesson keeps the wording it had, so an edit does not stay on show.
+			if (read !== null) editedText = read.text;
+			else if (as === 'rejected') resetText();
+			await tick();
+			focusAfterAnswer([decideBand, reasonsBand], answerText);
 		} catch (e) {
-			decisionError = e instanceof Error ? e.message : String(e);
+			refusal = { of: asked, text: failureOf(e).message };
 		} finally {
 			saving = null;
 		}
 	}
 
-	function toggleReject(): void {
+	function approve(id: number): void {
+		if (locked) return;
+		chosen = null;
+		void answer('approved', () => approveLessonCandidate(id, textChanged ? editedText : undefined));
+	}
+
+	function reject(id: number, reason: RejectReason): void {
+		if (locked) return;
+		chosen = reason;
+		const note = reason === 'other' ? otherNote.trim() || undefined : undefined;
+		void answer('rejected', () => rejectLessonCandidate(id, reason, note));
+	}
+
+	async function toggleReject(): Promise<void> {
+		if (locked) return;
+		refusal = null;
 		rejecting = !rejecting;
-		if (!rejecting) showOtherNote = false;
+		await tick();
+		// The reasons stand under both columns, which can be higher than the window.
+		if (rejecting) reasonsBand?.scrollIntoView({ block: 'nearest' });
+	}
+
+	function closeOnEscape(event: KeyboardEvent): void {
+		if (event.key !== 'Escape' || locked) return;
+		rejecting = false;
+		rejectButton?.focus();
 	}
 
 	function toggleOpen(key: OpenKey): void {
@@ -149,30 +192,6 @@ earlier corrections, and once it is live how many sessions got it and what came 
 	function quoteHeading(ev: EvidenceCorrection): string {
 		const day = formatDay(ev.createdAt);
 		return day ? `You wrote, ${day}` : 'You wrote';
-	}
-
-	async function reject(reason: RejectReason): Promise<void> {
-		if (!data.lesson) return;
-		if (reason === 'other' && !showOtherNote) {
-			showOtherNote = true;
-			return;
-		}
-		saving = reason;
-		decisionError = null;
-		try {
-			await rejectLessonCandidate(
-				data.lesson.id,
-				reason,
-				reason === 'other' ? otherNote : undefined
-			);
-			decided = { as: 'rejected', at: new Date().toISOString() };
-			rejecting = false;
-			showOtherNote = false;
-		} catch (e) {
-			decisionError = e instanceof Error ? e.message : String(e);
-		} finally {
-			saving = null;
-		}
 	}
 
 	function evidenceKey(e: EvidenceCorrection): string {
@@ -251,7 +270,7 @@ earlier corrections, and once it is live how many sessions got it and what came 
 		{:else if data.lesson}
 			{@const lesson = data.lesson}
 
-			<div class="les-work">
+			<div class="les-work" class:les-work--decided={!cameWaiting}>
 				<div class="les-spine edge mech-group">
 					<section aria-labelledby="les-from-hd">
 						<div class="band-hd band-hd--static">
@@ -349,109 +368,120 @@ earlier corrections, and once it is live how many sessions got it and what came 
 						<section aria-labelledby="les-rule-hd">
 							<div class="band-hd band-hd--static">
 								<h2 class="machine les-hd" id="les-rule-hd">The rule</h2>
-							</div>
-							<div class="band-body les-rule-body">
-								{#if isEditable}
-									<textarea
-										class="les-textarea"
-										aria-labelledby="les-rule-hd"
-										bind:value={editedText}></textarea>
+								{#if cameWaiting}
 									<button
 										type="button"
 										class="les-reset"
-										class:les-reset--off={!textChanged}
+										class:les-reset--off={!textChanged || locked}
 										onclick={resetText}
 									>
 										Reset to the judge's wording
 									</button>
+								{/if}
+							</div>
+							<div class="band-body les-rule-body">
+								{#if cameWaiting}
+									<textarea
+										class="les-textarea"
+										aria-labelledby="les-rule-hd"
+										readonly={locked}
+										bind:value={editedText}></textarea>
 								{:else}
-									<MarkdownText class="les-rule-static" text={shownRule} />
+									<MarkdownText class="les-rule-static" text={lesson.text} />
 								{/if}
 							</div>
 						</section>
 
-						{#if isEditable || decided !== null}
+						{#if cameWaiting}
 							<section aria-labelledby="les-decide-hd">
 								<div class="band-hd band-hd--static">
 									<h2 class="machine les-hd" id="les-decide-hd">Decide</h2>
 								</div>
-								<div class="band-body les-decide">
-									{#if decided !== null}
-										<p class="les-note">Saved. You can leave this page.</p>
-									{:else}
-										<p class="les-note" data-testid="lesson-action-effect">
-											Approve sends this rule to later sessions of its project, starting with their
-											next message. Reject keeps it from ever being sent, and saves the reason you
-											pick.
-										</p>
-										<div class="les-actions">
+								<div class="band-body les-decide" bind:this={decideBand}>
+									<p class="les-note" data-testid="lesson-action-effect">
+										Approve sends this rule to later sessions of its project, starting with their
+										next message. Reject keeps it from ever being sent, and saves the reason you
+										pick.
+									</p>
+									<div class="les-actions">
+										{#if decided !== null}
+											<p class="les-answer" tabindex="-1" bind:this={answerText}>
+												{answerWord}
+											</p>
+										{:else}
 											<Button
-												variant="default"
-												disabled={saving !== null}
+												class={saving === 'approve' ? 'aria-disabled:opacity-100' : undefined}
+												aria-disabled={locked}
 												aria-busy={saving === 'approve'}
-												onclick={() => void approve()}
+												onclick={() => approve(lesson.id)}
 											>
 												Approve
 											</Button>
 											<Button
+												bind:ref={rejectButton}
 												variant="outline"
-												disabled={saving !== null}
+												aria-disabled={locked}
 												aria-expanded={rejecting}
 												aria-controls="les-reasons"
-												onclick={toggleReject}
+												onclick={() => void toggleReject()}
 											>
 												Reject
 											</Button>
-										</div>
-										{#if rejecting}
-											<fieldset class="les-reasons" id="les-reasons">
-												<legend class="les-legend">Why reject it?</legend>
-												<div class="les-reason-row">
-													{#each REASONS as r (r.reason)}
-														<Button
-															size="sm"
-															variant="outline"
-															disabled={saving !== null}
-															aria-busy={saving === r.reason}
-															aria-expanded={r.reason === 'other' ? showOtherNote : undefined}
-															onclick={() => void reject(r.reason)}
-														>
-															{r.text}
-														</Button>
-													{/each}
-												</div>
-												{#if showOtherNote}
-													<div class="les-reason-row">
-														<input
-															class="les-note-input"
-															type="text"
-															placeholder="Say why (optional)"
-															aria-label="Why you're rejecting this lesson"
-															bind:value={otherNote}
-														/>
-														<Button
-															size="sm"
-															variant="default"
-															disabled={saving !== null}
-															aria-busy={saving === 'other'}
-															onclick={() => void reject('other')}
-														>
-															Reject
-														</Button>
-													</div>
-												{/if}
-											</fieldset>
 										{/if}
-										{#if decisionError}
-											<p class="les-error" role="alert">{decisionError}</p>
+									</div>
+									<p class="les-error">
+										{#if refusal !== null && !refusedInBand}
+											<span role="alert">{refusal.text}</span>
 										{/if}
-									{/if}
+									</p>
+									<span class="sr-only" role="status">
+										{decided === null ? '' : `Lesson ${answerWord.toLowerCase()}.`}
+									</span>
 								</div>
 							</section>
 						{/if}
 					</div>
 				</aside>
 			</div>
+
+			{#if rejecting}
+				<div
+					class="edge mech-group les-reasons"
+					id="les-reasons"
+					role="presentation"
+					bind:this={reasonsBand}
+					onkeydown={closeOnEscape}
+				>
+					<div class="band-body les-reasons__in">
+						<ReasonChoices
+							label={REJECT_LABEL}
+							layout="grid"
+							choices={rejectReasons(isFind)}
+							{chosen}
+							{locked}
+							saving={saving === 'reject'}
+							error={refusedInBand ? (refusal?.text ?? null) : null}
+							note={REJECT_NOTE}
+							bind:noteText={otherNote}
+							onPick={(reason) => reject(lesson.id, reason)}
+							onNote={() => reject(lesson.id, 'other')}
+						/>
+					</div>
+				</div>
+			{/if}
+
+			{#if lesson.filing}
+				{#key lesson.id}
+					<div class="edge mech-group">
+						<LessonFiling
+							lessonId={lesson.id}
+							filing={lesson.filing}
+							archived={lesson.stage === 'archived'}
+							justRejected={decided?.as === 'rejected'}
+						/>
+					</div>
+				{/key}
+			{/if}
 		{/if}
 	</div>
 </div>
@@ -499,6 +529,7 @@ earlier corrections, and once it is live how many sessions got it and what came 
 		align-items: start;
 	}
 	.les-spine {
+		align-self: stretch;
 		min-width: 0;
 	}
 	.les-rail {
@@ -586,7 +617,7 @@ earlier corrections, and once it is live how many sessions got it and what came 
 	.les-textarea {
 		width: 100%;
 		box-sizing: border-box;
-		min-block-size: 6lh;
+		min-block-size: 4lh;
 		field-sizing: content;
 		padding: var(--space-2) var(--space-3);
 		border: var(--hairline) solid var(--border-default);
@@ -602,7 +633,7 @@ earlier corrections, and once it is live how many sessions got it and what came 
 		outline-offset: 2px;
 	}
 	.les-reset {
-		align-self: flex-start;
+		margin-inline-start: auto;
 		padding: 0;
 		border: 0;
 		background: none;
@@ -624,48 +655,51 @@ earlier corrections, and once it is live how many sessions got it and what came 
 		font-weight: var(--weight-medium);
 		line-height: var(--leading-body);
 	}
-	.les-actions,
-	.les-reason-row {
+	.les-actions {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--space-2);
+		min-block-size: var(--control-h);
 	}
-	.les-reasons {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-2);
-		min-width: 0;
+	.les-answer {
 		margin: 0;
-		padding: 0;
-		border: 0;
-	}
-	.les-legend {
-		padding: 0;
-		margin-bottom: var(--space-2);
-		font-size: var(--text-xs);
-		color: var(--text-2);
-	}
-	.les-note-input {
-		flex: 1 1 12rem;
-		min-width: 0;
-		padding: var(--space-1) var(--space-2);
-		border: var(--hairline) solid var(--border-default);
-		background: var(--surface-bg);
+		font-size: var(--text-sm);
 		color: var(--text-1);
-		font: inherit;
-		font-size: var(--text-xs);
 	}
-	.les-note-input:focus-visible {
+	.les-answer:focus-visible {
 		outline: 2px solid var(--interactive-focus-ring);
 		outline-offset: 2px;
 	}
+	/* Two lines are held, so a refusal does not move the bands below. */
 	.les-error {
 		margin: 0;
+		min-block-size: 2lh;
 		font-size: var(--text-xs);
+		line-height: 1.4;
+		overflow-wrap: anywhere;
 		color: var(--status-danger-fg);
 	}
-	@container (max-width: 1199.98px) {
+	/* Three reasons in a row, so that the five fill two rows at the width of the page. */
+	.les-reasons {
+		--rc-column: 20rem;
+		scroll-margin-block: var(--space-5);
+	}
+	.les-reasons__in {
+		padding-block-start: var(--space-3);
+	}
+	/* With nothing to decide the rail holds a sentence or two: it goes above, as wide as the page. */
+	.les-work--decided {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.les-work--decided .les-rail {
+		order: -1;
+		position: static;
+		max-block-size: none;
+		overflow-y: visible;
+	}
+	/* A window of 1440 with the menu open leaves the page about 1170px: two columns still fit. */
+	@container (max-width: 1099.98px) {
 		.les-work {
 			grid-template-columns: minmax(0, 1fr);
 		}

@@ -150,7 +150,7 @@ impl PersistHandle {
                             ))
                             ELSE NULL
                         END,
-                        judge_queued_at       = CASE WHEN $2 = 'permanent' THEN NULL ELSE t.judge_queued_at END
+                        judge_queued_at       = CASE WHEN $2 IN ('permanent', 'nothing_to_judge') THEN NULL ELSE t.judge_queued_at END
                   WHERE t.id = $1
                     AND NOT EXISTS (
                         SELECT 1 FROM memory.turn_verdicts v

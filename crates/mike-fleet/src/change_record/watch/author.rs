@@ -13,6 +13,21 @@ use crate::store::persistence::{PersistError, PersistHandle};
 const RUN_SLACK_MS: i64 = 1000;
 const LATE_ROW_MS: i64 = 60_000;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Proof {
+    PushOutput,
+    CommandText,
+}
+
+impl Proof {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::PushOutput => "push_output",
+            Self::CommandText => "command_text",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Authorship {
     Edit {
@@ -35,6 +50,15 @@ pub enum Authorship {
         session: i64,
         percent: u32,
     },
+    Proven {
+        session: i64,
+        tool_use_id: i64,
+        by: Proof,
+    },
+    Brought {
+        commit: String,
+        by: Box<Authorship>,
+    },
     Unknown {
         candidates: Vec<i64>,
     },
@@ -43,9 +67,11 @@ pub enum Authorship {
 impl Authorship {
     pub fn session(&self) -> Option<i64> {
         match self {
+            Authorship::Brought { by, .. } => by.session(),
             Authorship::Edit { session, .. }
             | Authorship::Shell { session, .. }
             | Authorship::Seat { session }
+            | Authorship::Proven { session, .. }
             | Authorship::Owner { session }
             | Authorship::Judged { session, .. } => Some(*session),
             Authorship::Unknown { .. } => None,
@@ -84,6 +110,16 @@ impl Authorship {
             }
             Authorship::Seat { .. } => json!({"author": "fleet_seat_trailer"}),
             Authorship::Judged { percent, .. } => json!({"author": "jev", "percent": percent}),
+            Authorship::Proven {
+                tool_use_id, by, ..
+            } => {
+                json!({"author": "shell", "named_by_tool_use_id": tool_use_id, "proven_by": by.as_str()})
+            }
+            Authorship::Brought { commit, by } => {
+                let mut detail = by.detail();
+                detail["brought_by"] = json!(commit);
+                detail
+            }
             Authorship::Unknown { candidates } => {
                 json!({"author": "unknown", "candidates": candidates})
             }
@@ -314,6 +350,9 @@ async fn named_from(
     if let Some(who) = proven_by_content(git, calls, runs, change).await {
         return Ok(who);
     }
+    if let Some(who) = proven_by_command_text(git, runs, change).await {
+        return Ok(who);
+    }
     let paths = (git.root(), change.relative_path, change.absolute_path);
     if let Some(who) =
         super::author_named::named_shell(persist, paths, change.shell, runs, change.placed).await?
@@ -388,6 +427,20 @@ async fn proven_by_content(
             .into_iter()
             .collect(),
     })
+}
+
+async fn proven_by_command_text(
+    git: &Git,
+    runs: &[ShellRun],
+    change: &FileChange<'_>,
+) -> Option<Authorship> {
+    let sessions: BTreeSet<i64> = runs.iter().map(|run| run.session_id).collect();
+    if sessions.len() < 2 {
+        return None;
+    }
+    let after = blob_text(git, change.after_sha).await?;
+    let before = blob_text(git, change.before_sha).await;
+    super::author_text::proven_by_text(runs, before.as_deref(), &after)
 }
 
 async fn proven_late_by_content(

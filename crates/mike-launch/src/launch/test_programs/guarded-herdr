@@ -1,0 +1,27 @@
+#!/bin/sh
+# A fake herdr with a browser guard for tests. Each test links it into a folder of its own, which holds the answers it prepared.
+# It is a file here and not written by the test: macOS checks a new program for 0.1 to 0.7 s on its first run.
+base=${0%/*}
+key="$1 $2"
+printf '%s\n' "$key" >> "$base/calls"
+mode=$(/bin/cat "$base/mode")
+case "$key" in
+    'pane process-info')
+        count=$(/bin/cat "$base/probes")
+        printf '%s' "$((count + 1))" > "$base/probes"
+        foreground=100
+        if [ "$mode" = busy ] || { [ "$mode" = delayed-prompt ] && [ "$count" -lt 2 ]; }; then foreground=200; fi
+        printf '{"result":{"process_info":{"shell_pid":100,"foreground_process_group_id":%s}}}' "$foreground"
+        ;;
+    'pane run')
+        case "$mode" in
+            missing) ;;
+            mismatch) destination=${4##* > }; /bin/sh -c "printf mismatch > $destination" ;;
+            delayed) (/bin/sleep 0.03; /bin/sh -c "$4") >/dev/null 2>&1 & ;;
+            uncertain) /bin/sh -c "$4"; printf 'uncertain' >&2; exit 1 ;;
+            *) /bin/sh -c "$4" || exit 1 ;;
+        esac
+        printf '{"result":{}}'
+        ;;
+    *) printf 'unexpected fixture call' >&2; exit 1 ;;
+esac

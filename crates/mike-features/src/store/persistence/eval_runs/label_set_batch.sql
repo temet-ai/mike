@@ -2,7 +2,7 @@ WITH l AS (
     SELECT l.subject_id, l.axis, l.operator_turn_id, l.id, l.label, l.inclusion_prob,
            l.provenance, l.created_at,
            CASE l.tier WHEN 'gold' THEN 1 WHEN 'relayed' THEN 2 WHEN 'seed' THEN 3 ELSE 4 END AS tier_rank
-      FROM eval.labels_as_of($1) l
+      FROM eval.counted_labels_as_of($1) l
       JOIN eval.import_batches ib ON ib.id = l.import_batch_id AND ib.source_key = $5
      WHERE l.subject_kind = 'turn'
        AND l.axis IN ('reaction', 'delivery')

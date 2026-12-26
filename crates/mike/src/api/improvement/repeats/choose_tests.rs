@@ -13,6 +13,7 @@ fn said(turn_id: i64, text: &str, kind: Option<AskKind>) -> PushbackPrompt {
         embedding: Vec::new(),
         kind,
         said_before: None,
+        answers_turn: None,
         asked: text.to_owned(),
     }
 }
@@ -35,6 +36,7 @@ fn compared(kept: Vec<PushbackPrompt>, close: &[(usize, usize, f32)]) -> Compare
         said: kept.len(),
         kept,
         sim,
+        told_apart: Vec::new(),
     }
 }
 

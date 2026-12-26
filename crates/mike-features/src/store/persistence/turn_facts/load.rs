@@ -1,6 +1,7 @@
 use chrono::{DateTime, Utc};
 
 use super::TurnFactsRow;
+use crate::dossier::probe_point::ObservedWork;
 use crate::store::persistence::PersistError;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,6 +72,26 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
             )
             .fetch_all(&self.pool)
             .await?)
+        })
+        .await
+    }
+
+    pub async fn load_observed_work(
+        self,
+        session_ids: &[i64],
+        now: DateTime<Utc>,
+    ) -> Result<Vec<ObservedWork>, PersistError> {
+        if session_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        crate::metrics::time_db("load_observed_work", async move {
+            Ok(
+                sqlx::query_as::<_, ObservedWork>(include_str!("observed_work.sql"))
+                    .bind(session_ids)
+                    .bind(now)
+                    .fetch_all(&self.pool)
+                    .await?,
+            )
         })
         .await
     }

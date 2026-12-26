@@ -6,7 +6,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::questions::key;
 use super::state::{Candidate, Reason};
-use super::{fill, verdict};
+use super::{ObservedWork, Verdicts, fill};
 use crate::llm::decisions::env::DecisionEnv;
 use crate::llm::decisions::typed_stub;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
@@ -16,9 +16,11 @@ fn candidate(session_id: i64) -> Candidate {
         session_id,
         first_prompt: "rename a to first".to_owned(),
         project_path: Some("/work/app".to_owned()),
+        folder: None,
         origin: "direct",
         turn_count: 1,
         reason: Reason::ShortSingleTurn,
+        work: ObservedWork::default(),
     }
 }
 
@@ -70,8 +72,8 @@ async fn probe_skips_session_with_known_kind() -> anyhow::Result<()> {
     };
     let body = String::from_utf8_lossy(&first.body).into_owned();
     assert!(!body.contains(&key(known)), "asked about {known}: {body}");
-    assert_eq!(verdict(known), None);
-    assert_eq!(verdict(open), Some(true));
+    assert_eq!(Verdicts::LastGiven.on(known), None);
+    assert_eq!(Verdicts::LastGiven.on(open), Some(true));
     persist.pool().close().await;
     db.cleanup().await
 }

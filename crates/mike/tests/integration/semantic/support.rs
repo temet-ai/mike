@@ -136,7 +136,7 @@ pub(crate) async fn label(f: &Fixture, turn: i64, tier: &str) -> anyhow::Result<
     let method = if tier == "seed" {
         "single_model"
     } else {
-        "operator_click"
+        "operator_confirmed_relay"
     };
     crate::turn_facts::dev_split(f, turn).await?;
     let batch = if tier == "seed" {
@@ -145,9 +145,11 @@ pub(crate) async fn label(f: &Fixture, turn: i64, tier: &str) -> anyhow::Result<
         None
     };
     sqlx::query(
-        "INSERT INTO eval.labels (subject_kind, subject_id, operator_turn_id, session_id, session_uuid,
-                                  axis, label, tier, method, split, source, import_batch_id)
-         SELECT 'turn', t.id, t.id, t.session_id, s.session_uuid, 'reaction', 'corrected', $2, $3, 'dev', 'test', $4
+        "WITH typed AS (UPDATE memory.operator_turns SET opened_by = 'operator' WHERE id = $1)
+         INSERT INTO eval.labels (subject_kind, subject_id, operator_turn_id, session_id, session_uuid,
+                                  axis, label, tier, method, split, source, import_batch_id, provenance)
+         SELECT 'turn', t.id, t.id, t.session_id, s.session_uuid, 'reaction', 'corrected', $2, $3, 'dev', 'test', $4,
+                jsonb_build_object('quote_turn_id', t.id)
            FROM memory.operator_turns t JOIN sessions.sessions s ON s.id = t.session_id
           WHERE t.id = $1",
     )

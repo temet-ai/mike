@@ -1,5 +1,5 @@
 use crate::store::persistence::eval_repo::EvalPersist as _;
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 
 use super::args_runs::EvalGateArgs;
 use crate::change_log::ChangeSource;
@@ -32,6 +32,11 @@ async fn load_run(persist: &PersistHandle, id: i64) -> Result<(EvalRunRow, GateR
         .get_eval_run(id)
         .await?
         .with_context(|| format!("no eval run {id}"))?;
+    ensure!(
+        run.unverified_reviews == 0,
+        "eval run {id} was scored with {} labels from the review page, and nothing shows who clicked them; run it again",
+        run.unverified_reviews
+    );
     let items = persist.eval().all_eval_run_items(id).await?;
     let gate_run = GateRun {
         run_id: run.id,

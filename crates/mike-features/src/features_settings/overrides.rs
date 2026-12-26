@@ -31,11 +31,6 @@ pub fn apply_override(sections: &mut ConfigSections, key: &str, value: &Value) -
                 cfg.min_session_age_secs = v;
             }
         }
-        "max_turns_in_prompt" => {
-            if let Some(v) = value.as_u64() {
-                cfg.max_turns_in_prompt = v as usize;
-            }
-        }
         "poll_interval_secs" => {
             if let Some(v) = value.as_u64() {
                 cfg.poll_interval_secs = v;

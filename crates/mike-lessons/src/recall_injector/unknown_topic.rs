@@ -20,6 +20,7 @@ static TOLD: LazyLock<BoundedMap<(String, String), ()>> =
 pub struct Untold {
     topics: Vec<String>,
     lines: Vec<String>,
+    named: Vec<Vec<String>>,
 }
 
 impl Untold {
@@ -38,11 +39,21 @@ impl Untold {
             return Self::default();
         }
         let names = names_with_lessons(snapshot, project);
+        let near: Vec<Vec<&str>> = topics.iter().map(|t| nearest(t, &names)).collect();
         let lines = topics
             .iter()
-            .map(|topic| line(topic, &nearest(topic, &names)))
+            .zip(&near)
+            .map(|(topic, near)| line(topic, near))
             .collect();
-        Self { topics, lines }
+        let named = near
+            .into_iter()
+            .map(|names| names.into_iter().map(str::to_owned).collect())
+            .collect();
+        Self {
+            topics,
+            lines,
+            named,
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -60,6 +71,9 @@ impl Untold {
     pub fn told(self, session: &str) -> Vec<String> {
         for topic in &self.topics {
             TOLD.insert((session.to_owned(), topic.clone()), ());
+        }
+        if let ([topic], [names]) = (self.topics.as_slice(), self.named.as_slice()) {
+            super::retry::told(session, topic, names, std::time::Instant::now());
         }
         self.topics
     }
@@ -112,6 +126,10 @@ fn nearest<'a>(asked: &str, names: &BTreeSet<&'a str>) -> Vec<&'a str> {
         .take(NEAREST)
         .map(|(_, name)| name)
         .collect()
+}
+
+pub(super) fn closeness_of(asked: &str, name: &str) -> f64 {
+    closeness(&words(asked), &words(name))
 }
 
 fn closeness(asked: &BTreeSet<String>, name: &BTreeSet<String>) -> f64 {

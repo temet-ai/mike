@@ -109,7 +109,6 @@ async fn an_author_that_is_already_proven_is_not_marked_as_unanswered() -> anyho
             edits_from: scene.at,
             shells_from: scene.at,
             changed_at: scene.at,
-            ref_home: None,
             ask_after: scene.at,
         })
         .await?;
@@ -302,7 +301,6 @@ async fn owned_file_changed(
             before_sha: None,
             after_sha: None,
         },
-        marked: None,
         owner: None,
     }]))
 }
@@ -373,7 +371,6 @@ async fn a_session_counted_at_the_first_look_still_counts_when_the_record_had_mi
                 before_sha: None,
                 after_sha: None,
             },
-            marked: None,
             owner: None,
         }],
     };

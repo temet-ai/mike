@@ -1,8 +1,9 @@
 use serde_json::{Value, json};
 
 use crate::analysis::judge::input_v2::{
-    JudgeInput, JudgeTurnContext, build_judge_input_v2, builder_for,
+    JudgeInput, JudgeTurnContext, Stopped, build_judge_input_v2, builder_for,
 };
+use crate::analysis::judge::jev::JevVerdict;
 use crate::analysis::judge::rubric::{EffectiveRubric, RubricFamily, effective_rubric, rubric};
 use crate::analysis::judge::run_v2::run_judge_v2;
 use crate::analysis::judge::slices::{
@@ -149,7 +150,8 @@ pub struct V2Judged {
     pub usage: CallUsage,
     pub input: JudgeInput,
     pub model: Option<String>,
-    pub jev: Option<crate::analysis::judge::jev::JevVerdict>,
+    pub facts: Option<Value>,
+    pub jev: Option<JevVerdict>,
 }
 
 pub struct V2InsertTarget {
@@ -199,6 +201,12 @@ impl V2Judged {
             next_genuine_request_id: self.input.next_genuine_request_id,
             as_of: self.input.as_of,
             input_text: &self.input.text,
+            facts: self.facts.clone(),
+            attempts: self
+                .jev
+                .as_ref()
+                .map(JevVerdict::attempts)
+                .unwrap_or_default(),
             usage: verdict_usage(&self.usage),
         }
     }
@@ -236,14 +244,19 @@ pub fn context_from_row(row: &JudgeTurnContextRow) -> Option<JudgeTurnContext> {
         session_id: row.session_id,
         asker: asker_of(&row.prompt_kind),
         user_prompt: row.user_prompt.clone(),
-        final_assistant_text: row.final_assistant_text.clone(),
-        text_cut_at: row.text_cut_at,
+        final_answer: row.final_answer.clone(),
+        missing_answer: row.missing_answer.clone(),
+        last_words: row.last_words.clone(),
         tool_call_count: row.tool_call_count,
         tool_error_count: row.tool_error_count,
         next_genuine_request_id: row.next_genuine_request_id,
         next_genuine_text,
         next_genuine_at: row.next_genuine_at,
         closed_at: row.closed_at,
+        stopped: Stopped {
+            aborted: row.aborted,
+            interrupted: row.interrupted,
+        },
     })
 }
 
@@ -269,7 +282,7 @@ pub async fn judge_turn_v2_sliced(
         .with_model(cfg.model.clone())
         .map_err(|_| JudgeOutcome::Failed(JudgeFailure::Permanent))?
         .with_runtime_settings(cfg.llm_settings.clone());
-    let input = apply_slices(build_judge_input_v2(ctx, cfg.builder), &cfg.slices, texts);
+    let input = apply_slices(build_judge_input_v2(ctx), &cfg.slices, texts);
     let system = compose_system_prompt(&cfg.rubric.system_prompt, &cfg.slices);
     let (verdict, usage) = run_judge_v2(&llm, &cfg.rubric, &system, &input, ctx.turn_id).await?;
     Ok(V2Judged {
@@ -277,6 +290,7 @@ pub async fn judge_turn_v2_sliced(
         usage,
         input,
         model: None,
+        facts: None,
         jev: None,
     })
 }

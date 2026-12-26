@@ -7,12 +7,12 @@ use std::sync::Arc;
 
 use super::quiet_budget;
 use crate::analysis::RerankService;
-use crate::search_ranking::tuning::{Attempt, Grade, tune};
+use crate::search_ranking::tuning::{Attempt, Grade, tune_without_loss};
 use crate::search_ranking::{RANKING_KEYS, RankingConfig};
 use crate::semantic::KnowledgeState;
 use crate::semantic::knowledge_state::SettingWriter;
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::search_grades::{NewTuningRun, TuningOutcome};
+use crate::store::persistence::search_grades::{NewTuningRun, StoredGrade, TuningOutcome};
 
 pub const ACTOR: &str = "rerank_tuner";
 
@@ -40,30 +40,35 @@ pub async fn tune_if_due(
         .knowledge()
         .search_grades_since(now - Duration::days(budget.lookback_days))
         .await?;
-    let grades: Vec<Grade> = stored
-        .into_iter()
-        .filter_map(|grade| {
-            let targets = targets(grade.used_references, grade.relevant_references);
-            Grade::from_stored(grade.candidates, targets)
-        })
-        .filter(|grade| !grade.used.is_empty())
-        .collect();
-    let graded = i32::try_from(grades.len()).unwrap_or(i32::MAX);
-    if grades.len() < budget.min_graded_searches {
+    let Split { used, relevant } = Split::of(stored);
+    let graded = i32::try_from(used.len()).unwrap_or(i32::MAX);
+    if used.len() < budget.min_graded_searches {
+        tracing::debug!(
+            with_use = used.len(),
+            only_called_relevant = relevant.len(),
+            needed = budget.min_graded_searches,
+            "rerank_nightly: too few searches with a result a session used"
+        );
         persist
             .knowledge()
             .insert_search_tuning_runs(TuningOutcome::TooFewGrades, &[], graded, now)
             .await?;
-        return Ok(Tuned::TooFewGrades(grades.len()));
+        return Ok(Tuned::TooFewGrades(used.len()));
     }
     let Some(settings) = state.settings() else {
         return Ok(Tuned::NoSettingsService);
     };
     let baseline = stored_baseline(state, &service);
-    let attempts = tune(&grades, &baseline, config.candidates, budget.min_gain);
+    let attempts = tune_without_loss(
+        &used,
+        &relevant,
+        &baseline,
+        config.candidates,
+        budget.min_gain,
+    );
     let mut runs = Vec::with_capacity(attempts.len());
     for attempt in attempts {
-        let run = apply(state, settings, &attempt, grades.len()).await;
+        let run = apply(state, settings, &attempt, used.len()).await;
         runs.push(run);
     }
     let kept = runs.iter().filter(|run| run.kept).count();
@@ -109,14 +114,25 @@ fn stored_baseline(state: &KnowledgeState, service: &RerankService) -> RankingCo
     baseline
 }
 
-pub fn targets(used: Vec<String>, relevant: Vec<String>) -> Vec<String> {
-    let mut targets = used;
-    for reference in relevant {
-        if !targets.contains(&reference) {
-            targets.push(reference);
+#[derive(Debug, Default, PartialEq)]
+pub struct Split {
+    pub used: Vec<Grade>,
+    pub relevant: Vec<Grade>,
+}
+
+impl Split {
+    pub fn of(stored: Vec<StoredGrade>) -> Self {
+        let mut split = Self::default();
+        for grade in stored {
+            let of = |references: Vec<String>| {
+                Grade::from_stored(grade.candidates.clone(), references)
+                    .filter(|grade| !grade.used.is_empty())
+            };
+            split.used.extend(of(grade.used_references));
+            split.relevant.extend(of(grade.relevant_references));
         }
+        split
     }
-    targets
 }
 
 async fn apply(

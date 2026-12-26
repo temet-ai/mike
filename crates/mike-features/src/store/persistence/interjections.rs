@@ -117,28 +117,6 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
         .await
     }
 
-    pub async fn turn_before(
-        self,
-        session_id: i64,
-        request_id: i64,
-    ) -> Result<Option<i64>, PersistError> {
-        crate::metrics::time_db("turn_before", async move {
-            Ok(sqlx::query_scalar!(
-                "SELECT t.id
-                   FROM memory.operator_turns t
-                  WHERE t.session_id = $1
-                    AND t.start_request_id < $2
-                  ORDER BY t.start_request_id DESC
-                  LIMIT 1",
-                session_id,
-                request_id,
-            )
-            .fetch_optional(&self.pool)
-            .await?)
-        })
-        .await
-    }
-
     pub async fn interjections_without_a_kind(
         self,
         since: DateTime<Utc>,

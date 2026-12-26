@@ -32,7 +32,7 @@ pub async fn project_after_gold(
         confidence_threshold: overlay
             .judge_worker_confidence_threshold
             .unwrap_or(state.config().steerer.judge.confidence_threshold),
-        mode: ProjectionMode::Apply,
+        mode: ProjectionMode::ResetWithoutVerdict,
         session_judge_live_bundle_id: overlay.session_judge_live_bundle_id,
     };
     if let Err(e) = persist.project_turn_outcomes(&ids, &params).await {

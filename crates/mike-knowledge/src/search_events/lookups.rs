@@ -42,6 +42,7 @@ pub fn conversation_draft(query: &str, sessions: &[(String, u64)]) -> Draft {
         kind_filter: None,
         returned: Value::Array(returned),
         rerank_state: "off",
+        decided_as: None,
     }
 }
 
@@ -59,5 +60,6 @@ pub fn text_draft(needle: &str, request_ids: impl IntoIterator<Item = u64>) -> D
         kind_filter: None,
         returned: Value::Array(returned),
         rerank_state: "off",
+        decided_as: None,
     }
 }

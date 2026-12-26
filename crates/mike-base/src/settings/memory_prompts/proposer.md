@@ -21,6 +21,9 @@ Return JSON matching the schema exactly:
 - `rule`: the lesson text in the operator's own terms, or an empty string when nothing
   generalises. Lead with the rule itself, stated as an instruction.
   Leave out the date, the incident and any count from this one turn: they go stale.
+  When the turn shows the command or tool that keeps or breaks the rule, name it in backticks, as in
+  "Run `make check`" or "Never run `make deploy`", so that mike can see whether a later session
+  followed it. A rule about one moment opens with it: "Before pushing, ...". Never make a command up.
 - `kind`: `correction` (a mistake made and fixed), `convention` (a standing way of working),
   `warning` (a trap or a past incident), or `preference` (how the operator wants this done).
 - `generalises`: true only when `rule` is non-empty and would apply to a different task.

@@ -1,5 +1,6 @@
 use super::tests::{Fixture, lesson};
 use super::{CarriedCard, Placement, SuppliedLesson};
+use crate::lesson_cache::assignment::SentBy;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 
 const CARD: &str = "cccccccccccc";
@@ -29,6 +30,8 @@ async fn supply_hold_repeated_client_lesson_is_recorded_once_per_supply() -> any
     let f = Fixture::shared().await?;
     let given = |supplies: i32| SuppliedLesson {
         supplies: Some(supplies),
+        sent_by: SentBy::NoDecision,
+        as_sent: None,
         ..lesson(f.lessons[0], "tether", Some(0.5))
     };
     let mut written = Vec::new();

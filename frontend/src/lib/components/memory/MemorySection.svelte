@@ -17,6 +17,8 @@ from the bottom of a long page. A new page opens at its first item.
 		hint?: string;
 		/** How many items there are on all pages. */
 		total?: number;
+		/** False where the section's body says how many there are. */
+		showTotal?: boolean;
 		/** Counted from 1. */
 		page?: number;
 		perPage: number;
@@ -26,7 +28,17 @@ from the bottom of a long page. A new page opens at its first item.
 		children: Snippet;
 	}
 
-	let { title, hint, total = 0, page = 1, perPage, onPage, testId, children }: Props = $props();
+	let {
+		title,
+		hint,
+		total = 0,
+		showTotal = true,
+		page = 1,
+		perPage,
+		onPage,
+		testId,
+		children
+	}: Props = $props();
 
 	const headingId = $props.id();
 	const pageCount = $derived(pageCountOf(total, perPage));
@@ -66,9 +78,9 @@ from the bottom of a long page. A new page opens at its first item.
 	data-testid={testId}
 >
 	<header bind:this={head} class="ms-head">
-		<h2 class="machine ms-title">
+		<h2 class="ms-title">
 			<span id={headingId}>{title}</span><span aria-live="polite">
-				{total > 0 ? ` · ${total.toLocaleString()}` : ''}
+				{showTotal && total > 0 ? ` · ${total.toLocaleString()}` : ''}
 			</span>
 		</h2>
 		{#if hint}
@@ -119,8 +131,10 @@ from the bottom of a long page. A new page opens at its first item.
 	}
 	.ms-title {
 		margin: 0;
-		font-size: var(--text-xs);
-		color: var(--text-1);
+		font-family: var(--font-display);
+		font-size: var(--text-lg);
+		font-weight: var(--weight-display);
+		color: var(--text-strong);
 	}
 	.ms-pager {
 		display: flex;

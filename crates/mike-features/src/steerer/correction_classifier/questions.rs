@@ -1,12 +1,13 @@
 use std::collections::BTreeMap;
 
+use crate::analysis::judge::jev::questions::{FINDS_FAULT_QUESTION, finds_fault};
 use crate::llm::decisions::Question;
-use crate::llm::decisions::point::{choice, noul};
+use crate::llm::decisions::point::choice;
 
 pub const POINT: &str = "correction_classifier";
-pub const QUESTION_SET: &str = "correction_classifier_v2";
+pub const QUESTION_SET: &str = "correction_classifier_v3";
 pub const CORRECTS: &str = "corrects_prior_turn";
-pub const INTERJECTION_SET: &str = "correction_classifier_interjection_v2";
+pub const INTERJECTION_SET: &str = "correction_classifier_interjection_v3";
 pub const KIND: &str = "interjection_kind";
 pub const STAGE_CORRECTION: &str = "stage_correction";
 
@@ -38,14 +39,7 @@ pub const KINDS: [(&str, &str); 6] = [
 ];
 
 pub fn questions() -> BTreeMap<String, Question> {
-    BTreeMap::from([(
-        CORRECTS.to_owned(),
-        noul(
-            "Does `operator_message` show that the operator is not satisfied with what the assistant said or did in `prior_turn_end`, or wants it done differently?",
-            "The message says no, points at a mistake or something missing, complains, asks why something was or was not done, repeats an ask, or says how it should have been done instead.",
-            "The message agrees, thanks, answers a question, or asks for something new without finding fault with the last turn.",
-        ),
-    )])
+    BTreeMap::from([(CORRECTS.to_owned(), finds_fault(FINDS_FAULT_QUESTION))])
 }
 
 pub fn interjection_questions() -> BTreeMap<String, Question> {
@@ -53,7 +47,7 @@ pub fn interjection_questions() -> BTreeMap<String, Question> {
     asked.insert(
         KIND.to_owned(),
         choice(
-            "A program started this session to do the work described in stage, and a person typed operator_message into it while it ran. What is the person mainly doing? When a message does two things, choose the one the person would be most annoyed to have ignored.",
+            "A program started this session to do the work described in `stage`, and a person typed `operator_next_message` into it while it ran. What is the person mainly doing? When a message does two things, choose the one the person would be most annoyed to have ignored.",
             &KINDS,
         ),
     );

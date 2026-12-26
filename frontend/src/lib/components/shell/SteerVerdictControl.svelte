@@ -13,7 +13,7 @@
 			saved = label;
 			saveError = null;
 		} catch (e) {
-			saveError = e instanceof Error ? e.message : String(e);
+			saveError = `Not saved: ${e instanceof Error ? e.message : String(e)}`;
 		}
 	}
 </script>
@@ -42,6 +42,6 @@
 		bind:value={note}
 	/>
 	{#if saveError}
-		<span class="text-micro text-[var(--text-3)]" role="alert">{saveError}</span>
+		<span class="text-micro text-[var(--status-danger-fg)]" role="alert">{saveError}</span>
 	{/if}
 </span>

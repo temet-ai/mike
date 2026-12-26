@@ -7,7 +7,7 @@ use chrono::{Duration, Utc};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{ForPromptRequest, post_for_prompt};
+use super::{ForPromptRequest, deadline::typed};
 use crate::config::ProxyConfig;
 use crate::lesson_cache::{InjectableLesson, LessonRoute, LessonSnapshot};
 use crate::state::AppState;
@@ -75,6 +75,7 @@ fn request(session: Uuid, held: &[(i64, String)], refresh: bool) -> Json<ForProm
         _refresh: refresh,
         cwd: None,
         card: false,
+        tool_context: None,
         project_id: None,
     })
 }
@@ -83,7 +84,7 @@ async fn offered(
     state: &AppState,
     request: Json<ForPromptRequest>,
 ) -> anyhow::Result<Vec<(i64, String)>> {
-    let answer = post_for_prompt(State(state.clone()), request)
+    let answer = typed(State(state.clone()), request)
         .await
         .map_err(|status| anyhow::anyhow!("route answered {status}"))?;
     let mut lessons: Vec<(i64, String)> = answer

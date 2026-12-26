@@ -53,12 +53,13 @@ impl PersistHandle {
                 JudgeCandidateRow,
                 r#"SELECT t.id                                        AS turn_id,
                           COALESCE(t.user_prompt, '')           AS "user_prompt!",
-                          COALESCE(t.final_assistant_text, '')  AS "final_assistant_text!",
+                          COALESCE(said.answer, '')             AS "final_assistant_text!",
                           COALESCE(t.tool_call_count, 0)::int   AS "tool_call_count!",
                           COALESCE(t.tool_error_count, 0)::int  AS "tool_error_count!"
                      FROM memory.operator_turns t
                      JOIN sessions.sessions s ON s.id = t.session_id
                      JOIN sessions.session_lifecycle l ON l.session_id = t.session_id
+                     LEFT JOIN LATERAL memory.turn_answers(ARRAY[t.id]) said ON true
                     WHERE t.closed_at   IS NOT NULL
                       AND ($3::bigint IS NULL OR t.id=$3)
                       AND t.outcome_id  = 1

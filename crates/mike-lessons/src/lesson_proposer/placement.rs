@@ -93,6 +93,14 @@ fn shown_document<'a>(named: &str, shown: &'a [GuidanceRow]) -> Option<&'a Guida
     shown.iter().find(|row| row.cited_by(named))
 }
 
+pub fn home_it_can_have(home: Home, persona: bool, is_covered: bool) -> Home {
+    match home {
+        Home::Agent if !persona => Home::Memory,
+        Home::Nowhere if !is_covered => Home::Memory,
+        home => home,
+    }
+}
+
 pub fn resolve(
     answer: Option<&PlacementAnswer>,
     shown: &[GuidanceRow],
@@ -118,23 +126,15 @@ pub fn resolve(
         "" => "the model gave no reason".to_owned(),
         text => text.to_owned(),
     };
-    let home = match answer.home {
-        Home::Agent if !answer.persona => {
-            notes.push(
-                "placed as agent but the lesson is not persona; placed as memory instead"
-                    .to_owned(),
-            );
-            Home::Memory
-        }
-        Home::Nowhere if covered_by.is_none() => {
-            notes.push(
-                "placed nowhere without a shown document covering it; placed as memory instead"
-                    .to_owned(),
-            );
-            Home::Memory
-        }
-        home => home,
-    };
+    let home = home_it_can_have(answer.home, answer.persona, covered_by.is_some());
+    if home != answer.home {
+        let why = if answer.home == Home::Agent {
+            "placed as agent but the lesson is not persona; placed as memory instead"
+        } else {
+            "placed nowhere without a shown document covering it; placed as memory instead"
+        };
+        notes.push(why.to_owned());
+    }
     Placement {
         home,
         covered_by,

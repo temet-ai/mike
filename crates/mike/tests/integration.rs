@@ -51,6 +51,8 @@ mod database_gone_forwarding;
 mod db_listener_run;
 #[path = "integration/decisions_replay_db.rs"]
 mod decisions_replay_db;
+#[path = "integration/decisions_view_api.rs"]
+mod decisions_view_api;
 #[path = "integration/dossier_entries.rs"]
 mod dossier_entries;
 #[path = "integration/dossier_view.rs"]
@@ -67,6 +69,8 @@ mod eval_bundles;
 mod eval_labels;
 #[path = "integration/eval_metrics.rs"]
 mod eval_metrics;
+#[path = "integration/eval_review_left_out.rs"]
+mod eval_review_left_out;
 #[path = "integration/eval_runs_db.rs"]
 mod eval_runs_db;
 #[path = "integration/eval_runs_review.rs"]

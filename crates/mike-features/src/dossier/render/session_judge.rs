@@ -5,15 +5,14 @@ use serde::Serialize;
 use super::SectionReport;
 use super::cut::{char_count, keep_last};
 use super::session_sections::{
-    DIRECTIVES_HEADING, LESSONS_HEADING, Numbers, PROMISES_HEADING, RECAPS_HEADING,
-    directive_lines, lesson_lines, promise_lines, recap_lines, section,
+    DIRECTIVES_HEADING, LESSONS_HEADING, Numbers, PROMISES_HEADING, directive_lines, lesson_lines,
+    promise_lines, section,
 };
-use super::session_turn::{
-    Detail, MIN_ENDING_STOP_CAP, SHORT_STOP_CAP, STOP_CAP, TurnStyle, is_operator, render_turn,
-};
+use super::session_turn::{Detail, TurnStyle, is_operator, render_turn};
 use crate::dossier::view::types::DossierInputs;
 use crate::store::persistence::dossier_view::RecordTurnRow;
 
+pub const VERSION: &str = "dossier-r3";
 const SEPARATOR: &str = "\n\n";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -21,7 +20,6 @@ const SEPARATOR: &str = "\n\n";
 pub enum TurnForm {
     Full,
     Compressed,
-    Span,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -71,38 +69,16 @@ fn header(inputs: &DossierInputs) -> String {
     )
 }
 
-pub fn turns_text(text: &str) -> &str {
-    let marker = format!("{SEPARATOR}{RECAPS_HEADING}");
-    text.rfind(&marker).map_or(text, |at| &text[..at])
-}
-
-fn span_line(first: usize, last: usize, turns: &[RecordTurnRow]) -> String {
-    let aborted = turns.iter().filter(|t| t.aborted.unwrap_or(false)).count();
-    let failed = turns
-        .iter()
-        .filter(|t| t.checks_failed.unwrap_or(0) > 0)
-        .count();
-    let commits: i32 = turns.iter().map(|t| t.commit_count).sum();
-    format!(
-        "turns {first}-{last}: {} turns, {aborted} aborted, {failed} with failed checks, {commits} commits",
-        turns.len()
-    )
-}
-
 #[derive(Debug, Clone, Copy)]
 struct Shape {
     shortened: usize,
-    merged: usize,
-    recaps: usize,
     lessons: usize,
-    ending_cap: usize,
 }
 
 struct Plan<'a> {
     turns: &'a [RecordTurnRow],
     head: String,
     reactions: HashMap<i64, String>,
-    recaps: Vec<String>,
     lessons: Vec<String>,
     promises: String,
     promise_items: usize,
@@ -135,7 +111,6 @@ impl<'a> Plan<'a> {
             turns,
             head: header(inputs),
             reactions,
-            recaps: recap_lines(&inputs.record.recaps),
             lessons: lesson_lines(&inputs.record.lessons, &numbers),
             promise_items: promises.len(),
             promises: section(PROMISES_HEADING, promises),
@@ -148,66 +123,41 @@ impl<'a> Plan<'a> {
             budget,
         };
         plan.full = (0..turns.len())
-            .map(|i| plan.turn_text(i, Detail::Full, STOP_CAP))
+            .map(|i| plan.turn_text(i, Detail::Full))
             .collect();
         plan.short = (0..turns.len())
-            .map(|i| plan.turn_text(i, Detail::Short, SHORT_STOP_CAP))
+            .map(|i| plan.turn_text(i, Detail::Short))
             .collect();
         plan.full_len = plan.full.iter().map(|t| char_count(t)).collect();
         plan.short_len = plan.short.iter().map(|t| char_count(t)).collect();
         plan
     }
 
-    fn turn_text(&self, index: usize, detail: Detail, stop_cap: usize) -> String {
+    fn turn_text(&self, index: usize, detail: Detail) -> String {
         let turn = &self.turns[index];
         let style = TurnStyle {
             number: index + 1,
             detail,
-            stop_cap,
-            budget: self.budget,
             reaction: self.reactions.get(&turn.turn_id).map(String::as_str),
         };
         render_turn(turn, &style)
     }
 
-    fn detail_of(&self, index: usize, shape: &Shape) -> Detail {
-        if index < shape.shortened {
-            Detail::Short
-        } else {
-            Detail::Full
-        }
-    }
-
-    fn turn_part(&self, index: usize, shape: &Shape) -> String {
-        let detail = self.detail_of(index, shape);
-        if index + 1 == self.turns.len() {
-            let cap = detail.stop_cap().min(shape.ending_cap);
-            return self.turn_text(index, detail, cap);
-        }
-        match detail {
-            Detail::Full => self.full[index].clone(),
-            Detail::Short => self.short[index].clone(),
-        }
-    }
-
     fn turn_parts(&self, shape: &Shape) -> Vec<String> {
-        let mut parts = Vec::new();
-        if shape.merged > 0 {
-            parts.push(span_line(1, shape.merged, &self.turns[..shape.merged]));
-        }
-        for index in shape.merged..self.turns.len() {
-            parts.push(self.turn_part(index, shape));
-        }
-        parts
+        let (short, full) = (&self.short, &self.full);
+        let shortened = short.iter().take(shape.shortened);
+        shortened
+            .chain(full.iter().skip(shape.shortened))
+            .cloned()
+            .collect()
     }
 
     fn list_section(&self, heading: &str, lines: &[String], keep: usize, noun: &str) -> String {
         section(heading, keep_last(lines.to_vec(), keep, noun))
     }
 
-    fn section_texts(&self, shape: &Shape) -> [String; 4] {
+    fn section_texts(&self, shape: &Shape) -> [String; 3] {
         [
-            self.list_section(RECAPS_HEADING, &self.recaps, shape.recaps, "recaps are"),
             self.list_section(LESSONS_HEADING, &self.lessons, shape.lessons, "lessons are"),
             self.promises.clone(),
             self.directives.clone(),
@@ -215,25 +165,12 @@ impl<'a> Plan<'a> {
     }
 
     fn size(&self, shape: &Shape) -> usize {
-        let n = self.turns.len();
-        let mut chars = char_count(&self.head);
-        let mut parts = 1;
-        if shape.merged > 0 {
-            chars += char_count(&span_line(1, shape.merged, &self.turns[..shape.merged]));
-            parts += 1;
-        }
-        for index in shape.merged..n {
-            chars += match (index + 1 == n, self.detail_of(index, shape)) {
-                (true, _) => char_count(&self.turn_part(index, shape)),
-                (false, Detail::Full) => self.full_len[index],
-                (false, Detail::Short) => self.short_len[index],
-            };
-            parts += 1;
-        }
+        let short: usize = self.short_len.iter().take(shape.shortened).sum();
+        let full: usize = self.full_len.iter().skip(shape.shortened).sum();
         let sections = self.section_texts(shape);
-        chars += sections.iter().map(|s| char_count(s)).sum::<usize>();
-        parts += sections.len();
-        chars + SEPARATOR.len() * (parts - 1)
+        let beside: usize = sections.iter().map(|s| char_count(s)).sum();
+        let parts = self.turns.len() + sections.len();
+        char_count(&self.head) + short + full + beside + SEPARATOR.len() * parts
     }
 
     fn fits(&self, shape: &Shape) -> bool {
@@ -244,10 +181,7 @@ impl<'a> Plan<'a> {
         let n = self.turns.len();
         let mut shape = Shape {
             shortened: 0,
-            merged: 0,
-            recaps: self.recaps.len(),
             lessons: self.lessons.len(),
-            ending_cap: usize::MAX,
         };
         while !self.fits(&shape) {
             if !step(&mut shape, n) {
@@ -263,16 +197,8 @@ fn step(shape: &mut Shape, turns: usize) -> bool {
         shape.shortened += 1;
     } else if shape.lessons > 0 {
         shape.lessons -= 1;
-    } else if shape.recaps > 0 {
-        shape.recaps -= 1;
-    } else if shape.merged + 1 < turns {
-        shape.merged += 1;
     } else {
-        let current = shape.ending_cap.min(SHORT_STOP_CAP);
-        if current <= MIN_ENDING_STOP_CAP {
-            return false;
-        }
-        shape.ending_cap = (current / 2).max(MIN_ENDING_STOP_CAP);
+        return false;
     }
     true
 }
@@ -284,9 +210,7 @@ fn count(forms: &[TurnForm], form: TurnForm) -> u32 {
 fn forms_of(turns: usize, shape: &Shape) -> Vec<TurnForm> {
     (0..turns)
         .map(|i| {
-            if i < shape.merged {
-                TurnForm::Span
-            } else if i < shape.shortened {
+            if i < shape.shortened {
                 TurnForm::Compressed
             } else {
                 TurnForm::Full
@@ -312,9 +236,9 @@ fn reports(
     shape: &Shape,
     forms: &[TurnForm],
     turn_parts: &[String],
-    sections: &[String; 4],
+    sections: &[String; 3],
 ) -> Vec<SectionReport> {
-    let [recaps, lessons, promises, directives] = sections;
+    let [lessons, promises, directives] = sections;
     vec![
         SectionReport::whole("session", 1, char_count(&plan.head)),
         SectionReport {
@@ -322,10 +246,9 @@ fn reports(
             items_total: u32::try_from(forms.len()).unwrap_or(u32::MAX),
             items_full: count(forms, TurnForm::Full),
             items_compressed: count(forms, TurnForm::Compressed),
-            items_in_spans: count(forms, TurnForm::Span),
+            items_in_spans: 0,
             chars: u32::try_from(total(turn_parts)).unwrap_or(u32::MAX),
         },
-        list_report("recaps", plan.recaps.len(), shape.recaps, recaps),
         list_report("lessons", plan.lessons.len(), shape.lessons, lessons),
         SectionReport::whole("promises", plan.promise_items, char_count(promises)),
         SectionReport::whole("directives", plan.directive_items, char_count(directives)),

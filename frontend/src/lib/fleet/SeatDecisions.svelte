@@ -24,7 +24,7 @@
 	}: Props = $props();
 
 	const EFFORT_TIP =
-		"Share of this seat's tokens, by what each request was doing. Requests with no label yet are not counted.";
+		"Share of this seat's tokens, by what each request was doing. Not sorted: requests mike was unsure of or has not looked at yet.";
 	const MAIL_TIP =
 		"Held mail goes out with the seat's next turn. Mail from the operator and replies to the seat's own asks always wake it.";
 	const STOP_TIP =
@@ -34,9 +34,10 @@
 	const COMMIT_TIP =
 		'Whether mike warned that a fleet commit message did not match its diff. It warns and never refuses.';
 
-	const effort = $derived(seat?.effort ?? { work: 0, machinery: 0, waiting: 0 });
-	const effortTotal = $derived(effort.work + effort.machinery + effort.waiting);
-	const percents = $derived(wholePercents([effort.work, effort.machinery, effort.waiting]));
+	const effort = $derived(seat?.effort ?? { work: 0, machinery: 0, waiting: 0, unassigned: 0 });
+	const effortParts = $derived([effort.work, effort.machinery, effort.waiting, effort.unassigned]);
+	const effortTotal = $derived(effortParts.reduce((sum, part) => sum + part, 0));
+	const percents = $derived(wholePercents(effortParts));
 	const mail = $derived(seat?.mail ?? { held: 0, woken: 0 });
 	const stopChecks = $derived(seat?.stopChecks ?? []);
 	const triage = $derived(seat?.triage ?? []);
@@ -106,16 +107,26 @@
 		<div class="sd-block" data-block="effort">
 			{@render head('Effort', EFFORT_TIP, modeWord('effort'))}
 			{#if effortTotal > 0}
+				<!-- Not sorted is the part left open: the frame shows where 100% is. -->
 				<ShareBar
 					size="split"
+					class="sd-bar"
 					max={effortTotal}
 					segments={[
 						{ value: effort.work, tone: 'info' },
-						{ value: effort.machinery, tone: 'active' }
+						{ value: effort.machinery, tone: 'active' },
+						{ value: effort.waiting, tone: 'quiet' }
 					]}
 				/>
 				<p class="sd-line">
-					work {percents[0]}% · machinery {percents[1]}% · waiting {percents[2]}%
+					<span class="sd-share">work {percents[0]}% ·</span>
+					<span class="sd-share">machinery {percents[1]}% ·</span>
+					<span class="sd-share">
+						waiting {percents[2]}%{effort.unassigned > 0 ? ' ·' : ''}
+					</span>
+					{#if effort.unassigned > 0}
+						<span class="sd-share">not sorted {percents[3]}%</span>
+					{/if}
 				</p>
 			{:else}
 				<div class="sd-empty-bar"></div>
@@ -207,9 +218,17 @@
 		font-variant-numeric: tabular-nums;
 		color: var(--text-2);
 	}
+	/* A line breaks between two shares, never inside one. */
+	.sd-share {
+		white-space: nowrap;
+	}
+	.sd-block :global(.sd-bar) {
+		box-shadow: 0 0 0 var(--hairline) var(--border-default);
+	}
 	.sd-empty-bar {
 		height: 12px;
 		background: var(--surface-2);
+		box-shadow: 0 0 0 var(--hairline) var(--border-default);
 	}
 	.sd-kv {
 		display: grid;

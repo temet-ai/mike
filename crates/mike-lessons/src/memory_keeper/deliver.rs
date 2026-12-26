@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use super::block::Block;
 use super::record::spawn_record;
-use super::supply::{Carrier, SupplyRequest, supply_decided};
+use super::supply::{Carrier, Supply, SupplyRequest, supply_decided};
 use crate::lesson_cache::supply_hold::{self, AskedBy};
 use crate::session_state::actors::{self, Decision, PEOPLE_SEATS_AND_CODEX, Policy};
 use crate::state::AppState;
@@ -34,6 +34,11 @@ pub fn serves_cards(state: &AppState) -> bool {
 }
 
 pub async fn card_for(state: &AppState, ask: &CardAsk<'_>) -> Option<Block> {
+    let outcome = prepare_card(state, ask).await?;
+    commit_card(state, &ask.session.to_string(), outcome)
+}
+
+pub(crate) async fn prepare_card(state: &AppState, ask: &CardAsk<'_>) -> Option<Supply> {
     if !gets_cards(state.persist(), ask.session) {
         return None;
     }
@@ -60,14 +65,18 @@ pub async fn card_for(state: &AppState, ask: &CardAsk<'_>) -> Option<Block> {
         },
     )
     .await;
+    Some(outcome)
+}
+
+pub(crate) fn commit_card(state: &AppState, session: &str, outcome: Supply) -> Option<Block> {
     if let Some(record) = outcome.record {
         spawn_record(state.persist().cloned(), record);
     }
     let block = outcome.block?;
-    supply_hold::cards_supplied(&session, &outcome.delivered, None);
+    supply_hold::cards_supplied(session, &outcome.delivered, None);
     crate::client_stages::declare_from_client(
         state,
-        &session,
+        session,
         [crate::client_stages::MEMORY_KEEPER],
     );
     Some(block)

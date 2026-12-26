@@ -12,12 +12,12 @@ use crate::features_settings::sections::session_judge::SessionJudgeConfig;
 use crate::llm::limiter::Reservation;
 use crate::llm::{LlmCallContext, OpenRouterClient};
 use crate::session_state::actors::{self, Inputs};
-use crate::store::persistence::judge::JudgeDigestRow;
 use crate::store::persistence::{PersistError, PersistHandle, SessionForJudgment};
 
 use super::SessionJudgeRuntime;
-use super::digest::{build_digest, build_related_sessions_block};
+use super::digest::{build_related_sessions_block, whole_digest};
 use super::digest_repeat::{self, digest_sha256};
+use super::jev::{WholeSession, whole_session_now};
 use super::related::fetch_related_contexts;
 use super::verdict_write::{JudgeCall, call_judge_llm, record_attempt};
 
@@ -289,7 +289,7 @@ async fn judge_one_session(
     let session_db_id = session.session_db_id;
     let attempted_at = chrono::Utc::now();
 
-    let Some(turns) = fetch_digest_turns(ctx.persist, session_db_id, session_id).await else {
+    let Some(whole) = fetch_whole_session(ctx.persist, session_db_id, session_id).await else {
         return ControlFlow::Continue(());
     };
 
@@ -302,12 +302,7 @@ async fn judge_one_session(
     let (neighbour_ids, related_contexts) =
         fetch_related_contexts(ctx.persist, session_uuid, session_id, comparable).await;
 
-    let digest_text = build_digest(
-        &turns,
-        ctx.runtime.max_turns_in_prompt,
-        ctx.runtime.max_chars_per_turn,
-    );
-    let mut user_message = digest_text.clone();
+    let mut user_message = whole_digest(&whole.exchanges);
     user_message.push_str(&build_related_sessions_block(&related_contexts));
 
     let digest = digest_sha256(&ctx.runtime.system_prompt, &user_message);
@@ -315,7 +310,7 @@ async fn judge_one_session(
         return ControlFlow::Continue(());
     }
 
-    let jev = decide_with_jev(ctx, &session, &turns, &digest_text).await;
+    let jev = decide_with_jev(ctx, &session, &whole).await;
     let call = call_judge_llm(
         ctx.llm,
         breaker,
@@ -325,17 +320,17 @@ async fn judge_one_session(
     )
     .await;
     let call = super::jev::reconcile(call, jev.as_ref());
-    match call {
-        JudgeCall::Refused => ControlFlow::Break(()),
+    let (stored, next) = match call {
+        JudgeCall::Refused => (None, ControlFlow::Break(())),
         JudgeCall::BreakerTripped => {
             super::effects::failed();
             record_attempt(ctx, &session, attempted_at, true).await;
-            ControlFlow::Break(())
+            (None, ControlFlow::Break(()))
         }
         JudgeCall::Failed => {
             super::effects::failed();
             record_attempt(ctx, &session, attempted_at, true).await;
-            ControlFlow::Continue(())
+            (None, ControlFlow::Continue(()))
         }
         JudgeCall::Verdict(verdict) => {
             let result = super::effects::LegacyResult {
@@ -345,28 +340,29 @@ async fn judge_one_session(
                 digest,
                 attempted_at,
             };
-            if result.store(ctx, breaker, &session).await {
-                mark_jev_stored(ctx, jev.as_ref()).await;
-            }
-            ControlFlow::Continue(())
+            let stored = result.store(ctx, breaker, &session).await;
+            (stored, ControlFlow::Continue(()))
         }
-    }
+    };
+    mark_jev(ctx, jev.as_ref(), stored).await;
+    next
 }
 
 async fn decide_with_jev(
     ctx: &SessionJudgeCtx<'_>,
     session: &SessionForJudgment,
-    turns: &[JudgeDigestRow],
-    digest_text: &str,
+    whole: &WholeSession,
 ) -> Option<super::jev::SessionJev> {
-    let decider = ctx.jev?;
-    let asks: Vec<&str> = turns.iter().map(|t| t.user_prompt.as_str()).collect();
-    super::jev::decide(decider, session.session_db_id, digest_text, &asks).await
+    super::jev::decide_about(ctx.jev?, session.session_db_id, whole).await
 }
 
-async fn mark_jev_stored(ctx: &SessionJudgeCtx<'_>, jev: Option<&super::jev::SessionJev>) {
+async fn mark_jev(
+    ctx: &SessionJudgeCtx<'_>,
+    jev: Option<&super::jev::SessionJev>,
+    verdict: Option<i64>,
+) {
     if let (Some(decider), Some(jev)) = (ctx.jev, jev) {
-        super::jev::mark_stored(decider, jev).await;
+        super::jev::mark_stored(decider, jev, verdict).await;
     }
 }
 
@@ -377,32 +373,20 @@ fn log_invalid_session_uuid(session_id: &str) {
     );
 }
 
-async fn fetch_digest_turns(
+async fn fetch_whole_session(
     persist: &PersistHandle,
     session_db_id: i64,
     session_id: &str,
-) -> Option<Vec<JudgeDigestRow>> {
-    let turns = match persist.eval().fetch_judge_digest(session_db_id).await {
-        Ok(t) => t,
-        Err(e) => {
-            super::effects::failed();
-            log_digest_fetch_failed(session_id, &e);
-            return None;
-        }
+) -> Option<WholeSession> {
+    let Some(whole) = whole_session_now(persist, session_db_id).await else {
+        super::effects::failed();
+        return None;
     };
-    if turns.is_empty() {
+    if whole.exchanges.is_empty() {
         log_no_turns_yet(session_id);
         return None;
     }
-    Some(turns)
-}
-
-fn log_digest_fetch_failed(session_id: &str, e: &PersistError) {
-    tracing::warn!(
-        session_id,
-        error = %e,
-        "session_judge: digest fetch failed — skipping session"
-    );
+    Some(whole)
 }
 
 fn log_no_turns_yet(session_id: &str) {

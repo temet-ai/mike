@@ -16,8 +16,8 @@ so nothing here runs privately: the workflows run only on the public repository.
 Four are CI gates (pull requests, and pushes to `main` for three of them); one is an
 advisory usability gate on frontend PRs; two are release workflows (a tag-triggered
 alpha build and a manual candidate source-gate run); one builds each merge for our ARM64
-machines; three are listed at the end
-(`dependency-review.yml`, `docs-agent.yml`, `deps-agent.yml`).
+machines; two are listed at the end
+(`dependency-review.yml`, `deps-agent.yml`).
 
 ---
 
@@ -180,7 +180,8 @@ Code scanning is CodeQL default setup, configured in the repository's settings r
 workflow file. `dependency-review.yml` fails a pull request that adds a high or critical
 advisory.
 
-`docs-agent.yml` runs on a push to `main` and opens a pull request with documentation updates
-([`development/docs-agent-pattern.md`](development/docs-agent-pattern.md)). `deps-agent.yml`
+The documentation script `scripts/docs-agent`
+([`development/docs-agent-pattern.md`](development/docs-agent-pattern.md)) has no workflow; a
+person runs it. `deps-agent.yml`
 runs on Mondays at 06:31 UTC and opens a pull request that fixes dependency advisories and
 deprecations.

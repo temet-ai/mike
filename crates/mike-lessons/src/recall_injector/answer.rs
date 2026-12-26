@@ -2,10 +2,13 @@ use uuid::Uuid;
 
 use super::topic::{self, NearMissContext};
 use super::unknown_topic::{Untold, has_rows, without_rows};
-use super::{RecallInjectorConfig, formatter, list_rows, order_by_requested_topics, recall_topics};
+use super::{
+    RecallInjectorConfig, formatter, list_rows, order_by_requested_topics, recall_topics, retry,
+};
 use crate::llm::decisions::env::DecisionEnv;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::lessons::LessonRow;
+use crate::store::persistence::lessons_repo::LessonsPersist as _;
 
 #[derive(Debug, Default)]
 pub struct RecallAnswer {
@@ -68,6 +71,12 @@ pub async fn recall(
             .is_some_and(|mapped| has_rows(&mapped, &rows))
     });
     if let Some(learning) = learning {
+        if let Some(session) = learning
+            .session
+            .filter(|_| missing.is_empty() && !rows.is_empty())
+        {
+            retry::keep(persist, project_id, &session.to_string(), topics);
+        }
         spawn_learning(persist.clone(), project_id, unasked, learning);
     }
     Recalled {
@@ -103,7 +112,16 @@ async fn learn(
         Some(uuid) => persist.session_row_id(uuid).await.ok().flatten(),
         None => None,
     };
-    let text = missing.join(", ");
+    let text = match session_id {
+        Some(id) => persist
+            .lessons()
+            .latest_prompt(id)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_default(),
+        None => String::new(),
+    };
     let mappings = topic::map_near_misses(
         Some(&learning.env),
         persist,
@@ -111,7 +129,6 @@ async fn learn(
         missing,
         NearMissContext {
             text: &text,
-            request_id: None,
             session_id,
         },
     )

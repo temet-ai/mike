@@ -6,8 +6,10 @@ use chrono::Utc;
 use notify::event::{AccessKind, AccessMode, CreateKind, ModifyKind};
 use notify::{Event, EventKind};
 
-use super::super::author::{Authorship, decide, from_shell_runs};
+use super::super::author::{Authorship, Proof, decide, from_shell_runs};
+use super::super::author_ref::Moved;
 use super::super::notifications::{Places, Signal, signals};
+use super::super::record::Changed;
 use super::super::refs::seat_uuid;
 use super::super::supervisor::{backoff, plan};
 use super::super::tree::{DeltaKind, differences};
@@ -231,4 +233,37 @@ fn differences_carry_the_content_before_and_after() {
             ("b", DeltaKind::Deleted, Some("2"), None),
         ]
     );
+}
+
+#[test]
+fn a_push_nobody_is_proven_to_have_made_settles_once_no_output_can_come() {
+    let moved = |moved| Changed::Ref {
+        kind: ChangeKind::Push,
+        seat: None,
+        moved,
+        worktrees: None,
+    };
+    let push = moved(Moved::Remote { tip: "abc".into() });
+    let unknown = Authorship::Unknown {
+        candidates: Vec::new(),
+    };
+    let ran_push = Authorship::Shell {
+        session: 7,
+        named_by: Some(70),
+    };
+    let reported = Authorship::Proven {
+        session: 7,
+        tool_use_id: 70,
+        by: Proof::PushOutput,
+    };
+    let now = Utc::now();
+    let ago = |minutes| now - chrono::Duration::minutes(minutes);
+    for who in [&unknown, &ran_push] {
+        assert!(!who.settles(&push, ago(0), now), "{who:?}");
+        assert!(!who.settles(&push, ago(30), now), "{who:?}");
+        assert!(who.settles(&push, ago(31), now), "{who:?}");
+    }
+    assert!(reported.settles(&push, ago(0), now));
+    let commit = moved(Moved::Branch("main".into()));
+    assert!(unknown.settles(&commit, ago(0), now));
 }

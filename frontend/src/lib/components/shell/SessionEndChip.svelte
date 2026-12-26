@@ -27,7 +27,11 @@
 	};
 
 	const label = $derived(end.end_label ?? null);
-	const origin = $derived(end.end_rule ? `rule ${end.end_rule}` : (end.end_source ?? 'llm'));
+	/** A label set on a page of mike. No row says who chose it. */
+	const source = $derived(
+		end.end_source === 'operator' ? 'unverified review' : (end.end_source ?? 'llm')
+	);
+	const origin = $derived(end.end_rule ? `rule ${end.end_rule}` : source);
 	const tip = $derived(
 		[label ? TIPS[label] : '', end.end_evidence ? `Evidence: ${end.end_evidence}` : '']
 			.filter(Boolean)

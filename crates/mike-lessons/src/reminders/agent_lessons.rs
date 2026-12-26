@@ -68,7 +68,7 @@ pub async fn apply_agent_lessons_with_floor(
     }
 
     let context_text = super::session_lessons_query::conversation_query(body_bytes, &[]).0;
-    let context = Context::for_request(session_id, request_id, &context_text);
+    let context = Context::for_request(session_id, &context_text);
     let lessons = keep_rows(floor, &context, lessons.iter().collect(), lesson_candidate).await;
     if lessons.is_empty() || !snapshot.mark_agent_lesson_injected(session_id, persona) {
         return RemindersOutcome::Unchanged;

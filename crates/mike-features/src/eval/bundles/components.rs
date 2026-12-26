@@ -44,8 +44,6 @@ pub fn session_judge_components(overlay: &SettingsOverlay, cfg: &SessionJudgeCon
         "components_version": COMPONENTS_VERSION,
         "model": runtime.model,
         "system_prompt": runtime.system_prompt,
-        "max_turns_in_prompt": runtime.max_turns_in_prompt,
-        "max_chars_per_turn": runtime.max_chars_per_turn,
         "reasoning_effort": llm.reasoning_effort,
         "max_output_tokens": llm.max_output_tokens,
         "rubric_version": cfg.rubric_version,

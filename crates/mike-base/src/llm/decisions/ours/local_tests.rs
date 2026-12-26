@@ -436,3 +436,58 @@ async fn questions_about_a_prompts_lessons_go_out_in_one_request() {
     assert_eq!(usage["input_tokens"], json!(500));
     assert_eq!(usage["parts_ms"]["requests"], json!(2));
 }
+
+#[tokio::test]
+async fn joined_requests_use_one_post_and_keep_both_request_ids() {
+    let server = MockServer::start().await;
+    let first = uuid::Uuid::new_v4();
+    let second = uuid::Uuid::new_v4();
+    Mock::given(method("POST"))
+        .and(path("/v1/systemone"))
+        .and(wiremock::matchers::header(
+            "x-request-id",
+            first.to_string(),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "model":"small-1","answers":{
+                "done":{"noul":0.75},"which":{"probabilities":{"new":0.1,"other":0.9}}
+            },"usage":{"input_tokens":60}
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let local = model(server.uri());
+    let request = asked();
+    let deadline = tokio::time::Instant::now() + SOON_ENOUGH;
+    let call = |id| {
+        super::local::in_prompt(
+            id,
+            deadline,
+            local.answer("p", &request, Lane::Waited, SOON_ENOUGH),
+        )
+    };
+    let ((_, one, a), (_, two, b)) = tokio::join!(biased; call(first), call(second));
+    assert_eq!(a.ok().and_then(|r| r.noul("done")), Some(0.75));
+    assert_eq!(b.ok().and_then(|r| r.noul("done")), Some(0.75));
+    assert_eq!(one.usage.unwrap_or_default()["parts_ms"]["requests"], 1);
+    let usage = two.usage.unwrap_or_default();
+    assert_eq!(usage["parts_ms"]["request_id"], json!(second));
+    assert_eq!(usage["parts_ms"]["joined_request_id"], json!(first));
+    assert_eq!(usage["parts_ms"]["requests"], 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn prompt_out_of_budget_starts_no_model_call() {
+    let id = uuid::Uuid::new_v4();
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(20);
+    let local = model("http://127.0.0.1:1".to_owned());
+    let (_, call, result) = super::local::in_prompt(
+        id,
+        deadline,
+        local.answer("lesson_supply", &asked(), Lane::Waited, SOON_ENOUGH),
+    )
+    .await;
+    assert!(matches!(result, Err(LlmError::Timeout)));
+    assert_eq!(call.usage.unwrap_or_default()["parts_ms"]["requests"], 0);
+    assert!(super::local::prompt_trace().is_none());
+}

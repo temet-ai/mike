@@ -5,19 +5,20 @@ use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
 use super::author::{Window, written_texts};
+use super::author_features;
 use crate::change_record::ShellRun;
 use crate::llm::LlmError;
-use crate::llm::decisions::Question;
 use crate::llm::decisions::point::{Asked, Decider, choice};
 use crate::llm::decisions::record::DecisionSubject;
-use crate::llm::decisions::reuse::recent_own_answers;
+use crate::llm::decisions::trace::{ItemEffect, LEARNING, SourceRef, Trace};
+use crate::llm::decisions::{Answer, Question};
 use crate::store::persistence::change_record::EditCall;
 
 pub const POINT: &str = "change_author";
 pub const QUESTION_SET: &str = "change_author_v6";
-pub const FILES_PER_CALL: usize = 4;
-const WHO: &str = "who";
-const UNKNOWN: &str = "unknown";
+pub const WHO: &str = "who";
+pub const UNKNOWN: &str = "unknown";
+pub const CONSUMER: &str = "change_events";
 const PICK_AT: f64 = 0.5;
 const COMMAND_CHARS: usize = 300;
 const REUSE_FOR: Duration = Duration::from_secs(5 * 60);
@@ -31,7 +32,7 @@ pub struct Facts<'a> {
     pub changed: Window,
 }
 
-fn key(session: i64) -> String {
+pub fn key(session: i64) -> String {
     format!("s{session}")
 }
 
@@ -43,13 +44,6 @@ fn wrote_into_file(call: &EditCall, after: Option<&str>) -> Option<bool> {
 
 fn overlaps(started: DateTime<Utc>, ended: Option<DateTime<Utc>>, changed: Window) -> bool {
     started <= changed.to && ended.is_none_or(|ended| ended >= changed.from)
-}
-
-fn merged(mut base: Value, extra: Value) -> Value {
-    if let (Some(into), Value::Object(from)) = (base.as_object_mut(), extra) {
-        into.extend(from);
-    }
-    base
 }
 
 pub fn trim_command(command: &str, path: &str) -> String {
@@ -75,30 +69,17 @@ pub fn trim_command(command: &str, path: &str) -> String {
         .collect()
 }
 
-fn edits_of(session: i64, files: &[Facts<'_>]) -> Vec<Value> {
-    let edits = |file: &Facts<'_>| -> Vec<Value> {
-        file.calls
-            .iter()
-            .filter(|call| call.session_id == session && could_write(call, file))
-            .map(|call| {
-                json!({
-                    "tool": call.tool_name,
-                    "its_text_is_in_the_final_file": wrote_into_file(call, file.after),
-                })
+fn edits_of(session: i64, file: &Facts<'_>) -> Vec<Value> {
+    file.calls
+        .iter()
+        .filter(|call| call.session_id == session && could_write(call, file))
+        .map(|call| {
+            json!({
+                "tool": call.tool_name,
+                "its_text_is_in_the_final_file": wrote_into_file(call, file.after),
             })
-            .collect()
-    };
-    match files {
-        [one] => edits(one),
-        several => several
-            .iter()
-            .flat_map(|file| {
-                edits(file)
-                    .into_iter()
-                    .map(|edit| merged(edit, json!({"file": file.path})))
-            })
-            .collect(),
-    }
+        })
+        .collect()
 }
 
 fn touches(run: &ShellRun, path: &str) -> bool {
@@ -109,11 +90,11 @@ fn touches(run: &ShellRun, path: &str) -> bool {
             .is_some_and(|command| command.contains(path))
 }
 
-fn could_write(call: &EditCall, facts: &Facts<'_>) -> bool {
+pub fn could_write(call: &EditCall, facts: &Facts<'_>) -> bool {
     call.failed != Some(true) && overlaps(call.ran_from, call.ran_to, facts.changed)
 }
 
-fn ran_during(run: &ShellRun, facts: &Facts<'_>) -> bool {
+pub fn ran_during(run: &ShellRun, facts: &Facts<'_>) -> bool {
     overlaps(run.started, run.finished, facts.changed)
 }
 
@@ -150,31 +131,12 @@ pub fn has_evidence(candidates: &[i64], facts: &Facts<'_>) -> bool {
         })
 }
 
-fn command_for(command: &str, files: &[Facts<'_>]) -> String {
-    let named: Vec<String> = files
+fn commands_of(session: i64, file: &Facts<'_>) -> Vec<String> {
+    file.runs
         .iter()
-        .filter(|file| command.contains(file.path))
-        .map(|file| trim_command(command, file.path))
-        .collect::<BTreeSet<String>>()
-        .into_iter()
-        .collect();
-    if named.is_empty() {
-        trim_command(command, "")
-    } else {
-        named.join("\n")
-    }
-}
-
-fn commands_of(session: i64, files: &[Facts<'_>]) -> Vec<String> {
-    let Some(first) = files.first() else {
-        return Vec::new();
-    };
-    first
-        .runs
-        .iter()
-        .filter(|run| run.session_id == session && ran_during(run, first))
+        .filter(|run| run.session_id == session && ran_during(run, file))
         .filter_map(|run| run.command.as_deref())
-        .map(|command| command_for(command, files))
+        .map(|command| trim_command(command, file.path))
         .collect()
 }
 
@@ -215,7 +177,7 @@ const GIT_REWRITES: [&str; 11] = [
     "switch",
 ];
 
-fn rewrites_the_folder(command: &str) -> bool {
+pub fn rewrites_the_folder(command: &str) -> bool {
     command.split(['\n', ';', '|', '&', '(']).any(|part| {
         let mut words = part.split_whitespace().skip_while(|word| {
             let program = word.trim_start_matches(['"', '\'', '`']);
@@ -266,50 +228,24 @@ fn seen_by_code(session: i64, file: &Facts<'_>) -> Seen {
     if edited { Seen::Edited } else { in_commands }
 }
 
-fn candidate_facts(session: i64, files: &[Facts<'_>]) -> Value {
-    let seen = match files {
-        [one] => Value::from(seen_by_code(session, one).says()),
-        several => several
-            .iter()
-            .map(|file| {
-                (
-                    file.path.to_owned(),
-                    seen_by_code(session, file).says().into(),
-                )
-            })
-            .collect::<serde_json::Map<String, Value>>()
-            .into(),
-    };
+fn candidate_facts(session: i64, file: &Facts<'_>) -> Value {
     json!({
         "id": key(session),
-        "edits_of_the_file": edits_of(session, files),
-        "commands_during_the_change": commands_of(session, files),
-        "seen_by_code": seen,
+        "edits_of_the_file": edits_of(session, file),
+        "commands_during_the_change": commands_of(session, file),
+        "seen_by_code": seen_by_code(session, file).says(),
     })
 }
 
-pub fn state(candidates: &[i64], files: &[Facts<'_>]) -> Value {
+pub fn state(candidates: &[i64], file: &Facts<'_>) -> Value {
     let sessions: Vec<Value> = candidates
         .iter()
-        .map(|session| candidate_facts(*session, files))
+        .map(|session| candidate_facts(*session, file))
         .collect();
-    match files {
-        [one] => json!({"changed_file": one.path, "candidate_sessions": sessions}),
-        several => json!({
-            "changed_files": several.iter().map(|file| file.path).collect::<Vec<_>>(),
-            "candidate_sessions": sessions,
-        }),
-    }
+    json!({"changed_file": file.path, "candidate_sessions": sessions})
 }
 
-fn numbered(question: &str, file: usize) -> String {
-    match file {
-        0 => question.to_owned(),
-        later => format!("{question}_{}", later + 1),
-    }
-}
-
-fn who_question(candidates: &[i64], file: &Facts<'_>, called: &str) -> Question {
+pub fn questions(candidates: &[i64], file: &Facts<'_>) -> BTreeMap<String, Question> {
     let mut options: Vec<(String, String)> = candidates
         .iter()
         .map(|session| {
@@ -325,27 +261,11 @@ fn who_question(candidates: &[i64], file: &Facts<'_>, called: &str) -> Question 
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
-    choice(
-        &format!(
-            "`{called}` was written while these sessions worked in the same folder. The state shows what each was running at that moment, and in `seen_by_code` what code found in its commands. Which session wrote the file?"
-        ),
+    let who = choice(
+        "`changed_file` was written while these sessions worked in the same folder. The state shows what each was running at that moment, and in `seen_by_code` what code found in its commands. Which session wrote the file?",
         &listed,
-    )
-}
-
-pub fn questions(candidates: &[i64], files: &[Facts<'_>]) -> BTreeMap<String, Question> {
-    files
-        .iter()
-        .enumerate()
-        .map(|(at, file)| {
-            let called = if files.len() == 1 {
-                "changed_file"
-            } else {
-                file.path
-            };
-            (numbered(WHO, at), who_question(candidates, file, called))
-        })
-        .collect()
+    );
+    BTreeMap::from([(WHO.to_owned(), who)])
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -355,8 +275,8 @@ pub enum Verdict {
     Unanswered,
 }
 
-pub fn compose(asked: &Asked, file: usize, candidates: &[i64]) -> Verdict {
-    let Some((picked, probability)) = asked.choice(&numbered(WHO, file)) else {
+pub fn compose(asked: &Asked, candidates: &[i64]) -> Verdict {
+    let Some((picked, probability)) = asked.choice(WHO) else {
         return Verdict::Unanswered;
     };
     let session = candidates.iter().find(|session| key(**session) == picked);
@@ -370,84 +290,155 @@ pub fn compose(asked: &Asked, file: usize, candidates: &[i64]) -> Verdict {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+pub fn effective(answers: &BTreeMap<String, Answer>, ask: &Value) -> Option<String> {
+    let offered: Vec<i64> = ask["state"]["candidate_sessions"]
+        .as_array()?
+        .iter()
+        .filter_map(|session| session["id"].as_str()?.strip_prefix('s')?.parse().ok())
+        .collect();
+    match compose(&Asked::answered(answers.clone()), &offered) {
+        Verdict::Named { session, .. } => Some(key(session)),
+        Verdict::Nobody => Some(UNKNOWN.to_owned()),
+        Verdict::Unanswered => None,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Answered {
-    pub verdicts: Vec<Verdict>,
+    pub verdict: Verdict,
     pub stopped: bool,
 }
 
-async fn answers(decider: &Decider, candidates: &[i64], files: &[Facts<'_>]) -> Asked {
-    let state = state(candidates, files);
-    if let Some((_, known)) = recent_own_answers(decider, QUESTION_SET, &state, REUSE_FOR).await {
+fn shortened(candidates: &[i64], file: &Facts<'_>) -> Vec<String> {
+    let sessions: BTreeSet<i64> = file
+        .runs
+        .iter()
+        .filter(|run| candidates.contains(&run.session_id) && ran_during(run, file))
+        .filter(|run| {
+            let command = run.command.as_deref().unwrap_or_default();
+            command.chars().nth(COMMAND_CHARS).is_some()
+        })
+        .map(|run| run.session_id)
+        .collect();
+    sessions
+        .into_iter()
+        .map(|session| {
+            let session = key(session);
+            format!("a command of {session} to {COMMAND_CHARS} characters")
+        })
+        .collect()
+}
+
+pub fn tool_uses_shown(candidates: &[i64], file: &Facts<'_>) -> BTreeMap<i64, DateTime<Utc>> {
+    let edits = file
+        .calls
+        .iter()
+        .filter(|call| could_write(call, file))
+        .map(|call| (call.session_id, call.tool_use_id, call.ran_from));
+    let commands = file
+        .runs
+        .iter()
+        .filter(|run| ran_during(run, file))
+        .map(|run| (run.session_id, run.tool_use_id, run.started));
+    edits
+        .chain(commands)
+        .filter(|(session, ..)| candidates.contains(session))
+        .map(|(_, tool_use, started)| (tool_use, started))
+        .collect()
+}
+
+fn subject_of(candidates: &[i64], change: i64, file: &Facts<'_>) -> DecisionSubject {
+    let sources = tool_uses_shown(candidates, file)
+        .into_iter()
+        .map(|(tool_use, started)| SourceRef {
+            kind: "tool_use",
+            id: tool_use.to_string(),
+            revision: None,
+            happened_at: Some(started),
+            available_at: Some(started),
+        })
+        .collect();
+    DecisionSubject {
+        trace: Trace {
+            subject_key: Some(change_key(change)),
+            sources,
+            cut: shortened(candidates, file),
+            feature_version: Some(author_features::VERSION.to_owned()),
+            ..Trace::default()
+        },
+        ..DecisionSubject::default()
+    }
+}
+
+pub fn change_key(change: i64) -> String {
+    format!("change:{change}")
+}
+
+async fn answers(
+    decider: &Decider,
+    candidates: &[i64],
+    file: &Facts<'_>,
+    subject: DecisionSubject,
+) -> Asked {
+    let mut state = state(candidates, file);
+    state[LEARNING] = author_features::learning(candidates, file);
+    let asking = questions(candidates, file);
+    let known = decider
+        .reuse(QUESTION_SET, &state, &asking, &subject, REUSE_FOR)
+        .await;
+    if let Some(known) = known {
         return known;
     }
     decider
         .ask(
             QUESTION_SET,
             state,
-            questions(candidates, files),
-            DecisionSubject::default(),
+            asking,
+            subject,
             json!({"pick_at": PICK_AT}),
         )
         .await
-}
-
-fn mean_probability(verdicts: &[Verdict]) -> Option<f64> {
-    let named: Vec<f64> = verdicts
-        .iter()
-        .filter_map(|verdict| match verdict {
-            Verdict::Named { probability, .. } => Some(*probability),
-            _ => None,
-        })
-        .collect();
-    (!named.is_empty()).then(|| named.iter().sum::<f64>() / named.len() as f64)
 }
 
 fn about_this_call_only(asked: &Asked) -> bool {
     asked.this_item_only || asked.error.as_deref() == Some(LlmError::Timeout.to_string().as_str())
 }
 
-async fn ask_once(decider: &Decider, candidates: &[i64], files: &[Facts<'_>]) -> (Answered, bool) {
-    let asked = answers(decider, candidates, files).await;
-    let verdicts: Vec<Verdict> = (0..files.len())
-        .map(|file| compose(&asked, file, candidates))
-        .collect();
-    let named = mean_probability(&verdicts);
-    let applied = if named.is_some() && decider.applies() {
-        "chosen"
-    } else {
-        "none"
+fn effect_of(verdict: Verdict, change: i64) -> ItemEffect {
+    let (action, effective) = match verdict {
+        Verdict::Named { session, .. } => ("name", Some(json!(key(session)))),
+        Verdict::Nobody => ("none", Some(json!(UNKNOWN))),
+        Verdict::Unanswered => ("ask_again", None),
     };
-    let score = json!({"score": named.unwrap_or(1.0)});
-    decider.mark(&asked, asked.composed(score), applied).await;
-    let failed = asked.error.is_some();
-    let split = failed && about_this_call_only(&asked);
-    let stopped = failed && !split;
-    (Answered { verdicts, stopped }, split)
+    ItemEffect {
+        effective,
+        destination: Some(change_key(change)),
+        ..ItemEffect::new(WHO, CONSUMER, action)
+    }
 }
 
-pub async fn ask(decider: &Decider, candidates: &[i64], files: &[Facts<'_>]) -> Answered {
-    let (together, split) = ask_once(decider, candidates, files).await;
-    if !split || files.len() < 2 {
-        return together;
-    }
-    let mut alone = Answered {
-        verdicts: vec![Verdict::Unanswered; files.len()],
-        stopped: false,
+pub async fn ask(decider: &Decider, candidates: &[i64], file: &Facts<'_>, change: i64) -> Answered {
+    let asked = answers(
+        decider,
+        candidates,
+        file,
+        subject_of(candidates, change, file),
+    )
+    .await;
+    let verdict = compose(&asked, candidates);
+    let (score, applied) = match verdict {
+        Verdict::Named { probability, .. } if decider.applies() => (probability, "chosen"),
+        Verdict::Named { probability, .. } => (probability, "none"),
+        _ => (1.0, "none"),
     };
-    for (verdict, file) in alone.verdicts.iter_mut().zip(files.chunks(1)) {
-        let (answered, _) = ask_once(decider, candidates, file).await;
-        *verdict = answered
-            .verdicts
-            .first()
-            .copied()
-            .unwrap_or(Verdict::Unanswered);
-        if answered.stopped {
-            alone.stopped = true;
-            break;
-        }
+    let composed = asked.composed(json!({"score": score}));
+    decider
+        .mark_items(&asked, composed, applied, &[effect_of(verdict, change)])
+        .await;
+    Answered {
+        verdict,
+        stopped: asked.error.is_some() && !about_this_call_only(&asked),
     }
-    alone
 }
 
 #[cfg(test)]

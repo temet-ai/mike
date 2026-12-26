@@ -1,3 +1,4 @@
+use crate::lesson_cache::assignment::SentBy;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use std::sync::Mutex;
 
@@ -84,6 +85,8 @@ async fn judge_batch_writes_one_verdict_per_supplied_item_and_skips_bad_answers(
             score: Some(0.9),
             choice: None,
             supplies: None,
+            sent_by: SentBy::NoDecision,
+            as_sent: None,
         },
         SuppliedLesson {
             lesson_id: f.lessons[1],
@@ -91,6 +94,8 @@ async fn judge_batch_writes_one_verdict_per_supplied_item_and_skips_bad_answers(
             score: Some(0.2),
             choice: None,
             supplies: None,
+            sent_by: SentBy::NoDecision,
+            as_sent: None,
         },
     ];
     f.handle
@@ -297,6 +302,8 @@ async fn judge_batch_waits_for_the_turn_to_settle() -> anyhow::Result<()> {
         score: None,
         choice: None,
         supplies: None,
+        sent_by: SentBy::NoDecision,
+        as_sent: None,
     }];
     f.handle
         .lessons()
@@ -325,6 +332,8 @@ async fn judge_batch_refused_item_with_decisions_left_judges_the_rest_and_waits_
             score: None,
             choice: None,
             supplies: None,
+            sent_by: SentBy::NoDecision,
+            as_sent: None,
         },
         SuppliedLesson {
             lesson_id: f.lessons[1],
@@ -332,6 +341,8 @@ async fn judge_batch_refused_item_with_decisions_left_judges_the_rest_and_waits_
             score: None,
             choice: None,
             supplies: None,
+            sent_by: SentBy::NoDecision,
+            as_sent: None,
         },
     ];
     for request in [f.requests[0], f.requests[1]] {
@@ -375,6 +386,8 @@ async fn judge_batch_stops_at_the_first_rate_limit_and_leaves_the_rest_pending()
             score: None,
             choice: None,
             supplies: None,
+            sent_by: SentBy::NoDecision,
+            as_sent: None,
         },
         SuppliedLesson {
             lesson_id: f.lessons[1],
@@ -382,6 +395,8 @@ async fn judge_batch_stops_at_the_first_rate_limit_and_leaves_the_rest_pending()
             score: None,
             choice: None,
             supplies: None,
+            sent_by: SentBy::NoDecision,
+            as_sent: None,
         },
     ];
     for request in [f.requests[0], f.requests[1]] {
@@ -429,6 +444,8 @@ async fn supply_verdict_seeds_from_newest_verdict() -> anyhow::Result<()> {
         score: Some(0.9),
         choice: None,
         supplies: None,
+        sent_by: SentBy::NoDecision,
+        as_sent: None,
     }];
     f.handle
         .lessons()

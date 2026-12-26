@@ -36,7 +36,7 @@ pub fn format_recall_reminder(topics: &[String], rows: &[LessonRow]) -> Option<S
     ))
 }
 
-pub const MEMORY_TAG_GRAMMAR: &str = "Write <mem:recall topic=\"X\"/> in the last reply of a turn and topic X's stored text is added to your next turn; a topic made into a skill is also in this session's skill catalog. To record a rule for later sessions without a tool call, write <mem:update topic=\"X\" kind=\"correction|convention|warning|preference\">the rule</mem:update> in the last reply of a turn; it is stored as a lesson on topic X. Both are read only from that reply: text before a tool call does not carry them.";
+pub const MEMORY_TAG_GRAMMAR: &str = "Write <mem:recall topic=\"X\"/> in the last reply of a turn and topic X's stored text is added to your next turn; a topic made into a skill is also in this session's skill catalog. To record a rule for later sessions without a tool call, write <mem:update topic=\"X\" kind=\"correction|convention|warning|preference\">the rule</mem:update> in the last reply of a turn; it is stored as a lesson on topic X. Optional audience=\"operator|any\": only sessions a person types into, or all. Both are read only from that reply: text before a tool call does not carry them.";
 
 #[cfg(any(test, feature = "test-seams"))]
 pub fn format_topic_catalog(topics: &[String]) -> Option<String> {
@@ -82,6 +82,8 @@ pub fn memory_note_for(session: &str, topics: &[String]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lesson_evidence::author::AUDIENCES;
+    use crate::memory_harvester::scan_update_tags;
     use chrono::Utc;
 
     fn make_row(kind: &str, text: &str, topic: Option<&str>) -> LessonRow {
@@ -164,6 +166,25 @@ mod tests {
         assert!(result.contains("a, b"));
         assert!(result.contains("mem:recall topic="));
         Ok(())
+    }
+
+    #[test]
+    fn memory_tag_grammar_offers_the_audiences_that_are_read_and_states_none_itself() {
+        let offered = format!("audience=\"{}\"", AUDIENCES.join("|"));
+        assert!(MEMORY_TAG_GRAMMAR.contains(&offered));
+        let stated = |attribute: &str| {
+            let tag = MEMORY_TAG_GRAMMAR.replace(">the rule<", &format!("{attribute}>the rule<"));
+            let tags = scan_update_tags(&tag);
+            tags.iter().map(|tag| tag.audience).collect::<Vec<_>>()
+        };
+        assert_eq!(stated(""), [None::<&str>]);
+        assert_eq!(stated(&format!(" {offered}")), [None::<&str>]);
+        for audience in AUDIENCES {
+            assert_eq!(
+                stated(&format!(" audience=\"{audience}\"")),
+                [Some(audience)]
+            );
+        }
     }
 
     #[test]

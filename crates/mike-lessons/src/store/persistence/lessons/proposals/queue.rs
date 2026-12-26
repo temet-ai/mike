@@ -83,7 +83,16 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                  SELECT 1 FROM memory.lesson_eligible_corrections_v v WHERE v.verdict_id = r.verdict_id
              )",
         ).execute(&mut *tx).await?;
+        let followed = super::withdrawn::follow_refutations(&mut tx).await?;
         tx.commit().await?;
+        if followed != super::withdrawn::Followed::default() {
+            tracing::info!(
+                withdrawn = followed.withdrawn,
+                restored = followed.restored,
+                overruled = followed.overruled,
+                "lessons follow what the operator said about the corrections behind them"
+            );
+        }
         Ok(())
     }
 
@@ -92,12 +101,12 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         limit: i64,
     ) -> Result<Vec<SavedProposal>, PersistError> {
         self.reject_obsolete_lesson_proposals().await?;
-        let rows = sqlx::query_scalar!(
+        let rows: Vec<sqlx::types::Json<SavedProposal>> = sqlx::query_scalar(
             r#"SELECT jsonb_build_object(
                 'candidate', jsonb_set(j.candidate, '{project_id}', to_jsonb(s.project_id)),
                 'proposed', j.proposed, 'similar', j."similar", 'model', j.model,
                 'cost_usd', j.cost_usd,
-                'generation_id', j.generation_id) AS "saved!: sqlx::types::Json<SavedProposal>"
+                'generation_id', j.generation_id) AS saved
              FROM memory.lesson_proposal_jobs j
              LEFT JOIN memory.turn_verdicts v ON v.id = j.verdict_id
              LEFT JOIN memory.interjections i ON i.id = j.interjection_id
@@ -105,9 +114,13 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
              JOIN sessions.sessions s ON s.id = COALESCE(v.session_id, i.session_id, c.session_id)
              WHERE j.status = 'awaiting_embedding' AND j.next_attempt_at <= NOW()
                AND (j.finish_check_turn_id IS NOT NULL OR s.project_id <> projects.sentinel_id())
+             AND (j.interjection_id IS NULL OR EXISTS (
+                   SELECT 1 FROM memory.interjection_kinds_v k
+                    WHERE k.id = j.interjection_id AND k.kind = 'stage_correction'
+                      AND k.refuted_by IS NULL))
              ORDER BY j.updated_at, j.id LIMIT $1"#,
-            limit
         )
+        .bind(limit)
         .fetch_all(&self.pool)
         .await?;
         Ok(rows.into_iter().map(|row| row.0).collect())

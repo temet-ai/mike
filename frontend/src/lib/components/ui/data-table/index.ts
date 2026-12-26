@@ -13,4 +13,4 @@ export {
 	Cell as DataTableCell,
 	GroupRow as DataTableGroupRow
 };
-export type { DataTableColumn } from './data-table.svelte';
+export type { DataTableColumn, DataTableSort } from './data-table.svelte';

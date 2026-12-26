@@ -3,12 +3,15 @@ use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 
 use super::Decide;
 use super::author::{Authorship, blob_text};
-use super::author_jev::{self, FILES_PER_CALL, Facts, Verdict};
+use super::author_evidence;
+use super::author_history;
+use super::author_jev::{self, Facts, Verdict};
 use super::git::Git;
-use super::naming::{AuthorFacts, look, shells_of};
+use super::naming::{AuthorFacts, around, look};
 use super::record::Unnamed;
 use super::waiting::{Waiting, bursts};
 use crate::change_record::ShellRun;
@@ -91,6 +94,7 @@ pub struct Asker {
     persist: PersistHandle,
     decide: Decide,
     forgot_at: Option<DateTime<Utc>>,
+    past_is_read: bool,
 }
 
 impl Asker {
@@ -99,6 +103,7 @@ impl Asker {
             persist,
             decide,
             forgot_at: None,
+            past_is_read: false,
         }
     }
 
@@ -134,14 +139,7 @@ impl Asker {
         let Some(machine) = self.persist.host_machine() else {
             return Ok(Pass::Through);
         };
-        let every = chrono::Duration::hours(FORGET_EVERY_HOURS);
-        if self.forgot_at.is_none_or(|at| now - at >= every) {
-            self.persist
-                .fleet()
-                .forget_author_questions(machine, now)
-                .await?;
-            self.forgot_at = Some(now);
-        }
+        self.once_an_hour(machine, now).await?;
         let decider = (self.decide)();
         let began = Instant::now();
         let rows = self
@@ -154,17 +152,59 @@ impl Asker {
             match self.settle_burst(decider.as_ref(), &waiting, now).await {
                 Ok(Pass::Through) => {}
                 Ok(Pass::NoModel) => return Ok(Pass::NoModel),
-                Err(err) => {
-                    tracing::warn!(root = %waiting.checkout, error = %err, "change record: a waiting change could not be settled");
-                    let ids: Vec<i64> = waiting.burst.changes.iter().map(|c| c.id).collect();
-                    self.persist
-                        .fleet()
-                        .ask_author_later(&ids, true, now)
-                        .await?;
-                }
+                Err(err) => self.try_later(&waiting, &err, now).await?,
             }
         }
+        if rows.is_empty() && decider.is_some() && !self.past_is_read {
+            self.learn(machine, now).await;
+        }
         Ok(Pass::Through)
+    }
+
+    async fn once_an_hour(
+        &mut self,
+        machine: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<(), PersistError> {
+        let every = chrono::Duration::hours(FORGET_EVERY_HOURS);
+        if self.forgot_at.is_none_or(|at| now - at >= every) {
+            self.persist
+                .fleet()
+                .forget_author_questions(machine, now)
+                .await?;
+            author_evidence::confirm_named(&self.persist).await?;
+            self.forgot_at = Some(now);
+        }
+        Ok(())
+    }
+
+    async fn try_later(
+        &self,
+        waiting: &Waiting,
+        err: &PersistError,
+        now: DateTime<Utc>,
+    ) -> Result<(), PersistError> {
+        tracing::warn!(root = %waiting.checkout, error = %err, "change record: a waiting change could not be settled");
+        let ids: Vec<i64> = waiting.burst.changes.iter().map(|c| c.id).collect();
+        self.persist.fleet().ask_author_later(&ids, true, now).await
+    }
+
+    async fn learn(&mut self, machine: Uuid, now: DateTime<Utc>) {
+        let read = author_history::learn_from_past(&self.persist, machine, now)
+            .await
+            .inspect_err(|error| {
+                tracing::warn!(%error, "change record: past changes could not be learnt from");
+            });
+        let Ok(kept) = read else {
+            return;
+        };
+        self.past_is_read = kept.is_none();
+        if let Some(kept) = kept {
+            tracing::debug!(
+                kept,
+                "change record: past changes with a proven author kept"
+            );
+        }
     }
 
     async fn settle_burst(
@@ -174,25 +214,15 @@ impl Asker {
         now: DateTime<Utc>,
     ) -> Result<Pass, PersistError> {
         let git = Git::new(waiting.checkout.clone());
-        let shells = shells_of(&self.persist, &git, &waiting.burst).await?;
-        let mut open = Vec::new();
-        for unnamed in &waiting.burst.changes {
-            let look = look(&self.persist, &git, unnamed, &waiting.burst, &shells).await?;
-            match look.ask.filter(|_| decider.is_some()) {
-                Some(facts) => open.push(Open {
-                    unnamed: unnamed.clone(),
-                    who: look.who,
-                    facts,
-                }),
-                None => self.settle(unnamed, &look.who, now).await?,
-            }
-        }
+        let open = self
+            .settled_by_code(&git, waiting, decider.is_some(), now)
+            .await?;
         let Some(decider) = decider else {
             return Ok(Pass::Through);
         };
         for group in groups(open) {
-            for subjects in group.subjects.chunks(FILES_PER_CALL) {
-                let asked = self.ask(decider, &git, (&group.candidates, subjects), now);
+            for subject in &group.subjects {
+                let asked = self.ask(decider, &git, (&group.candidates, subject), now);
                 if asked.await? == Pass::NoModel {
                     return Ok(Pass::NoModel);
                 }
@@ -201,46 +231,61 @@ impl Asker {
         Ok(Pass::Through)
     }
 
+    async fn settled_by_code(
+        &self,
+        git: &Git,
+        waiting: &Waiting,
+        may_ask: bool,
+        now: DateTime<Utc>,
+    ) -> Result<Vec<Open>, PersistError> {
+        let around = around(&self.persist, git, &waiting.burst).await?;
+        let mut open = Vec::new();
+        for unnamed in &waiting.burst.changes {
+            let look = look(&self.persist, git, unnamed, &waiting.burst, &around).await?;
+            match look.ask.filter(|_| may_ask) {
+                Some(facts) => open.push(Open {
+                    unnamed: unnamed.clone(),
+                    who: look.who,
+                    facts,
+                }),
+                None => self.settle(unnamed, &look.who, now).await?,
+            }
+        }
+        Ok(open)
+    }
+
     async fn ask(
         &self,
         decider: &Decider,
         git: &Git,
-        (candidates, subjects): (&[i64], &[Subject]),
+        (candidates, subject): (&[i64], &Subject),
         now: DateTime<Utc>,
     ) -> Result<Pass, PersistError> {
-        let mut afters = Vec::with_capacity(subjects.len());
-        for subject in subjects {
-            afters.push(blob_text(git, subject.facts.after_sha.as_deref()).await);
-        }
-        let files: Vec<Facts<'_>> = subjects
-            .iter()
-            .zip(&afters)
-            .map(|(subject, after)| Facts {
-                path: &subject.facts.path,
-                calls: &subject.facts.calls,
-                runs: &subject.facts.runs,
-                after: after.as_deref(),
-                changed: subject.facts.changed,
-            })
-            .collect();
-        let answered = author_jev::ask(decider, candidates, &files).await;
+        let after = blob_text(git, subject.facts.after_sha.as_deref()).await;
+        let file = Facts {
+            path: &subject.facts.path,
+            calls: &subject.facts.calls,
+            runs: &subject.facts.runs,
+            after: after.as_deref(),
+            changed: subject.facts.changed,
+        };
+        let change = subject.changes.first().map_or(0, |(first, _)| first.id);
+        let answered = author_jev::ask(decider, candidates, &file, change).await;
         let mut unanswered = Vec::new();
-        for (subject, verdict) in subjects.iter().zip(&answered.verdicts) {
-            for (unnamed, who) in &subject.changes {
-                match verdict {
-                    Verdict::Unanswered if decider.applies() => unanswered.push(unnamed.id),
-                    Verdict::Named {
+        for (unnamed, who) in &subject.changes {
+            match answered.verdict {
+                Verdict::Unanswered if decider.applies() => unanswered.push(unnamed.id),
+                Verdict::Named {
+                    session,
+                    probability,
+                } if decider.applies() => {
+                    let judged = Authorship::Judged {
                         session,
-                        probability,
-                    } if decider.applies() => {
-                        let judged = Authorship::Judged {
-                            session: *session,
-                            percent: (probability * 100.0).round() as u32,
-                        };
-                        self.settle(unnamed, &judged, now).await?;
-                    }
-                    _ => self.settle(unnamed, who, now).await?,
+                        percent: (probability * 100.0).round() as u32,
+                    };
+                    self.settle(unnamed, &judged, now).await?;
                 }
+                _ => self.settle(unnamed, who, now).await?,
             }
         }
         self.persist

@@ -231,7 +231,7 @@ async fn a_rejected_item_is_not_read_at_warm_up() -> anyhow::Result<()> {
     let lesson = w.f.handle.lessons().list_lesson_candidates(10).await?[0].id;
     w.f.handle
         .lessons()
-        .reject_lesson_candidate(lesson, "other", None)
+        .reject_lesson_candidate(lesson, "other", None, "operator")
         .await?;
 
     let lines = warm_lines(&w.f.handle, &w.fleet.to_string(), "run-1", &["db-dev"]).await;

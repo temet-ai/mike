@@ -74,6 +74,7 @@ async fn table_specs_capture_table_not_carried_is_named_as_left_behind() -> anyh
     let handle = db.persist().await?;
     let mut accounted_for: Vec<&str> = all_tables().map(|spec| spec.name).collect();
     accounted_for.push(super::sent_messages::SENT_MESSAGES);
+    accounted_for.extend(super::findings::TABLES);
     accounted_for.extend(CAPTURE_TABLES_LEFT_BEHIND);
     accounted_for.extend(FIXED_VOCABULARIES);
 

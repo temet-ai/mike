@@ -107,12 +107,17 @@ pub fn store(persist: &crate::store::persistence::PersistHandle) -> DecisionStor
 }
 
 pub mod ambient;
+mod asked;
+pub mod asked_for;
 pub mod breaker;
 pub mod calls_today;
 pub mod deferred;
 pub mod env;
 pub mod export;
+mod fitted;
 pub mod fleet_counts;
+pub mod learning;
+pub mod likeness;
 pub mod local_answers;
 pub mod loop_store;
 pub mod moves;
@@ -125,14 +130,24 @@ pub mod point;
 pub mod proposal_queue;
 pub mod record;
 mod recorded;
+pub mod registry;
+pub mod remembered;
 pub mod reuse;
+pub mod seen;
 pub mod text;
+pub mod this_answer;
+pub mod trace;
 #[cfg(any(test, feature = "test-seams"))]
 pub mod typed_stub;
+pub mod view;
 pub mod weekly;
+
+pub use trace::by_default;
 
 #[cfg(test)]
 mod deferred_tests;
+#[cfg(test)]
+mod fitted_tests;
 #[cfg(test)]
 mod label_doc_tests;
 #[cfg(test)]
@@ -146,6 +161,8 @@ mod outcome_sync_fleet_tests;
 #[cfg(test)]
 mod outcome_sync_operator_tests;
 #[cfg(test)]
+mod outcome_sync_recall_tests;
+#[cfg(test)]
 mod outcome_sync_retired_tests;
 #[cfg(test)]
 mod outcome_sync_stop_tests;
@@ -157,6 +174,8 @@ mod outcome_sync_support_tests;
 mod outcome_sync_tests;
 #[cfg(test)]
 mod outcome_sync_usage_tests;
+#[cfg(test)]
+mod outcome_unproven_tests;
 #[cfg(test)]
 mod outcome_writer_tests;
 #[cfg(test)]

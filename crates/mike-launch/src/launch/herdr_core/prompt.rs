@@ -4,6 +4,7 @@ use super::cli::{DEFAULT_TIMEOUT, HcCli, argv};
 use super::terminal::{self, Terminal};
 use crate::launch::error::LaunchError;
 use crate::launch::herdr::prompt::blocked_jev;
+use crate::launch::herdr::prompt::blocked_shown::Dialog;
 
 const POLL: Duration = Duration::from_millis(500);
 const SEND_MARGIN: Duration = Duration::from_secs(30);
@@ -33,11 +34,15 @@ pub async fn deliver(
     let before = terminal::get(cli, address).await?;
     if before.as_ref().and_then(|t| t.status.as_deref()) == Some("blocked") {
         let dialog = blocked_dialog(cli, address).await;
+        let detail = blocked_detail(address, dialog.as_ref().map(Dialog::name));
+        if let Some(dialog) = &dialog {
+            dialog.was_shown_in(&detail).await;
+        }
         return Ok(PromptOutcome {
             delivered: false,
             confirmed: false,
             agent_state: Some("blocked".to_string()),
-            detail: Some(blocked_detail(address, dialog.as_deref())),
+            detail: Some(detail),
         });
     }
     let wait = Duration::from_millis(wait_ms);
@@ -76,7 +81,7 @@ pub async fn deliver(
     }
 }
 
-async fn blocked_dialog(cli: &HcCli, address: &str) -> Option<String> {
+async fn blocked_dialog(cli: &HcCli, address: &str) -> Option<Dialog> {
     let screen = cli
         .hc_text(&argv(&["read", address]), DEFAULT_TIMEOUT)
         .await

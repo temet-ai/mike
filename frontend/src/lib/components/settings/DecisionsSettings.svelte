@@ -10,6 +10,8 @@
 </script>
 
 <script lang="ts">
+	import { resolve } from '$app/paths';
+	import { Button } from '$lib/components/ui/button';
 	import AppliesTag from '$lib/components/ui/applies-tag/applies-tag.svelte';
 	import type { FeatureDto, SettingValue } from '$lib/api/settings';
 	import { FEATURE_COPY } from '$lib/settings/featureCopy';
@@ -66,4 +68,38 @@
 			onSave={(key, value) => onSaveSetting?.(key, value)}
 		/>
 	{/each}
+	<div class="points" id="decision-points">
+		<div>
+			<span class="points__label">Decision points</span>
+			<p class="points__desc">The mode and the results of each point.</p>
+		</div>
+		<Button variant="outline" size="sm" href={resolve('/decisions')}>Open</Button>
+	</div>
 </SettingsSection>
+
+<style>
+	/* The measures of SettingRow, for a row that holds a link instead of a setting. */
+	.points {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: var(--space-4);
+		padding: 14px 20px;
+		background: var(--surface-card);
+		scroll-margin-top: 60px;
+	}
+	.points:hover {
+		background: var(--surface-2);
+	}
+	.points__label {
+		color: var(--text-strong);
+		font-size: var(--text-md);
+		font-weight: var(--weight-display);
+	}
+	.points__desc {
+		margin: 4px 0 0;
+		color: var(--text-2);
+		font-size: var(--text-sm);
+		line-height: 1.6;
+	}
+</style>

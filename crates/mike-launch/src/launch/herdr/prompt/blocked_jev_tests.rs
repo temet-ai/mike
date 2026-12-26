@@ -14,6 +14,10 @@ use crate::store::persistence::test_support::acquire_ephemeral_db;
 const NOBODY: &str = "http://127.0.0.1:1";
 const TRUST: &str = "Do you trust the files in this folder?\n1. Yes, proceed\n2. No, exit\n";
 
+fn name(found: &Option<Dialog>) -> Option<&str> {
+    found.as_ref().map(Dialog::name)
+}
+
 fn picked(key: &str, p: f64) -> Asked {
     Asked::answered(BTreeMap::from([(
         WHICH.to_owned(),
@@ -82,7 +86,7 @@ fn state_keeps_the_end_of_a_long_screen() {
 #[tokio::test]
 async fn dialog_with_the_layer_off_uses_the_screen_rule() {
     assert_eq!(
-        dialog_via(None, None, TRUST).await.as_deref(),
+        name(&dialog_via(None, None, TRUST).await),
         Some("the folder trust dialog")
     );
 }
@@ -96,7 +100,7 @@ async fn dialog_on_an_answered_choice_names_the_dialog_jev_picked() -> anyhow::R
     let server = stub(200, reply("permission_prompt")).await;
     let decider = decider(&server, &persist);
     let found = dialog(Some(&decider), NOBODY, "Allow this command?\n1. Yes\n2. No").await;
-    assert_eq!(found.as_deref(), Some("a tool permission prompt"));
+    assert_eq!(name(&found), Some("a tool permission prompt"));
     persist.pool().close().await;
     db.cleanup().await
 }
@@ -110,7 +114,16 @@ async fn dialog_with_a_failing_client_falls_back_to_the_screen_rule() -> anyhow:
     let server = stub(500, json!({})).await;
     let decider = decider(&server, &persist);
     let found = dialog(Some(&decider), NOBODY, TRUST).await;
-    assert_eq!(found.as_deref(), Some("the folder trust dialog"));
+    assert_eq!(name(&found), Some("the folder trust dialog"));
     persist.pool().close().await;
     db.cleanup().await
+}
+
+#[test]
+fn shortened_says_so_only_for_a_screen_that_is_too_long() {
+    assert!(shortened(&"x".repeat(SCREEN_CHARS)).is_empty());
+    assert_eq!(
+        shortened(&"x".repeat(SCREEN_CHARS + 1)),
+        ["the screen before its last 1500 characters"]
+    );
 }

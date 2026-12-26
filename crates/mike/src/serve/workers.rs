@@ -7,6 +7,7 @@ pub(super) fn spawn_background_workers_unless_smoke_run(state: &AppState) {
     }
 
     crate::llm::decisions::ambient::install(state);
+    crate::decision_sources::install();
 
     crate::semantic::spawn_record_worker(&state.knowledge_state());
 

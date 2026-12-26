@@ -7,10 +7,11 @@ use super::assemble::{Derived, FreshSources, RowInputs, assemble_row};
 use super::load_step::{Fresh, Loaded, max_request_id, needs_fresh};
 use super::resolve::{ResolveContext, TurnRow, resolve_selective};
 use super::session_class::{
-    LaneSummary, LaunchFacts, SessionClassInput, kind_evidence, probe_candidate,
+    LaneSummary, LaunchFacts, SessionClassInput, is_held_for_a_probe, kind_evidence,
+    probe_candidate,
 };
 use crate::dossier::probe_point::Candidate;
-use crate::session_state::kind::classify;
+use crate::session_state::kind::{KindRule, classify};
 use crate::store::persistence::session_state::StoredKind;
 use crate::store::persistence::turn_facts::{SessionRecord, TurnFactsRow, TurnRecord};
 use crate::wire::genuine::PromptKind;
@@ -23,11 +24,12 @@ pub struct SessionRows {
 }
 
 pub fn found_kind(
+    loaded: &Loaded,
     record: &SessionRecord,
     stream: &[StreamMessage],
     now: DateTime<Utc>,
 ) -> StoredKind {
-    let (kind, rule) = classify(&kind_evidence(&class_input(record, stream, now)));
+    let (kind, rule) = classify(&kind_evidence(&class_input(loaded, record, stream, now)));
     StoredKind { kind, rule }
 }
 
@@ -65,12 +67,13 @@ fn later_genuine_turn_id(stream: &[StreamMessage], now: DateTime<Utc>) -> Option
 }
 
 fn class_input(
+    loaded: &Loaded,
     record: &SessionRecord,
     stream: &[StreamMessage],
     now: DateTime<Utc>,
 ) -> SessionClassInput {
     SessionClassInput {
-        probe_verdict: crate::dossier::probe_point::verdict(record.session_id),
+        probe_verdict: loaded.probe_verdicts.on(record.session_id),
         is_template_session: record.is_template_session,
         launches: serde_json::from_value::<Vec<LaunchFacts>>(record.launches.clone())
             .unwrap_or_default(),
@@ -84,7 +87,24 @@ fn class_input(
             workflow_agent_requests: record.workflow_agent_requests,
         },
         later_genuine_turn_id: later_genuine_turn_id(stream, now),
+        work: loaded.work.get(&record.session_id).cloned(),
+        stored_rule: record.kind_rule.as_deref().and_then(KindRule::parse),
     }
+}
+
+pub fn probe_questions(loaded: &Loaded, session_ids: &[i64], now: DateTime<Utc>) -> Vec<i64> {
+    let empty = Vec::new();
+    session_ids
+        .iter()
+        .copied()
+        .filter(|session_id| {
+            loaded.sessions.get(session_id).is_some_and(|record| {
+                let stream = loaded.streams.get(session_id).unwrap_or(&empty);
+                let input = class_input(loaded, record, stream, now);
+                is_held_for_a_probe(&input) || probe_candidate(&input).is_some()
+            })
+        })
+        .collect()
 }
 
 fn probe_origin(record: &SessionRecord) -> &'static str {
@@ -106,12 +126,13 @@ pub fn probe_candidates(
         .filter_map(|session_id| {
             let record = loaded.sessions.get(session_id)?;
             let stream = loaded.streams.get(session_id).unwrap_or(&empty);
-            let input = class_input(record, stream, now);
+            let input = class_input(loaded, record, stream, now);
             let reason = probe_candidate(&input)?;
             Some(Candidate {
                 session_id: *session_id,
                 first_prompt: input.first_prompt?,
                 project_path: input.project_path,
+                folder: input.cwd,
                 origin: probe_origin(record),
                 turn_count: loaded
                     .turns
@@ -119,6 +140,7 @@ pub fn probe_candidates(
                     .filter(|turn| turn.session_id == *session_id)
                     .count(),
                 reason,
+                work: input.work.unwrap_or_default(),
             })
         })
         .collect()
@@ -180,6 +202,7 @@ pub fn build_session_rows(
         last_seen: record.last_seen,
         now,
         settle: cfg.settle,
+        links: &loaded.links,
     };
     let new_rows: HashSet<i64> = turns
         .iter()
@@ -187,7 +210,7 @@ pub fn build_session_rows(
         .map(|turn| turn.turn_id)
         .collect();
     let resolved = resolve_selective(&ctx, &turn_rows(&turns), &new_rows);
-    let found = found_kind(record, stream, now);
+    let found = found_kind(loaded, record, stream, now);
     out.found_kind = Some(found);
     let kind = effective_kind(record, found);
     for turn in &turns {

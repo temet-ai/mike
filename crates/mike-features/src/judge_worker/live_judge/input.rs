@@ -1,4 +1,10 @@
+use super::fresh::{has_something_to_judge, waits_for_our_model};
 use super::*;
+use crate::judge_worker::held_to_receipts::judge_by_reading;
+use crate::judge_worker::turn_sweep::attribute_turn;
+use crate::judge_worker::v2_judge::context_from_row;
+use crate::store::persistence::operator_turns::eligibility::NOTHING_TO_JUDGE;
+
 pub(crate) async fn process_input(
     judge: &LiveJudge<'_>,
     turn: i64,
@@ -21,6 +27,10 @@ pub(crate) async fn process_input(
     let Some(ctx) = context_from_row(&row) else {
         return Ok(Completion::Skip);
     };
+    if !has_something_to_judge(&ctx) {
+        mark_unjudged(judge, turn, NOTHING_TO_JUDGE).await;
+        return Ok(Completion::Skip);
+    }
     let Some(llm) = attribute_turn(judge.persist, judge.llm, &reservation, turn).await else {
         return Ok(Completion::Wait("policy", 300));
     };
@@ -28,7 +38,7 @@ pub(crate) async fn process_input(
         && let Some(judged) = super::super::jev_turn::judge_v2(
             decider,
             judge.local.as_ref(),
-            &llm,
+            Some(&llm),
             &judge.bundle.cfg,
             &ctx,
             judge.threshold,
@@ -36,10 +46,10 @@ pub(crate) async fn process_input(
         .await
     {
         Ok(judged)
-    } else if waits_for_our_model(judge, &ctx) {
+    } else if waits_for_our_model(judge) {
         Err(JudgeOutcome::Refused)
     } else {
-        judge_turn_v2(&llm, &judge.bundle.cfg, &ctx).await
+        judge_by_reading(judge.persist, &llm, &judge.bundle.cfg, &ctx).await
     };
     match result {
         Ok(judged) => {

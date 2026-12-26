@@ -1,8 +1,12 @@
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use super::blocked_shown::{Dialog, Shown};
 
 pub const ROUTE: &str = "/api/decisions/blocked-dialog";
+pub const SHOWN_ROUTE: &str = "/api/decisions/blocked-dialog/shown";
 const TIMEOUT: Duration = Duration::from_secs(4);
 #[cfg(not(test))]
 const DEFAULT_URL: &str = "http://127.0.0.1:9989";
@@ -21,6 +25,8 @@ pub struct BlockedDialogRequest {
 pub struct BlockedDialogAnswer {
     pub dialog: Option<String>,
     pub layer: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attempt_id: Option<Uuid>,
 }
 
 pub fn base_url() -> String {
@@ -50,34 +56,44 @@ pub fn dialog_named_by(answer: &BlockedDialogAnswer) -> Option<String> {
         .map(str::to_owned)
 }
 
-async fn fetch(base: &str, screen: &str) -> Result<BlockedDialogAnswer, String> {
+async fn post<T: Serialize + Sync>(url: &str, body: &T) -> Result<reqwest::Response, String> {
     let client = mike_base::http_client::direct_builder("blocked-remote")
         .timeout(TIMEOUT)
         .build()
         .map_err(|e| format!("could not build an HTTP client: {e}"))?;
-    let body = BlockedDialogRequest {
-        screen: super::blocked_jev::tail(screen),
-        session: None,
-    };
     let response = client
-        .post(format!("{base}{ROUTE}"))
-        .json(&body)
+        .post(url)
+        .json(body)
         .send()
         .await
-        .map_err(|e| format!("the proxy at {base} did not answer: {e}"))?;
+        .map_err(|e| format!("the proxy at {url} did not answer: {e}"))?;
     let status = response.status();
     if !status.is_success() {
-        return Err(format!("the proxy at {base} answered {status}"));
+        return Err(format!("the proxy at {url} answered {status}"));
     }
-    response
+    Ok(response)
+}
+
+async fn fetch(base: &str, screen: &str) -> Result<BlockedDialogAnswer, String> {
+    let body = BlockedDialogRequest {
+        screen: super::blocked_signatures::without_secrets(screen),
+        session: None,
+    };
+    post(&format!("{base}{ROUTE}"), &body)
+        .await?
         .json()
         .await
         .map_err(|e| format!("the proxy at {base} sent an unreadable answer: {e}"))
 }
 
-pub async fn ask(base: &str, screen: &str) -> Option<String> {
+pub async fn report(base: &str, shown: &Shown) -> Result<(), String> {
+    post(&format!("{base}{SHOWN_ROUTE}"), shown).await.map(drop)
+}
+
+pub async fn ask(base: &str, screen: &str) -> Option<Dialog> {
     match fetch(base, screen).await {
-        Ok(answer) => dialog_named_by(&answer),
+        Ok(answer) => dialog_named_by(&answer)
+            .map(|name| Dialog::answered_by_serve(&name, answer.attempt_id, base)),
         Err(why) => {
             tracing::debug!(%why, "blocked dialog: serve did not name the dialog");
             None

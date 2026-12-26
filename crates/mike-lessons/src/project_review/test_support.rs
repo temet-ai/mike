@@ -14,14 +14,13 @@ use crate::scoped_work::Executor;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::project_review::ReviewClaim;
-use crate::store::persistence::test_support::seed_machine;
+use crate::store::persistence::test_support::{seed_corrections, seed_machine};
 
 const JUDGE: &str = "WITH n AS (
-    SELECT lesson, gen_random_uuid() AS session
-      FROM unnest($2::bigint[]) WITH ORDINALITY AS l(lesson, nth), generate_series(1, $4::int)
+    SELECT gen_random_uuid() AS session FROM generate_series(1, $4::int)
 ), s AS (
     INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
-    SELECT session, $1, now(), now() FROM n RETURNING id, session_uuid
+    SELECT session, $1, now(), now() FROM n RETURNING id
 ), r AS (
     INSERT INTO requests.requests (session_id, project_id, method_id, path, is_streaming,
            message_count, is_tool_loop, status_id, params, last_user_message, human_prompt,
@@ -35,14 +34,34 @@ const JUDGE: &str = "WITH n AS (
     RETURNING id, session_id
 ), i AS (
     INSERT INTO memory.supplied_items (session_id, request_id, item_kind, lesson_id, route, item_text)
-    SELECT r.session_id, r.id, 'lesson', n.lesson, 'proxy', l.text
-      FROM r JOIN s ON s.id = r.session_id JOIN n ON n.session = s.session_uuid
-      JOIN memory.lessons l ON l.id = n.lesson RETURNING id
+    SELECT r.session_id, r.id, 'lesson', l.id, 'proxy', l.text
+      FROM r CROSS JOIN memory.lessons l WHERE l.id = ANY($2::bigint[]) RETURNING id
+)
+INSERT INTO decisions.lesson_receipts
+       (supplied_item_id, revision, verdict, available_at, writer, source, source_key, exposed_at,
+        evidence)
+SELECT i.id, 1,
+       CASE $3::text WHEN 'corrected_anyway' THEN 'ignored' WHEN 'came_back' THEN 'used' ELSE $3 END,
+       at.settled, 'session',
+       CASE $3 WHEN 'not_applicable' THEN 'lesson_moment_v1' ELSE 'lesson_action_v1' END,
+       'tool:' || i.id, at.settled,
+       CASE $3 WHEN 'not_applicable' THEN '{\"moment\": \"push\"}'::jsonb
+               ELSE '{\"action\": \"cargo test --workspace\"}'::jsonb END
+  FROM i, (SELECT now() - make_interval(mins => $5::int) AS settled) at
+RETURNING supplied_item_id";
+
+const GUESS: &str = "WITH taken_back AS (
+    UPDATE decisions.lesson_receipts
+       SET revision = revision + 1, verdict = NULL, unsettled = 'conflict'
+     WHERE supplied_item_id = ANY($1)
+    RETURNING supplied_item_id
 )
 INSERT INTO memory.supplied_item_verdicts
-       (supplied_item_id, verdict, rationale, model, input_text, judged_at)
-SELECT i.id, $3, 'because of ' || i.id, 'test', '', now() - make_interval(mins => $5::int)
-  FROM i RETURNING supplied_item_id";
+       (supplied_item_id, verdict, rationale, model, input_text, judged_at, hand_verdict,
+        hand_checked_by, hand_checked_at)
+SELECT supplied_item_id, 'ignored', 'a guess', $2, '', now() - interval '20 minutes', $3,
+       CASE WHEN $3 IS NOT NULL THEN 'operator' END, CASE WHEN $3 IS NOT NULL THEN now() END
+  FROM taken_back";
 
 type Reply = Box<dyn Fn(&str) -> Result<Answer, Unanswered> + Send + Sync>;
 
@@ -234,14 +253,39 @@ pub struct Judged<'a> {
 }
 
 pub async fn judge(persist: &PersistHandle, judged: Judged<'_>) -> anyhow::Result<Vec<i64>> {
-    Ok(sqlx::query_scalar(JUDGE)
+    let items: Vec<i64> = sqlx::query_scalar(JUDGE)
         .bind(judged.project)
         .bind(judged.lessons)
         .bind(judged.label)
         .bind(judged.sessions)
         .bind(judged.minutes_ago)
         .fetch_all(persist.pool())
-        .await?)
+        .await?;
+    if ["corrected_anyway", "came_back"].contains(&judged.label) {
+        seed_corrections(persist.pool(), &items).await?;
+    }
+    Ok(items)
+}
+
+pub async fn only_guessed(
+    persist: &PersistHandle,
+    items: &[i64],
+    model: &str,
+    by_hand: Option<&str>,
+) -> anyhow::Result<()> {
+    let guessed = sqlx::query(GUESS)
+        .bind(items)
+        .bind(model)
+        .bind(by_hand)
+        .execute(persist.pool())
+        .await?
+        .rows_affected();
+    anyhow::ensure!(
+        guessed == items.len() as u64,
+        "{guessed} of {}",
+        items.len()
+    );
+    Ok(())
 }
 
 pub async fn make_due(persist: &PersistHandle, project: i64) -> anyhow::Result<()> {

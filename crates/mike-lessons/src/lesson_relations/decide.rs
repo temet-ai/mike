@@ -2,15 +2,20 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use super::evidence::{EvidenceBundle, EvidenceBundleParams};
-use super::rules::find_artifact_reference;
+use super::items::{asked_about, effects, items};
+use super::rules::{Names, find_artifact_reference};
 use super::schema::{AdjudicatorVerdict, ProposerVerdict};
 use super::{KIND_CONTRADICTS, KIND_RECURS, KIND_REFINES, KIND_SUPERSEDES, RelationJudge};
+use crate::lesson_evidence::asking::with_features;
+use crate::lesson_evidence::pair::same_text;
 use crate::llm::LlmError;
 use crate::llm::decisions::env::{DecisionEnv, head_chars};
 use crate::llm::decisions::point::{Asked, Decider, choice, noul};
-use crate::llm::decisions::{Question, record::DecisionSubject};
+use crate::llm::decisions::trace::ByRule;
+use crate::llm::decisions::{Answer, Question};
 use crate::store::persistence::lesson_relations::CandidateLessonPair;
 
 pub const POINT: &str = "lesson_relation";
@@ -19,8 +24,8 @@ pub const UNRELATED: &str = "unrelated";
 pub const MIN_CITES: f64 = 0.7;
 pub const MIN_RELATION: f64 = 0.5;
 pub const MAX_DISTANCE: f64 = 0.4;
-const RELATION_KEY: &str = "relation";
-const CITES_KEY: &str = "cites";
+pub const RELATION_KEY: &str = "relation";
+pub const CITES_KEY: &str = "cites";
 const TEXT_CHARS: usize = 700;
 
 const RELATIONS: &[(&str, &str)] = &[
@@ -88,11 +93,18 @@ pub struct Cite {
     pub quote: String,
     pub char_start: usize,
     pub char_end: usize,
+    pub certain: bool,
+    pub says_it_replaces: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum PairDecision {
-    Cites(Cite),
+    Cites {
+        cite: Cite,
+        from_lesson_id: i64,
+        to_lesson_id: i64,
+        kind: &'static str,
+    },
     Relation {
         from_lesson_id: i64,
         to_lesson_id: i64,
@@ -102,9 +114,22 @@ pub enum PairDecision {
     Unrelated(f64),
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DecidedBy {
+    pub record_id: Option<i64>,
+    pub attempt_id: Option<Uuid>,
+}
+
+impl DecidedBy {
+    pub fn note_in(&self, evidence: &mut serde_json::Map<String, Value>) {
+        evidence.insert("decision_record_id".to_owned(), json!(self.record_id));
+        evidence.insert("decision_attempt_id".to_owned(), json!(self.attempt_id));
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Decided {
-    Answered(PairDecision, Option<i64>),
+    Answered(PairDecision, DecidedBy),
     Unanswered,
     NotUsed,
 }
@@ -127,16 +152,57 @@ pub fn newer_first(pair: &CandidateLessonPair) -> (i64, i64) {
 
 pub fn cite_of(pair: &CandidateLessonPair) -> Option<Cite> {
     let cite = |from: i64, text: &str, to: i64| {
-        find_artifact_reference(text, to).map(|(quote, char_start, char_end)| Cite {
+        find_artifact_reference(text, to).map(|found| Cite {
             from_lesson_id: from,
             to_lesson_id: to,
-            quote,
-            char_start,
-            char_end,
+            quote: found.quote,
+            char_start: found.char_start,
+            char_end: found.char_end,
+            certain: found.names == Names::TheLesson,
+            says_it_replaces: found.says_it_replaces,
         })
     };
-    cite(pair.lesson_b_id, &pair.lesson_b_text, pair.lesson_a_id)
-        .or_else(|| cite(pair.lesson_a_id, &pair.lesson_a_text, pair.lesson_b_id))
+    let by_b = cite(pair.lesson_b_id, &pair.lesson_b_text, pair.lesson_a_id);
+    let by_a = cite(pair.lesson_a_id, &pair.lesson_a_text, pair.lesson_b_id);
+    match (by_b, by_a) {
+        (Some(b), Some(a)) if a.certain && !b.certain => Some(a),
+        (b, a) => b.or(a),
+    }
+}
+
+pub fn settled_by_the_text(
+    pair: &CandidateLessonPair,
+    cite: Option<&Cite>,
+) -> Option<PairDecision> {
+    let (newer, older) = newer_first(pair);
+    if same_text(&pair.lesson_a_text, &pair.lesson_b_text) {
+        return Some(PairDecision::Relation {
+            from_lesson_id: newer,
+            to_lesson_id: older,
+            kind: KIND_RECURS,
+            probability: 1.0,
+        });
+    }
+    cite.filter(|c| c.certain && c.says_it_replaces)
+        .map(|c| cited_as(c, None, pair))
+}
+
+pub fn cited_as(
+    cite: &Cite,
+    answered: Option<&'static str>,
+    pair: &CandidateLessonPair,
+) -> PairDecision {
+    let ((from_lesson_id, to_lesson_id), kind) = match answered {
+        _ if cite.says_it_replaces => ((cite.from_lesson_id, cite.to_lesson_id), KIND_SUPERSEDES),
+        Some(kind) => (newer_first(pair), kind),
+        None => ((cite.from_lesson_id, cite.to_lesson_id), KIND_REFINES),
+    };
+    PairDecision::Cites {
+        cite: cite.clone(),
+        from_lesson_id,
+        to_lesson_id,
+        kind,
+    }
 }
 
 pub fn questions(pair: &CandidateLessonPair, cite: Option<&Cite>) -> BTreeMap<String, Question> {
@@ -150,7 +216,7 @@ pub fn questions(pair: &CandidateLessonPair, cite: Option<&Cite>) -> BTreeMap<St
             RELATIONS,
         ),
     )]);
-    if let Some(c) = cite {
+    if let Some(c) = cite.filter(|c| !c.certain) {
         out.insert(
             CITES_KEY.to_owned(),
             noul(
@@ -190,6 +256,10 @@ pub fn state(pair: &CandidateLessonPair, cite: Option<&Cite>) -> Value {
     })
 }
 
+pub fn names_the_lesson(asked: &Asked) -> Option<bool> {
+    asked.noul(CITES_KEY).map(|p| p >= MIN_CITES)
+}
+
 pub fn compose(
     asked: &Asked,
     pair: &CandidateLessonPair,
@@ -198,14 +268,16 @@ pub fn compose(
     if asked.failed() {
         return None;
     }
-    if let Some(c) = cite
-        && asked.noul(CITES_KEY).is_some_and(|p| p >= MIN_CITES)
-    {
-        return Some(PairDecision::Cites(c.clone()));
-    }
     let (code, probability) = asked.choice(RELATION_KEY)?;
     let (newer, older) = newer_first(pair);
-    if code == UNRELATED || probability < MIN_RELATION {
+    let related = code != UNRELATED && probability >= MIN_RELATION;
+    if let Some(c) = cite
+        && (c.certain || names_the_lesson(asked) == Some(true))
+    {
+        let answered = related.then(|| kind_code(code)).flatten();
+        return Some(cited_as(c, answered, pair));
+    }
+    if !related {
         return Some(PairDecision::Unrelated(probability));
     }
     Some(PairDecision::Relation {
@@ -218,7 +290,7 @@ pub fn compose(
 
 fn applied(decision: Option<&PairDecision>) -> &'static str {
     match decision {
-        Some(PairDecision::Cites(_) | PairDecision::Relation { .. }) => "chosen",
+        Some(PairDecision::Cites { .. } | PairDecision::Relation { .. }) => "chosen",
         _ => "none",
     }
 }
@@ -227,7 +299,7 @@ fn score(decision: Option<&PairDecision>) -> f64 {
     match decision {
         Some(PairDecision::Relation { probability, .. })
         | Some(PairDecision::Unrelated(probability)) => *probability,
-        Some(PairDecision::Cites(_)) => 1.0,
+        Some(PairDecision::Cites { .. }) => 1.0,
         None => 0.0,
     }
 }
@@ -236,25 +308,69 @@ pub fn too_far(pair: &CandidateLessonPair, cite: Option<&Cite>) -> bool {
     cite.is_none() && pair.distance > MAX_DISTANCE
 }
 
+async fn by_the_text(
+    jev: &PairJev,
+    pair: &CandidateLessonPair,
+    decision: &PairDecision,
+) -> Option<Uuid> {
+    let (rule, kind) = match decision {
+        PairDecision::Relation { kind, .. } => ("same_words", *kind),
+        PairDecision::Cites { kind, .. } => ("names_what_it_replaces", *kind),
+        PairDecision::Unrelated(_) => return None,
+    };
+    let items = items(pair, None);
+    let answers = BTreeMap::from([(
+        RELATION_KEY.to_owned(),
+        Answer::Choice {
+            choice: kind.to_owned(),
+            probabilities: BTreeMap::from([(kind.to_owned(), 1.0)]),
+            confidence: Some(1.0),
+        },
+    )]);
+    let asked = jev.decider.settled_by_rule(
+        QUESTION_SET,
+        &with_features(state(pair, None), &items),
+        &questions(pair, None),
+        &asked_about(pair, &items),
+        ByRule { rule, answers },
+    );
+    jev.decider
+        .mark_items(
+            &asked,
+            asked.composed(json!({ "score": 1.0 })),
+            applied(Some(decision)),
+            &effects(Some(decision), pair, &items, true),
+        )
+        .await;
+    asked.attempt_id
+}
+
 pub async fn decide(jev: &PairJev, pair: &CandidateLessonPair) -> Decided {
     let cite = cite_of(pair);
-    if too_far(pair, cite.as_ref()) {
-        return if jev.decider.applies() {
-            Decided::Answered(PairDecision::Unrelated(1.0), None)
-        } else {
-            Decided::NotUsed
+    let by_rule = settled_by_the_text(pair, cite.as_ref())
+        .or_else(|| too_far(pair, cite.as_ref()).then_some(PairDecision::Unrelated(1.0)));
+    if let Some(decision) = by_rule {
+        if !jev.decider.applies() {
+            return Decided::NotUsed;
+        }
+        let attempt_id = by_the_text(jev, pair, &decision).await;
+        let by = DecidedBy {
+            record_id: None,
+            attempt_id,
         };
+        return Decided::Answered(decision, by);
     }
     if !jev.may_ask() {
         return jev.unanswered();
     }
+    let items = items(pair, cite.as_ref());
     let asked = jev
         .decider
         .ask(
             QUESTION_SET,
-            state(pair, cite.as_ref()),
+            with_features(state(pair, cite.as_ref()), &items),
             questions(pair, cite.as_ref()),
-            DecisionSubject::default(),
+            asked_about(pair, &items),
             json!({ "min_cites": MIN_CITES, "min_relation": MIN_RELATION }),
         )
         .await;
@@ -263,14 +379,21 @@ pub async fn decide(jev: &PairJev, pair: &CandidateLessonPair) -> Decided {
         jev.answered();
     }
     jev.decider
-        .mark(
+        .mark_items(
             &asked,
             asked.composed(json!({ "score": score(decision.as_ref()) })),
             applied(decision.as_ref()),
+            &effects(decision.as_ref(), pair, &items, jev.decider.applies()),
         )
         .await;
     match decision.filter(|_| jev.decider.applies()) {
-        Some(decision) => Decided::Answered(decision, asked.record_id),
+        Some(decision) => {
+            let by = DecidedBy {
+                record_id: asked.record_id,
+                attempt_id: asked.attempt_id,
+            };
+            Decided::Answered(decision, by)
+        }
         None => jev.unanswered(),
     }
 }
@@ -306,24 +429,6 @@ impl<J: RelationJudge> RelationJudge for JevJudge<'_, J> {
     fn jev(&self) -> Option<&PairJev> {
         self.jev
     }
-}
-
-pub async fn record_operator_outcome(
-    persist: &crate::store::persistence::PersistHandle,
-    evidence: &Value,
-    label: &str,
-) {
-    let Some(id) = evidence.get("decision_record_id").and_then(Value::as_i64) else {
-        return;
-    };
-    crate::llm::decisions::point::record_outcome(
-        persist,
-        id,
-        label,
-        "operator_relation_decision",
-        json!({ "relation_decision": label }),
-    )
-    .await;
 }
 
 #[cfg(test)]

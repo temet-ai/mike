@@ -5,6 +5,7 @@ project on its own; here the user reads each lesson, sees the file it belongs in
 would add, and accepts or declines it.
 -->
 <script lang="ts">
+	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import PageIntro from '$lib/components/shared/PageIntro.svelte';
@@ -15,7 +16,12 @@ would add, and accepts or declines it.
 	import ListOrderSelect from '$lib/components/shared/ListOrderSelect.svelte';
 	import { chanceFor, sortQuery } from '$lib/suggestedOrder';
 	import type { ListOrder } from '$lib/suggestedOrder';
-	import { decideProposal } from '$lib/api/proposals';
+	import { decideProposal, getProposals } from '$lib/api/proposals';
+	import type { DeclineReason, Proposal, ProposalDecision } from '$lib/api/proposals';
+	import { KeptOrder } from '$lib/components/proposals/keptOrder';
+	import { proposalOutcome, proposalTarget } from '$lib/components/proposals/proposalTarget';
+	import { failureOf } from '$lib/decisions/loaded.svelte';
+	import { sendOrFindOut } from '$lib/decisions/sendOrFindOut';
 	import { projectNames } from '$lib/projectNames.svelte';
 	import type { ProposalsPageData } from './+page';
 
@@ -23,8 +29,22 @@ would add, and accepts or declines it.
 
 	const project = $derived(data.projects?.find((p) => p.project_uuid === data.selected) ?? null);
 
-	let busy = $state<number | null>(null);
-	let failed = $state<{ id: number; message: string } | null>(null);
+	const DECIDED: Record<'accept' | 'decline' | 'clear', ProposalDecision | null> = {
+		accept: 'accepted',
+		decline: 'declined',
+		clear: null
+	};
+
+	const saving = new SvelteSet<number>();
+	const refused = new SvelteMap<number, string>();
+	/** Why each was declined on this visit; the API does not give the reason back. */
+	const given = new SvelteMap<number, DeclineReason>();
+	let announcement = $state('');
+
+	const kept = new KeptOrder();
+	const proposals = $derived(
+		kept.apply(`${data.selected} ${data.order}`, data.proposals?.proposals ?? [])
+	);
 
 	function go(uuid: string, order: ListOrder): void {
 		const sort = sortQuery(order);
@@ -37,16 +57,56 @@ would add, and accepts or declines it.
 		go(uuid, data.order);
 	}
 
-	async function decide(id: number, decision: 'accept' | 'decline' | 'clear'): Promise<void> {
-		busy = id;
-		failed = null;
+	interface Stored {
+		decision: ProposalDecision | null;
+	}
+
+	/**
+	 * How the proposal is decided now, or null when that has not changed. This reads beside the page:
+	 * its own reload would replace the list with an error while mike does not answer.
+	 */
+	async function findChanged(
+		before: Proposal,
+		list: string,
+		order: ListOrder
+	): Promise<Stored | null> {
+		const { proposals: now } = await getProposals(list, order);
+		const found = now.find((p) => p.lesson_id === before.lesson_id);
+		return found === undefined || found.decision === before.decision
+			? null
+			: { decision: found.decision };
+	}
+
+	async function decide(
+		proposal: Proposal,
+		answer: 'accept' | 'decline' | 'clear',
+		reason?: DeclineReason
+	): Promise<void> {
+		const id = proposal.lesson_id;
+		const { selected, order } = data;
+		if (selected === null) return;
+		saving.add(id);
+		refused.delete(id);
+		announcement = '';
 		try {
-			await decideProposal(id, decision);
+			const { decision } = await sendOrFindOut<Stored>(
+				async () => {
+					await decideProposal(id, answer, reason);
+					return { decision: DECIDED[answer] };
+				},
+				() => findChanged(proposal, selected, order)
+			);
+			const because = decision === DECIDED[answer] ? reason : undefined;
+			if (because === undefined) given.delete(id);
+			else given.set(id, because);
 			await invalidateAll();
+			const decided = { ...proposal, decision };
+			const outcome = proposalOutcome(decided, proposalTarget(proposal), because ?? null);
+			announcement = `Lesson ${id}: ${outcome ?? 'Waiting on you.'}`;
 		} catch (e) {
-			failed = { id, message: e instanceof Error ? e.message : String(e) };
+			refused.set(id, failureOf(e).message);
 		} finally {
-			busy = null;
+			saving.delete(id);
 		}
 	}
 
@@ -61,10 +121,11 @@ would add, and accepts or declines it.
 </svelte:head>
 
 <section class="pp" aria-label="Proposals">
+	<p class="sr-only" role="status">{announcement}</p>
 	<PageIntro
 		title="Proposals"
 		level="h1"
-		description="Some lessons are short standing rules for certain files, or say how one of your agents should work. mike never writes those into your project; it lists them here for you to accept or decline."
+		description="Some lessons are short standing rules for certain files, or say how one of your agents should work. mike never writes those into your project: you accept or decline them here, and your answer is kept as feedback."
 	/>
 
 	{#if data.projectsError}
@@ -108,14 +169,15 @@ would add, and accepts or declines it.
 						onChange={(order) => go(project.project_uuid, order)}
 					/>
 					<div class="pp-rows">
-						{#each data.proposals.proposals as proposal (proposal.lesson_id)}
+						{#each proposals as proposal (proposal.lesson_id)}
 							<ProposalRow
 								{proposal}
 								showChance={data.order === 'suggested'}
 								chance={chanceFor(data.proposals.suggested_accept, proposal.lesson_id)}
-								busy={busy === proposal.lesson_id}
-								error={failed?.id === proposal.lesson_id ? failed.message : null}
-								onDecide={(d) => void decide(proposal.lesson_id, d)}
+								busy={saving.has(proposal.lesson_id)}
+								error={refused.get(proposal.lesson_id) ?? null}
+								declinedFor={given.get(proposal.lesson_id) ?? null}
+								onDecide={(answer, reason) => void decide(proposal, answer, reason)}
 							/>
 						{/each}
 					</div>

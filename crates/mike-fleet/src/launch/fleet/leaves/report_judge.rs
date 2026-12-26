@@ -2,7 +2,8 @@ use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use uuid::Uuid;
 
-use super::judge_jev::jev_judge;
+use super::judge_jev::{jev_judge, keep_what_the_receipts_said, refuted};
+use super::proofs;
 use super::task_diff;
 use super::{
     CriterionText, EarlierVerdict, JudgeAnswer, JudgeInput, JudgeVerdict, LeafError, LeafModel,
@@ -16,6 +17,7 @@ use crate::launch::fleet::problems::{self, Trigger};
 use crate::launch::fleet::report::Exercised;
 use crate::launch::fleet::status::note_facts;
 use crate::llm::decisions::point::Decider;
+use crate::llm::decisions::record::DecisionSubject;
 use crate::store::persistence::PersistHandle;
 
 #[derive(Debug, Clone)]
@@ -33,6 +35,7 @@ pub struct ReportToJudge {
 }
 
 pub const FAILS_BEFORE_A_PROBLEM: usize = 3;
+const EXERCISE: &str = "exercise";
 
 #[cfg(any(test, feature = "test-seams"))]
 pub async fn judge_report(
@@ -59,18 +62,82 @@ pub async fn judge_report_with(
         .unwrap_or_default();
     let earlier = earlier_rounds(&events, &report.task);
     let commits = task_diff::commits_of(&events, &report.task, &report.sha);
-    let input = input_for(persist, def, report, (floor, &commits), earlier.clone()).await;
+    let mut input = input_for(persist, def, report, (floor, &commits), earlier.clone()).await;
+    prove(persist, report, &mut input, &events).await;
+    let answer = match refuted(&input).filter(|_| input.floor.reaches_judge()) {
+        Some(answer) => {
+            if let Some(decider) = decider {
+                let subject = subject_of(persist, report).await;
+                keep_what_the_receipts_said(decider, &input, subject).await;
+            }
+            answer
+        }
+        None => judged_by_model(decider, model, persist, (report, &input)).await?,
+    };
+    record(persist, report, &answer).await;
+    open_problem_on_repeated_fails(persist, report, &answer, &earlier).await;
+    Ok(())
+}
+
+async fn judged_by_model(
+    decider: Option<&Decider>,
+    model: &dyn LeafModel,
+    persist: &PersistHandle,
+    (report, input): (&ReportToJudge, &JudgeInput),
+) -> Result<JudgeAnswer, LeafError> {
     let by_jev = match decider {
-        Some(decider) => jev_judge(decider, &input, report.note).await,
+        Some(decider) => jev_judge(decider, input, subject_of(persist, report).await).await,
         None => None,
     };
     let judged = match by_jev {
         Some(judged) => judged,
-        None => judge(model, &input).await?,
+        None => judge(model, input).await?,
     };
-    record(persist, report, &judged.answer).await;
-    open_problem_on_repeated_fails(persist, report, &judged.answer, &earlier).await;
-    Ok(())
+    Ok(proofs::held_to(judged.answer, &input.proofs))
+}
+
+async fn subject_of(persist: &PersistHandle, report: &ReportToJudge) -> DecisionSubject {
+    let session_id = persist
+        .resolve_session_db_id(&report.seat.to_string())
+        .await
+        .ok()
+        .flatten();
+    let fleet = persist
+        .fleet()
+        .find_fleet_for_session(report.seat)
+        .await
+        .ok()
+        .flatten();
+    DecisionSubject {
+        session_id,
+        fleet_run_id: fleet.map(|row| row.id),
+        commit_sha: Some(report.sha.clone()),
+        message_uuid: Some(report.note),
+        ..DecisionSubject::default()
+    }
+}
+
+async fn prove(
+    persist: &PersistHandle,
+    report: &ReportToJudge,
+    input: &mut JudgeInput,
+    events: &[FleetEvent],
+) {
+    let mut asked = input.criteria.clone();
+    asked.push(CriterionText {
+        id: EXERCISE.to_owned(),
+        text: String::new(),
+        check: format!("`{}`", input.report.exercised_command.replace('`', "")),
+    });
+    let landed = proofs::landed_at(events, &report.sha);
+    let at = (report.sha.as_str(), landed, input.diffs.as_slice());
+    let (exercise, named) = proofs::collect(persist, &report.run, &asked, at)
+        .await
+        .into_iter()
+        .partition(|proof: &proofs::Proof| proof.criterion == EXERCISE);
+    let exercise: Vec<proofs::Proof> = exercise;
+    input.exercised = exercise.first().map(|proof| proof.standing);
+    input.proofs = named;
 }
 
 pub fn earlier_rounds(events: &[FleetEvent], task: &str) -> Vec<EarlierVerdict> {
@@ -264,6 +331,8 @@ async fn input_for(
         task_brief: task_brief(def, &report.task),
         shared_with: shared_with(def, &report.task, &report.criteria),
         earlier_verdicts,
+        proofs: Vec::new(),
+        exercised: None,
     }
 }
 

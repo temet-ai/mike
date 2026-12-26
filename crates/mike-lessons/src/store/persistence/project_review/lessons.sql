@@ -1,16 +1,19 @@
 WITH RECURSIVE wanted AS (
     SELECT DISTINCT id FROM unnest($2::bigint[]) AS t(id)
 ), by_session AS (
-    SELECT v.lesson_id, v.session_id,
-           bool_or(v.followed) AS used,
-           bool_or(v.corrected) AS corrected,
-           bool_or(v.disputes) AS disputed,
-           bool_or(v.label = 'ignored') AS ignored
+    SELECT i.lesson_id, i.session_id,
+           bool_or(v.verdict IN ('used', 'came_back')) AS used,
+           bool_or(v.verdict IN ('corrected_anyway', 'came_back')) AS corrected,
+           bool_or(v.verdict = 'came_back') AS disputed,
+           bool_or(v.verdict = 'ignored') AS ignored
       FROM wanted n
-      JOIN memory.lesson_verdicts v ON v.lesson_id = n.id
-      JOIN sessions.sessions s ON s.id = v.session_id
-     WHERE s.project_id = $1 AND v.judged_at > now() - interval '14 days' AND v.of_current_text
-     GROUP BY v.lesson_id, v.session_id
+      JOIN memory.lessons t ON t.id = n.id
+      JOIN memory.supplied_items i ON i.lesson_id = n.id
+       AND regexp_replace(btrim(i.item_text), '\s+', ' ', 'g') = regexp_replace(btrim(t.text), '\s+', ' ', 'g')
+      JOIN decisions.independent_supply_verdicts v ON v.supplied_item_id = i.id
+      JOIN sessions.sessions s ON s.id = i.session_id
+     WHERE s.project_id = $1
+     GROUP BY i.lesson_id, i.session_id
 ), counts AS (
     SELECT lesson_id, count(*) AS judged, count(*) FILTER (WHERE used) AS used,
            count(*) FILTER (WHERE corrected) AS corrected,

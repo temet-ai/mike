@@ -38,6 +38,7 @@ pub struct DecisionSubject {
     pub check_receipt_id: Option<i64>,
     pub commit_sha: Option<String>,
     pub project_id: Option<i64>,
+    pub trace: super::trace::Trace,
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -4,17 +4,26 @@ use serde_json::{Value, json};
 
 use super::config::{Mode, Point};
 use super::{FleetDecisions, text};
+use crate::launch::fleet::commit_note::parse_numstat;
+use crate::launch::fleet::gate_blame::Change;
+use crate::launch::fleet::hunks;
+use crate::launch::fleet::learned::outcome::{self, acting_on, came_to, overruled};
+use crate::launch::fleet::learned::{self, learning};
 use crate::llm::decisions::Question;
 use crate::llm::decisions::point::{Asked, Decider, noul};
 use crate::llm::decisions::record::DecisionSubject;
+use crate::llm::decisions::trace::{ItemEffect, NotAsked};
 
-pub const QUESTION_SET: &str = "fleet_commit_message_v2";
-pub const DIFF_CAP_BYTES: usize = 8 * 1024;
+pub const QUESTION_SET: &str = "fleet_commit_message_v3";
+pub const DIFF_CHARS: usize = 6_000;
+pub const LEAST_COVERED: f64 = 0.5;
+const SYMBOLS: usize = 24;
+const INTENT_BYTES: usize = 600;
 pub const DESCRIBES_BELOW: f64 = 0.4;
 pub const UNMENTIONED_ABOVE: f64 = 0.6;
 
-const DESCRIBES: &str = "message_describes_diff";
-const UNMENTIONED: &str = "diff_has_unmentioned_work";
+pub const DESCRIBES: &str = "message_describes_diff";
+pub const UNMENTIONED: &str = "diff_has_unmentioned_work";
 
 pub struct Landed<'a> {
     pub repo: &'a str,
@@ -23,6 +32,12 @@ pub struct Landed<'a> {
     pub seat: &'a str,
     pub session_db_id: Option<i64>,
     pub fleet_id: Option<i64>,
+    pub task: Option<String>,
+}
+
+pub struct Diff {
+    pub numstat: String,
+    pub text: String,
 }
 
 pub fn questions() -> BTreeMap<String, Question> {
@@ -46,21 +61,42 @@ pub fn questions() -> BTreeMap<String, Question> {
     ])
 }
 
-pub fn state(message: &str, numstat: &str, diff: &str) -> Value {
-    let files: Vec<Value> = numstat
-        .lines()
-        .filter_map(|line| {
-            let mut parts = line.splitn(3, '\t');
-            let (added, deleted, path) = (parts.next()?, parts.next()?, parts.next()?);
-            Some(json!({"path": path, "added": added, "deleted": deleted}))
+pub fn state(landed: &Landed<'_>, diff: &Diff) -> Value {
+    let files: Vec<Value> = parse_numstat(&diff.numstat)
+        .into_iter()
+        .map(|file| {
+            json!({
+                "added": file.added,
+                "deleted": file.deleted,
+                "is_generated": hunks::is_generated(&file.path),
+                "path": file.path,
+            })
         })
         .collect();
+    let patch = [diff.text.clone()];
+    let shown = hunks::shown(&patch, &hunks::words(landed.message), DIFF_CHARS);
+    let mut symbols: Vec<String> = Change::from_diff("", &diff.text)
+        .defines
+        .into_iter()
+        .collect();
+    symbols.sort();
+    symbols.truncate(SYMBOLS);
     json!({
-        "commit_message": message.trim(),
+        "commit_message": landed.message.trim(),
+        "task": landed.task.as_deref().map(|task| text::head(task, INTENT_BYTES)),
         "files": files,
-        "unified_diff": text::head(diff, DIFF_CAP_BYTES),
-        "unified_diff_cut": diff.len() > DIFF_CAP_BYTES,
+        "names_the_diff_defines": symbols,
+        "hunks": shown.text,
+        "files_not_shown": shown.left_out,
+        "share_of_the_change_shown": (shown.covered * 100.0).round() / 100.0,
     })
+}
+
+fn covered(state: &Value) -> f64 {
+    state
+        .get("share_of_the_change_shown")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -69,7 +105,7 @@ pub struct Verdict {
     pub score: f64,
 }
 
-pub fn compose(asked: &Asked) -> Verdict {
+pub fn compose(asked: &Asked, covered: f64) -> Verdict {
     if asked.failed() {
         return Verdict {
             warnings: Vec::new(),
@@ -79,7 +115,7 @@ pub fn compose(asked: &Asked) -> Verdict {
     let describes = asked.noul(DESCRIBES).unwrap_or(1.0);
     let unmentioned = asked.noul(UNMENTIONED).unwrap_or(0.0);
     let mut warnings = Vec::new();
-    if describes < DESCRIBES_BELOW {
+    if describes < DESCRIBES_BELOW && covered >= LEAST_COVERED {
         warnings.push(format!(
             "the commit message does not seem to describe the change it contains (match {:.0}%); say what the diff does",
             describes * 100.0
@@ -99,13 +135,15 @@ pub fn compose(asked: &Asked) -> Verdict {
     Verdict { warnings, score }
 }
 
-pub fn applied_of(asked: &Asked, verdict: &Verdict) -> &'static str {
+pub fn applied_of(asked: &Asked, verdict: &Verdict, covered: f64) -> &'static str {
     if asked.failed() {
         "none"
-    } else if verdict.warnings.is_empty() {
-        "passed"
-    } else {
+    } else if !verdict.warnings.is_empty() {
         "warned"
+    } else if covered < LEAST_COVERED {
+        "too_little_shown"
+    } else {
+        "passed"
     }
 }
 
@@ -134,7 +172,12 @@ pub async fn for_report(
             .flatten(),
         None => None,
     };
+    let task = def
+        .tasks
+        .get(&report.task)
+        .map(|task| format!("{}: {}", task.name, task.brief));
     let landed = Landed {
+        task,
         repo: &def.repo,
         sha,
         message: &request.message,
@@ -145,7 +188,7 @@ pub async fn for_report(
     warnings(decisions, mode, &landed).await
 }
 
-async fn read_diff(landed: &Landed<'_>) -> Option<(String, String)> {
+async fn read_diff(landed: &Landed<'_>) -> Option<Diff> {
     let parent = format!("{}^", landed.sha);
     let numstat = super::super::watch::git(
         landed.repo,
@@ -154,10 +197,10 @@ async fn read_diff(landed: &Landed<'_>) -> Option<(String, String)> {
     )
     .await?;
     let diff = super::super::watch::git(landed.repo, &["diff", &parent, landed.sha], None).await?;
-    Some((
-        String::from_utf8_lossy(&numstat).into_owned(),
-        String::from_utf8_lossy(&diff).into_owned(),
-    ))
+    Some(Diff {
+        numstat: String::from_utf8_lossy(&numstat).into_owned(),
+        text: String::from_utf8_lossy(&diff).into_owned(),
+    })
 }
 
 pub async fn warnings(
@@ -168,26 +211,80 @@ pub async fn warnings(
     let Some(decider) = decisions.and_then(|d| d.decider(Point::CommitMessage, mode)) else {
         return Vec::new();
     };
-    let Some((numstat, diff)) = read_diff(landed).await else {
+    let Some(diff) = read_diff(landed).await else {
+        decider.not_asked(
+            QUESTION_SET,
+            &json!({"commit_message": landed.message.trim()}),
+            &subject_of(landed),
+            NotAsked::EvidenceMissing("the_diff_could_not_be_read"),
+        );
         return Vec::new();
     };
-    ask(&decider, landed, state(landed.message, &numstat, &diff)).await
+    ask(&decider, landed, state(landed, &diff)).await
 }
 
-async fn ask(decider: &Decider, landed: &Landed<'_>, state: Value) -> Vec<String> {
-    let subject = DecisionSubject {
+fn subject_of(landed: &Landed<'_>) -> DecisionSubject {
+    DecisionSubject {
         session_id: landed.session_db_id,
         seat: Some(landed.seat.to_owned()),
         commit_sha: Some(landed.sha.to_owned()),
         fleet_run_id: landed.fleet_id,
         ..DecisionSubject::default()
-    };
+    }
+}
+
+pub fn acted_on(asked: &Asked, question: &str, covered: f64) -> Option<bool> {
+    let p = asked.noul(question)?;
+    if question == UNMENTIONED {
+        return Some(p > UNMENTIONED_ABOVE);
+    }
+    (covered >= LEAST_COVERED).then_some(p >= DESCRIBES_BELOW)
+}
+
+fn effects(landed: &Landed<'_>, asked: &Asked, covered: f64) -> Vec<ItemEffect> {
+    [(DESCRIBES, false), (UNMENTIONED, true)]
+        .into_iter()
+        .map(|(question, warns_on)| {
+            let said = acted_on(asked, question, covered).filter(|_| !asked.failed());
+            let action = match said {
+                Some(said) if said == warns_on => "warned",
+                Some(_) => "passed",
+                None => "none",
+            };
+            let place = (outcome::COMMIT, format!("commit:{}", landed.sha));
+            let little_shown = question == DESCRIBES
+                && covered < LEAST_COVERED
+                && asked.noul(DESCRIBES).is_some_and(|p| p < DESCRIBES_BELOW);
+            overruled(
+                little_shown.then_some("too_little_of_the_diff_was_shown"),
+                acting_on(
+                    said.map(|said| said.to_string()),
+                    came_to(question, place, action),
+                ),
+            )
+        })
+        .collect()
+}
+
+async fn ask(decider: &Decider, landed: &Landed<'_>, state: Value) -> Vec<String> {
+    let covered = covered(&state);
+    let known = learned::commit_message::by_question(&state, [DESCRIBES, UNMENTIONED]);
+    let mut subject = subject_of(landed);
+    if covered < 1.0 {
+        subject.trace.cut.push("hunks".to_owned());
+    }
     let thresholds =
         json!({"describes_below": DESCRIBES_BELOW, "unmentioned_above": UNMENTIONED_ABOVE});
     let asked = decider
-        .ask(QUESTION_SET, state, questions(), subject, thresholds)
+        .ask(
+            QUESTION_SET,
+            learning(state, known),
+            questions(),
+            subject,
+            thresholds,
+        )
         .await;
-    let verdict = compose(&asked);
+    let verdict = compose(&asked, covered);
     if !decider.applies() {
         decider
             .mark(
@@ -198,12 +295,13 @@ async fn ask(decider: &Decider, landed: &Landed<'_>, state: Value) -> Vec<String
             .await;
         return Vec::new();
     }
-    let applied = applied_of(&asked, &verdict);
+    let applied = applied_of(&asked, &verdict, covered);
     decider
-        .mark(
+        .mark_items(
             &asked,
             asked.composed(json!({"score": verdict.score})),
             applied,
+            &effects(landed, &asked, covered),
         )
         .await;
     verdict.warnings

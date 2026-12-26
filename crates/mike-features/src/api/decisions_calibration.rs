@@ -26,7 +26,7 @@ pub struct LayerState {
 #[derive(Debug, Serialize)]
 pub struct PointRow {
     pub point: String,
-    pub label: Option<&'static str>,
+    pub label: &'static str,
     pub area: &'static str,
     pub mode: String,
     pub mode_source: &'static str,
@@ -89,7 +89,7 @@ fn mode_of(overlay: &SettingsOverlay, point: &str) -> (String, &'static str) {
     (mode, "setting")
 }
 
-fn row(overlay: &SettingsOverlay, point: &str, label: Option<&'static str>) -> PointRow {
+fn row(overlay: &SettingsOverlay, point: &str, label: &'static str) -> PointRow {
     let (mode, mode_source) = mode_of(overlay, point);
     PointRow {
         point: point.to_owned(),
@@ -104,19 +104,8 @@ fn row(overlay: &SettingsOverlay, point: &str, label: Option<&'static str>) -> P
     }
 }
 
-fn row_of<'a>(
-    out: &'a mut Vec<PointRow>,
-    overlay: &SettingsOverlay,
-    point: &str,
-) -> &'a mut PointRow {
-    let at = out
-        .iter()
-        .position(|r| r.point == point)
-        .unwrap_or_else(|| {
-            out.push(row(overlay, point, None));
-            out.len() - 1
-        });
-    &mut out[at]
+fn row_of<'a>(out: &'a mut [PointRow], point: &str) -> Option<&'a mut PointRow> {
+    out.iter_mut().find(|r| r.point == point)
 }
 
 pub fn rows(
@@ -130,23 +119,28 @@ pub fn rows(
         .iter()
         .map(|p| (p.point, p.label))
         .chain(FLEET_POINTS.iter().map(|p| (p.point, p.label)))
-        .map(|(point, label)| row(overlay, point, Some(label)))
+        .map(|(point, label)| row(overlay, point, label))
         .collect();
     for score in scores {
         let point = score.counts.point.clone();
-        row_of(&mut out, overlay, &point).score = Some(score);
+        if let Some(row) = row_of(&mut out, &point) {
+            row.score = Some(score);
+        }
     }
     for week in weekly {
-        let point = week.point.clone();
-        row_of(&mut out, overlay, &point).weekly.push(week);
+        if let Some(row) = row_of(&mut out, &week.point) {
+            row.weekly.push(week);
+        }
     }
     for week in local_answers {
-        let point = week.point.clone();
-        row_of(&mut out, overlay, &point).local_answers.push(week);
+        if let Some(row) = row_of(&mut out, &week.point) {
+            row.local_answers.push(week);
+        }
     }
     for moved in moves {
-        let point = moved.moved.point.clone();
-        row_of(&mut out, overlay, &point).moves.push(moved);
+        if let Some(row) = row_of(&mut out, &moved.moved.point) {
+            row.moves.push(moved);
+        }
     }
     out
 }
@@ -303,7 +297,7 @@ mod tests {
     }
 
     #[test]
-    fn rows_list_every_registered_point_and_mark_unrun_ones_without_a_score() {
+    fn rows_list_every_registered_point_and_no_retired_one() {
         let mut overlay = SettingsOverlay::default();
         overlay
             .decisions_point_modes
@@ -329,6 +323,8 @@ mod tests {
             labelled_right: 0,
             unsure: 0,
             unsure_right: 0,
+            claude: Default::default(),
+            events: Default::default(),
         };
         let weekly = vec![week("turn_judge"), week("rule_check"), week("rule_check")];
         let local = LocalAnswerWeek {
@@ -345,12 +341,12 @@ mod tests {
         };
         let moved = shown(moved_to_ours(), &ours_decides(), JEV);
         let out = rows(&overlay, vec![score], weekly, vec![local], vec![moved]);
-        assert_eq!(out.len(), POINTS.len() + FLEET_POINTS.len() + 1);
-        let gone = out.iter().find(|r| r.point == "rule_check");
-        assert_eq!(gone.map(|r| r.weekly.len()), Some(2));
+        assert_eq!(out.len(), POINTS.len() + FLEET_POINTS.len());
+        assert!(out.iter().all(|r| r.point != "rule_check"));
         let judge = out.iter().find(|r| r.point == "turn_judge");
         assert_eq!(judge.map(|r| r.mode.as_str()), Some("shadow"));
         assert!(judge.is_some_and(|r| r.score.is_none() && r.area == "judges"));
+        assert_eq!(judge.map(|r| r.weekly.len()), Some(1));
         assert_eq!(judge.map(|r| r.local_answers.len()), Some(1));
         assert_eq!(judge.map(|r| r.moves.len()), Some(1));
         let scored = out.iter().find(|r| r.point == "correction_classifier");

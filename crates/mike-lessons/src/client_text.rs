@@ -59,10 +59,18 @@ impl ClientText {
     }
 
     pub fn lines_after<'t>(&'t self, opening: &'t str) -> impl Iterator<Item = &'t str> {
+        self.lines_around(opening).map(|(_, after)| after)
+    }
+
+    pub fn lines_around<'t>(
+        &'t self,
+        opening: &'t str,
+    ) -> impl Iterator<Item = (&'t str, &'t str)> {
         self.text
             .match_indices(opening)
             .filter(|(start, _)| self.has_a_line_at(*start))
-            .map(move |(start, _)| &self.text[start + opening.len()..])
+            .map(move |(start, _)| self.text.split_at(start))
+            .map(move |(before, from)| (before.trim_end(), &from[opening.len()..]))
     }
 }
 

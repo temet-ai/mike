@@ -119,7 +119,7 @@ async fn assert_harvest_writes_lesson_with_harvester_source(
     let project_id = ensure_project(pool).await?;
     let request_id = seed_request(pool, project_id).await?;
 
-    let text = r#"Some response. <mem:update topic="db-port">Use :6666.</mem:update> Done."#;
+    let text = r#"Some response. <mem:update topic="db-port" audience="any">Use :6666.</mem:update> Done."#;
     let ctx = HarvestContext {
         project_id,
         session_id: None,
@@ -138,8 +138,8 @@ async fn assert_harvest_writes_lesson_with_harvester_source(
     assert_eq!(result.lessons_skipped, 0);
     assert_eq!(result.lessons_truncated, 0);
 
-    let row: (String, Option<String>) = sqlx::query_as(
-        "SELECT lsrc.code, l.topic
+    let row: (String, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT lsrc.code, l.topic, l.audience
            FROM memory.lessons l
            JOIN memory.lesson_sources lsrc ON lsrc.id = l.source_id
           WHERE l.project_id = $1
@@ -153,6 +153,7 @@ async fn assert_harvest_writes_lesson_with_harvester_source(
 
     assert_eq!(row.0, "harvester");
     assert_eq!(row.1.as_deref(), Some("db-port"));
+    assert_eq!(row.2.as_deref(), Some("any"));
     Ok(())
 }
 

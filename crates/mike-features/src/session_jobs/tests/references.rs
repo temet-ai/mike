@@ -84,7 +84,8 @@ async fn related_by_centroid_is_published_with_a_poll_verdict() -> anyhow::Resul
         learnings: Vec::new(),
     };
 
-    effects::legacy(&ctx, &job, &session, &verdict, &[neighbour], b"digest").await?;
+    let stored = effects::legacy(&ctx, &job, &session, &verdict, &[neighbour], b"digest").await?;
+    assert!(stored.is_some());
 
     let expected = (Some("centroid".to_owned()), vec![neighbour]);
     assert_eq!(published(&fx, uuid).await?, expected);

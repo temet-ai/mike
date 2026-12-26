@@ -2,6 +2,7 @@ use anyhow::Result;
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
+use super::jev::Source;
 use super::labelled::{self, Labelled};
 use super::point::{Judged, Prepared, ReplayPoint};
 use crate::dossier::directive_point::compose::{DECIDE_AT, compose};
@@ -80,6 +81,10 @@ impl ReplayPoint for Directive {
     const POINT: &'static str = POINT;
     const QUESTION_SET: &'static str = QUESTION_SET;
     const OUTCOME_SOURCE: &'static str = labelled::SOURCE;
+
+    fn source(item: &Ready) -> Source {
+        Source::Record(item.record.record_id)
+    }
 
     fn item_id(item: &Ready) -> String {
         item.record.record_id.to_string()

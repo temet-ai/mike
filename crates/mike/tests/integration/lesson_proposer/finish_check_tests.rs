@@ -6,8 +6,8 @@ use mike::lesson_proposer::{ProposerSettings, run_tick};
 use mike::store::persistence::dossier_repo::DossierPersist as _;
 
 use crate::turn_facts::{
-    Fixture, NewTurn, Req, fixture, insert_request_in, insert_session, insert_text_block,
-    insert_turn_in, sample_row,
+    Fixture, NewTurn, Req, fixture, insert_request_in, insert_response, insert_session,
+    insert_text_block, insert_turn_in, sample_row,
 };
 
 use super::interjection_tests::general_lesson;
@@ -22,7 +22,8 @@ async fn says(f: &Fixture, turn: i64, request: i64, answer: &str) -> anyhow::Res
         .bind(request)
         .execute(f.handle.pool())
         .await?;
-    insert_text_block(f, request, 0, answer).await
+    insert_text_block(f, request, 0, answer).await?;
+    insert_response(f, request, "end_turn").await
 }
 
 async fn left_out(f: &Fixture, session: i64, base_id: i64) -> anyhow::Result<i64> {

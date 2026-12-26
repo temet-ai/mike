@@ -69,6 +69,7 @@ mod tests {
                 seq_ord: seq_ord as i32,
                 block_type: "text".to_string(),
                 content: (*chunk).to_string(),
+                phase: None,
                 signature: None,
                 wire_tool_use_id: None,
                 content_sha256,

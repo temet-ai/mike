@@ -7,7 +7,7 @@ use futures::future::BoxFuture;
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{ForPromptRequest, post_for_prompt};
+use super::{ForPromptRequest, deadline::typed};
 use crate::config::ProxyConfig;
 use crate::lesson_delivery::CLIENT_ROUTE;
 use crate::state::AppState;
@@ -78,6 +78,7 @@ fn request(session: Uuid) -> Json<ForPromptRequest> {
         _refresh: false,
         cwd: None,
         card: false,
+        tool_context: None,
         project_id: None,
     })
 }
@@ -92,7 +93,7 @@ async fn for_prompt_unprimed_session_waits_at_most_50ms_and_withholds() -> anyho
     state
         .session_places
         .set(primed_session.to_string(), PROJECT_ID);
-    let control = post_for_prompt(State(state.clone()), request(primed_session))
+    let control = typed(State(state.clone()), request(primed_session))
         .await
         .map_err(|status| anyhow::anyhow!("control answered {status}"))?;
     assert!(control.memory_grammar.is_some());
@@ -107,7 +108,7 @@ async fn for_prompt_unprimed_session_waits_at_most_50ms_and_withholds() -> anyho
 
     session_memos().install_source(Arc::new(Stalls));
     let started = tokio::time::Instant::now();
-    let answer = post_for_prompt(State(state), request(Uuid::new_v4()))
+    let answer = typed(State(state), request(Uuid::new_v4()))
         .await
         .map_err(|status| anyhow::anyhow!("route answered {status}"))?;
     let waited = started.elapsed();

@@ -11,6 +11,7 @@ pub fn failed_stream_blocks_bytes(req: &InterceptedRequest) -> u64 {
         .iter()
         .map(|block| {
             (block.content.len()
+                + block.phase.as_ref().map_or(0, String::len)
                 + block.signature.as_ref().map_or(0, String::len)
                 + block.wire_tool_use_id.as_ref().map_or(0, String::len)
                 + block.content_sha256.len()

@@ -27,6 +27,7 @@ pub struct ForPrompt<T> {
     pub rows: Vec<T>,
     pub not_yet: usize,
     pub no_answer: usize,
+    pub no_room: usize,
 }
 
 pub async fn keep_for_prompt<T: Send + Sync>(
@@ -45,6 +46,7 @@ pub async fn keep_for_prompt<T: Send + Sync>(
         return ForPrompt {
             no_answer,
             not_yet: 0,
+            no_room: 0,
             rows,
         };
     };
@@ -61,5 +63,6 @@ pub async fn keep_for_prompt<T: Send + Sync>(
         rows,
         not_yet: kept.not_yet,
         no_answer: kept.no_answer,
+        no_room: kept.no_room,
     }
 }

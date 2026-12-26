@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
-	import { SvelteSet } from 'svelte/reactivity';
+	import { SvelteMap, SvelteSet, SvelteURLSearchParams } from 'svelte/reactivity';
 	import { History, HelpCircle } from '@lucide/svelte';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import PageIntro from '$lib/components/shared/PageIntro.svelte';
 	import HelpHint from '$lib/components/shared/HelpHint.svelte';
@@ -13,6 +15,10 @@
 	import RunsStrip from '$lib/components/memory/RunsStrip.svelte';
 	import DecisionActionCard from '$lib/components/memory/DecisionActionCard.svelte';
 	import RelationsSection from '$lib/components/memory/RelationsSection.svelte';
+	import TopicMergesSection from '$lib/components/memory/TopicMergesSection.svelte';
+	import { readTopicMerges } from '$lib/components/memory/readTopicMerges';
+	import { topicMergeViewOf, type TopicMergeView } from '$lib/components/memory/topicMergeWords';
+	import type { TopicMerge } from '$lib/api/lessonFiling';
 	import MemorySection from '$lib/components/memory/MemorySection.svelte';
 	import OutcomesSection from '$lib/components/memory/OutcomesSection.svelte';
 	import DirectiveProposalsSection from '$lib/components/memory/DirectiveProposalsSection.svelte';
@@ -22,7 +28,14 @@
 		RELATIONS_PER_PAGE,
 		readListPage
 	} from '$lib/components/memory/listPages';
+	import {
+		confirmedResult,
+		decidedBefore,
+		rejectedResult
+	} from '$lib/components/memory/relationWords';
 	import { ApiError } from '$lib/api';
+	import { failureOf } from '$lib/decisions/loaded.svelte';
+	import { sendOrFindOut } from '$lib/decisions/sendOrFindOut';
 	import {
 		getLatestConsolidationRuns,
 		getMemoryDecisions,
@@ -37,13 +50,15 @@
 		getLessonOutcomes,
 		confirmLessonRelation,
 		rejectLessonRelation,
+		isDecidableRelation,
 		type LessonRelation,
+		type RightKind,
 		type LessonOutcomeSummary
 	} from '$lib/api/memoryFeedback';
 	import { getFleetProjects } from '$lib/fleet/api';
 	import type { FleetProjectSummary } from '$lib/fleet/types';
 	import { projectNames } from '$lib/projectNames.svelte';
-	import { onApiCacheUpdate } from '$lib/stores/cache/apiCache.svelte';
+	import { invalidateApiCache, onApiCacheUpdate } from '$lib/stores/cache/apiCache.svelte';
 	import type { MemoryPageData } from './+page';
 
 	const { data }: { data: MemoryPageData } = $props();
@@ -69,6 +84,27 @@
 		} catch (err) {
 			runsError = err instanceof ApiError ? err.message : String(err);
 		}
+	}
+
+	// Set in one go, not in onMount: the section stands above the others and must not push them down.
+	// svelte-ignore state_referenced_locally
+	let topicMerges = $state.raw<TopicMerge[] | null>(data.topicMerges);
+	// svelte-ignore state_referenced_locally
+	let topicMergesError = $state<string | null>(data.topicMergesLoadError);
+
+	async function retryTopicMerges(): Promise<void> {
+		topicMergesError = null;
+		try {
+			topicMerges = await readTopicMerges();
+		} catch (err) {
+			topicMergesError = failureOf(err).message;
+		}
+	}
+
+	function showTopicMerges(view: TopicMergeView): void {
+		const search = new SvelteURLSearchParams(page.url.searchParams.toString());
+		search.set('topics', view);
+		void goto(resolve(`/memory?${search}`), { replace: true, reset: false });
 	}
 
 	let relationItems = $state<LessonRelation[]>([]);
@@ -103,39 +139,55 @@
 		}
 	}
 
-	let decidingRelationId = $state<number | null>(null);
+	// One card is often answered before the one above it is saved.
+	const decidingRelations = new SvelteSet<number>();
+	/** What each answer given on this visit did; it stays while the pages are turned. */
+	const relationResults = new SvelteMap<number, string>();
 	let relationDecideErrors = $state<Record<number, string>>({});
 	let relationDecisionAnnouncement = $state('');
 
+	/** The relation as mike has it now, or null while it is undecided. One can only be read in its list. */
+	async function findDecided(id: number, onPage: number): Promise<LessonRelation | null> {
+		await invalidateApiCache('/api/memory/relations');
+		const offset = (onPage - 1) * RELATIONS_PER_PAGE;
+		const { items } = await getLessonRelations({ offset, limit: RELATIONS_PER_PAGE });
+		const now = items.find((relation) => relation.id === id);
+		return now === undefined || isDecidableRelation(now.status) ? null : now;
+	}
+
 	async function decideRelation(
 		relation: LessonRelation,
-		action: (id: number) => Promise<LessonRelation>,
-		verb: 'confirmed' | 'rejected'
+		save: () => Promise<LessonRelation>,
+		asked: 'confirmed' | 'rejected',
+		itsResult: string
 	): Promise<void> {
-		decidingRelationId = relation.id;
+		const { id } = relation;
+		const onPage = relationsPage;
+		decidingRelations.add(id);
 		const nextErrors = { ...relationDecideErrors };
-		delete nextErrors[relation.id];
+		delete nextErrors[id];
 		relationDecideErrors = nextErrors;
+		relationDecisionAnnouncement = '';
 		try {
-			const updated = await action(relation.id);
-			relationItems = relationItems.map((r) => (r.id === updated.id ? updated : r));
-			relationDecisionAnnouncement = `Relation #${relation.id} ${verb}.`;
+			const updated = await sendOrFindOut(save, () => findDecided(id, onPage));
+			const result = updated.status === asked ? itsResult : decidedBefore(updated);
+			relationItems = relationItems.map((r) => (r.id === id ? updated : r));
+			relationResults.set(id, result);
+			relationDecisionAnnouncement = result;
 		} catch (err) {
-			relationDecideErrors = {
-				...relationDecideErrors,
-				[relation.id]: err instanceof ApiError ? err.message : String(err)
-			};
-			relationDecisionAnnouncement = `Couldn't record a decision for relation #${relation.id}.`;
+			relationDecideErrors = { ...relationDecideErrors, [id]: failureOf(err).message };
 		} finally {
-			decidingRelationId = null;
+			decidingRelations.delete(id);
 		}
 	}
 
 	function handleConfirmRelation(relation: LessonRelation): void {
-		void decideRelation(relation, confirmLessonRelation, 'confirmed');
+		const save = () => confirmLessonRelation(relation.id);
+		void decideRelation(relation, save, 'confirmed', confirmedResult(relation));
 	}
-	function handleRejectRelation(relation: LessonRelation): void {
-		void decideRelation(relation, rejectLessonRelation, 'rejected');
+	function handleRejectRelation(relation: LessonRelation, rightKind?: RightKind): void {
+		const save = () => rejectLessonRelation(relation.id, rightKind);
+		void decideRelation(relation, save, 'rejected', rejectedResult(relation, rightKind));
 	}
 
 	let lessonOutcomes = $state<LessonOutcomeSummary[]>([]);
@@ -407,7 +459,8 @@
 		<PageIntro title="Memory" level="h1">
 			What consolidation has done to your project's
 			<span class="mem-lede-term">lessons<HelpHint slug="lesson" /> —</span>
-			every promotion, archive, and restore, with the evidence behind it.
+			every promotion, archive, and restore, with the evidence behind it. Answers you give here are carried
+			out and kept as feedback.
 		</PageIntro>
 	</header>
 
@@ -424,6 +477,16 @@
 		<RunsStrip {runs} {nextNightlyAt} now={Date.now()} />
 	{/if}
 
+	<div id="topics" class="mem-topics">
+		<TopicMergesSection
+			merges={topicMerges}
+			failure={topicMergesError}
+			onRetry={() => void retryTopicMerges()}
+			view={topicMergeViewOf(page.url.searchParams.get('topics'))}
+			onView={showTopicMerges}
+		/>
+	</div>
+
 	{#if relationsError}
 		<LoadErrorBanner
 			title="Couldn't load lesson relationships"
@@ -439,7 +502,8 @@
 			onPage={showRelations}
 			onConfirm={handleConfirmRelation}
 			onReject={handleRejectRelation}
-			decidingId={decidingRelationId}
+			deciding={decidingRelations}
+			results={relationResults}
 			decisionAnnouncement={relationDecisionAnnouncement}
 			decideErrors={relationDecideErrors}
 		/>
@@ -603,6 +667,10 @@
 </section>
 
 <style>
+	/* Clears the bar at the top when a link leads here. */
+	.mem-topics {
+		scroll-margin-top: calc(44px + var(--space-4));
+	}
 	.mem-page {
 		padding: 16px 16px calc(16px + var(--room-below));
 		display: flex;

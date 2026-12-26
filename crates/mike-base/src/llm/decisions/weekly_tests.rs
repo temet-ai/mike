@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use chrono::{TimeZone as _, Utc};
 use serde_json::json;
 
-use super::weeks_until;
+use super::{Agreed, weeks_until};
 use crate::llm::decisions::outcome_sync_support_tests::{Env, NewRecord};
 
 #[test]
@@ -24,10 +24,10 @@ fn weeks_run_from_monday_and_end_with_the_current_one() -> anyhow::Result<()> {
 
 async fn label(env: &Env, record: i64, label: &str, writer: &str) -> anyhow::Result<()> {
     let source = match writer {
-        "operator" => "operator_gold_axes",
+        "operator" => "typed_by_the_operator",
         "claude" => "second_answer",
         "unsure" => "sonnet_rejudge",
-        _ => "sent_lesson_verdict",
+        _ => "sent_card_verdict",
     };
     sqlx::query(
         "INSERT INTO decisions.outcomes (record_id, label, label_source, writer)
@@ -88,6 +88,9 @@ async fn each_answerer_has_its_own_rates_with_and_without_jevs_labels() -> anyho
     assert_eq!(jevs.writers.get("jev"), Some(&2));
     assert_eq!(jevs.writers.get("claude"), Some(&1));
     assert_eq!(theirs.answerer, "learned/turn_judge@1");
+    assert_eq!(jevs.claude.0, Agreed { right: 0, total: 1 });
+    assert_eq!(theirs.events.0, Agreed { right: 1, total: 1 });
+    assert_eq!(theirs.claude.0, Agreed::default());
     assert_eq!((theirs.checked_right, theirs.checked), (1, 1));
     env.finish().await
 }
@@ -98,9 +101,9 @@ async fn no_score_counts_a_label_our_own_model_wrote() -> anyhow::Result<()> {
         return Ok(());
     };
     let store = crate::llm::decisions::store(&env.handle);
-    let by_itself = env.record(NewRecord::new("lesson_supply", "sent")).await?;
+    let by_itself = env.record(NewRecord::new("thread_pick", "sent")).await?;
     label(&env, by_itself, "right", "our_model").await?;
-    let by_both = env.record(NewRecord::new("lesson_supply", "sent")).await?;
+    let by_both = env.record(NewRecord::new("thread_pick", "sent")).await?;
     label(&env, by_both, "wrong", "claude").await?;
     label(&env, by_both, "right", "our_model").await?;
 
@@ -206,6 +209,8 @@ async fn a_source_that_can_only_say_one_thing_stays_out_of_the_points_rate() -> 
     assert_eq!((week.labelled_right, week.labelled), (1, 3));
     assert_eq!(week.writers.0, BTreeMap::from([("claude".to_owned(), 3)]));
     assert_eq!((week.unsure_right, week.unsure), (0, 0));
+    assert_eq!(week.claude.0, Agreed { right: 1, total: 3 });
+    assert_eq!(week.events.0, Agreed { right: 2, total: 3 });
 
     let since = Utc::now() - chrono::Duration::days(1);
     let mut rights: Vec<bool> = store

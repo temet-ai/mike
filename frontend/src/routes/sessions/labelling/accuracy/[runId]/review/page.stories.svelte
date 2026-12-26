@@ -266,7 +266,7 @@
 			/^Labelling accuracy, 25 Sep( 2026)? \d\d:\d\d · configuration 15 \(gemini-3\.8-flash\)$/
 		);
 		await expect(c.getByTestId('intro-count').textContent?.replace(/\s+/g, ' ').trim()).toBe(
-			"The judge's answer and the turn's label differ on 63 turns in this accuracy run. One of them is wrong."
+			"The judge's answer and the turn's label differ on 63 turns in this accuracy run. At least one of them is wrong."
 		);
 		await waitFor(() =>
 			expect(
@@ -361,7 +361,7 @@
 			'false'
 		);
 		await expect(c.getByTestId('decision-status').textContent).toMatch(
-			/^You chose Partial on \d{1,2} Sep 2026 \d\d:\d\d\. Pick another to change it\.$/
+			/^Reviewed as Partial on \d{1,2} Sep 2026 \d\d:\d\d\. Pick another to change it\.$/
 		);
 		await expect(edges(canvasElement)).toEqual(before);
 		await press(bar().getByRole('button', { name: /^Partial/i }));
@@ -414,7 +414,7 @@
 			)
 		);
 		await expect(c.getByTestId('assistant-text').textContent?.trim()).toBe(
-			'The assistant wrote no text in this turn.'
+			'Claude wrote nothing at the end of this turn.'
 		);
 		await expect(c.getByTestId('next-message').querySelector('mark')?.textContent).toBe(
 			'What is the best month to visit Kyoto?'

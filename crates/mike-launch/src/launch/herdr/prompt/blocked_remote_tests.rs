@@ -7,6 +7,8 @@ use crate::llm::decisions::Answer;
 use crate::llm::decisions::point::Asked;
 
 const TRUST: &str = "Do you trust the files in this folder?\n1. Yes, proceed\n2. No, exit\n";
+const NOT_KNOWN: &str = "Allow this command?\n1. Yes\n2. No\n";
+const ITS_QUESTION: &str = "a dialog reading \"Allow this command?\"";
 
 fn route(status: u16, body: &str) -> (&'static str, String, u16, String) {
     ("POST", ROUTE.to_owned(), status, body.to_owned())
@@ -16,7 +18,12 @@ fn on(dialog: &str) -> BlockedDialogAnswer {
     BlockedDialogAnswer {
         dialog: Some(dialog.to_owned()),
         layer: "on".to_owned(),
+        attempt_id: None,
     }
+}
+
+fn name(found: &Option<Dialog>) -> Option<&str> {
+    found.as_ref().map(Dialog::name)
 }
 
 fn local_answer(key: &str) -> Asked {
@@ -42,6 +49,7 @@ fn dialog_named_by_an_off_layer_gives_no_name() {
     let answer = BlockedDialogAnswer {
         dialog: Some("folder_trust".to_owned()),
         layer: "off".to_owned(),
+        attempt_id: None,
     };
     assert_eq!(dialog_named_by(&answer), None);
 }
@@ -59,28 +67,33 @@ async fn ask_an_answering_proxy_names_the_dialog() -> anyhow::Result<()> {
     )])
     .await?;
     let found = ask(&format!("http://{}", proxy.addr), TRUST).await;
-    assert_eq!(found.as_deref(), Some("a tool permission prompt"));
+    assert_eq!(name(&found), Some("a tool permission prompt"));
     Ok(())
 }
 
 #[tokio::test]
 async fn ask_a_proxy_error_gives_no_name() -> anyhow::Result<()> {
     let proxy = fake_proxy(vec![route(500, "{}")]).await?;
-    assert_eq!(ask(&format!("http://{}", proxy.addr), TRUST).await, None);
+    assert!(
+        ask(&format!("http://{}", proxy.addr), TRUST)
+            .await
+            .is_none()
+    );
     Ok(())
 }
 
 #[tokio::test]
 async fn ask_an_unreachable_proxy_gives_no_name() {
-    assert_eq!(ask("http://127.0.0.1:1", TRUST).await, None);
+    assert!(ask("http://127.0.0.1:1", TRUST).await.is_none());
 }
 
 #[tokio::test]
 async fn dialog_via_a_failing_proxy_uses_the_screen_rule() -> anyhow::Result<()> {
     let proxy = fake_proxy(vec![route(500, "{}")]).await?;
     let base = format!("http://{}", proxy.addr);
-    let found = dialog_via(None, Some(&base), TRUST).await;
-    assert_eq!(found.as_deref(), Some("the folder trust dialog"));
+    let found = dialog_via(None, Some(&base), NOT_KNOWN).await;
+    assert_eq!(name(&found), Some(ITS_QUESTION));
+    assert_eq!(proxy.seen().await.len(), 1);
     Ok(())
 }
 
@@ -88,8 +101,9 @@ async fn dialog_via_a_failing_proxy_uses_the_screen_rule() -> anyhow::Result<()>
 async fn dialog_via_an_off_layer_uses_the_screen_rule() -> anyhow::Result<()> {
     let proxy = fake_proxy(vec![route(200, r#"{"dialog":null,"layer":"off"}"#)]).await?;
     let base = format!("http://{}", proxy.addr);
-    let found = dialog_via(None, Some(&base), TRUST).await;
-    assert_eq!(found.as_deref(), Some("the folder trust dialog"));
+    let found = dialog_via(None, Some(&base), NOT_KNOWN).await;
+    assert_eq!(name(&found), Some(ITS_QUESTION));
+    assert_eq!(proxy.seen().await.len(), 1);
     Ok(())
 }
 
@@ -101,7 +115,22 @@ async fn dialog_via_a_proxy_answer_takes_the_proxys_dialog() -> anyhow::Result<(
     )])
     .await?;
     let base = format!("http://{}", proxy.addr);
+    let found = dialog_via(None, Some(&base), NOT_KNOWN).await;
+    assert_eq!(name(&found), Some("a tool permission prompt"));
+    assert_eq!(proxy.seen().await.len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn dialog_via_a_known_sentence_names_the_dialog_without_the_proxy() -> anyhow::Result<()> {
+    let proxy = fake_proxy(vec![route(
+        200,
+        r#"{"dialog":"permission_prompt","layer":"on"}"#,
+    )])
+    .await?;
+    let base = format!("http://{}", proxy.addr);
     let found = dialog_via(None, Some(&base), TRUST).await;
-    assert_eq!(found.as_deref(), Some("a tool permission prompt"));
+    assert_eq!(name(&found), Some("the folder trust dialog"));
+    assert!(proxy.seen().await.is_empty());
     Ok(())
 }

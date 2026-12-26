@@ -63,7 +63,7 @@ fn proxy_candidates<'a>(
     session_id: &'a str,
     project_id: Option<i64>,
     recall_injector_enabled: bool,
-    jev_earlier: bool,
+    (jev_earlier, query): (bool, &'a str),
     now: Now<'a>,
 ) -> Offers<'a> {
     candidates(&CandidateAsk {
@@ -77,6 +77,7 @@ fn proxy_candidates<'a>(
             LeaveOut::Nothing
         },
         jev_earlier,
+        query,
         now,
     })
 }
@@ -129,7 +130,7 @@ pub async fn apply_session_lessons_counted(
         session_id,
         project_id,
         recall_injector_enabled,
-        floor.is_some(),
+        (floor.is_some(), query),
         ask.now(),
     );
     let selection = offers.choose(
@@ -138,6 +139,7 @@ pub async fn apply_session_lessons_counted(
             session: session_id,
             query,
             limit: cfg.max_lessons_to_inject,
+            program: crate::lesson_delivery::audience::of_a_program(session_id, &audience),
             audience,
             topic_only: recall_injector_enabled.then(|| snapshot.topic_withheld.as_ref()),
         },
@@ -147,7 +149,6 @@ pub async fn apply_session_lessons_counted(
     let asked = selected.len();
     let context = Context {
         session: session_id,
-        request_id: i64::try_from(request_id.as_u64()).unwrap_or(0),
         text: &ask.asked,
         defer: true,
         ..Context::default()
@@ -167,7 +168,10 @@ pub async fn apply_session_lessons_counted(
         tally.supplied = 0;
         return CountedLessons {
             outcome: RemindersOutcome::Unchanged,
-            supply: Some(Outcome { tally, early: None }),
+            supply: Some(Outcome {
+                tally,
+                ..Outcome::default()
+            }),
         };
     };
     let injected_lesson_ids =
@@ -185,7 +189,10 @@ pub async fn apply_session_lessons_counted(
     .await;
     CountedLessons {
         outcome,
-        supply: Some(Outcome { tally, early: None }),
+        supply: Some(Outcome {
+            tally,
+            ..Outcome::default()
+        }),
     }
 }
 

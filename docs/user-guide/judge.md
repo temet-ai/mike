@@ -31,8 +31,9 @@ Homebrew first on the install page." because Claude had listed Homebrew second.
 3. Open **What the judge did**, <http://localhost:9990/sessions/improvement>. Under **Waiting
    for you**, the **Lessons** tab can offer a lesson drawn from your correction. Approve it and
    later sessions in the project can be given "Homebrew first on the install page" without you
-   typing it. Rejecting it discards the candidate. See [Memory](memory.md) for what a lesson
-   does next.
+   typing it. **Reject** asks why, for example **Another lesson already says it** or **Too specific
+   to be a general rule**, and the lesson is then never sent. See [Memory](memory.md) for what a
+   lesson does next.
 4. The same page has **What you keep saying**, things you have told Claude three or more times
    across a week or more or in more than one project, also when you used other words, and **Is it getting better**, which
    compares correction counts before and after each change. The page itself notes that these
@@ -112,14 +113,14 @@ prompt** holds the rubric; **Reset to default** restores the built-in one.
 
 **Judge accuracy**, <http://localhost:9990/sessions/labelling/accuracy>, lists accuracy runs
 for **Turns** and **Sessions**. In a run the judge labels a fixed set of items that were
-labelled beforehand, and each answer is compared with that label. Most of those labels were
-made by AI too: two models labelled each turn separately and a third settled the differences;
-the rest are labels you chose. A score is agreement with those labels, not proof the judge is
-right.
+labelled beforehand, and each answer is compared with that label. AI models
+made those labels: two labelled each turn separately and a third settled the differences. A
+score is agreement with those labels, not proof the judge is right.
 
 Open a run and choose **Review labels** to go through the items where the judge and the label
-differ and say which is right. Your answer becomes that item's label, so it counts in every run
-that includes it. **Use this run's configuration** opens the change step on the Judge page,
+differ. An answer there is saved as an unverified review, because mike cannot tell who
+clicked. It is shown on the turn in place of the judge's answer, and does not count in accuracy
+runs. **Use this run's configuration** opens the change step on the Judge page,
 where you confirm it.
 
 Start a run from the command line:
@@ -131,6 +132,8 @@ mike eval run --role session_judge
 
 A run spends model calls. `--max-usd` caps it and defaults to 1; `--dry-run` shows what it
 would do. Every option is in `mike eval run --help` and in [Command line](command-line.md).
+A run sends nothing of a session that is gone, or that is left out of evaluation in whole or for one
+of its turns. Such a label stays in the run and is counted as skipped.
 With no runs the page reads **No accuracy runs yet** and shows the command to start one.
 
 ## What leaves your machine
@@ -141,7 +144,7 @@ With no runs the page reads **No accuracy runs yet** and shows the command to st
   each finished turn goes first to the decision model, at the address in `local_answers.url`.
 - **Sent to another service:** yes. The turn judge sends each finished turn it labels. With the decision
   model answering, it sends only the turns that model was unsure of and the turns that ended without an
-  answer in words. The session judge always sends a digest of the session's turns. The model name decides where: a name
+  answer in words. The session judge always sends the whole session: your messages and the reply that closed each turn. The model name decides where: a name
   that begins `claude/` runs the `claude` program on this machine, `codex/` runs the local
   Codex program, and others such as `google/…` or `openai/…` go to OpenRouter. Lesson proposals and the steerer use the same
   providers; see [Steering](steering.md).

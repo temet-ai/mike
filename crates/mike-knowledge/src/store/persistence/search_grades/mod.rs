@@ -19,6 +19,8 @@ pub struct UngradedEvent {
     pub turn_prompt: Option<String>,
     pub project_id: i64,
     pub project_uuid: Uuid,
+    pub session_id: Option<i64>,
+    pub request_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -169,6 +171,8 @@ fn ungraded_event(row: &PgRow) -> Result<UngradedEvent, PersistError> {
         turn_prompt: row.try_get("turn_prompt")?,
         project_id: row.try_get("project_id")?,
         project_uuid: row.try_get("project_uuid")?,
+        session_id: row.try_get("session_id")?,
+        request_id: row.try_get("request_id")?,
     })
 }
 

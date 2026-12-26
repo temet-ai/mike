@@ -7,7 +7,7 @@ const LESSONS: &str = "crates/mike-lessons/src/";
 const LAUNCH: &str = "crates/mike-launch/src/";
 const FLEET: &str = "crates/mike-fleet/src/";
 
-const REQUIRED: [(&str, &str); 44] = [
+const REQUIRED: [(&str, &str); 43] = [
     (BASE, "state_store/session/mod.rs MEMOS"),
     (BASE, "state_store/worker.rs WORKER_MEMOS"),
     (BASE, "state_store/queue.rs QUEUE"),
@@ -63,7 +63,6 @@ const REQUIRED: [(&str, &str); 44] = [
         "crates/mike/src/",
         "api/handlers/project_merge_suggest.rs MEMORY",
     ),
-    ("crates/mike/src/", "wright/watch/logs_jev.rs MEMO"),
 ];
 
 pub fn check(listing: &Listing, report: &mut Report) {

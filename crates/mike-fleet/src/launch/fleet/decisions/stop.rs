@@ -1,38 +1,41 @@
 use std::collections::BTreeMap;
-use std::sync::LazyLock;
 
 use chrono::{DateTime, Utc};
-use dashmap::DashMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::config::{Mode, Point};
-use super::stop_commands::{BackgroundCommand, waited_for};
-use super::stop_facts::StopFacts;
+use super::stop_commands::{BackgroundAgent, BackgroundCommand, agent_waited_for, waited_for};
+use super::stop_facts::{ReportStanding, StopFacts};
+use super::stop_trace::{
+    applied_as, effects, keep_what_the_rule_said, overruled_by, place_of, subject_of,
+};
 use super::{FleetDecisions, text};
+use crate::launch::fleet::learned::{self, learning};
 use crate::llm::decisions::Question;
-use crate::llm::decisions::point::{Asked, Decider, noul, record_outcome};
-use crate::llm::decisions::record::DecisionSubject;
+use crate::llm::decisions::point::{Asked, Decider, noul};
 use crate::session_state::actors::{self, Policy, SEATS};
 
 pub const POLICY: Policy = Policy::new("fleet_stop_check", SEATS).skipping_ended();
 
-pub const QUESTION_SET: &str = "fleet_stop_check_v1";
+pub const QUESTION_SET: &str = "fleet_stop_check_v2";
 pub const CLAIM_ABOVE: f64 = 0.6;
 pub const WAITING_ABOVE: f64 = 0.6;
 pub const UNANSWERED_ABOVE: f64 = 0.6;
-const MESSAGE_HEAD_BYTES: usize = 600;
-const MESSAGE_TAIL_BYTES: usize = 900;
+pub const PUSHES_WITHOUT_DELIVERY: i64 = 2;
+const MESSAGE_HEAD_BYTES: usize = 1200;
+const MESSAGE_TAIL_BYTES: usize = 2400;
+const CUT: &str = "\n... cut here ...\n";
 pub const COMMAND_HEAD_BYTES: usize = 200;
 
 const UNANSWERED_ONCE: &str = "the stop check got no answer, so this stop is sent back once. If work is left, go on with it. If the task is done, or you wait for something or are blocked, say which and stop again";
 const UNANSWERED_AGAIN: &str =
     "the stop check got no answer and the seat was already sent back once";
 
-const CLAIMS_DONE: &str = "final_message_claims_done";
-const WAITING: &str = "waiting_on_something_running";
-const UNANSWERED: &str = "question_to_coordinator_unanswered";
+pub const CLAIMS_DONE: &str = "final_message_claims_done";
+pub const WAITING: &str = "waiting_on_something_running";
+pub const UNANSWERED: &str = "question_to_coordinator_unanswered";
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct StopRequest {
@@ -44,6 +47,8 @@ pub struct StopRequest {
     pub probe: bool,
     #[serde(default)]
     pub background_commands: Vec<BackgroundCommand>,
+    #[serde(default)]
+    pub background_agents: Vec<BackgroundAgent>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -106,6 +111,14 @@ pub fn code_step(facts: &StopFacts, request: &StopRequest) -> Step {
             ),
         );
     }
+    if let Some(agent) = &facts.own_agent_running {
+        return Step::Settled(
+            Decision::LetThrough,
+            format!(
+                "the seat still owes a report, and its own agent is running and wakes the seat when it ends: {agent}"
+            ),
+        );
+    }
     if facts.unchecked_changes() {
         if facts.check_running {
             return Step::Settled(
@@ -136,6 +149,12 @@ pub fn code_step(facts: &StopFacts, request: &StopRequest) -> Step {
             ),
         );
     }
+    if facts.report == ReportStanding::Passed {
+        return Step::Settled(
+            Decision::LetThrough,
+            format!("the report for task {} passed", facts.task),
+        );
+    }
     Step::Ask
 }
 
@@ -144,7 +163,7 @@ pub fn message_for_jev(message: &str) -> String {
         return message.to_owned();
     }
     format!(
-        "{}{}",
+        "{}{CUT}{}",
         text::head(message, MESSAGE_HEAD_BYTES),
         text::tail(message, MESSAGE_TAIL_BYTES)
     )
@@ -191,14 +210,36 @@ fn without_an_answer(request: &StopRequest) -> (Decision, String, f64) {
     (decision, reason.to_owned(), 1.0)
 }
 
-pub fn compose(asked: &Asked, request: &StopRequest) -> (Decision, String, f64) {
+pub fn compose(
+    asked: &Asked,
+    (facts, request): (&StopFacts, &StopRequest),
+) -> (Decision, String, f64) {
+    let (decision, reason, score) = composed(asked, (facts, request));
+    if decision == Decision::PushBack && facts.earlier_pushes >= PUSHES_WITHOUT_DELIVERY {
+        return (
+            Decision::LetThrough,
+            format!(
+                "the seat was sent back {} times without a commit or a report since",
+                facts.earlier_pushes
+            ),
+            score,
+        );
+    }
+    (decision, reason, score)
+}
+
+fn composed(
+    asked: &Asked,
+    (facts, request): (&StopFacts, &StopRequest),
+) -> (Decision, String, f64) {
     if asked.failed() {
         return without_an_answer(request);
     }
     let claims = asked.noul(CLAIMS_DONE).unwrap_or(0.0);
     let waiting = asked.noul(WAITING).unwrap_or(0.0);
     let unanswered = asked.noul(UNANSWERED).unwrap_or(0.0);
-    if claims > CLAIM_ABOVE {
+    let undelivered = facts.undelivered().filter(|_| claims > CLAIM_ABOVE);
+    if claims > CLAIM_ABOVE && undelivered.is_none() {
         return (
             Decision::LetThrough,
             "the final message says the task is done".to_owned(),
@@ -226,22 +267,21 @@ pub fn compose(asked: &Asked, request: &StopRequest) -> (Decision, String, f64) 
             0.5,
         );
     }
+    if let Some(undelivered) = undelivered {
+        return (
+            Decision::PushBack,
+            format!(
+                "the final message says the task is done, but {undelivered}. Finish it and file fleet_report, or say what you wait for"
+            ),
+            claims,
+        );
+    }
     let score = 1.0 - claims.max(waiting).max(unanswered);
     (
         Decision::PushBack,
         "the seat stopped without saying it is done, waiting or blocked".to_owned(),
         score,
     )
-}
-
-static PUSHED: LazyLock<DashMap<Uuid, (i64, DateTime<Utc>)>> = LazyLock::new(DashMap::new);
-
-pub fn pushback_label(facts: &StopFacts, pushed_at: DateTime<Utc>) -> &'static str {
-    if facts.worked_since(pushed_at) {
-        "right"
-    } else {
-        "wrong"
-    }
 }
 
 pub fn still_open(facts: &StopFacts, since: DateTime<Utc>) -> Option<String> {
@@ -257,30 +297,10 @@ pub fn still_open(facts: &StopFacts, since: DateTime<Utc>) -> Option<String> {
     }
 }
 
-async fn label_earlier_pushback(decider: &Decider, session: Uuid, facts: &StopFacts) {
-    let Some((_, (record, pushed_at))) = PUSHED.remove(&session) else {
-        return;
-    };
-    record_outcome(
-        decider.persist(),
-        record,
-        pushback_label(facts, pushed_at),
-        "next_stop_facts",
-        json!({
-            "pushed_at": pushed_at,
-            "last_change_at": facts.last_change_at,
-            "last_commit_at": facts.last_commit_at,
-            "last_report_at": facts.last_report_at,
-            "last_check_finished_at": facts.last_check.as_ref().and_then(|c| c.finished_at),
-        }),
-    )
-    .await;
-}
-
 pub async fn judge(
     decider: &Decider,
     (facts, request): (&StopFacts, &StopRequest),
-    (session, session_db_id, fleet_id): (Uuid, Option<i64>, i64),
+    (session_db_id, fleet_id): (Option<i64>, i64),
 ) -> (Decision, String) {
     if let Some(db_id) = session_db_id
         && let Some(skip) = actors::decide_one(decider.persist(), &POLICY, db_id)
@@ -294,27 +314,33 @@ pub async fn judge(
     }
     let message = message_for_jev(request.final_message.as_deref().unwrap_or(""));
     let state: Value = facts.state(&message);
-    let subject = DecisionSubject {
-        session_id: session_db_id,
-        fleet_run_id: Some(fleet_id),
-        seat: Some(facts.seat.clone()),
-        ..DecisionSubject::default()
-    };
+    let place = place_of(session_db_id, Utc::now());
+    let mut subject = subject_of(facts, (session_db_id, fleet_id), &place);
+    if request
+        .final_message
+        .as_ref()
+        .is_some_and(|said| said.len() > MESSAGE_HEAD_BYTES + MESSAGE_TAIL_BYTES)
+    {
+        subject.trace.cut.push("final_message".to_owned());
+    }
     let thresholds = json!({
         "claim_above": CLAIM_ABOVE,
         "waiting_above": WAITING_ABOVE,
         "unanswered_above": UNANSWERED_ABOVE,
     });
+    let asking = questions(!message.is_empty());
+    let about: Vec<String> = asking.keys().cloned().collect();
+    let known = learned::stop::by_question(&state, asking.keys());
     let asked = decider
         .ask(
             QUESTION_SET,
-            state,
-            questions(!message.is_empty()),
+            learning(state, known),
+            asking,
             subject,
             thresholds,
         )
         .await;
-    let (decision, reason, score) = compose(&asked, request);
+    let (decision, reason, score) = compose(&asked, (facts, request));
     let verdict = json!({
         "score": score,
         "task": facts.task,
@@ -327,17 +353,20 @@ pub async fn judge(
     }
     let applied = match decision {
         _ if asked.failed() => "none",
-        Decision::PushBack => "pushed_back",
-        Decision::LetThrough => "let_through",
-        Decision::Off => "none",
+        decision => applied_as(decision),
     };
-    decider.mark(&asked, asked.composed(verdict), applied).await;
-    if decision == Decision::PushBack
-        && !asked.failed()
-        && let Some(record) = asked.record_id
-    {
-        PUSHED.insert(session, (record, Utc::now()));
-    }
+    decider
+        .mark_items(
+            &asked,
+            asked.composed(verdict),
+            applied,
+            &effects(
+                (&asked, &about),
+                (applied, overruled_by(&asked, (facts, request), decision)),
+                &place,
+            ),
+        )
+        .await;
     (decision, reason)
 }
 
@@ -348,26 +377,36 @@ pub async fn answer(
     (session, fleet_id): (Uuid, i64),
 ) -> StopAnswer {
     let Some(decider) = decisions.and_then(|d| d.decider(Point::StopCheck, mode)) else {
-        PUSHED.remove(&session);
         return StopAnswer::off("the stop check is off for this seat");
     };
     facts.own_command_running =
         waited_for(decider.persist(), session, &request.background_commands)
             .await
             .map(|command| text::head(&command.command, COMMAND_HEAD_BYTES).to_owned());
-    label_earlier_pushback(&decider, session, &facts).await;
-    let (decision, reason) = match code_step(&facts, &request) {
-        Step::Settled(decision, reason) if decider.applies() => (decision, reason),
-        Step::Settled(..) => (Decision::Off, "the stop check is in shadow mode".to_owned()),
-        Step::Ask => {
-            let db_id = decider
-                .persist()
-                .resolve_session_db_id(&session.to_string())
+    if facts.undelivered().is_some() {
+        let agents = &request.background_agents;
+        facts.own_agent_running =
+            agent_waited_for(decider.persist(), session, agents, facts.last_report_at)
                 .await
-                .ok()
-                .flatten();
-            judge(&decider, (&facts, &request), (session, db_id, fleet_id)).await
+                .map(|agent| text::head(&agent, COMMAND_HEAD_BYTES).to_owned());
+    }
+    let db_id = decider
+        .persist()
+        .resolve_session_db_id(&session.to_string())
+        .await
+        .ok()
+        .flatten();
+    let of = (db_id, fleet_id);
+    let (decision, reason) = match code_step(&facts, &request) {
+        Step::Settled(decision, reason) => {
+            keep_what_the_rule_said(&decider, (&facts, &request), of, decision).await;
+            if decider.applies() {
+                (decision, reason)
+            } else {
+                (Decision::Off, "the stop check is in shadow mode".to_owned())
+            }
         }
+        Step::Ask => judge(&decider, (&facts, &request), of).await,
     };
     StopAnswer {
         decision,
@@ -383,6 +422,10 @@ mod tests;
 #[cfg(test)]
 #[path = "stop_db_tests.rs"]
 pub mod db_tests;
+
+#[cfg(test)]
+#[path = "stop_waiting_seat.rs"]
+pub mod waiting_seat;
 
 #[cfg(test)]
 #[path = "stop_command_db_tests.rs"]

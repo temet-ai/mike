@@ -80,7 +80,7 @@ impl Asker for AnswersOneTopic {
                 let answer = Answer::Choice {
                     choice: "any".to_owned(),
                     probabilities: BTreeMap::new(),
-                    confidence: None,
+                    confidence: Some(0.9),
                 };
                 (key(lesson.id), answer)
             })
@@ -249,6 +249,7 @@ async fn audience_pass_lessons_never_answered_do_not_keep_the_others_waiting() -
 fn audience_questions_ask_one_choice_per_lesson() {
     let lessons = [LessonForAudience {
         id: 7,
+        revision: 1,
         project_id: Some(1),
         kind: "correction".to_owned(),
         text: "Quote Dawid's words.".to_owned(),
@@ -257,4 +258,34 @@ fn audience_questions_ask_one_choice_per_lesson() {
     let questions = questions(&lessons);
     assert_eq!(questions.keys().collect::<Vec<_>>(), vec!["audience_7"]);
     assert!(state(&lessons)["lessons"]["7"]["text"].is_string());
+}
+
+fn picked(code: &str, p: f64) -> Asked {
+    Asked::answered(BTreeMap::from([(
+        key(7),
+        Answer::Choice {
+            choice: code.to_owned(),
+            probabilities: BTreeMap::from([(code.to_owned(), p)]),
+            confidence: None,
+        },
+    )]))
+}
+
+#[test]
+fn an_unsure_any_does_not_reach_sessions_nobody_attends() {
+    assert_eq!(
+        audience_of(&picked("any", 0.55), 7),
+        Some(Decided {
+            audience: LessonAudience::Operator,
+            narrowed: true,
+        })
+    );
+    assert_eq!(
+        audience_of(&picked("any", 0.6), 7).map(|d| d.audience),
+        Some(LessonAudience::Any)
+    );
+    assert_eq!(
+        audience_of(&picked("operator", 0.51), 7).map(|d| d.narrowed),
+        Some(false)
+    );
 }

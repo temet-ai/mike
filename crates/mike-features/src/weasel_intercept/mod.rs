@@ -175,13 +175,17 @@ async fn answer_cut(cut: Cut, stitch: StitchPoint, body_tx: ClientTx, ctx: Forwa
     } = cut;
     record_intercept(&ctx, InterceptOutcome::WeaselCorrection, &word);
     let session_db_id = ctx.state.store.read().await.session_id(&ctx.session_id);
-    after::spawn_ask(
+    after::spawn_review(
+        ctx.state.persist().cloned(),
         ctx.state.decision_env(),
         &ctx.state.tracker,
-        ctx.original_request_id,
-        session_db_id,
-        &word,
-        &text,
+        &after::CutReply {
+            request_id: ctx.original_request_id,
+            session_id: session_db_id,
+            word: &word,
+            text: &text,
+            word_start: kept.len(),
+        },
     );
     correction::run_weasel_correction(
         correction::WeaselCorrectionCtx {

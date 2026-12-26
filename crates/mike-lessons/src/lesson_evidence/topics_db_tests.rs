@@ -1,0 +1,54 @@
+use super::*;
+use crate::lesson_evidence::reviews;
+use crate::store::persistence::lessons_repo::LessonsPersist as _;
+use crate::store::persistence::test_support::{TestDb, seed_project};
+
+const LESSONS: &str = "INSERT INTO memory.lessons
+        (project_id, kind_id, text, stage_id, source_id, topic, created_at, embedding,
+         embedding_model, embedded_at)
+ SELECT $1, k.id, t.text, 2, s.id, t.topic, now() - t.age, array_fill(0.1::real, ARRAY[768])::vector,
+        'test', now()
+   FROM (VALUES (1, 'Tag the image first.', 'harvester', 'deploys', interval '3 hours'),
+                (2, 'Previously, when a tag was lost, I rebuilt the image.', 'worked_example',
+                 'technique:lost-tag', interval '2 hours'),
+                (3, 'Push from the main checkout.', 'harvester', 'deploys', interval '1 hour'))
+        AS t(n, text, source, topic, age)
+   JOIN memory.lesson_sources s ON s.code = t.source
+   JOIN memory.lesson_kinds k ON k.code = 'convention'
+  ORDER BY t.n RETURNING id";
+
+#[tokio::test]
+async fn the_topic_of_a_worked_example_is_offered_neither_live_nor_in_a_learning_example()
+-> anyhow::Result<()> {
+    let Some(server) = TestDb::bootstrap().await? else {
+        eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
+        return Ok(());
+    };
+    let db = server.acquire().await?;
+    let persist = db.persist().await?;
+    let path = format!("/topics/{}", uuid::Uuid::new_v4());
+    let project = seed_project(persist.pool(), &path).await?;
+    let ids: Vec<i64> = sqlx::query_scalar(LESSONS)
+        .bind(project)
+        .fetch_all(persist.pool())
+        .await?;
+    let newest = ids[2];
+    reviews::authored(&persist, newest, Some("deploys"), None).await;
+    let names = |near: &[NearTopic]| near.iter().map(|n| n.topic.clone()).collect::<Vec<_>>();
+
+    let live = persist.lessons().topics_of_near_lessons(&[newest]).await?;
+    assert_eq!(names(&live), ["deploys"]);
+
+    let since = Utc::now() - Duration::days(1);
+    let rows = authored_rows(&persist, AUTHORED_TOPIC, since).await?;
+    let row = rows
+        .iter()
+        .find(|row| row.id == newest)
+        .ok_or_else(|| anyhow::anyhow!("the author's topic was not read"))?;
+    assert_eq!(names(&row.near.0), ["deploys"]);
+    assert_eq!(
+        of_authored(row).map(|e| e.target),
+        Some("deploys".to_owned())
+    );
+    db.cleanup().await
+}

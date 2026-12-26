@@ -2,19 +2,29 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
-use super::clauses::{clause_questions, every_clause_shown};
+use super::clauses::{a_clause_is_missing, clause_questions, every_clause_shown};
 use super::judge::{CriterionText, JudgeAnswer, JudgeInput, JudgeVerdict, Judged, ReportFacts};
+use super::judge_trace::{effects, traced};
+use super::named_check::{Runs, named_commands, runs};
+use super::proofs::{self, Standing};
+use crate::launch::fleet::hunks::{self, words};
+use crate::launch::fleet::learned::outcome::{done, yes};
+use crate::launch::fleet::learned::{leaf, learning};
 use crate::llm::decisions::Question;
 use crate::llm::decisions::point::{Asked, Decider, noul};
 use crate::llm::decisions::record::DecisionSubject;
+use crate::llm::decisions::trace::ByRule;
 
 pub const POINT: &str = "leaf_judge";
-pub const QUESTION_SET: &str = "leaf_judge_v6";
+pub const QUESTION_SET: &str = "leaf_judge_v7";
 pub const PASS_AT: f64 = 0.75;
 pub const FAIL_AT: f64 = 0.25;
 pub const LEANS_MET_AT: f64 = 0.5;
 pub const RUNS_CHECK_AT: f64 = 0.75;
 pub const CAVEAT_AT: f64 = 0.5;
+pub const QUESTIONS_PER_CALL: usize = 24;
+const DIFF_CHARS: usize = 6_000;
+const FILES_NAMED: usize = 12;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Composed {
@@ -23,16 +33,31 @@ pub enum Composed {
     Check,
 }
 
-fn key(criterion: &CriterionText) -> String {
-    format!("criterion_{}", criterion.id)
+fn key(place: usize) -> String {
+    format!("criterion_{place}")
 }
 
-fn runs_check_key(criterion: &CriterionText) -> String {
-    format!("runs_check_{}", criterion.id)
+pub(super) fn runs_check_key(place: usize) -> String {
+    format!("runs_check_{place}")
 }
 
-fn caveat_key(criterion: &CriterionText) -> String {
-    format!("caveat_{}", criterion.id)
+fn caveat_key(place: usize) -> String {
+    format!("caveat_{place}")
+}
+
+pub(super) fn placed(criteria: &[CriterionText]) -> impl Iterator<Item = (usize, &CriterionText)> {
+    criteria.iter().enumerate().map(|(at, c)| (at + 1, c))
+}
+
+pub(super) fn runs_the_named_check(criterion: &CriterionText, report: &ReportFacts) -> bool {
+    let named = named_commands(&criterion.check);
+    !named.is_empty()
+        && named.iter().all(|command| {
+            matches!(
+                runs(&report.exercised_command, command),
+                Runs::Exactly | Runs::Within
+            )
+        })
 }
 
 fn met_question(criterion: &CriterionText) -> Question {
@@ -70,79 +95,149 @@ fn caveat_question(criterion: &CriterionText) -> Question {
 
 pub fn questions(criteria: &[CriterionText], report: &ReportFacts) -> BTreeMap<String, Question> {
     let mut out = BTreeMap::new();
-    for criterion in criteria {
-        out.insert(key(criterion), met_question(criterion));
-        out.insert(runs_check_key(criterion), runs_check_question(criterion));
-        out.extend(clause_questions(criterion));
+    for (place, criterion) in placed(criteria) {
+        out.insert(key(place), met_question(criterion));
+        if !runs_the_named_check(criterion, report) {
+            out.insert(runs_check_key(place), runs_check_question(criterion));
+        }
+        out.extend(clause_questions(place, criterion));
         if !report.unestablished.is_empty() {
-            out.insert(caveat_key(criterion), caveat_question(criterion));
+            out.insert(caveat_key(place), caveat_question(criterion));
         }
     }
     out
 }
 
+pub fn in_calls(questions: BTreeMap<String, Question>) -> Vec<BTreeMap<String, Question>> {
+    let mut calls = Vec::new();
+    let mut left = questions.into_iter().peekable();
+    while left.peek().is_some() {
+        calls.push(left.by_ref().take(QUESTIONS_PER_CALL).collect());
+    }
+    calls
+}
+
+fn wanted(criteria: &[CriterionText]) -> std::collections::BTreeSet<String> {
+    criteria
+        .iter()
+        .flat_map(|c| words(&format!("{} {}", c.text, c.check)))
+        .collect()
+}
+
 pub fn state(input: &JudgeInput) -> Value {
+    let focused = hunks::shown(&input.diffs, &wanted(&input.criteria), DIFF_CHARS);
+    let diff = if focused.text.is_empty() {
+        super::task_diff::excerpt(&input.diffs)
+    } else {
+        focused.text
+    };
+    let not_shown: Vec<&String> = focused.left_out.iter().take(FILES_NAMED).collect();
     json!({
         "task": input.task,
         "criteria": input.criteria,
         "report": input.report,
-        "diff": super::task_diff::excerpt(&input.diffs),
+        "revision_proofs": input.proofs,
+        "exercised_command_on_this_commit": input.exercised,
+        "diff": diff,
+        "files_not_shown": not_shown,
         "open_obligations": input.open_obligations,
         "task_brief": input.task_brief,
         "shared_with": input.shared_with,
     })
 }
 
-fn caveat_blocks(asked: &Asked, criterion: &CriterionText, report: &ReportFacts) -> bool {
+fn caveat_blocks(asked: &Asked, place: usize, report: &ReportFacts) -> bool {
     !report.unestablished.is_empty()
         && asked
-            .noul(&caveat_key(criterion))
+            .noul(&caveat_key(place))
             .is_none_or(|p| p >= CAVEAT_AT)
 }
 
-fn shown_met(asked: &Asked, criterion: &CriterionText, met: f64) -> bool {
-    let runs_check = asked.noul(&runs_check_key(criterion)).unwrap_or(0.0);
-    met >= PASS_AT
-        || (met >= LEANS_MET_AT && runs_check >= RUNS_CHECK_AT)
-        || every_clause_shown(asked, criterion)
+fn shown_met(
+    asked: &Asked,
+    (place, criterion): (usize, &CriterionText),
+    report: &ReportFacts,
+    met: f64,
+) -> bool {
+    if every_clause_shown(asked, place, criterion) {
+        return true;
+    }
+    let runs_check = runs_the_named_check(criterion, report)
+        || asked
+            .noul(&runs_check_key(place))
+            .is_some_and(|p| p >= RUNS_CHECK_AT);
+    !a_clause_is_missing(asked, place, criterion)
+        && (met >= PASS_AT || (met >= LEANS_MET_AT && runs_check))
+}
+
+pub fn criterion_answer(
+    asked: &Asked,
+    at: (usize, &CriterionText),
+    report: &ReportFacts,
+) -> Option<bool> {
+    let met = asked.noul(&key(at.0))?;
+    if met <= FAIL_AT && !every_clause_shown(asked, at.0, at.1) {
+        return Some(false);
+    }
+    let is_shown = report.exercised_exit == Some(0)
+        && shown_met(asked, at, report, met)
+        && !caveat_blocks(asked, at.0, report);
+    is_shown.then_some(true)
 }
 
 pub fn decide(asked: &Asked, criteria: &[CriterionText], report: &ReportFacts) -> Composed {
     if asked.failed() || criteria.is_empty() {
         return Composed::Check;
     }
-    let mut answers = Vec::with_capacity(criteria.len());
-    for criterion in criteria {
-        let Some(p) = asked.noul(&key(criterion)) else {
+    let mut unmet = Vec::new();
+    let mut weakest = Some(1.0_f64);
+    for at in placed(criteria) {
+        let Some(p) = asked.noul(&key(at.0)) else {
             return Composed::Check;
         };
-        answers.push((criterion, p));
+        match criterion_answer(asked, at, report) {
+            Some(true) => weakest = weakest.map(|least| least.min(p)),
+            Some(false) => unmet.push((at.1.id.clone(), p)),
+            None => weakest = None,
+        }
     }
-    let unmet: Vec<(String, f64)> = answers
-        .iter()
-        .filter(|(c, p)| *p <= FAIL_AT && !every_clause_shown(asked, c))
-        .map(|(c, p)| (c.id.clone(), *p))
-        .collect();
-    if !unmet.is_empty() {
-        return Composed::Fail { unmet };
+    match weakest {
+        _ if !unmet.is_empty() => Composed::Fail { unmet },
+        Some(weakest) => Composed::Pass { weakest },
+        None => Composed::Check,
     }
-    let all_shown = report.exercised_exit == Some(0)
-        && answers
-            .iter()
-            .all(|(c, p)| shown_met(asked, c, *p) && !caveat_blocks(asked, c, report));
-    if all_shown {
-        let weakest = answers.iter().map(|(_, p)| *p).fold(1.0, f64::min);
-        return Composed::Pass { weakest };
-    }
-    Composed::Check
+}
+
+pub fn questions_about(
+    place: usize,
+    criteria: &[CriterionText],
+    report: &ReportFacts,
+) -> BTreeMap<String, Question> {
+    let own = [key(place), runs_check_key(place), caveat_key(place)];
+    let clause = format!("clause_{place}_");
+    questions(criteria, report)
+        .into_iter()
+        .filter(|(question, _)| own.contains(question) || question.starts_with(&clause))
+        .collect()
+}
+
+fn exercise_is_contradicted(input: &JudgeInput) -> bool {
+    matches!(input.exercised, Some(Standing::Failed | Standing::Stale))
+}
+
+pub fn proof_holds(input: &JudgeInput) -> bool {
+    proofs::complete(&input.proofs) && !exercise_is_contradicted(input)
 }
 
 pub fn compose(asked: &Asked, input: &JudgeInput) -> Composed {
-    decide(asked, &input.criteria, &input.report)
+    match decide(asked, &input.criteria, &input.report) {
+        Composed::Pass { .. } if !proof_holds(input) => Composed::Check,
+        decided => decided,
+    }
 }
 
 fn evidence_read(input: &JudgeInput) -> Vec<String> {
-    vec![
+    let mut read = vec![
         format!(
             "report: exercised `{}` (exit {:?}), changed tests {:?}",
             input.report.exercised_command, input.report.exercised_exit, input.report.tests_changed
@@ -152,7 +247,31 @@ fn evidence_read(input: &JudgeInput) -> Vec<String> {
             input.diffs.len(),
             input.floor.sha()
         ),
-    ]
+    ];
+    read.extend(input.proofs.iter().filter_map(|proof| {
+        let receipt = proof.receipt?;
+        Some(format!("receipt {receipt}: `{}`", proof.command))
+    }));
+    read
+}
+
+pub fn refuted(input: &JudgeInput) -> Option<JudgeAnswer> {
+    let failed = proofs::failed(&input.proofs);
+    if failed.is_empty() {
+        return None;
+    }
+    let mut criteria: Vec<String> = failed.iter().map(|p| p.criterion.clone()).collect();
+    criteria.dedup();
+    let sha = input.floor.sha().to_owned();
+    Some(JudgeAnswer {
+        verdict: JudgeVerdict::Fail,
+        criteria,
+        needed: Some(proofs::needed(&failed, &sha)),
+        evidence_read: evidence_read(input),
+        observation: "A check that a criterion names failed on the reported commit.".to_owned(),
+        checks: Vec::new(),
+        sha,
+    })
 }
 
 pub fn answer_of(composed: &Composed, input: &JudgeInput) -> Option<JudgeAnswer> {
@@ -206,23 +325,101 @@ fn unmet_text(unmet: &[(String, f64)], input: &JudgeInput) -> String {
         .join(" ")
 }
 
-pub async fn jev_judge(decider: &Decider, input: &JudgeInput, note: uuid::Uuid) -> Option<Judged> {
+fn joined(parts: &[Asked]) -> Asked {
+    let mut whole = Asked::default();
+    for part in parts {
+        whole.record_id = whole.record_id.or(part.record_id);
+        whole.expected += part.expected;
+        whole.error = whole.error.or_else(|| part.error.clone());
+        whole.this_item_only |= part.this_item_only;
+        whole
+            .answers
+            .extend(part.answers.iter().map(|(k, a)| (k.clone(), a.clone())));
+    }
+    whole
+}
+
+pub async fn keep_what_the_receipts_said(
+    decider: &Decider,
+    input: &JudgeInput,
+    mut subject: DecisionSubject,
+) {
+    let refuted: Vec<(String, f64)> = proofs::failed(&input.proofs)
+        .iter()
+        .map(|proof| (proof.criterion.clone(), 0.0))
+        .collect();
+    subject.trace = traced(input, &subject, 0);
+    let answers = placed(&input.criteria)
+        .filter(|(_, criterion)| refuted.iter().any(|(id, _)| *id == criterion.id))
+        .map(|(place, _)| (key(place), yes(false)))
+        .collect();
+    let asked = decider.settled_by_rule(
+        QUESTION_SET,
+        &state(input),
+        &questions(&input.criteria, &input.report),
+        &subject,
+        ByRule {
+            rule: "the_named_check_failed",
+            answers,
+        },
+    );
+    let composed = Composed::Fail { unmet: refuted };
+    let effects = effects(
+        (&asked, &asked),
+        &composed,
+        (input, &subject),
+        decider.applies(),
+    );
+    let verdict = asked.composed(json!({"verdict": "fail", "task": input.task}));
+    decider
+        .mark_items(&asked, verdict, done(decider, "chosen"), &effects)
+        .await;
+}
+
+async fn ask(decider: &Decider, input: &JudgeInput, subject: &DecisionSubject) -> Vec<Asked> {
+    let facts = state(input);
+    let mut parts = Vec::new();
+    let calls = in_calls(questions(&input.criteria, &input.report));
+    for (at, call) in calls.into_iter().enumerate() {
+        let subject = DecisionSubject {
+            trace: traced(input, subject, at),
+            ..subject.clone()
+        };
+        let known = leaf::by_question(&facts, call.keys());
+        let part = decider
+            .ask(
+                QUESTION_SET,
+                learning(facts.clone(), known),
+                call,
+                subject,
+                json!({"pass_at": PASS_AT, "fail_at": FAIL_AT}),
+            )
+            .await;
+        let is_over = part.failed();
+        parts.push(part);
+        if is_over {
+            break;
+        }
+    }
+    parts
+}
+
+fn whole_or_failed(parts: &[Asked], input: &JudgeInput) -> Asked {
+    let mut whole = joined(parts);
+    whole.expected = questions(&input.criteria, &input.report).len();
+    whole
+}
+
+pub async fn jev_judge(
+    decider: &Decider,
+    input: &JudgeInput,
+    subject: DecisionSubject,
+) -> Option<Judged> {
     if !input.floor.reaches_judge() {
         return None;
     }
-    let asked = decider
-        .ask(
-            QUESTION_SET,
-            state(input),
-            questions(&input.criteria, &input.report),
-            DecisionSubject {
-                commit_sha: Some(input.floor.sha().to_owned()),
-                message_uuid: Some(note),
-                ..DecisionSubject::default()
-            },
-            json!({"pass_at": PASS_AT, "fail_at": FAIL_AT}),
-        )
-        .await;
+    let parts = ask(decider, input, &subject).await;
+    let asked = whole_or_failed(&parts, input);
     let composed = compose(&asked, input);
     let answer = answer_of(&composed, input).filter(|_| decider.applies());
     let score = match &composed {
@@ -236,13 +433,21 @@ pub async fn jev_judge(decider: &Decider, input: &JudgeInput, note: uuid::Uuid) 
         Composed::Fail { .. } => Some("fail"),
         Composed::Check => None,
     };
-    decider
-        .mark(
-            &asked,
-            asked.composed(json!({"score": score, "verdict": verdict})),
-            applied,
-        )
-        .await;
+    for part in &parts {
+        let mut said = json!({"score": score, "verdict": verdict, "task": input.task});
+        if part.record_id != asked.record_id {
+            said["part_of"] = json!(asked.record_id);
+        }
+        let effects = effects(
+            (part, &asked),
+            &composed,
+            (input, &subject),
+            answer.is_some(),
+        );
+        decider
+            .mark_items(part, part.composed(said), applied, &effects)
+            .await;
+    }
     answer.map(|answer| Judged {
         answer,
         checked: Vec::new(),

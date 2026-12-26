@@ -19,10 +19,11 @@ pub(crate) struct JudgmentMemo {
     pub outcome: String,
     pub claim: Option<Uuid>,
     pub answer: Option<SavedJudgment>,
+    pub attempt: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub(crate) struct SavedJudgment {
+pub struct SavedJudgment {
     pub verdict: String,
     pub rationale: String,
     pub evidence: String,
@@ -178,7 +179,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         }
         if valid {
             if let Some(verdict) = verdict {
-                write_verdict(&mut tx, verdict).await?;
+                write_verdict(&mut tx, verdict, completed.attempt).await?;
             }
         } else if verdict.is_some() {
             memo.outcome = "superseded".to_owned();
@@ -280,18 +281,18 @@ async fn lock_sources(
 async fn write_verdict(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     verdict: &NewVerdict<'_>,
+    attempt: Option<Uuid>,
 ) -> Result<(), PersistError> {
-    sqlx::query_file!(
-        "src/store/persistence/supplied_items/commit_verdict.sql",
-        verdict.item_id,
-        verdict.verdict,
-        verdict.rationale,
-        verdict.evidence,
-        verdict.model,
-        verdict.input_text,
-        verdict.question_set,
-    )
-    .execute(&mut **tx)
-    .await?;
+    sqlx::query(include_str!("commit_verdict.sql"))
+        .bind(verdict.item_id)
+        .bind(verdict.verdict)
+        .bind(verdict.rationale)
+        .bind(verdict.evidence)
+        .bind(verdict.model)
+        .bind(verdict.input_text)
+        .bind(verdict.question_set)
+        .bind(attempt)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }

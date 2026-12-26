@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use super::PersistError;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub(crate) struct MergeCandidate {
     pub(crate) id: i64,
     pub(crate) project_uuid: Uuid,
@@ -39,5 +39,32 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
             .await?)
         })
         .await
+    }
+
+    pub(crate) async fn merge_pair(
+        self,
+        source_path: &str,
+        target: Uuid,
+    ) -> Result<Option<(MergeCandidate, MergeCandidate)>, PersistError> {
+        let selected = self
+            .select_project_id(source_path, self.host_machine())
+            .await
+            .ok();
+        let Some(source) = selected else {
+            return Ok(None);
+        };
+        let found: Vec<MergeCandidate> = crate::metrics::time_db("merge_pair", async move {
+            sqlx::query_as(include_str!("project_merge_pair.sql"))
+                .bind(source)
+                .bind(target)
+                .fetch_all(self.pool())
+                .await
+        })
+        .await?;
+        let first = found.iter().find(|project| project.id == source).cloned();
+        let second = found
+            .into_iter()
+            .find(|project| project.project_uuid == target);
+        Ok(first.zip(second))
     }
 }

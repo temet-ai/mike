@@ -6,7 +6,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::labels::{SubjectBody, error, unavailable, validate_entry, write_error};
+use super::labels::{SubjectBody, error, keeps_labels, validate_entry, write_error};
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::eval_labels::NewRelayed;
@@ -122,8 +122,9 @@ pub async fn post_relay_label(
     State(state): State<AppState>,
     Json(body): Json<RelayBody>,
 ) -> Response {
-    let Some(persist) = state.persist() else {
-        return unavailable();
+    let persist = match keeps_labels(&state) {
+        Ok(persist) => persist,
+        Err(refused) => return refused,
     };
     let (subject, quote_session) = match validated(persist, &body).await {
         Ok(v) => v,

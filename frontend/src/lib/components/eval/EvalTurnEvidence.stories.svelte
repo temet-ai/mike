@@ -1,12 +1,14 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
-	import { expect, fn, userEvent, within } from 'storybook/test';
+	import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+	import type { EvalReviewContextDto } from '$lib/api/evalRuns';
 	import EvalTurnEvidence from './EvalTurnEvidence.svelte';
 	import {
 		DETAIL_10487,
 		FACTS_10487,
 		QUOTE_10487,
-		SESSION_10487
+		SESSION_10487,
+		context
 	} from '$lib/test-support/evalReviewFixtures';
 
 	const HREF = `/sessions/${SESSION_10487}?request=212616`;
@@ -26,6 +28,8 @@
 			onRetryFacts: fn()
 		}
 	});
+
+	let other = $state<EvalReviewContextDto | null>(null);
 </script>
 
 <Story
@@ -62,11 +66,50 @@
 
 		await userEvent.click(c.getByRole('button', { name: /34 files read or edited/ }));
 		await expect(canvasElement.querySelectorAll('li')).toHaveLength(34);
+
+		other = context(10487, {
+			final_answer: null,
+			missing_answer: 'still_working',
+			last_words: 'Now I will run the tests.',
+			reply_is_open: true
+		});
+		const said = await c.findByTestId('last-words');
+		await expect(c.getByTestId('assistant-text')).toHaveTextContent(
+			'Claude gave no final answer: the turn ended while it was still working.'
+		);
+		await expect(said).toHaveTextContent('Now I will run the tests.');
+		await expect(c.getByTestId('reply-open')).toBeVisible();
+		await expect(c.queryByTestId('running-words')).toBeNull();
+		await expect(canvasElement.textContent).toContain(
+			'What Claude last said while it was still working'
+		);
+		await expect(canvasElement.textContent).not.toContain("Claude's last message");
+		other = context(10487, {
+			is_left_out: true,
+			reply_is_left_out: true,
+			user_prompt: null,
+			final_answer: null,
+			next_genuine_text: null,
+			prompt_state: 'left_out',
+			assistant_state: 'left_out',
+			next_message_state: 'left_out',
+			missing_answer: 'cut_off'
+		});
+		await expect(await c.findByTestId('turn-left-out')).toHaveTextContent(
+			'This turn is left out of what mike learns from, so its text is not shown.'
+		);
+		await expect(c.getByTestId('next-message')).toHaveTextContent(
+			'Your reply belongs to a turn that is left out'
+		);
+		await expect(canvasElement.textContent).not.toMatch(/not captured|No record of/);
+		other = null;
+		await waitFor(() => expect(c.queryByTestId('reply-open')).toBeNull());
+		await expect(await c.findByText(/^Claude's last message/)).toBeVisible();
 	}}
 >
 	{#snippet template(args)}
 		<div class="edge mech-group" style="--edge: var(--edge-sm); max-width: 60rem;">
-			<EvalTurnEvidence {...args} />
+			<EvalTurnEvidence {...args} context={other ?? args.context} />
 		</div>
 	{/snippet}
 </Story>

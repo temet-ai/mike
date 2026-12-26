@@ -2,24 +2,31 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
+use crate::launch::fleet::learned::outcome::{self, acting_on, came_to, named};
+use crate::launch::fleet::learned::{self, learning};
 use crate::llm::decisions::Question;
 use crate::llm::decisions::point::{Asked, Decider, noul};
 use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::decisions::text::head_chars;
+use crate::llm::decisions::trace::{ItemEffect, NotAsked, SourceRef, Trace};
 use crate::store::persistence::change_record::code_answers::GroupFinding;
 use crate::workspace::inside;
 
 pub const POINT: &str = "code_finding_keep";
-pub const QUESTION_SET: &str = "code_finding_keep_v1";
-const SPECIFIC: &str = "specific";
-const DEFERS: &str = "defers";
+pub const QUESTION_SET: &str = "code_finding_keep_v2";
+const REASON_KEY_CHARS: usize = 12;
+pub const SPECIFIC: &str = "specific";
+pub const DEFERS: &str = "defers";
 pub const MIN_SPECIFIC: f64 = 0.6;
 pub const MAX_DEFERS: f64 = 0.5;
 const REASON_CHARS: usize = 1200;
 const MATCHED_CHARS: usize = 600;
 const CONTEXT_LINES: usize = 8;
 const SHOWN: usize = 3;
+const NAMES: usize = 12;
+const REVISION_CHARS: usize = 16;
 
 pub const NOT_SPECIFIC: &str = "The reason has to say what about this code makes the rule wrong here: a fact a reader can check in the code, such as where the value comes from.";
 pub const DEFERRING: &str =
@@ -32,6 +39,7 @@ pub enum Judged {
     Unanswered,
     Unusable,
     NotAsked,
+    Moved,
 }
 
 pub fn questions() -> BTreeMap<String, Question> {
@@ -55,15 +63,19 @@ pub fn questions() -> BTreeMap<String, Question> {
     ])
 }
 
-pub fn state(group: &[GroupFinding], reason: &str, code: &[String]) -> Value {
+pub fn state(group: &[GroupFinding], reason: &str, code: &Frozen) -> Value {
     let first = group.first();
+    let (named, absent) = names_in(reason, &code.text);
     json!({
         "rule": first.map(|f| f.rule_id.as_str()),
         "rule_says": first.map(|f| f.message.as_str()),
         "file": first.map(|f| f.path.as_str()),
         "lines": group.iter().map(|f| f.line).collect::<Vec<_>>(),
         "flagged_code": group.iter().take(SHOWN).map(|f| head_chars(&f.matched, MATCHED_CHARS)).collect::<Vec<_>>(),
-        "code_around": code,
+        "file_revision": code.revision,
+        "code_around": code.around,
+        "names_in_the_reason_that_the_file_has": named,
+        "names_in_the_reason_that_the_file_lacks": absent,
         "session_reason": head_chars(reason, REASON_CHARS),
     })
 }
@@ -84,18 +96,90 @@ pub fn compose(asked: &Asked) -> Judged {
     }
 }
 
+fn case_of(finding: &GroupFinding, reason: &str) -> String {
+    let words = hex::encode(Sha256::digest(reason.trim()));
+    format!(
+        "finding:{}/{}",
+        finding.id,
+        head_chars(&words, REASON_KEY_CHARS)
+    )
+}
+
+fn subject_of(group: &[GroupFinding], reason: &str, code: Option<&Frozen>) -> DecisionSubject {
+    let first = group.first();
+    let cases = first.into_iter().flat_map(|finding| {
+        [SPECIFIC, DEFERS].map(|question| (question.to_owned(), case_of(finding, reason)))
+    });
+    let source = first.zip(code).map(|(finding, code)| SourceRef {
+        kind: "file",
+        id: finding.path.clone(),
+        revision: Some(code.revision.clone()),
+        happened_at: None,
+        available_at: None,
+    });
+    DecisionSubject {
+        trace: Trace {
+            subject_key: first.map(|finding| format!("finding:{}", finding.id)),
+            items: named(cases),
+            sources: source.into_iter().collect(),
+            ..Trace::default()
+        },
+        ..DecisionSubject::default()
+    }
+}
+
+pub fn acted_on(asked: &Asked, question: &str) -> Option<bool> {
+    let p = asked.noul(question)?;
+    Some(if question == SPECIFIC {
+        p >= MIN_SPECIFIC
+    } else {
+        p > MAX_DEFERS
+    })
+}
+
+fn effects(case: &str, asked: &Asked, applied: &str) -> Vec<ItemEffect> {
+    [SPECIFIC, DEFERS]
+        .into_iter()
+        .map(|question| {
+            let place = (outcome::FINDING, case.to_owned());
+            acting_on(
+                acted_on(asked, question).map(|said| said.to_string()),
+                came_to(question, place, applied),
+            )
+        })
+        .collect()
+}
+
 pub async fn judge(decider: &Decider, group: &[GroupFinding], reason: &str) -> Judged {
-    let code = code_around(group).await;
+    let code = match frozen(group).await {
+        Ok(code) => code,
+        Err(missing) => {
+            decider.not_asked(
+                QUESTION_SET,
+                &json!({"session_reason": head_chars(reason, REASON_CHARS)}),
+                &subject_of(group, reason, None),
+                NotAsked::EvidenceMissing(missing.as_str()),
+            );
+            return match missing {
+                Missing::Unreadable => Judged::NotAsked,
+                Missing::Changed => Judged::Moved,
+            };
+        }
+    };
+    let facts = state(group, reason, &code);
+    let known = learned::code_finding::by_question(&facts, [SPECIFIC, DEFERS]);
     let asked = decider
         .ask(
             QUESTION_SET,
-            state(group, reason, &code),
+            learning(facts, known),
             questions(),
-            DecisionSubject::default(),
+            subject_of(group, reason, Some(&code)),
             json!({"min_specific": MIN_SPECIFIC, "max_defers": MAX_DEFERS}),
         )
         .await;
     let judged = compose(&asked);
+    let case = group.first().map(|finding| case_of(finding, reason));
+    let case = case.unwrap_or_default();
     let (applied, verdict) = match &judged {
         Judged::Accepted => (
             "chosen",
@@ -105,10 +189,19 @@ pub async fn judge(decider: &Decider, group: &[GroupFinding], reason: &str) -> J
             "none",
             json!({"keep": false, "score": asked.noul(SPECIFIC)}),
         ),
-        Judged::Unanswered | Judged::Unusable | Judged::NotAsked => ("none", json!({"score": 1.0})),
+        Judged::Unanswered | Judged::Unusable | Judged::NotAsked | Judged::Moved => {
+            ("none", json!({"score": 1.0}))
+        }
     };
     let applied = if decider.applies() { applied } else { "none" };
-    decider.mark(&asked, asked.composed(verdict), applied).await;
+    decider
+        .mark_items(
+            &asked,
+            asked.composed(verdict),
+            applied,
+            &effects(&case, &asked, applied),
+        )
+        .await;
     if decider.applies() {
         judged
     } else {
@@ -116,20 +209,99 @@ pub async fn judge(decider: &Decider, group: &[GroupFinding], reason: &str) -> J
     }
 }
 
-async fn code_around(group: &[GroupFinding]) -> Vec<String> {
-    let Some(first) = group.first() else {
-        return Vec::new();
-    };
-    let (checkout, file) = (Path::new(&first.checkout), Path::new(&first.path));
-    let Ok(bytes) = inside::load(checkout, file, inside::TEXT_LIMIT).await else {
-        return Vec::new();
-    };
-    let text = String::from_utf8_lossy(&bytes);
-    group
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Frozen {
+    pub text: String,
+    pub revision: String,
+    pub around: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Missing {
+    Unreadable,
+    Changed,
+}
+
+impl Missing {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unreadable => "file_not_readable",
+            Self::Changed => "flagged_code_is_gone",
+        }
+    }
+}
+
+fn first_line(matched: &str) -> &str {
+    matched
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or_default()
+}
+
+fn line_of(text: &str, finding: &GroupFinding) -> Option<usize> {
+    let flagged = first_line(&finding.matched);
+    let line = usize::try_from(finding.line).unwrap_or(1);
+    let holds: Vec<usize> = text
+        .lines()
+        .enumerate()
+        .filter(|(_, code)| code.contains(flagged))
+        .map(|(at, _)| at + 1)
+        .collect();
+    holds.into_iter().min_by_key(|at| at.abs_diff(line))
+}
+
+pub fn freeze(text: String, group: &[GroupFinding]) -> Result<Frozen, Missing> {
+    let lines: Vec<usize> = group
         .iter()
-        .take(SHOWN)
-        .map(|f| around(&text, usize::try_from(f.line).unwrap_or(1)))
-        .collect()
+        .map(|finding| line_of(&text, finding))
+        .collect::<Option<_>>()
+        .ok_or(Missing::Changed)?;
+    let digest = hex::encode(Sha256::digest(text.as_bytes()));
+    Ok(Frozen {
+        around: lines
+            .into_iter()
+            .take(SHOWN)
+            .map(|line| around(&text, line))
+            .collect(),
+        revision: digest[..REVISION_CHARS].to_owned(),
+        text,
+    })
+}
+
+async fn frozen(group: &[GroupFinding]) -> Result<Frozen, Missing> {
+    let first = group.first().ok_or(Missing::Unreadable)?;
+    let (checkout, file) = (Path::new(&first.checkout), Path::new(&first.path));
+    let bytes = inside::load(checkout, file, inside::TEXT_LIMIT)
+        .await
+        .map_err(|_| Missing::Unreadable)?;
+    freeze(String::from_utf8_lossy(&bytes).into_owned(), group)
+}
+
+fn is_a_name(word: &str) -> bool {
+    let inner = word.trim_matches('_');
+    inner.contains('_')
+        || inner.contains("::")
+        || inner
+            .as_bytes()
+            .windows(2)
+            .any(|pair| pair[0].is_ascii_lowercase() && pair[1].is_ascii_uppercase())
+}
+
+fn names_in(reason: &str, text: &str) -> (Vec<String>, Vec<String>) {
+    let mut names: Vec<String> = reason
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == ':'))
+        .map(|word| word.trim_matches(':'))
+        .filter(|word| word.len() > 3 && is_a_name(word))
+        .map(str::to_owned)
+        .collect();
+    names.sort();
+    names.dedup();
+    names.truncate(NAMES);
+    names.into_iter().partition(|name| {
+        let last = name.rsplit("::").next().unwrap_or(name);
+        text.contains(last)
+    })
 }
 
 fn around(text: &str, line: usize) -> String {
@@ -203,7 +375,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_code_around_a_file_outside_the_checkout_is_not_shown() -> anyhow::Result<()> {
+    async fn a_file_outside_the_checkout_is_never_judged() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
         let checkout = dir.path().join("checkout");
         std::fs::create_dir(&checkout)?;
@@ -211,10 +383,48 @@ mod tests {
         std::fs::write(checkout.join("near.rs"), "inside")?;
         std::os::unix::fs::symlink(dir.path().join("far.rs"), checkout.join("linked.rs"))?;
         for path in ["linked.rs", "../far.rs"] {
-            assert!(code_around(&[finding(&checkout, path)]).await.is_empty());
+            let read = frozen(&[finding(&checkout, path)]).await;
+            assert_eq!(read, Err(Missing::Unreadable));
         }
-        let near = code_around(&[finding(&checkout, "near.rs")]).await;
-        assert_eq!(near, vec!["1: inside"]);
+        let near = frozen(&[finding(&checkout, "near.rs")]).await;
+        assert_eq!(
+            near.map(|code| code.around),
+            Ok(vec!["1: inside".to_owned()])
+        );
         Ok(())
+    }
+
+    fn flagged(matched: &str, line: i32) -> GroupFinding {
+        GroupFinding {
+            matched: matched.to_owned(),
+            line,
+            ..finding(Path::new("/srv"), "a.rs")
+        }
+    }
+
+    #[test]
+    fn code_that_moved_is_shown_where_it_is_now_and_code_that_is_gone_is_not_judged() {
+        let text = "one\ntwo\nlet q = format!(sql);\nfour".to_owned();
+        let moved = freeze(text.clone(), &[flagged("let q = format!(sql);", 1)]);
+        assert!(moved.is_ok_and(|code| code.around[0].contains("3: let q")));
+        assert_eq!(
+            freeze(text, &[flagged("let q = concat!(sql);", 3)]),
+            Err(Missing::Changed)
+        );
+    }
+
+    #[test]
+    fn the_revision_follows_the_text_of_the_file() {
+        let revision = |text: &str| freeze(text.to_owned(), &[]).map(|code| code.revision);
+        assert_eq!(revision("a"), revision("a"));
+        assert_ne!(revision("a"), revision("b"));
+    }
+
+    #[test]
+    fn names_the_reason_gives_are_looked_up_in_the_file() {
+        let reason = "table_name comes from TableKind::ALL, never from read_request";
+        let (has, lacks) = names_in(reason, "const ALL: [TableKind]; let table_name = 1;");
+        assert_eq!(has, ["TableKind::ALL", "table_name"]);
+        assert_eq!(lacks, ["read_request"]);
     }
 }

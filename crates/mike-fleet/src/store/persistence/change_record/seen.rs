@@ -27,7 +27,9 @@ impl EditCall {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+const REPORTED_SHA_CHARS: usize = 7;
+
+#[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
 pub struct NamedShellCall {
     pub session_id: i64,
     pub tool_use_id: i64,
@@ -61,6 +63,29 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
             .fetch_all(&self.pool)
             .await?;
             Ok(rows)
+        })
+        .await
+    }
+
+    pub async fn pushes_that_reported(
+        self,
+        tip: &str,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<Vec<NamedShellCall>, PersistError> {
+        let short: String = tip.chars().take(REPORTED_SHA_CHARS).collect();
+        if short.len() < REPORTED_SHA_CHARS || !short.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Ok(Vec::new());
+        }
+        crate::metrics::time_db("change_record_pushes_that_reported", async move {
+            Ok(
+                sqlx::query_as::<_, NamedShellCall>(include_str!("pushes_that_reported.sql"))
+                    .bind(short)
+                    .bind(from)
+                    .bind(to)
+                    .fetch_all(&self.pool)
+                    .await?,
+            )
         })
         .await
     }

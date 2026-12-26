@@ -76,20 +76,22 @@ pub fn parse_listing(body: &[u8]) -> Vec<SiblingSkill> {
     let Ok(value) = serde_json::from_slice::<Value>(body) else {
         return Vec::new();
     };
-    for key in ["system", "messages"] {
-        let mut texts = Vec::new();
-        if let Some(part) = value.get(key) {
-            texts_of(part, &mut texts);
-        }
-        if let Some(found) = texts
-            .into_iter()
-            .map(listing_in)
-            .find(|skills| !skills.is_empty())
-        {
-            return found;
-        }
-    }
-    Vec::new()
+    ["system", "messages"]
+        .into_iter()
+        .filter_map(|key| value.get(key))
+        .map(listing_of)
+        .find(|skills| !skills.is_empty())
+        .unwrap_or_default()
+}
+
+pub fn listing_of(value: &Value) -> Vec<SiblingSkill> {
+    let mut texts = Vec::new();
+    texts_of(value, &mut texts);
+    texts
+        .into_iter()
+        .map(listing_in)
+        .find(|skills| !skills.is_empty())
+        .unwrap_or_default()
 }
 
 fn rank(seed: i64, name: &str) -> u64 {

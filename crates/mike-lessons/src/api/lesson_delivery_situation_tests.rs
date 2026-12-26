@@ -53,9 +53,12 @@ async fn earlier_turns_and_history(f: &Fixture) -> anyhow::Result<()> {
     .execute(f.handle.pool())
     .await?;
     sqlx::query(
-        "INSERT INTO memory.lesson_situations
-                (lesson_id, embedding_model, used_mean, used_n, not_used_mean, not_used_n)
-         VALUES ($1, $2, $3::real[]::vector, 2, $4::real[]::vector, 4)",
+        "WITH basis AS (
+             INSERT INTO memory.lesson_receipt_basis (known_at, exclusions_known) VALUES (now(), '{}'))
+         INSERT INTO memory.lesson_receipt_records
+                (lesson_id, judged, applicable, told, used, embedding_model, applied_mean, applied_n,
+                 beside_mean, beside_n, known_at, lesson_revision)
+         VALUES ($1, 6, 2, 2, 2, $2, $3::real[]::vector, 2, $4::real[]::vector, 4, now(), 1)",
     )
     .bind(f.lessons[0])
     .bind(MODEL)
@@ -113,6 +116,7 @@ fn held_and_chosen(state: &AppState, session: &str, query: &str) -> (usize, usiz
         limit: 5,
         audience: SessionAudience::Operator,
         topic_only: None,
+        program: false,
     };
     let selection = lessons.relevance.select_counted(&candidates, ask);
     (selection.situation_held, selection.chosen.len())

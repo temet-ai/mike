@@ -5,9 +5,8 @@ use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::logs::{
-    LogLine, LogParams, Origin, TAIL_BYTES, findings_with, parse_line, read_tail, shape,
-};
+use super::logs::{LogLine, LogParams, Origin, TAIL_BYTES, findings_in, parse_line, read_tail};
+use super::logs_template::event;
 
 fn errors() -> LogParams {
     params(json!({"level": "ERROR", "repeats": 3, "window_minutes": 60}))
@@ -64,11 +63,6 @@ fn write_log(dir: &Path, name: &str, lines: &[String]) -> anyhow::Result<()> {
 }
 
 #[test]
-fn shape_replaces_numbers_and_keeps_the_first_line() {
-    assert_eq!(shape("timeout after 3000 ms\nmore"), "timeout after N ms");
-}
-
-#[test]
 fn parse_line_slow_statements_with_summaries_group_by_their_sql() {
     let slow = |summary: &str| {
         json!({
@@ -89,7 +83,10 @@ fn parse_line_slow_statements_with_summaries_group_by_their_sql() {
         first.message,
         "slow statement: execution time exceeded alert threshold: WITH candidates AS ( SELECT s.source_kind, …"
     );
-    assert_ne!(shape(&first.message), shape(&second.message));
+    assert_ne!(
+        event(&first.message, &Value::Null),
+        event(&second.message, &Value::Null)
+    );
 }
 
 #[test]
@@ -100,8 +97,8 @@ fn parse_line_reads_the_json_format_and_skips_pretty_lines() {
     assert!(parse_line("\u{1b}[2m2026-11-11T18:54:59Z\u{1b}[0m INFO hello").is_none());
 }
 
-#[tokio::test]
-async fn findings_with_an_error_repeated_three_times_in_the_hour_is_one_finding() {
+#[test]
+fn findings_with_an_error_repeated_three_times_in_the_hour_is_one_finding() {
     let now = Utc::now();
     let mut lines: Vec<LogLine> = (0..3)
         .map(|n| {
@@ -126,7 +123,7 @@ async fn findings_with_an_error_repeated_three_times_in_the_hour_is_one_finding(
         "mike::capture",
         "insert failed after 1 retries",
     ));
-    let findings = findings_with(None, &lines, now, &errors()).await;
+    let findings = findings_in(&lines, now, &errors());
     assert_eq!(findings.len(), 1);
     assert_eq!(findings[0].scope, "log");
     assert_eq!(
@@ -136,8 +133,8 @@ async fn findings_with_an_error_repeated_three_times_in_the_hour_is_one_finding(
     assert_eq!(findings[0].evidence["lines"], 3);
 }
 
-#[tokio::test]
-async fn findings_with_sqlx_slow_statement_lines_leaves_them_to_slow_queries() {
+#[test]
+fn findings_with_sqlx_slow_statement_lines_leaves_them_to_slow_queries() {
     let now = Utc::now();
     let slow = "slow statement: execution time exceeded alert threshold: SELECT id FROM requests";
     let mut lines: Vec<LogLine> = (0..3)
@@ -145,13 +142,13 @@ async fn findings_with_sqlx_slow_statement_lines_leaves_them_to_slow_queries() {
         .collect();
     lines.extend((0..3).map(|n| parsed(now - Duration::minutes(n), "WARN", "mike::capture", slow)));
     let params = params(json!({"level": "WARN", "repeats": 3, "window_minutes": 60}));
-    let findings = findings_with(None, &lines, now, &params).await;
+    let findings = findings_in(&lines, now, &params);
     assert_eq!(findings.len(), 1);
     assert!(findings[0].resource.starts_with("mike::capture: "));
 }
 
-#[tokio::test]
-async fn findings_with_a_single_panic_line_is_a_finding() {
+#[test]
+fn findings_with_a_single_panic_line_is_a_finding() {
     let now = Utc::now();
     let lines = [parsed(
         now,
@@ -159,11 +156,11 @@ async fn findings_with_a_single_panic_line_is_a_finding() {
         "mike::serve",
         "task panicked at src/x.rs:1",
     )];
-    assert_eq!(findings_with(None, &lines, now, &errors()).await.len(), 1);
+    assert_eq!(findings_in(&lines, now, &errors()).len(), 1);
 }
 
-#[tokio::test]
-async fn findings_with_one_target_and_shape_on_two_machines_is_one_finding_naming_both() {
+#[test]
+fn findings_with_one_target_and_shape_on_two_machines_is_one_finding_naming_both() {
     let now = Utc::now();
     let (first, second) = (Uuid::new_v4(), Uuid::new_v4());
     let lines = [
@@ -194,7 +191,7 @@ async fn findings_with_one_target_and_shape_on_two_machines_is_one_finding_namin
         ),
     ];
     let params = params(json!({"level": "WARN", "repeats": 3, "window_minutes": 60}));
-    let findings = findings_with(None, &lines, now, &params).await;
+    let findings = findings_in(&lines, now, &params);
     assert_eq!(findings.len(), 1);
     assert_eq!(findings[0].resource, "proxy_forward::ca: new CA N");
     assert_eq!(findings[0].evidence["lines"], 3);
@@ -207,8 +204,8 @@ async fn findings_with_one_target_and_shape_on_two_machines_is_one_finding_namin
     );
 }
 
-#[tokio::test]
-async fn findings_with_warn_floods_respect_the_repeat_threshold() {
+#[test]
+fn findings_with_warn_floods_respect_the_repeat_threshold() {
     let now = Utc::now();
     let flood = |count: i64| -> Vec<LogLine> {
         (0..count)
@@ -222,7 +219,7 @@ async fn findings_with_warn_floods_respect_the_repeat_threshold() {
             })
             .collect()
     };
-    let hundred = findings_with(None, &flood(100), now, &warnings()).await;
+    let hundred = findings_in(&flood(100), now, &warnings());
     assert_eq!(hundred.len(), 1);
     assert_eq!(
         hundred[0].resource,
@@ -230,16 +227,8 @@ async fn findings_with_warn_floods_respect_the_repeat_threshold() {
     );
     assert_eq!(hundred[0].evidence["lines"], 100);
     assert_eq!(hundred[0].evidence["level"], "WARN");
-    assert!(
-        findings_with(None, &flood(99), now, &warnings())
-            .await
-            .is_empty()
-    );
-    assert!(
-        findings_with(None, &flood(99), now, &errors())
-            .await
-            .is_empty()
-    );
+    assert!(findings_in(&flood(99), now, &warnings()).is_empty());
+    assert!(findings_in(&flood(99), now, &errors()).is_empty());
 }
 
 #[test]
@@ -282,8 +271,8 @@ fn failed_response(path: &str, status: &str) -> Option<LogLine> {
     )
 }
 
-#[tokio::test]
-async fn failed_responses_group_by_route_and_classification() {
+#[test]
+fn failed_responses_group_by_route_and_classification() {
     let lines: Vec<LogLine> = (0..3)
         .flat_map(|n| {
             [
@@ -294,8 +283,7 @@ async fn failed_responses_group_by_route_and_classification() {
         })
         .flatten()
         .collect();
-    let resources: Vec<String> = findings_with(None, &lines, Utc::now(), &errors())
-        .await
+    let resources: Vec<String> = findings_in(&lines, Utc::now(), &errors())
         .into_iter()
         .map(|f| f.resource)
         .collect();
@@ -306,8 +294,8 @@ async fn failed_responses_group_by_route_and_classification() {
     );
 }
 
-#[tokio::test]
-async fn warnings_in_one_burst_below_min_minutes_are_not_a_finding() {
+#[test]
+fn warnings_in_one_burst_below_min_minutes_are_not_a_finding() {
     let now = Utc::now();
     let params =
         params(json!({"level": "WARN", "repeats": 5, "window_minutes": 60, "min_minutes": 5}));
@@ -316,8 +304,8 @@ async fn warnings_in_one_burst_below_min_minutes_are_not_a_finding() {
             .map(|n| parsed(now - Duration::seconds(n * step), "WARN", "t", "slow"))
             .collect()
     };
-    assert!(findings_with(None, &at(1), now, &params).await.is_empty());
-    assert_eq!(findings_with(None, &at(60), now, &params).await.len(), 1);
+    assert!(findings_in(&at(1), now, &params).is_empty());
+    assert_eq!(findings_in(&at(60), now, &params).len(), 1);
 }
 
 #[tokio::test]

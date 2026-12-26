@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
 use super::group::cosine_matrix;
+use super::pairs::Pair;
+use super::told_apart::tell_apart;
 use crate::store::persistence::improvement::repeats::{AskKind, PushbackPrompt};
 
 const MACHINE_OPENERS: [&str; 8] = [
@@ -36,6 +38,7 @@ pub(super) struct Compared {
     pub(super) said: usize,
     pub(super) kept: Vec<PushbackPrompt>,
     pub(super) sim: Vec<Vec<f32>>,
+    pub(super) told_apart: Vec<Pair>,
 }
 
 impl Compared {
@@ -46,7 +49,13 @@ impl Compared {
         let mut sim = cosine_matrix(&vectors);
         forget_likeness_of_goes(&kept, &mut sim);
         same_words_are_the_same(&kept, &mut sim);
-        Self { said, kept, sim }
+        let told_apart = tell_apart(&kept, &mut sim);
+        Self {
+            said,
+            kept,
+            sim,
+            told_apart,
+        }
     }
 }
 

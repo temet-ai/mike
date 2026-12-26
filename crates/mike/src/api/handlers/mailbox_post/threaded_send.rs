@@ -53,6 +53,7 @@ pub(super) async fn send(
         },
     )
     .await?;
+    note_origin(handle, &ctx, in_reply_to_id).await;
     ctx.progress.written(hold.waits());
     let held = hold.settle(handle, ctx.progress.turn()).await;
     attach_tags(handle, &ctx, thread_id, thread_uuid).await;
@@ -64,6 +65,16 @@ pub(super) async fn send(
         (&subject, thread_uuid, held),
     )
     .await)
+}
+
+async fn note_origin(handle: &PersistHandle, ctx: &SendContext<'_>, in_reply_to: Option<i64>) {
+    let (Some(_), Some(origin)) = (in_reply_to, ctx.body.reply_origin) else {
+        return;
+    };
+    let noted = handle.launch().note_reply_origin(ctx.message_uuid, origin);
+    if let Err(e) = noted.await {
+        tracing::warn!(error = %e, message_uuid = %ctx.message_uuid, "post_session_message: who named the parent could not be stored");
+    }
 }
 
 async fn attach_tags(

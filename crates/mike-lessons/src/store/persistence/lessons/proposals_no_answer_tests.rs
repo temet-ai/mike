@@ -1,4 +1,6 @@
-use serde_json::json;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use serde_json::{Value, json};
 
 use super::{Fixture, OTHER_SESSION, fixture, seed_verdict, unit_embedding};
 use crate::lesson_proposer::decider_stub::{
@@ -8,8 +10,10 @@ use crate::lesson_proposer::dedupe::Embedded;
 use crate::lesson_proposer::{
     ProposedLesson, ProposerReport, WriteOutcome, replay, shape_pass, write,
 };
+use crate::llm::decisions::trace;
 use crate::store::persistence::lessons::proposals::queue::SavedProposal;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
+use crate::store::persistence::test_support::{NARRATED_ANSWER, NARRATED_TEXT, narrate_turn};
 
 const SHORT_CORRECTION: &str = "use uv, not pip";
 
@@ -21,6 +25,23 @@ async fn save_proposals(fx: &Fixture) -> anyhow::Result<Vec<SavedProposal>> {
     .bind(SHORT_CORRECTION)
     .execute(fx.handle.pool())
     .await?;
+    save_candidates(fx).await
+}
+
+async fn next_message_is(fx: &Fixture, message: &str) -> anyhow::Result<()> {
+    sqlx::query(
+        "UPDATE requests.requests SET human_prompt = $2
+          WHERE id = (SELECT next_genuine_request_id FROM memory.turn_facts
+                       WHERE operator_turn_id = $1)",
+    )
+    .bind(fx.turn_id)
+    .bind(message)
+    .execute(fx.handle.pool())
+    .await?;
+    Ok(())
+}
+
+async fn save_candidates(fx: &Fixture) -> anyhow::Result<Vec<SavedProposal>> {
     let since = chrono::Utc::now() - chrono::Duration::days(1);
     let candidates = fx
         .handle
@@ -29,10 +50,6 @@ async fn save_proposals(fx: &Fixture) -> anyhow::Result<Vec<SavedProposal>> {
         .await?;
     let mut proposals = Vec::new();
     for candidate in candidates {
-        assert_eq!(
-            candidate.correcting_message.as_deref(),
-            Some(SHORT_CORRECTION)
-        );
         let saved = SavedProposal {
             candidate,
             proposed: ProposedLesson {
@@ -72,13 +89,29 @@ async fn judged_lessons(fx: &Fixture) -> anyhow::Result<Vec<String>> {
     .await?)
 }
 
+async fn used_nudge_answers(fx: &Fixture) -> anyhow::Result<Vec<(String, Option<String>)>> {
+    trace::settled(&fx.handle).await;
+    Ok(sqlx::query_as(
+        "SELECT destination, receipt FROM decisions.effects
+          WHERE consumer = 'lesson_proposer' AND status = 'delivered'",
+    )
+    .fetch_all(fx.handle.pool())
+    .await?)
+}
+
 #[tokio::test]
 async fn prod_detect_without_an_answer_keeps_the_short_correction_queued_until_one_comes()
 -> anyhow::Result<()> {
     let Some(fx) = fixture(0.9, "resolved", true).await? else {
         return Ok(());
     };
-    save_proposals(&fx).await?;
+    narrate_turn(fx.handle.pool(), fx.turn_id).await?;
+    let proposals = save_proposals(&fx).await?;
+    assert_eq!(
+        proposals[0].candidate.final_assistant_text.as_deref(),
+        Some(NARRATED_TEXT),
+        "the saved proposal keeps all text for the lesson prompt"
+    );
     let decider = StubDecider::failing().await;
     let mut bench = Bench::new(decider.env(&fx.handle)?)?;
     let (_server, embedding) = embedder(unit_embedding()).await;
@@ -94,6 +127,7 @@ async fn prod_detect_without_an_answer_keeps_the_short_correction_queued_until_o
     );
     assert_eq!(job(&fx).await?, ("awaiting_embedding".to_owned(), 0));
     assert!(judged_lessons(&fx).await?.is_empty());
+    assert!(used_nudge_answers(&fx).await?.is_empty());
     assert_eq!(
         fx.handle
             .lessons()
@@ -103,20 +137,45 @@ async fn prod_detect_without_an_answer_keeps_the_short_correction_queued_until_o
         1
     );
 
+    let replies: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let seen = Arc::clone(&replies);
     decider
-        .now_answers(|key, _| match key {
-            "home" => pick("memory"),
-            _ => noul(0.05),
+        .now_answers(move |key, state| {
+            if key == "only_nudge" {
+                seen.lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(state["previous_reply_tail"].clone());
+            }
+            match key {
+                "home" => pick("memory"),
+                _ => noul(0.05),
+            }
         })
         .await;
     let mut report = ProposerReport::default();
     replay::retry_pending(&bench.deps(), &mut report).await;
 
     assert_eq!((report.created, report.errors), (1, 0), "{report:?}");
+    let replies = replies
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    assert_eq!(
+        replies,
+        [json!(NARRATED_ANSWER)],
+        "the question gets the closing reply, not what was said between tool calls"
+    );
     assert_eq!(job(&fx).await?.0, "applied");
     assert_eq!(
         judged_lessons(&fx).await?,
         vec!["Install Python packages with uv, never with pip"]
+    );
+    assert_eq!(
+        used_nudge_answers(&fx).await?,
+        [(
+            format!("turn:{}/keep", fx.turn_id),
+            Some(format!("lesson_proposal:{}", fx.verdict_id))
+        )]
     );
     fx.db.cleanup().await
 }
@@ -166,18 +225,26 @@ async fn prod_detect_unanswered_proposal_goes_behind_the_ones_that_wait() -> any
 }
 
 #[tokio::test]
-async fn prod_detect_switched_off_keeps_the_length_rule() -> anyhow::Result<()> {
+async fn prod_detect_switched_off_drops_a_listed_nudge_and_keeps_a_short_correction()
+-> anyhow::Result<()> {
     let Some(fx) = fixture(0.9, "resolved", true).await? else {
         return Ok(());
     };
-    save_proposals(&fx).await?;
+    let project = fx.project_id;
+    seed_verdict(&fx.handle, OTHER_SESSION, project, 0.9, "resolved", true).await?;
+    next_message_is(&fx, "continue").await?;
+    assert_eq!(save_candidates(&fx).await?.len(), 2);
     let decider = StubDecider::failing().await;
     let bench = Bench::new(decider.env_in_mode(&fx.handle, "off")?)?;
 
     let mut report = ProposerReport::default();
     replay::retry_pending(&bench.deps(), &mut report).await;
 
-    assert_eq!(report.evidence_only, 1, "{report:?}");
+    assert_eq!(
+        (report.evidence_only, report.awaiting_embedding),
+        (1, 1),
+        "{report:?}"
+    );
     assert_eq!(job(&fx).await?.0, "rejected");
     assert_eq!(decider.calls().await, 0);
     fx.db.cleanup().await
@@ -191,7 +258,8 @@ async fn retry(bench: &Bench) -> ProposerReport {
 }
 
 #[tokio::test]
-async fn prod_detect_refused_for_three_days_ends_with_the_length_rule() -> anyhow::Result<()> {
+async fn prod_detect_refused_for_three_days_goes_on_with_a_short_correction() -> anyhow::Result<()>
+{
     let Some(fx) = fixture(0.9, "resolved", true).await? else {
         return Ok(());
     };
@@ -208,8 +276,12 @@ async fn prod_detect_refused_for_three_days_ends_with_the_length_rule() -> anyho
         let_the_wait_after_unusable_answers_pass(&fx.handle).await?;
     }
 
-    assert_eq!(retry(&bench).await.evidence_only, 1);
-    assert_eq!(job(&fx).await?.0, "rejected");
+    let report = retry(&bench).await;
+    assert_eq!(
+        (report.awaiting_answer, report.awaiting_embedding),
+        (0, 1),
+        "{report:?}"
+    );
     assert_eq!(decider.calls().await, 4);
     fx.db.cleanup().await
 }

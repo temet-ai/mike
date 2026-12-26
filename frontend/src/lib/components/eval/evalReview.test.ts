@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { EvalLabelDto } from '$lib/api/eval';
+import { postGoldLabels } from '$lib/api/eval';
 import type { OperatorTurnFactsDto } from '$lib/api/evalRuns';
 import { accuracy, itemsQueryString } from '$lib/api/evalRuns';
 import {
@@ -28,6 +29,10 @@ import {
 	judgeInputSections,
 	judgeSawLastMessage,
 	labellingWho,
+	lastSaid,
+	lastWordsHeading,
+	missingAnswerWords,
+	saveErrorText,
 	labellingWhy,
 	latestReview,
 	markSegments,
@@ -454,7 +459,7 @@ describe('who labelled the turn, and why', () => {
 		);
 		expect(labellingWho(earlier, 'reaction', NOW)).toBe('One AI model, on 25 Sep.');
 		expect(labellingWho({ ...earlier, method: 'operator_click' }, 'reaction', NOW)).toBe(
-			'You, on 25 Sep.'
+			'An unverified review, on 25 Sep. It was chosen on a page of mike, and nobody knows who chose it.'
 		);
 		expect(
 			labellingWho({ ...earlier, created_at: new Date(2025, 0, 2).toISOString() }, 'reaction', NOW)
@@ -623,5 +628,75 @@ describe('the rules behind a label', () => {
 		expect(judgeMissedLast(judgeSawLastMessage('the final answer', 'x the final answer y'))).toBe(
 			false
 		);
+	});
+});
+
+describe('a save that was refused', () => {
+	async function refusedWith(status: number, error: string): Promise<string> {
+		vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ error }), { status }));
+		try {
+			await postGoldLabels({ kind: 'turn', turnId: 1 }, [], 'a note', 'eval_review');
+			return 'saved';
+		} catch (e) {
+			return saveErrorText(e);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	}
+
+	it('says why mike cannot store anything, without the route and without asking to retry', async () => {
+		expect(await refusedWith(503, 'mike runs on its local fallback database.')).toBe(
+			'Not saved: mike runs on its local fallback database. What you wrote stays on this page.'
+		);
+	});
+
+	it('keeps the route on a fault and asks for another try', async () => {
+		expect(await refusedWith(500, 'it broke')).toBe(
+			'Not saved: /api/eval/labels: it broke. Pick again to retry.'
+		);
+	});
+});
+
+describe('the end of a turn', () => {
+	it('takes the final answer, and the last words only without one', () => {
+		const answered = context(1, { final_answer: 'Done.', last_words: null });
+		const working = context(1, {
+			final_answer: null,
+			missing_answer: 'still_working',
+			last_words: 'Now the tests.'
+		});
+		expect(lastSaid(answered)).toBe('Done.');
+		expect(lastSaid(working)).toBe('Now the tests.');
+		expect(lastSaid(null)).toBeNull();
+	});
+
+	it('names each reason for a missing answer, and never calls the last words an answer', () => {
+		const reasons = ['still_working', 'cut_off', 'said_nothing', 'no_request'] as const;
+		expect(new Set(reasons.map(missingAnswerWords)).size).toBe(4);
+		expect(missingAnswerWords(null)).toBe(missingAnswerWords('no_request'));
+		expect(lastWordsHeading('cut_off')).toContain('not a final answer');
+		expect(lastWordsHeading('still_working')).toContain('still working');
+	});
+});
+
+describe('words that are withheld', () => {
+	it('says so first, and claims no reason of the labellers', () => {
+		const row = label(10487, 'reaction', 'corrected', {
+			evidence: null,
+			provenance: { adjudicated: true }
+		});
+		const why = labellingWhy({
+			labels: [row],
+			row,
+			axis: 'reaction',
+			vocabulary: VOCABULARY,
+			quoteShown: false,
+			leftOut: true
+		});
+		expect(why[0]).toEqual({
+			kind: 'text',
+			text: 'What was written about this label is not shown: this turn or its reply is left out of what mike learns from.'
+		});
+		expect(why.filter((item) => item.kind === 'said')).toEqual([]);
 	});
 });

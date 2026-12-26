@@ -4,12 +4,11 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
-use crate::llm::decisions::Answer;
 use crate::llm::decisions::record::DecisionMode;
 use crate::llm::decisions::typed_stub;
 use crate::store::persistence::test_support::{acquire_ephemeral_db, seed_project};
 use crate::store::persistence::work_threads::{
-    CheckpointInput, HistoryEntry, MetaUpdate, StateFields, ThreadIdentity,
+    CheckpointInput, HistoryEntry, MetaUpdate, StateFields,
 };
 
 fn answered(finished: f64, parked: f64) -> Asked {
@@ -187,12 +186,15 @@ fn a_finished_thread_that_only_mentions_a_deploy_is_not_held_back() {
 }
 
 #[test]
-fn state_carries_the_hours_since_the_last_checkpoint() -> anyhow::Result<()> {
+fn facts_carry_the_hours_since_the_last_checkpoint() {
     let now = Utc::now();
     let detail = detail_at("", None, now - Duration::hours(7));
-    let facts = state(&detail, now).ok_or_else(|| anyhow::anyhow!("no facts"))?;
-    assert_eq!(facts["hours_since_last_checkpoint"], 7);
-    Ok(())
+    let shown = detail
+        .state
+        .as_ref()
+        .map(|latest| facts(&detail.thread, latest, now));
+    let hours = shown.map(|shown| shown["hours_since_last_checkpoint"].clone());
+    assert_eq!(hours, Some(json!(7)));
 }
 
 #[test]
@@ -203,6 +205,52 @@ fn compose_a_confident_finished_answer_suggests_done() {
             status: "done",
             probability: 0.9
         })
+    );
+}
+
+#[test]
+fn effective_counts_the_rules_that_hold_a_suggestion_back() {
+    let sure = answered(0.95, 0.1).answers;
+    let finished = |next_up: &str| {
+        let ask = json!({"state": {"next_up": next_up}});
+        effective_finished(&sure, &ask)
+    };
+    assert_eq!(finished("").as_deref(), Some("true"));
+    assert_eq!(finished("Merge it").as_deref(), Some("false"));
+    let none = json!({"state": {}});
+    assert_eq!(effective_parked(&sure, &none).as_deref(), Some("false"));
+    assert_eq!(effective_parked(&BTreeMap::new(), &none), None);
+}
+
+#[test]
+fn questions_about_a_thread_ask_for_parked_only_where_the_thread_says_so() {
+    let asked = |tldr: &str| -> Vec<String> {
+        questions_about(&json!({ "tldr": tldr }))
+            .into_keys()
+            .collect()
+    };
+    assert_eq!(asked("Everything shipped."), [FINISHED]);
+    assert_eq!(asked("Parked until the audit."), [FINISHED, PARKED]);
+}
+
+#[test]
+fn effective_reads_finished_alone_and_needs_both_where_both_were_asked() {
+    let finished = answered(0.95, 0.1).answers;
+    let alone: BTreeMap<String, Answer> = finished
+        .iter()
+        .filter(|(key, _)| *key == FINISHED)
+        .map(|(key, answer)| (key.clone(), answer.clone()))
+        .collect();
+    let shipped = json!({"state": {"tldr": "Everything shipped."}});
+    assert_eq!(
+        effective_finished(&alone, &shipped).as_deref(),
+        Some("true")
+    );
+    let parked = json!({"state": {"tldr": "Parked until the audit."}});
+    assert_eq!(effective_finished(&alone, &parked), None);
+    assert_eq!(
+        effective_finished(&finished, &parked).as_deref(),
+        Some("true")
     );
 }
 
@@ -248,13 +296,13 @@ async fn run_on_a_finished_looking_thread_writes_a_finding_and_leaves_the_status
 }
 
 #[tokio::test]
-async fn run_on_a_thread_waiting_on_a_deploy_writes_no_finding() -> anyhow::Result<()> {
+async fn run_on_a_thread_with_a_step_left_writes_no_finding() -> anyhow::Result<()> {
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
     let persist = db.persist().await?;
-    let project = checkpointed_with(&persist, "Waiting on the deploy I requested.").await?;
-    let server = stub(200, reply(0.2, 0.95)).await;
+    let project = checkpointed_with(&persist, "Measure it on the Mac.").await?;
+    let server = stub(200, reply(0.95, 0.05)).await;
     let decider = decider(&server, &persist);
     run(&decider, &persist, project, "frontend-motion").await;
     assert_eq!(findings(&persist, project).await?, 0);
@@ -275,4 +323,22 @@ async fn run_with_a_failing_client_writes_nothing() -> anyhow::Result<()> {
     assert_eq!(findings(&persist, project).await?, 0);
     persist.pool().close().await;
     db.cleanup().await
+}
+
+#[test]
+fn shortened_names_each_field_that_is_too_long() {
+    let long = "x".repeat(FIELD_CHARS + 1);
+    let mut detail = detail_at(&long, None, Utc::now());
+    detail.thread.goal = Some(long);
+    let cut = detail
+        .state
+        .as_ref()
+        .map(|state| shortened(&detail.thread, state));
+    assert_eq!(
+        cut.unwrap_or_default(),
+        [
+            "goal before its last 1200 characters",
+            "next_up before its last 1200 characters"
+        ]
+    );
 }

@@ -37,7 +37,7 @@ async fn says(pool: &sqlx::PgPool, turn: i64, answer: &str) -> anyhow::Result<()
     .bind(answer)
     .execute(pool)
     .await?;
-    Ok(())
+    test_support::seed_final_answers(pool, &[turn]).await
 }
 
 pub(super) async fn left_out(fx: &Fixture, session: &str) -> anyhow::Result<i64> {

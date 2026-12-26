@@ -4,6 +4,7 @@ import type { EvalLabelDto, VocabularyAxis } from '$lib/api/eval';
 import type {
 	EvalReviewContextDto,
 	EvalRunItemDto,
+	MissingAnswer,
 	OperatorTurnFactsDto,
 	RunItemsQuery
 } from '$lib/api/evalRuns';
@@ -334,9 +335,10 @@ export const METHOD_SENTENCE: Record<string, string> = {
 	double_blind_adjudicated:
 		"Two model labellers labelled this turn without seeing each other's answer; a third model settled where they differed.",
 	single_model: 'One model labeller labelled this turn.',
-	operator_click: 'You chose it in mike.',
-	operator_confirmed_relay: 'You confirmed it after it was relayed from a session.',
-	relayed_quote: 'Relayed from something you said in a session.',
+	operator_click: 'Chosen on a page of mike. Nobody knows who chose it.',
+	operator_confirmed_relay:
+		'Passed on by a session and confirmed on a page of mike. Nobody knows who confirmed it.',
+	relayed_quote: 'Passed on by a session, as something you said.',
 	next_message_auto: 'Worked out automatically from your next message.'
 };
 
@@ -441,8 +443,32 @@ export function loadErrorWords(e: unknown): string {
 export function saveErrorText(e: unknown): string {
 	if (e instanceof LabelWriteError && e.status === 403)
 		return 'Not saved: labels can only be saved from the mike UI.';
-	const words = e instanceof Error ? e.message : String(e);
-	return `Not saved: ${words.replace(/\.$/, '')}. Pick again to retry.`;
+	const words = (e instanceof Error ? e.message : String(e)).replace(/\.$/, '');
+	return e instanceof ApiError && e.status === 503
+		? `Not saved: ${words}. What you wrote stays on this page.`
+		: `Not saved: ${words}. Pick again to retry.`;
+}
+
+const MISSING_ANSWER: Record<MissingAnswer, string> = {
+	still_working: 'Claude gave no final answer: the turn ended while it was still working.',
+	cut_off: 'The end of this turn was not captured, so its final answer is not known.',
+	said_nothing: 'Claude wrote nothing at the end of this turn.',
+	no_request: 'No answer from Claude was captured for this turn.'
+};
+
+export function missingAnswerWords(missing: MissingAnswer | null): string {
+	return MISSING_ANSWER[missing ?? 'no_request'];
+}
+
+export function lastWordsHeading(missing: MissingAnswer | null): string {
+	return missing === 'cut_off'
+		? 'The last words that were captured, not a final answer'
+		: 'What Claude last said while it was still working';
+}
+
+/** The text shown as Claude's side of the turn: its final answer, or what it last said without one. */
+export function lastSaid(context: EvalReviewContextDto | null | undefined): string | null {
+	return context?.final_answer ?? context?.last_words ?? null;
 }
 
 export interface BarStatus {
@@ -507,11 +533,11 @@ export function labellingWho(row: EvalLabelDto, axis: string, now: Date = new Da
 		case 'single_model':
 			return `One AI model${on}.`;
 		case 'operator_click':
-			return `You${on}.`;
+			return `An unverified review${on}. It was chosen on a page of mike, and nobody knows who chose it.`;
 		case 'operator_confirmed_relay':
-			return `You${on}, confirming a label passed on from a session.`;
+			return `An unverified review${on}. A session passed the label on, and nobody knows who confirmed it.`;
 		case 'relayed_quote':
-			return `Something you said in a session${on}.`;
+			return `A session passed it on${on}, as something you said.`;
 		case 'next_message_auto':
 			return `Worked out from your next message${on}.`;
 		default:
@@ -522,9 +548,9 @@ export function labellingWho(row: EvalLabelDto, axis: string, now: Date = new Da
 const WHO_SHORT: Record<string, string> = {
 	double_blind_adjudicated: 'two AI models',
 	single_model: 'one AI model',
-	operator_click: 'you',
-	operator_confirmed_relay: 'you',
-	relayed_quote: 'something you said in a session',
+	operator_click: 'an unverified review',
+	operator_confirmed_relay: 'an unverified review',
+	relayed_quote: 'a session that passed on your words',
 	next_message_auto: 'your next message'
 };
 
@@ -578,6 +604,19 @@ function tagWords(vocabulary: VocabularyAxis[], tag: string): string | null {
 	return plain.endsWith('.') ? plain : `${plain}.`;
 }
 
+const LEFT_OUT = 'this turn or its reply is left out of what mike learns from';
+
+/** Why words about a turn are not on the page, though they exist. */
+export const WITHHELD = {
+	turn: 'This turn is left out of what mike learns from, so its text is not shown.',
+	reply:
+		'Your reply belongs to a turn that is left out of what mike learns from, so it is not shown.',
+	verdict: `The judge's reason is not shown: ${LEFT_OUT}.`,
+	verdictAndInput: `The judge's reason and what the judge saw are not shown: ${LEFT_OUT}.`,
+	input: `What the judge saw is not shown: ${LEFT_OUT}.`,
+	label: `What was written about this label is not shown: ${LEFT_OUT}.`
+} as const;
+
 export interface WhyContext {
 	labels: EvalLabelDto[];
 	row: EvalLabelDto;
@@ -585,6 +624,8 @@ export interface WhyContext {
 	vocabulary: VocabularyAxis[];
 	quoteShown: boolean;
 	shippedDisputed?: boolean;
+	/** What was written about the labels is withheld. */
+	leftOut?: boolean;
 	now?: Date;
 }
 
@@ -635,7 +676,7 @@ function notedItems(ctx: WhyContext): string[] {
 export function labellingWhy(ctx: WhyContext): WhyItem[] {
 	const now = ctx.now ?? new Date();
 	const prov = ctx.row.provenance;
-	const items: WhyItem[] = [];
+	const items: WhyItem[] = ctx.leftOut ? [{ kind: 'text', text: WITHHELD.label }] : [];
 	if (ctx.axis === 'reaction') {
 		const names = labellerNames(prov);
 		for (const [side, fallback] of [

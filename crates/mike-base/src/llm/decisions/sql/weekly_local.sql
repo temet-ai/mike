@@ -2,8 +2,8 @@
 -- question, was the turn corrected: one row per point, answerer and week of the decision, over the
 -- turns both answered. Only the model of the newest answer counts, so that the rows are over the same
 -- turns; the answers of earlier models stay in the table. `decided` counts the turns whose verdict took
--- this answerer's word on it. The truth is a reaction that Jev did not write: the operator's own, else
--- Claude's second answer. The turns Jev was unsure about have Claude's answer from the time of judging,
+-- this answerer's word on it. `checked` is agreement with Claude's second answer. A reaction clicked on the
+-- review page is not used, because nothing shows who clicked it. The turns Jev was unsure about have Claude's answer from the time of judging,
 -- counted apart because it covers no other turns.
 WITH newest AS (
     SELECT a.model
@@ -42,15 +42,12 @@ truth AS (
     SELECT DISTINCT ON (t.record_id, t.of_unsure) t.record_id, t.of_unsure,
            t.reaction = 'corrected' AS corrected
       FROM (SELECT o.record_id, o.id, o.labelled_at,
-                   o.label_source = 'sonnet_rejudge' AS of_unsure,
-                   o.label_source = 'operator_gold_axes' AS by_operator,
-                   CASE o.label_source WHEN 'operator_gold_axes' THEN o.evidence ->> 'gold_reaction'
-                                       ELSE o.evidence ->> 'reaction' END AS reaction
+                   o.label_source = 'sonnet_rejudge' AS of_unsure, o.evidence ->> 'reaction' AS reaction
               FROM decisions.outcomes o
              WHERE o.record_id IN (SELECT id FROM judged)
-               AND o.label_source IN ('operator_gold_axes', 'second_answer', 'sonnet_rejudge')) t
+               AND o.label_source IN ('second_answer', 'sonnet_rejudge')) t
      WHERE t.reaction IS NOT NULL
-     ORDER BY t.record_id, t.of_unsure, t.by_operator DESC, t.labelled_at DESC, t.id DESC
+     ORDER BY t.record_id, t.of_unsure, t.labelled_at DESC, t.id DESC
 )
 SELECT s.point AS "point!", s.answerer AS "answerer!", s.week AS "week!",
        count(*) AS "answered!",

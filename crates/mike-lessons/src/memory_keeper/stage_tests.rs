@@ -51,6 +51,7 @@ fn snapshot_with_log(session: Uuid, log: ThreadLog) -> KeeperSnapshot {
         3,
         Arc::new(ProjectThreads {
             threads: vec![entry],
+            closed: Vec::new(),
         }),
     );
     KeeperSnapshot {

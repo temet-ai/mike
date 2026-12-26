@@ -6,6 +6,7 @@ pub mod manifest;
 pub mod prompt_blocks;
 pub mod prompt_classify;
 pub mod read_dedup;
+pub mod shell_commands;
 pub mod splice;
 mod splice_align;
 mod splice_fence;

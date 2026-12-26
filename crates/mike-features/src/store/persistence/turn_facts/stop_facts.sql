@@ -1,33 +1,15 @@
-WITH scope AS (
+WITH wanted AS (
     SELECT t.id AS turn_id, t.session_id, t.start_request_id, t.end_request_id,
-           t.outcome_evidence_request_id, t.closed_at,
-           lead(t.start_request_id) OVER (
-               PARTITION BY t.session_id ORDER BY t.start_request_id
-           ) AS next_start
+           t.outcome_evidence_request_id, t.closed_at
       FROM memory.operator_turns t
-     WHERE t.session_id IN (SELECT s.session_id FROM memory.operator_turns s WHERE s.id = ANY($1))
-), wanted AS (
-    SELECT turn_id, session_id, start_request_id, end_request_id, outcome_evidence_request_id, closed_at, next_start
-      FROM scope WHERE turn_id = ANY($1)
+     WHERE t.id = ANY($1)
 ), stop AS (
-    SELECT DISTINCT ON (w.turn_id)
-           w.turn_id, r.id AS stop_request_id,
-           CASE WHEN resp.id IS NULL THEN 'aborted' ELSE rsr.code END AS stop_reason
-      FROM wanted w
-      JOIN requests.requests r
-        ON r.session_id = w.session_id
-       AND r.id >= w.start_request_id
-       AND (w.next_start IS NULL OR r.id < w.next_start)
-      JOIN requests.turn_origins ro ON ro.id = r.turn_origin_id
-                                   AND ro.code IN ('primary', 'primary_first')
-      LEFT JOIN responses.responses resp ON resp.request_id = r.id
-      LEFT JOIN responses.stop_reasons rsr ON rsr.id = resp.stop_reason_id
-     WHERE EXISTS (
-            SELECT 1
-              FROM responses.stream_blocks sb
-              JOIN responses.stream_block_types sbt ON sbt.id = sb.block_type_id
-             WHERE sb.request_id = r.id AND sbt.code = 'text')
-     ORDER BY w.turn_id, r.id DESC
+    SELECT c.turn_id,
+           CASE WHEN c.answer IS NOT NULL THEN c.request_id END AS stop_request_id,
+           CASE WHEN c.stop_reason IS NULL
+                     AND EXISTS (SELECT 1 FROM responses.stream_blocks b WHERE b.request_id = c.request_id)
+                THEN 'aborted' ELSE c.stop_reason END AS stop_reason
+      FROM memory.turn_closings($1) c
 ), interrupted AS (
     SELECT DISTINCT w.turn_id
       FROM wanted w

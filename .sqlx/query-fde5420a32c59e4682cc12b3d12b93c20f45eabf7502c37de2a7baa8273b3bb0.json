@@ -1,0 +1,56 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH wanted AS (\n    SELECT t.id AS turn_id, t.session_id, t.start_request_id, t.end_request_id,\n           t.outcome_evidence_request_id, t.closed_at\n      FROM memory.operator_turns t\n     WHERE t.id = ANY($1)\n), stop AS (\n    SELECT c.turn_id,\n           CASE WHEN c.answer IS NOT NULL THEN c.request_id END AS stop_request_id,\n           CASE WHEN c.stop_reason IS NULL\n                     AND EXISTS (SELECT 1 FROM responses.stream_blocks b WHERE b.request_id = c.request_id)\n                THEN 'aborted' ELSE c.stop_reason END AS stop_reason\n      FROM memory.turn_closings($1) c\n), interrupted AS (\n    SELECT DISTINCT w.turn_id\n      FROM wanted w\n      JOIN requests.requests r\n        ON r.session_id = w.session_id\n       AND r.id > w.start_request_id\n       AND r.id <= COALESCE(w.outcome_evidence_request_id, w.end_request_id)\n      JOIN requests.turn_origins ro ON ro.id = r.turn_origin_id\n                                   AND ro.code IN ('primary', 'primary_first')\n     WHERE strpos(r.human_prompt, '[Request interrupted by user') > 0\n)\nSELECT w.turn_id AS \"turn_id!\",\n       stop.stop_request_id,\n       stop.stop_reason,\n       (interrupted.turn_id IS NOT NULL) AS \"interrupted!\",\n       CASE\n           WHEN w.outcome_evidence_request_id IS NOT NULL THEN 'next_prompt'\n           WHEN EXISTS (\n                SELECT 1\n                  FROM requests.requests ar\n                  JOIN requests.errors e ON e.request_id = ar.id\n                 WHERE ar.session_id = w.session_id\n                   AND ar.completed_at = w.closed_at\n                   AND e.message IN ('stream aborted', 'client cancelled')) THEN 'abort'\n           ELSE 'idle_reap'\n       END AS \"close_cause!\"\n  FROM wanted w\n  LEFT JOIN stop ON stop.turn_id = w.turn_id\n  LEFT JOIN interrupted ON interrupted.turn_id = w.turn_id\n ORDER BY w.turn_id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "turn_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "stop_request_id",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "stop_reason",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "interrupted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "close_cause!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "fde5420a32c59e4682cc12b3d12b93c20f45eabf7502c37de2a7baa8273b3bb0"
+}

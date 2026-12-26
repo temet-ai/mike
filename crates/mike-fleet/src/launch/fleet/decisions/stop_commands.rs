@@ -22,6 +22,20 @@ pub struct BackgroundCommand {
     pub command: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct BackgroundAgent {
+    pub id: String,
+    #[serde(default)]
+    pub description: String,
+}
+
+impl BackgroundAgent {
+    fn is(&self, started: &SeatCommand) -> bool {
+        self.id == started.task_id
+            || (!self.description.is_empty() && self.description == started.command)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Overdue<'a> {
     Ended(&'a SeatCommand),
@@ -33,14 +47,26 @@ fn waited_for_until(command: &SeatCommand) -> DateTime<Utc> {
 }
 
 fn captured<'a>(running: &BackgroundCommand, known: &'a [SeatCommand]) -> Option<&'a SeatCommand> {
-    known
-        .iter()
+    let commands = || known.iter().filter(|item| !item.is_agent);
+    commands()
         .find(|command| command.task_id == running.id)
         .or_else(|| {
-            known
-                .iter()
+            commands()
                 .find(|command| !running.command.is_empty() && command.command == running.command)
         })
+}
+
+pub fn awaited_agent<'a>(
+    running: &[BackgroundAgent],
+    known: &'a [SeatCommand],
+    (last_report, now): (Option<DateTime<Utc>>, DateTime<Utc>),
+) -> Option<&'a SeatCommand> {
+    known
+        .iter()
+        .filter(|item| item.is_agent && item.finished_at.is_none())
+        .filter(|agent| now < waited_for_until(agent))
+        .filter(|agent| last_report.is_none_or(|at| agent.launched_at > at))
+        .find(|agent| running.iter().any(|listed| listed.is(agent)))
 }
 
 pub fn awaited<'a>(
@@ -113,6 +139,24 @@ pub async fn waited_for<'a>(
             Some(first)
         }
     }
+}
+
+pub async fn agent_waited_for(
+    persist: &PersistHandle,
+    session: Uuid,
+    running: &[BackgroundAgent],
+    last_report: Option<DateTime<Utc>>,
+) -> Option<String> {
+    if running.is_empty() {
+        return None;
+    }
+    let known = captured_commands(persist, session)
+        .await
+        .inspect_err(|error| {
+            tracing::warn!(session_id = %session, %error, "fleet stop check: the seat's agents could not be read");
+        })
+        .ok()?;
+    awaited_agent(running, &known, (last_report, Utc::now())).map(|agent| agent.command.clone())
 }
 
 #[cfg(test)]

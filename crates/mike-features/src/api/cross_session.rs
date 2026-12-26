@@ -7,7 +7,9 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::cross_session_order as order;
+use crate::api::eval::labels::spa_origin;
 use crate::change_log::current_build;
+use crate::llm::decisions::proposal_queue;
 use crate::state::AppState;
 use crate::store::persistence::change_log::NewChange;
 use crate::web_base::change_source::change_source_from_headers;
@@ -50,13 +52,16 @@ pub async fn list_proposals(State(state): State<AppState>, Query(q): Query<PageQ
             if q.sort.as_deref() != Some("suggested") {
                 return Json(json!({"proposals": rows, "next_cursor": next})).into_response();
             }
-            order::spawn_fill(state.decision_env(), &rows);
-            let suggested = order::cached(&rows);
-            order::order_by_suggestion(&mut rows, &suggested);
+            let env = state.decision_env();
+            let suggested = order::cached(env.as_ref(), &rows);
+            order::spawn_fill(env, &rows);
+            let shown = order::arrange(&mut rows, &suggested.accept, chrono::Utc::now());
+            let visible = proposal_queue::visible_guesses(&shown);
+            proposal_queue::spawn_record(persist, order::KIND, shown, suggested.attempts);
             Json(json!({
                 "proposals": rows,
                 "next_cursor": next,
-                "suggested_accept": suggested,
+                "suggested_accept": visible,
             }))
             .into_response()
         }
@@ -122,7 +127,9 @@ pub async fn reject_proposal(
             );
         }
     }
-    order::record_decision(persist, id, false).await;
+    if spa_origin(&headers, &state).is_some() {
+        order::record_decision(persist, id, false).await;
+    }
     let source = change_source_from_headers(&headers).to_setting_json(&current_build());
     let key = format!("proposal:{id}");
     let old = json!("open");

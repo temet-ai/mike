@@ -1,11 +1,14 @@
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
+use crate::api::eval::labels::spa_origin;
 use crate::api::handlers::{LessonDto, lesson_error};
+use crate::lesson_evidence::reviews;
+use crate::lesson_evidence::subjects::subjects;
 use crate::state::AppState;
 use crate::store::persistence::consolidation_reads::{ArchivedLessonRow, RestoreLessonOutcome};
 use crate::web_base::{persist_error_response, persist_unavailable_response};
@@ -87,10 +90,15 @@ pub async fn list_archived_lessons(
 
 pub async fn restore_lesson(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(lesson_id): Path<i64>,
 ) -> Result<Json<LessonDto>, Response> {
     let Some(handle) = state.persist() else {
         return Err(persist_unavailable_response());
+    };
+    let before = match spa_origin(&headers, &state) {
+        Some(_) => subjects(handle, &[lesson_id]).await.unwrap_or_default(),
+        None => Vec::new(),
     };
     let outcome = handle
         .lessons()
@@ -107,16 +115,21 @@ pub async fn restore_lesson(
         RestoreLessonOutcome::NotArchived => {
             Err(lesson_error(StatusCode::CONFLICT, "lesson is not archived"))
         }
-        RestoreLessonOutcome::Restored(row) => Ok(Json(LessonDto {
-            id: row.id,
-            project_id: row.project_id,
-            project_path: row.project_path,
-            kind: row.kind,
-            text: row.text,
-            source_turn_id: row.source_turn_id,
-            created_at: row.created_at.to_rfc3339(),
-            expires_at: row.expires_at.map(|t| t.to_rfc3339()),
-            topic: row.topic,
-        })),
+        RestoreLessonOutcome::Restored(row) => {
+            for lesson in &before {
+                reviews::restored(handle, lesson).await;
+            }
+            Ok(Json(LessonDto {
+                id: row.id,
+                project_id: row.project_id,
+                project_path: row.project_path,
+                kind: row.kind,
+                text: row.text,
+                source_turn_id: row.source_turn_id,
+                created_at: row.created_at.to_rfc3339(),
+                expires_at: row.expires_at.map(|t| t.to_rfc3339()),
+                topic: row.topic,
+            }))
+        }
     }
 }

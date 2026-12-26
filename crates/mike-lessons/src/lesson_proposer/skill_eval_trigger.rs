@@ -8,6 +8,7 @@ use super::pick::{self as skill_eval_pick, JevTrigger};
 use super::progress::in_chunks;
 use super::{EvalError, TriggerQuery};
 use crate::llm::OpenRouterClient;
+use crate::llm::decisions::trace::SourceRef;
 use crate::store::persistence::lessons::skill_draft_eval::SiblingSkill;
 
 pub const BATCH_SIZE: usize = 10;
@@ -43,9 +44,11 @@ pub struct TriggerEval {
 }
 
 pub struct Offer<'a> {
+    pub draft_id: Option<i64>,
     pub name: &'a str,
     pub entries: &'a [(String, String)],
     pub project: &'a str,
+    pub made_from: &'a [SourceRef],
 }
 
 fn schema() -> Value {

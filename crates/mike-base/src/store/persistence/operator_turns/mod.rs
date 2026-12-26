@@ -184,7 +184,10 @@ pub const TURN_SELECT_BASE: &str = "
       ) stp ON true
       -- Keyed on the already-resolved stp.stop_request_id, not correlated per candidate row (sql-set-based.md).
       LEFT JOIN LATERAL (
-            SELECT string_agg(b.content, E'\\n\\n' ORDER BY b.seq_ord) AS stop_response
+            SELECT coalesce(
+                       string_agg(b.content, E'\\n\\n' ORDER BY b.seq_ord)
+                           FILTER (WHERE b.phase = 'final_answer'),
+                       string_agg(b.content, E'\\n\\n' ORDER BY b.seq_ord)) AS stop_response
               FROM responses.stream_blocks b
               JOIN responses.stream_block_types bt ON bt.id = b.block_type_id
              WHERE b.request_id = stp.stop_request_id AND bt.code = 'text'
@@ -331,7 +334,10 @@ const SESSION_OVERVIEW_SELECT_BASE: &str = "
       ) stp ON true
       -- Keyed on the already-resolved stp.stop_request_id, not correlated per candidate row (sql-set-based.md).
       LEFT JOIN LATERAL (
-            SELECT string_agg(b.content, E'\\n\\n' ORDER BY b.seq_ord) AS stop_response
+            SELECT coalesce(
+                       string_agg(b.content, E'\\n\\n' ORDER BY b.seq_ord)
+                           FILTER (WHERE b.phase = 'final_answer'),
+                       string_agg(b.content, E'\\n\\n' ORDER BY b.seq_ord)) AS stop_response
               FROM responses.stream_blocks b
               JOIN responses.stream_block_types bt ON bt.id = b.block_type_id
              WHERE b.request_id = stp.stop_request_id AND bt.code = 'text'

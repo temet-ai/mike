@@ -41,7 +41,9 @@ describe('seatDecisionFigures', () => {
 					tokens: 1000,
 					labels: {
 						work: { requests: 4, tokens: 620, share_percent: 62 },
-						machinery: { requests: 2, tokens: 210, share_percent: 21 }
+						machinery: { requests: 2, tokens: 210, share_percent: 21 },
+						unsure: { requests: 1, tokens: 100, share_percent: 10 },
+						unlabelled: { requests: 1, tokens: 70, share_percent: 7 }
 					}
 				}
 			}
@@ -79,7 +81,12 @@ describe('seatDecisionFigures', () => {
 
 	it('reads one seat out of the live or stored record', () => {
 		const figures = seatDecisionFigures(record, 'P1');
-		expect(figures?.effort).toEqual({ work: 620, machinery: 210, waiting: 0 });
+		expect(figures?.effort).toEqual({
+			work: 620,
+			machinery: 210,
+			waiting: 0,
+			unassigned: 170
+		});
 		expect(figures?.mail).toEqual({ held: 7, woken: 12 });
 	});
 

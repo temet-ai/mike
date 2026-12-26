@@ -5,14 +5,15 @@ use chrono::{DateTime, Utc};
 use tokio::time::Instant;
 
 use super::build::session_class::SHORT_PROMPT_CHARS;
+use super::entries::entries_enabled;
 use super::{directive_point, probe_point};
 use crate::llm::decisions::env::DecisionEnv;
 use crate::llm::decisions::point::Decider;
 use crate::session_state::actors::{self, Inputs, Policy};
-use crate::steerer::correction_classifier;
+use crate::steerer::correction_classifier::{self, link::relinked_sessions};
 use crate::steerer::fleet::interjection_backfill::{self, Tally};
-use crate::store::persistence::PersistError;
 use crate::store::persistence::dossier_repo::DossierPersist as _;
+use crate::store::persistence::{PersistError, PersistHandle};
 use crate::worker_roles::{Need, RoleSpec};
 use crate::worker_state::{Cadence, WorkerSpec};
 
@@ -28,6 +29,7 @@ pub const WORKER: WorkerSpec =
 
 const SESSIONS_READ: i64 = 500;
 const SESSIONS_PER_PASS: usize = 100;
+const AUTHORS_CHECKED_PER_PASS: i64 = 5_000;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Hourly {
@@ -102,12 +104,29 @@ async fn undecided_directives(
     Ok(askable(env, policy, sessions).await)
 }
 
+async fn follow_the_authors(persist: &PersistHandle) -> Result<(), PersistError> {
+    if !entries_enabled(persist).await? {
+        return Ok(());
+    }
+    let dossier = persist.dossier();
+    let mut moved = dossier
+        .follow_the_author_of_directives(None, AUTHORS_CHECKED_PER_PASS)
+        .await?;
+    moved.sort_unstable();
+    moved.dedup();
+    dossier.supersede_directives(&moved).await?;
+    Ok(())
+}
+
 pub async fn undecided_sessions(
     env: &DecisionEnv,
     lookback: chrono::Duration,
     now: DateTime<Utc>,
 ) -> Result<Vec<i64>, PersistError> {
-    let mut sessions = undecided_probes(env, now - lookback).await?;
+    follow_the_authors(env.persist()).await?;
+    let linker = answering(env, correction_classifier::POINT);
+    let mut sessions = relinked_sessions(env.persist(), linker.as_ref(), now).await?;
+    sessions.extend(undecided_probes(env, now - lookback).await?);
     sessions.extend(undecided_directives(env, now).await?);
     let mut seen = HashSet::new();
     sessions.retain(|id| seen.insert(*id));
@@ -131,3 +150,7 @@ mod tests;
 #[cfg(test)]
 #[path = "ask_again_interjection_tests.rs"]
 mod interjection_tests;
+
+#[cfg(test)]
+#[path = "ask_again_author_tests.rs"]
+mod author_tests;

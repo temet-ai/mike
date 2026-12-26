@@ -169,9 +169,9 @@ async fn seed_corrections(pool: &PgPool, count: i64) -> anyhow::Result<()> {
         "INSERT INTO memory.turn_verdicts
                 (operator_turn_id, session_id, mode, rubric_version, input_builder_version, model,
                  reaction, delivery, confidence, rationale, unmet_ask, evidence_quality, projected,
-                 as_of, input_text)
+                 as_of, input_text, next_genuine_request_id)
          SELECT f.operator_turn_id, f.session_id, 'live', 'test', 'test', 'test', 'corrected',
-                'none', 0.9, 'r', '', 'absent', true, NOW(), 'input'
+                'none', 0.9, 'r', '', 'absent', true, NOW(), 'input', f.next_genuine_request_id
            FROM memory.turn_facts f WHERE f.next_genuine_turn_id IS NOT NULL",
     )
     .execute(pool)
@@ -213,7 +213,7 @@ async fn seed_vectors(pool: &PgPool) -> anyhow::Result<()> {
         "INSERT INTO memory.semantic_items
                 (kind, origin_session_uuid, origin_turn_id, source_ref, pattern, text, text_chars,
                  embedding, embedder_key, vector_source, builder_version, effective_at, data)
-         SELECT 'anchor', gen_random_uuid(), 1, 'mirror:p:' || a.n, a.pattern, 'text', 4,
+         SELECT 'anchor', gen_random_uuid(), 1, 'mirror:p:' || a.n, a.pattern, 'other words', 11,
                 (ARRAY[1::real, a.off::real] || array_fill(0::real, ARRAY[766]))::vector,
                 'k', 'embedded', 'test', NOW(), '{\"text_source\": \"operator_quote\"}'
            FROM (VALUES (1, $1, 0.1), (2, $2, 0.5)) AS a(n, pattern, off)",
@@ -282,13 +282,32 @@ async fn tag_tick_with_one_refused_question_leaves_only_that_correction_open() -
 }
 
 #[tokio::test]
-async fn tag_tick_with_the_point_switched_off_stores_the_nearest_pattern() -> anyhow::Result<()> {
+async fn tag_tick_with_the_point_switched_off_stores_the_nearest_pattern_that_is_no_copy()
+-> anyhow::Result<()> {
     let world = World::with_corrections(3).await?;
+    let corrections = world.corrections().await?;
+    sqlx::query(
+        "UPDATE memory.semantic_items c SET text = ' ' || upper(a.text), text_chars = a.text_chars + 1
+           FROM memory.semantic_items a
+          WHERE c.id = $1 AND a.kind = 'anchor' AND a.pattern = $2",
+    )
+    .bind(corrections[0])
+    .bind(NEAREST)
+    .execute(world.persist.pool())
+    .await?;
+    sqlx::query(
+        "UPDATE memory.semantic_items SET text = 'words of its own', text_chars = 16
+          WHERE kind = 'anchor' AND pattern = $1",
+    )
+    .bind(CHOSEN)
+    .execute(world.persist.pool())
+    .await?;
 
     let report = world.pass(None).await?;
 
     assert_eq!((report.written, report.unanswered), (3, 0));
-    assert_eq!(world.stored(NEAREST).await?, world.corrections().await?);
+    assert_eq!(world.stored(CHOSEN).await?, corrections[..1]);
+    assert_eq!(world.stored(NEAREST).await?, corrections[1..]);
     assert_eq!(world.calls().await, 0);
     world.close().await
 }

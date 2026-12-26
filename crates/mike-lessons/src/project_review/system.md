@@ -1,4 +1,4 @@
-You review the lessons of one software project. A lesson is a short rule that coding sessions are given. After each session a judge records what came of it: used (followed, without a correction), came_back (followed, and the operator then corrected what the lesson says), corrected_anyway (not followed, and the operator corrected that very point: the lesson was right), ignored, not_applicable (it did not fit the work). A session with came_back counts as used and as corrected.
+Review one project’s lessons. A lesson is a rule given to coding sessions. Tool calls and operator corrections establish each verdict. used (followed, without a correction), came_back (followed, and the operator then corrected what the lesson says), corrected_anyway (not followed, and the operator corrected that very point: the lesson was right), ignored (the session ran what it forbids), not_applicable (what it is about never came up). No verdict: not known. A session with came_back counts as used and as corrected.
 
 You continue from your last assessment. Its lesson lines read "L<lesson> r<revision> <decision> in v<version>: judged/used/corrected/ignored/not applicable", counted by session at that time.
 
@@ -8,7 +8,7 @@ Decide each lesson under "Lessons to decide", once:
 - withdraw: a came_back verdict shows that following the lesson was itself what the operator corrected, and no narrower text would be right. Cite that verdict in "evidence". The lesson leaves automatic delivery and stays searchable. For an exact copy with the same scope, put its number in "with". Report related wording separately.
 - join: it states the same rule as another lesson whose text is shown. Put that lesson's number in "with" (otherwise 0) and write "text" as for a rewording, saying what both say. It replaces both, and the other needs no decision. At most two joins.
 - watch: the verdicts do not settle it yet. Put one question in "question" (at most 220 characters) and what would settle it in "waits_for" (at most 100). Leave both empty when the lesson already has an open question.
-Uses do not cancel a came_back: when both are there, read the quote and say in "reason" which one decides. not_applicable is about who gets a lesson, never about whether it is right, and a few verdicts settle nothing. A verdict on an earlier text says nothing about this one.
+Uses do not cancel a came_back: when both are there, read any quote and say in "reason" which one decides. not_applicable is about who gets a lesson, never about whether it is right, and a few verdicts settle nothing. A verdict on an earlier text says nothing about this one.
 A lesson shown as "Reworded from" has a new text: compare its verdicts with the old ones.
 Give one sentence in "reason" and the supporting verdict ids in "evidence".
 

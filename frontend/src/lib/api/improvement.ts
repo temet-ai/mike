@@ -1,4 +1,4 @@
-import { ApiError } from '$lib/api';
+import { sendJson } from './sendJson';
 import { resolve } from '$app/paths';
 import type { ResolvedPathname } from '$app/types';
 import { getLlmSpend } from '$lib/api/llmSpend';
@@ -11,7 +11,8 @@ import { getLlmSpend } from '$lib/api/llmSpend';
 
 export type LessonKind = 'correction' | 'convention' | 'warning' | 'preference';
 export type LessonSource = 'judge' | 'directive' | 'carry';
-export type RejectReason = 'not_a_correction' | 'too_specific' | 'wrong' | 'other';
+export type RejectReason =
+	'not_a_correction' | 'too_specific' | 'wrong' | 'only_a_status' | 'duplicate' | 'other';
 
 export interface LessonCandidate {
 	id: number;
@@ -110,6 +111,15 @@ export interface LessonDetail {
 	measuredDays: number;
 	outcomes: LessonOutcomeCounts;
 	retirement: LessonRetirement | null;
+	/** How it is filed. Null when mike could not read that. */
+	filing: LessonFiledAs | null;
+}
+
+export interface LessonFiledAs {
+	topic: string | null;
+	audience: 'operator' | 'any' | 'stage_role' | null;
+	/** The one stage role it is for, when its audience is `stage_role`. */
+	role: string | null;
 }
 
 /** Overnight verdicts on the sessions this lesson was supplied to, one per session. */
@@ -177,25 +187,6 @@ export interface ImprovementSummary {
 		lessonsApproved: number;
 		lessonsRejected: number;
 	};
-}
-
-async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
-	const res = await fetch(path, {
-		method,
-		headers: { accept: 'application/json', 'content-type': 'application/json' },
-		body: body === undefined ? undefined : JSON.stringify(body)
-	});
-	if (!res.ok) {
-		let message = `${method} ${path} failed: ${res.status} ${res.statusText}`;
-		try {
-			const parsed = (await res.json()) as { error?: string };
-			if (parsed.error) message = parsed.error;
-		} catch {
-			message = `${method} ${path} failed: ${res.status}`;
-		}
-		throw new ApiError(message, res.status, path);
-	}
-	return (await res.json()) as T;
 }
 
 // --- Wire DTOs (snake_case, as returned by crates/mike/src/api/improvement/*.rs) and their
@@ -268,7 +259,7 @@ function toLessonCandidate(dto: LessonCandidateRowDto): LessonCandidate {
 }
 
 export async function listLessonCandidates(): Promise<LessonCandidatesResponse> {
-	const dto = await send<{ candidates: LessonCandidateRowDto[] }>(
+	const dto = await sendJson<{ candidates: LessonCandidateRowDto[] }>(
 		'GET',
 		'/api/improvement/lessons'
 	);
@@ -336,6 +327,14 @@ interface LessonDetailDto extends LessonCandidateRowDto {
 	measured_from: number;
 	measured_days: number;
 	outcomes?: LessonOutcomeDto;
+	topic?: string | null;
+	audience?: LessonFiledAs['audience'];
+	audience_role?: string | null;
+}
+
+function toLessonFiledAs(c: LessonDetailDto): LessonFiledAs | null {
+	if (c.audience === undefined) return null;
+	return { topic: c.topic ?? null, audience: c.audience, role: c.audience_role ?? null };
 }
 
 function toLessonRetirement(c: LessonCandidateRowDto): LessonRetirement | null {
@@ -376,7 +375,10 @@ function toSimilarCorrection(dto: SimilarCorrectionDto): EvidenceCorrection {
  * the lesson, supplies the judge's reason and the similar corrections it read.
  */
 export async function getLessonDetail(id: number): Promise<LessonDetail> {
-	const dto = await send<{ candidate: LessonDetailDto }>('GET', `/api/improvement/lessons/${id}`);
+	const dto = await sendJson<{ candidate: LessonDetailDto }>(
+		'GET',
+		`/api/improvement/lessons/${id}`
+	);
 	const c = dto.candidate;
 	const founding = c.reinforcements.at(-1) ?? null;
 	return {
@@ -402,12 +404,17 @@ export async function getLessonDetail(id: number): Promise<LessonDetail> {
 		measuredFrom: c.measured_from,
 		measuredDays: c.measured_days,
 		outcomes: toLessonOutcomes(c.outcomes),
-		retirement: toLessonRetirement(c)
+		retirement: toLessonRetirement(c),
+		filing: toLessonFiledAs(c)
 	};
 }
 
 export function approveLessonCandidate(id: number, text?: string): Promise<unknown> {
-	return send('POST', `/api/improvement/lessons/${id}/approve`, text === undefined ? {} : { text });
+	return sendJson(
+		'POST',
+		`/api/improvement/lessons/${id}/approve`,
+		text === undefined ? {} : { text }
+	);
 }
 
 export function rejectLessonCandidate(
@@ -415,7 +422,7 @@ export function rejectLessonCandidate(
 	reason: RejectReason,
 	note?: string
 ): Promise<unknown> {
-	return send('POST', `/api/improvement/lessons/${id}/reject`, { reason, note });
+	return sendJson('POST', `/api/improvement/lessons/${id}/reject`, { reason, note });
 }
 
 interface PeriodStatsDto {
@@ -515,7 +522,7 @@ export async function listActionEffects(
 	if (params.since) qs.set('since', params.since);
 	if (params.project) qs.set('project', params.project);
 	const query = qs.toString();
-	const dto = await send<{ actions: ActionFeedItemDto[] }>(
+	const dto = await sendJson<{ actions: ActionFeedItemDto[] }>(
 		'GET',
 		`/api/improvement/actions${query ? `?${query}` : ''}`
 	);
@@ -590,7 +597,7 @@ export function toTrendPoints(dtos: TrendPointDto[]): TrendPoint[] {
 export async function getCorrectionTrend(params: { weeks?: number } = {}): Promise<TrendResponse> {
 	const qs = new URLSearchParams();
 	qs.set('weeks', String(params.weeks ?? 8));
-	const dto = await send<{ points: TrendPointDto[] }>(
+	const dto = await sendJson<{ points: TrendPointDto[] }>(
 		'GET',
 		`/api/improvement/trend?${qs.toString()}`
 	);
@@ -634,7 +641,7 @@ export interface RepeatsResponse {
 export async function getRepeats(params: { weeks?: number } = {}): Promise<RepeatsResponse> {
 	const qs = new URLSearchParams();
 	qs.set('weeks', String(params.weeks ?? 12));
-	return send<RepeatsResponse>('GET', `/api/improvement/repeats?${qs.toString()}`);
+	return sendJson<RepeatsResponse>('GET', `/api/improvement/repeats?${qs.toString()}`);
 }
 
 export interface FinishCheckWeek {
@@ -682,7 +689,7 @@ export async function getFinishChecks(
 	const qs = new URLSearchParams();
 	qs.set('days', String(params.days ?? 84));
 	if (params.before !== undefined) qs.set('before', String(params.before));
-	return send<FinishChecksResponse>('GET', `/api/improvement/finish-checks?${qs.toString()}`);
+	return sendJson<FinishChecksResponse>('GET', `/api/improvement/finish-checks?${qs.toString()}`);
 }
 
 interface SummaryViewDto {
@@ -700,12 +707,12 @@ function toImprovementSummary(dto: SummaryViewDto): ImprovementSummary {
 }
 
 export async function getImprovementSummary(): Promise<ImprovementSummary> {
-	const dto = await send<SummaryViewDto>('GET', '/api/improvement/summary');
+	const dto = await sendJson<SummaryViewDto>('GET', '/api/improvement/summary');
 	return toImprovementSummary(dto);
 }
 
 export function triggerImprovementRollup(): Promise<unknown> {
-	return send('POST', '/api/improvement/rollup');
+	return sendJson('POST', '/api/improvement/rollup');
 }
 
 export interface JudgeCost {

@@ -4,6 +4,8 @@ use std::time::{Duration, Instant};
 
 use dashmap::DashMap;
 
+use crate::llm::decisions::remembered::Answerer;
+
 pub const TTL: Duration = Duration::from_secs(24 * 60 * 60);
 pub const LIMIT: usize = 10_000;
 
@@ -24,8 +26,9 @@ impl NudgeCache {
         }
     }
 
-    pub fn key(message: &str, previous_reply_tail: Option<&str>) -> u64 {
+    pub fn key(by: &Answerer, message: &str, previous_reply_tail: Option<&str>) -> u64 {
         let mut hasher = DefaultHasher::new();
+        by.hash(&mut hasher);
         message.trim().hash(&mut hasher);
         previous_reply_tail.hash(&mut hasher);
         hasher.finish()

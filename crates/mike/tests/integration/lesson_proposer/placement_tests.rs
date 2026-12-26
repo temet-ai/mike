@@ -132,7 +132,7 @@ async fn a_created_lesson_carries_the_placement_the_verdict_chose() -> anyhow::R
 }
 
 #[tokio::test]
-async fn a_lesson_placed_nowhere_is_not_stored_and_the_evidence_names_the_document()
+async fn a_lesson_a_document_covers_is_kept_archived_and_the_evidence_names_the_document()
 -> anyhow::Result<()> {
     let Some(f) = fixture().await? else {
         return Ok(());
@@ -159,12 +159,22 @@ async fn a_lesson_placed_nowhere_is_not_stored_and_the_evidence_names_the_docume
     };
     let outcome = decide_and_write(&f.handle, &ProposerSettings::default(), &decision).await?;
     assert_eq!(outcome, WriteOutcome::EvidenceOnly);
-    let lessons: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM memory.lessons WHERE project_id = $1")
-            .bind(f.project_id)
-            .fetch_one(f.handle.pool())
-            .await?;
-    assert_eq!(lessons, 0);
+    let kept: Vec<(String, Option<String>, String)> = sqlx::query_as(
+        "SELECT ar.code, l.placement_covered_by, l.text
+           FROM memory.lessons l
+           JOIN memory.lesson_archived_reasons ar ON ar.id = l.archived_reason_id
+          WHERE l.project_id = $1",
+    )
+    .bind(f.project_id)
+    .fetch_all(f.handle.pool())
+    .await?;
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].0, "covered");
+    assert_eq!(kept[0].1.as_deref(), Some(".claude/rules/testing.md"));
+    assert!(
+        !kept[0].2.is_empty(),
+        "the rule can still be read and restored"
+    );
     let reason: String = sqlx::query_scalar(
         "SELECT reason FROM memory.lesson_proposal_evidence WHERE verdict_id = $1",
     )

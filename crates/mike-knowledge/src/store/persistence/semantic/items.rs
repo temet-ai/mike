@@ -30,6 +30,15 @@ pub struct TurnSource {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct ItemText {
+    pub id: i64,
+    pub text: String,
+    pub session_id: Option<i64>,
+    pub operator_turn_id: Option<i64>,
+    pub request_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct DirectiveSource {
     pub entry_id: i64,
     pub session_id: i64,
@@ -407,22 +416,19 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         .await
     }
 
-    pub async fn semantic_item_texts(
-        self,
-        ids: &[i64],
-    ) -> Result<Vec<(i64, String)>, PersistError> {
+    pub async fn semantic_item_texts(self, ids: &[i64]) -> Result<Vec<ItemText>, PersistError> {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
         let ids = ids.to_vec();
         crate::metrics::time_db("semantic_item_texts", async move {
-            let rows = sqlx::query!(
-                r#"SELECT id, text FROM memory.semantic_items WHERE id = ANY($1::bigint[])"#,
+            Ok(sqlx::query_as!(
+                ItemText,
+                "SELECT id, text, session_id, operator_turn_id, request_id FROM memory.semantic_items WHERE id = ANY($1::bigint[])",
                 &ids,
             )
             .fetch_all(&self.pool)
-            .await?;
-            Ok(rows.into_iter().map(|r| (r.id, r.text)).collect())
+            .await?)
         })
         .await
     }

@@ -1,0 +1,403 @@
+-- psql -v run_id=... . Read a coherent snapshot, even during an hourly refit.
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL timezone = 'UTC';
+
+WITH run AS (
+    SELECT * FROM decisions.learning_runs WHERE id = :'run_id'::bigint
+), evidence AS MATERIALIZED (
+    SELECT e.*, decisions.learning_group(e.session_id) AS family
+    FROM decisions.learning_evidence e JOIN run USING (point, variant, axis)
+), blocked AS (
+    SELECT group_key AS key FROM decisions.learning_reserved_groups
+    UNION
+    SELECT unnest(ARRAY[group_key, decisions.learning_group(session_id), 'item:' || item_key])
+    FROM evidence WHERE role = 'test_only'
+), usable AS MATERIALIZED (
+    SELECT e.*, run.finished_at,
+           e.id = ANY(run.test_ids) AND run.metrics #>> '{context_reader,selected}' = 'true' AS with_inputs,
+           (substring(e.item_key FROM '(?:^|/)turn:([0-9]+)(?:/|$)'))::bigint AS original_turn
+    FROM evidence e CROSS JOIN run
+    WHERE e.id = ANY(run.train_ids || run.calibration_ids || run.test_ids)
+      AND e.role = 'fit'
+      AND e.created_at <= run.finished_at
+      AND decisions.learning_example_stands(e.id)
+      AND NOT EXISTS (
+          SELECT FROM blocked b WHERE b.key IN (e.group_key, e.family, 'item:' || e.item_key)
+      )
+      AND NOT EXISTS (
+          SELECT FROM evidence x WHERE x.item_key = e.item_key AND
+              (x.role <> 'fit' OR x.target <> e.target OR x.created_at > run.finished_at)
+      )
+), inputs AS (
+    SELECT e.*,
+           CASE WHEN e.source = 'turn_receipts_v1' OR (e.ask_digest IS NOT NULL AND e.ask IS NULL) THEN NULL
+                WHEN e.source IN ('blind_check', 'blind_check_hard') THEN
+                     CASE WHEN checked.text_withdrawn_at IS NULL
+                          AND cardinality(checked.cut) = 0 AND cardinality(checked.missing) = 0
+                          THEN blind.state END
+                ELSE coalesce(e.ask->'state', exact.state, recorded.state) END AS state,
+           t.id AS turn_id, t.start_request_id, t.project_id, t.closed_at, t.opened_by,
+           i.item_text, i.chance, i.lesson_revision, g.revision AS receipt_revision,
+           t.user_prompt AS original_prompt,
+           receipt.detail->>'dialogue_digest' AS dialogue_digest,
+           e.source = 'turn_receipts_v1' AND char_length(t.user_prompt) < 200 AS short_request,
+           CASE WHEN e.point = 'correction_classifier' THEN blind.request_id
+                WHEN e.point = 'turn_judge' AND e.axis IN ('reaction','finds_fault')
+                     THEN f.next_genuine_request_id END AS reply_id,
+           CASE WHEN e.source IN ('blind_check', 'blind_check_hard') THEN
+                     blind.item_id IS NOT NULL AND b.answer = e.target AND b.answer <> 'unsure'
+                     AND e.source = decisions.blind_source(b.is_uniform)
+                     AND b.drawn_at >= e.decided_at AND b.answered_at >= b.drawn_at
+                     AND b.answered_at = e.available_at AND decisions.blind_proof_stands(b.proof)
+                     AND (blind.project_id IS NULL OR blind.project_id = t.project_id)
+                     AND b.session_id <> e.session_id
+                     AND EXISTS (
+                         SELECT FROM memory.operator_turns reviewer
+                         JOIN requests.requests q ON q.id = reviewer.start_request_id
+                             AND q.session_id = b.session_id AND q.operator_turn_id = reviewer.id
+                             AND q.human_prompt = reviewer.user_prompt AND q.claude_code_agent_id IS NULL
+                         JOIN sessions.sessions s ON s.id = b.session_id AND s.project_id = reviewer.project_id
+                         JOIN projects.projects p ON p.id = q.project_id AND p.id = s.project_id
+                             AND p.merged_into_id IS NULL
+                         WHERE reviewer.session_id = b.session_id
+                           AND reviewer.id = (substring(b.proof FROM '/turn:([0-9]+)$'))::bigint)
+                WHEN e.source IN ('lesson_receipt', 'lesson_applied') THEN
+                     g.writer = 'session' AND g.source_key = e.source_key AND g.available_at = e.available_at
+                     AND g.recorded_at <= e.created_at AND g.exposed_at <= g.available_at
+                     AND g.source IN ('lesson_action_v1', 'lesson_moment_v1')
+                     AND EXISTS (
+                         SELECT FROM requests.requests seen
+                         JOIN requests.statuses st ON st.id = seen.status_id AND st.code = 'complete'
+                         WHERE seen.session_id = e.session_id AND seen.created_at = g.exposed_at
+                           AND seen.id >= i.request_id AND seen.claude_code_agent_id IS NULL
+                           AND (seen.operator_turn_id = t.id OR seen.operator_turn_id = ANY(f.reply_window_segment_ids)))
+                     AND ((g.source = 'lesson_moment_v1' AND g.source_key = 'turn:' || t.id) OR EXISTS (
+                         SELECT FROM tools.uses u
+                         JOIN requests.requests q ON q.id = u.request_id AND q.session_id = u.session_id
+                         WHERE u.id = (substring(g.source_key FROM '^tool:([0-9]+)$'))::bigint
+                           AND u.session_id = e.session_id AND q.claude_code_agent_id IS NULL
+                           AND u.created_at BETWEEN g.exposed_at AND g.available_at
+                           AND (q.operator_turn_id = t.id OR q.operator_turn_id = ANY(f.reply_window_segment_ids))))
+                     AND (e.source <> 'lesson_receipt' OR
+                          (i.route <> 'standing' AND i.supplied_at = e.decided_at
+                           AND i.chosen_by IS DISTINCT FROM 'step' AND i.given_at IS DISTINCT FROM 'step'
+                           AND NOT EXISTS (SELECT FROM decisions.lesson_draws d
+                                           WHERE d.attempt_id = i.decision_attempt AND d.lesson_id = i.lesson_id
+                                             AND d.stage = 'match')
+                           AND (i.decision_known OR (i.decision_known IS NULL
+                                AND (coalesce(i.chance, 1) >= 1 OR i.decision_attempt IS NOT NULL)))))
+                     AND CASE WHEN e.axis = 'used' THEN
+                                  g.verdict IN ('used', 'ignored') AND (g.verdict = 'used')::text = e.target
+                              ELSE g.both_ways AND g.applicable::text = e.target END
+                     AND (v.hand_verdict IS NULL OR
+                          (g.applicable = (v.hand_verdict <> 'not_applicable')
+                           AND (g.verdict IS NULL OR g.verdict = 'not_applicable'
+                                OR g.verdict = CASE v.hand_verdict WHEN 'came_back' THEN 'used'
+                                    WHEN 'corrected_anyway' THEN 'ignored' ELSE v.hand_verdict END)))
+                ELSE e.source = 'turn_receipts_v1' AND e.source_key = e.item_key || '/' || e.axis
+                     AND e.ask_digest IS NOT NULL
+                     AND (t.opened_by = 'launcher') = (e.variant = 'turn_judge_stop_program_v1')
+                     AND t.closed_at = e.decided_at AND f.next_state IN ('resolved','none_session_settled')
+                     AND t.final_assistant_text <> ''
+                     AND t.tool_call_count > 0 AND receipt.state = 'settled' AND receipt.value = e.target
+                     AND EXISTS (
+                         SELECT FROM tools.uses u JOIN requests.requests q ON q.id = u.request_id
+                         WHERE q.operator_turn_id = t.id AND u.session_id = e.session_id
+                           AND q.session_id = e.session_id AND q.claude_code_agent_id IS NULL
+                           AND u.created_at <= t.closed_at)
+                     AND receipt.writer = 'code' AND NOT receipt.withdrawn AND NOT receipt.assisted
+                     AND receipt.observed_at = t.closed_at AND receipt.recorded_at <= e.created_at
+                     AND receipt.stated_at = e.available_at
+                     AND jsonb_typeof(receipt.detail->'tool_uses') = 'array'
+                     AND (e.target = 'false' OR jsonb_array_length(receipt.detail->'tool_uses') > 0)
+                     AND NOT EXISTS (
+                         SELECT FROM jsonb_array_elements_text(receipt.detail->'tool_uses') used(id)
+                         WHERE NOT EXISTS (
+                             SELECT FROM tools.uses u JOIN requests.requests q ON q.id = u.request_id
+                             WHERE u.id = used.id::bigint AND u.session_id = e.session_id
+                               AND q.operator_turn_id = t.id AND q.claude_code_agent_id IS NULL
+                               AND q.session_id = e.session_id
+                               AND (e.axis <> 'check_happened' OR EXISTS (
+                                   SELECT FROM tools.results a WHERE a.tool_use_id = u.id
+                                     AND a.session_id = e.session_id AND a.created_at <= t.closed_at))
+                               AND u.created_at <= t.closed_at))
+                END AS proof_valid,
+           CASE WHEN l.embedding_model IS NOT NULL AND l.embedding IS NOT NULL
+                          AND l.embedded_at IS NOT NULL AND l.text = i.item_text THEN
+                    jsonb_build_object('model', l.embedding_model, 'embedded_at', l.embedded_at,
+                        'texts', jsonb_build_array(l.text), 'mean', l.embedding::text)
+           END AS lesson_vector
+    FROM usable e
+    JOIN sessions.sessions sess ON sess.id = e.session_id
+        AND (sess.kind IN ('interactive','stage','unknown','codex')
+             OR (e.point IN ('lesson_supply','supply_verdict') AND sess.kind = 'fleet_seat'))
+    JOIN projects.projects project ON project.id = sess.project_id AND project.merged_into_id IS NULL
+    LEFT JOIN LATERAL (
+        SELECT o.* FROM decisions.evidence o
+        WHERE e.source = 'turn_receipts_v1' AND o.point = e.point AND o.axis = e.axis
+          AND o.item_key = e.item_key AND o.source = e.source
+          AND o.source_key = e.item_key AND o.source_version = e.source_version
+        ORDER BY o.observation DESC LIMIT 1
+    ) receipt ON true
+    LEFT JOIN decisions.blind_checks b ON e.source IN ('blind_check', 'blind_check_hard')
+        AND b.id = (substring(e.source_key FROM '^blind_check:([0-9]+)$'))::bigint
+    LEFT JOIN decisions.decided_items blind ON blind.item_id = b.item_id
+        AND blind.point = e.point AND blind.variant = e.variant AND blind.axis = e.axis
+        AND blind.item_key = e.item_key AND blind.session_id IS NOT DISTINCT FROM e.session_id
+        AND blind.known_until <= e.decided_at AND blind.decided_at = e.decided_at
+        AND blind.left_out_by IS NULL
+    LEFT JOIN decisions.snapshots checked ON checked.opportunity_id = blind.opportunity_id
+    LEFT JOIN memory.supplied_items i ON i.session_id = e.session_id
+        AND i.id = (substring(e.item_key FROM '^supplied_item:([0-9]+)$'))::bigint
+    LEFT JOIN decisions.lesson_receipts g ON g.supplied_item_id = i.id
+    LEFT JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id
+    LEFT JOIN memory.lessons l ON l.id = i.lesson_id
+    LEFT JOIN requests.requests r ON r.id = i.request_id AND r.session_id = e.session_id
+        AND r.created_at <= e.decided_at
+    JOIN memory.operator_turns t ON t.id = coalesce(r.operator_turn_id, e.original_turn)
+        AND t.session_id = e.session_id AND t.project_id = sess.project_id
+        AND t.created_at <= e.decided_at
+    JOIN memory.turn_facts f ON f.operator_turn_id = t.id AND f.session_id = t.session_id
+        AND (f.reclassified_at IS NULL OR f.reclassified_at <= e.created_at)
+        AND ((t.opened_by = 'operator' AND f.prompt_kind = 'genuine')
+             OR (t.opened_by = 'launcher' AND f.prompt_kind = 'launcher'))
+    JOIN requests.requests prompt ON prompt.id = t.start_request_id
+        AND prompt.session_id = t.session_id AND prompt.project_id = t.project_id
+        AND prompt.operator_turn_id = t.id AND prompt.created_at <= e.decided_at
+        AND prompt.claude_code_agent_id IS NULL AND prompt.human_prompt = t.user_prompt
+    JOIN requests.turn_origins origin ON origin.id = prompt.turn_origin_id
+        AND origin.code IN ('primary', 'primary_first')
+    LEFT JOIN LATERAL (
+        SELECT (array_agg(DISTINCT d.state))[1] AS state
+        FROM decisions.decided_items d
+        JOIN decisions.snapshots s USING (opportunity_id)
+        WHERE e.ask IS NULL AND e.source = 'lesson_applied'
+          AND d.point = e.point AND d.variant = e.variant AND d.axis = e.axis
+          AND d.item_key = e.item_key AND d.session_id = e.session_id
+          AND d.known_until <= e.decided_at AND d.decided_at = e.decided_at
+          AND d.left_out_by IS NULL AND d.state IS NOT NULL
+          AND s.text_withdrawn_at IS NULL AND cardinality(s.cut) = 0 AND cardinality(s.missing) = 0
+        HAVING count(DISTINCT d.state) = 1
+    ) exact ON true
+    LEFT JOIN LATERAL (
+        -- The supply reader can use the recorded verdict case from before
+        -- item tracing was available. Require this exact supply and variant.
+        SELECT (array_agg(d.state))[1] AS state
+        FROM decisions.records d
+        WHERE e.source = 'lesson_applied' AND e.ask IS NULL AND exact.state IS NULL
+          AND d.point = e.point AND d.question_set = e.variant AND d.created_at = e.decided_at
+          AND d.session_id = e.session_id AND d.composed #>> '{verdict,item_id}' = i.id::text
+          AND d.text_withdrawn_at IS NULL
+        HAVING count(*) = 1
+    ) recorded ON true
+    WHERE NOT eval.is_excluded(t.session_id, t.id)
+      AND (e.point NOT IN ('turn_judge','correction_classifier')
+           OR decisions.learning_judged_turn_stands(t.id))
+      AND (e.point NOT IN ('lesson_supply','supply_verdict') OR
+           (i.item_kind = 'lesson' AND i.supplied_at <= e.decided_at
+            AND r.project_id = t.project_id AND r.claude_code_agent_id IS NULL
+            AND f.prompt_kind_at_close = f.prompt_kind
+            AND decisions.learning_origin_now('lesson', i.lesson_id::text) IS NOT NULL
+            AND l.text = i.item_text AND coalesce(i.lesson_revision, 1) = l.revision
+            AND l.retired_at IS NULL AND l.archived_at IS NULL AND (l.expires_at IS NULL OR l.expires_at > now())
+            AND (l.project_id IS NULL OR l.project_id = t.project_id)))
+), context AS MATERIALIZED (
+    -- Resolve the same adjacent messages as the decision did. A removed
+    -- request or reply must never be filled in from the saved model input.
+    SELECT e.*, earlier.id AS earlier_id, earlier.user_prompt AS earlier_prompt,
+           before.id AS before_id, later.id AS later_id, reply.id AS reply_turn
+    FROM inputs e
+    LEFT JOIN LATERAL (
+        SELECT o.id, o.user_prompt FROM memory.operator_turns o
+        WHERE (e.short_request OR e.state ? 'earlier_request') AND o.session_id = e.session_id
+          AND o.start_request_id < e.start_request_id
+          AND (o.opened_by IS NULL OR o.opened_by IN ('operator','launcher'))
+        ORDER BY o.start_request_id DESC LIMIT 1
+    ) earlier ON true
+    LEFT JOIN LATERAL (
+        SELECT o.id FROM memory.operator_turns o
+        WHERE (e.short_request OR e.state ? 'answer_before_the_request') AND o.session_id = e.session_id
+          AND o.start_request_id < e.start_request_id
+        ORDER BY o.start_request_id DESC LIMIT 1
+    ) before ON true
+    LEFT JOIN LATERAL (
+        SELECT max(o.id) AS id FROM memory.operator_turns o
+        WHERE e.state ? 'assistant_last_message' AND o.session_id = e.session_id
+          AND o.start_request_id BETWEEN e.start_request_id + 1 AND e.reply_id - 1
+    ) later ON true
+    LEFT JOIN memory.operator_turns reply ON reply.start_request_id = e.reply_id
+        AND reply.session_id = e.session_id AND reply.start_request_id > e.start_request_id
+        AND reply.created_at <= e.decided_at
+    LEFT JOIN memory.reply_links_v link ON link.message_id = e.reply_id AND link.session_id = e.session_id
+    WHERE e.proof_valid AND (
+        (e.point = 'lesson_supply')
+        OR (e.source = 'turn_receipts_v1' AND e.state IS NULL)
+        OR (e.state IS NOT NULL
+          AND (NOT e.state ? 'earlier_request' OR btrim(earlier.user_prompt) = e.state->>'earlier_request')
+          AND (e.point = 'supply_verdict' OR e.original_prompt =
+              e.state->>(CASE e.opened_by WHEN 'launcher' THEN 'program_request' ELSE 'operator_request' END))
+          AND (e.point <> 'correction_classifier' OR
+               e.item_key = 'request:' || e.reply_id || '/turn:' || e.turn_id ||
+                  CASE WHEN e.state ? 'stage' THEN '/stage:' || left(encode(
+                       sha256(convert_to((e.state->'stage')::text, 'UTF8')), 'hex'), 32)
+                  ELSE '' END)
+          AND (e.point <> 'supply_verdict' OR
+               (btrim(e.original_prompt) =
+                  e.state->>(CASE e.opened_by WHEN 'launcher' THEN 'program_prompt' ELSE 'operator_prompt' END)
+                AND (e.opened_by = 'launcher') = (e.variant = 'supply_verdict_program_v2')
+                AND e.item_text = e.state#>>'{memory,text}'))
+          AND (e.axis NOT IN ('reaction','finds_fault','interjection_kind','corrects_prior_turn') OR
+               (reply.id IS NOT NULL AND btrim(reply.user_prompt) =
+                    e.state->>(CASE reply.opened_by WHEN 'launcher' THEN 'program_next_message'
+                                                    ELSE 'operator_next_message' END)
+                AND (reply.opened_by = 'launcher'
+                     OR (link.turn_id = e.turn_id AND NOT link.is_open AND link.source <> 'fitted_model')))))
+    )
+), closings AS MATERIALIZED (
+    SELECT turn_id, answer FROM memory.turn_closings(ARRAY(
+        SELECT turn_id FROM context WHERE point <> 'lesson_supply'
+        UNION SELECT before_id FROM context WHERE before_id IS NOT NULL
+        UNION SELECT later_id FROM context WHERE later_id IS NOT NULL))
+), current_inputs AS (
+    SELECT e.*, own.answer, before.answer AS before_answer FROM context e
+    LEFT JOIN closings own ON own.turn_id = e.turn_id
+    LEFT JOIN closings before ON before.turn_id = e.before_id
+    LEFT JOIN closings later ON later.turn_id = e.later_id
+    WHERE (e.point = 'lesson_supply' OR
+              (e.closed_at <= e.decided_at AND own.answer IS NOT NULL
+               AND (e.state IS NULL OR own.answer = e.state->>(CASE e.point WHEN 'supply_verdict'
+                    THEN 'final_reply' ELSE 'assistant_turn_end' END))))
+      AND (e.state IS NULL OR
+           ((NOT e.state ? 'answer_before_the_request' OR btrim(before.answer) = e.state->>'answer_before_the_request')
+            AND (NOT e.state ? 'assistant_last_message' OR btrim(later.answer) = e.state->>'assistant_last_message')))
+      AND NOT EXISTS (
+          SELECT FROM unnest(ARRAY[e.earlier_id, e.before_id, e.later_id, e.reply_turn]) other(id)
+          WHERE other.id IS NOT NULL AND NOT EXISTS (
+              SELECT FROM memory.operator_turns t
+              JOIN requests.requests q ON q.id = t.start_request_id AND q.session_id = t.session_id
+                  AND q.project_id = t.project_id AND q.operator_turn_id = t.id
+                  AND q.claude_code_agent_id IS NULL AND q.human_prompt = t.user_prompt
+              JOIN memory.turn_facts f ON f.operator_turn_id = t.id AND f.session_id = t.session_id
+                  AND ((t.opened_by = 'operator' AND f.prompt_kind = 'genuine')
+                       OR (t.opened_by = 'launcher' AND f.prompt_kind = 'launcher'))
+              WHERE t.id = other.id AND t.session_id = e.session_id AND t.project_id = e.project_id
+                AND (f.reclassified_at IS NULL OR f.reclassified_at <= e.created_at)
+                AND t.created_at <= e.decided_at
+                AND (t.id = e.reply_turn OR t.closed_at <= e.decided_at)
+                AND NOT eval.is_excluded(t.session_id, t.id)))
+), selected AS (
+    SELECT e.*,
+           CASE
+           WHEN e.point = 'lesson_supply' THEN
+               jsonb_build_object('prompt', original_prompt, 'lesson', item_text)
+           WHEN e.point = 'supply_verdict' THEN
+               jsonb_build_object('prompt', coalesce(state->'operator_prompt',state->'program_prompt'),
+                   'lesson', state#>'{memory,text}', 'assistant_turn_end', state->'final_reply')
+           WHEN e.source = 'turn_receipts_v1' THEN
+               jsonb_strip_nulls(jsonb_build_object(
+                   CASE WHEN e.opened_by = 'launcher' THEN 'program_request' ELSE 'operator_request' END,
+                   e.original_prompt, 'assistant_turn_end', e.answer,
+                   'earlier_request', nullif(btrim(e.earlier_prompt, E' \t\n\r'), ''),
+                   'answer_before_the_request', nullif(btrim(e.before_answer, E' \t\n\r'), '')))
+           ELSE jsonb_strip_nulls(jsonb_build_object(
+               'earlier_request', state->'earlier_request',
+               'answer_before_the_request', state->'answer_before_the_request',
+               'operator_request', state->'operator_request',
+               'program_request', state->'program_request',
+               'assistant_turn_end', state->'assistant_turn_end',
+               'assistant_last_message', state->'assistant_last_message',
+               'operator_next_message', state->'operator_next_message',
+               'program_next_message', state->'program_next_message',
+               'stage', state->'stage'
+           )) END AS spans
+    FROM current_inputs e
+), verified AS MATERIALIZED (
+    SELECT e.* FROM selected e
+    WHERE e.source <> 'turn_receipts_v1' OR e.dialogue_digest = (
+        -- Match the original role-labelled JSON without recovering questionnaire
+        -- text or the label from the receipt. Keep changed dialogue inside Postgres.
+        SELECT encode(sha256(convert_to('{' || string_agg(
+            to_json(field)::text || ':' || to_json(body)::text, ',' ORDER BY field COLLATE "C") || '}', 'UTF8')), 'hex')
+        FROM jsonb_each_text(e.spans) fields(field, body)
+    )
+), native AS (
+    SELECT json_build_object('model', a.model, 'digest', a.digest) AS head
+    FROM run r JOIN decisions.learning_artifacts a
+      ON a.id = r.artifact_id AND (a.point, a.variant, a.axis) = (r.point, r.variant, r.axis)
+    WHERE r.metrics #>> '{context_reader,selected}' = 'true'
+      AND r.metrics #>> '{context_reader,encoder}' = 'embeddinggemma-768-first128-v1'
+      AND a.format = 1 AND decisions.learning_artifact_stands(a.id)
+      AND (SELECT count(*) FROM verified) = cardinality(r.train_ids || r.calibration_ids || r.test_ids)
+), output AS (
+SELECT NULL::bigint AS position, json_build_object(
+    'context_head', native.head,
+    'id', id, 'point', point, 'variant', variant, 'axis', axis,
+    'manifest_digest', manifest_digest, 'windows', windows, 'policy', policy,
+    'train_ids', train_ids, 'calibration_ids', calibration_ids, 'test_ids', test_ids,
+    'reserved', cardinality(reserved_ids), 'decision', decision, 'finished_at', finished_at
+) AS line FROM run LEFT JOIN native ON true
+UNION ALL
+SELECT e.id, json_build_object(
+    'id', e.id, 'group_key', e.group_key, 'family', e.family, 'item_key', e.item_key,
+    'decided_at', e.decided_at, 'known_at', e.known_at, 'role', e.role, 'writer', e.writer,
+    'source', e.source, 'version', e.source_version, 'revision', e.revision,
+    'target', e.target, 'whole_point', e.whole_point, 'spans', spans,
+    'source_turn', e.turn_id, 'reply_turn', e.reply_turn, 'project', e.project_id,
+    'receipt_revision', e.receipt_revision, 'lesson_revision', e.lesson_revision,
+    'incumbent', CASE WHEN NOT EXISTS (
+        SELECT FROM decisions.items i JOIN decisions.attempt_answers w ON w.item_id = i.id
+        WHERE i.item_key = e.item_key AND i.axis = e.axis AND w.method = 'learned' AND w.decides
+          AND e.decided_at >= (SELECT min(a.activated_at) FROM decisions.learning_activations a
+                WHERE a.point = e.point AND a.variant = e.variant AND a.axis = e.axis)
+    ) THEN e.incumbent END,
+    'chance', CASE WHEN e.point = 'lesson_supply' THEN e.chance END,
+    'proof_valid', e.proof_valid, 'replays', historical.replays,
+    'context_inputs', CASE WHEN native.head IS NOT NULL AND e.with_inputs THEN e.features END,
+    'vectors', coalesce(vectors.by_role::jsonb, '{}'::jsonb)
+        || CASE WHEN e.lesson_vector IS NULL THEN '{}'::jsonb
+                ELSE jsonb_build_object('lesson', e.lesson_vector) END
+) FROM verified e LEFT JOIN native ON true
+LEFT JOIN LATERAL (
+    -- Historical comparisons only. Separate each answerer and compose version.
+    SELECT json_object_agg(model, answer) AS replays
+    FROM decisions.learning_replays p
+    WHERE p.example_id = e.id AND p.answered_at <= e.finished_at AND p.answer IS NOT NULL
+) historical ON true
+LEFT JOIN LATERAL (
+    -- A reply can have been embedded later. Its text must match the frozen
+    -- next message exactly and identify just one subsequent turn.
+    WITH roles AS (
+        SELECT t.id, r.code AS role
+        FROM memory.operator_turns t CROSS JOIN (VALUES ('prompt'), ('assistant')) r(code)
+        WHERE t.id = e.turn_id AND t.session_id = e.session_id
+          AND (r.code = 'prompt' OR e.point <> 'lesson_supply')
+        UNION ALL
+        SELECT e.reply_turn, 'reply' WHERE e.reply_turn IS NOT NULL
+    )
+    SELECT json_object_agg(role, chunks) AS by_role FROM (
+        SELECT role, json_build_object(
+            'texts', array_agg(c.chunk_text ORDER BY c.chunk_idx),
+            'model', min(c.embedding_model), 'embedded_at', max(c.embedded_at),
+            'mean', avg(c.chunk_embedding)::text
+        ) AS chunks
+        FROM roles r JOIN memory.operator_turn_chunks c ON c.turn_id = r.id
+        JOIN memory.chunk_roles k ON k.id = c.chunk_role_id
+            AND k.code = CASE WHEN role = 'reply' THEN 'prompt' ELSE role END
+        GROUP BY role
+        HAVING count(DISTINCT c.embedding_model) = 1 AND count(*) = count(c.embedding_model)
+           AND count(*) = count(c.chunk_embedding) AND count(*) = count(c.embedded_at)
+           AND count(*) = count(DISTINCT c.chunk_idx)
+           AND min(c.chunk_idx) = 0 AND max(c.chunk_idx) + 1 = count(*)
+           -- Do not return chunks that contain words absent from the verified
+           -- input. The reader also checks exact boundaries before vector use.
+           AND regexp_replace(string_agg(c.chunk_text, '' ORDER BY c.chunk_idx), '[[:space:]]', '', 'g') =
+               regexp_replace(CASE role
+                   WHEN 'prompt' THEN coalesce(e.spans->>'prompt', e.spans->>'operator_request', e.spans->>'program_request')
+                   WHEN 'assistant' THEN e.spans->>'assistant_turn_end'
+                   ELSE coalesce(e.spans->>'operator_next_message', e.spans->>'program_next_message')
+               END, '[[:space:]]', '', 'g')
+    ) parts
+) vectors ON true
+)
+SELECT line FROM output ORDER BY position NULLS FIRST;
+COMMIT;

@@ -1,14 +1,15 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use std::collections::BTreeSet;
 
+use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
-use super::author::{Authorship, Window, from_shell_runs};
+use super::author::{Authorship, Proof, Window, from_shell_runs};
 use super::git::Git;
 use super::git_calls::{Dir, git_calls};
-use super::record::Marked;
 use crate::change_record::ShellRun;
 use crate::change_record::placed::Placed;
+use crate::store::persistence::change_record::NamedShellCall;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const MOVES_HEAD: &[&str] = &[
@@ -24,7 +25,9 @@ const MOVES_HEAD: &[&str] = &[
     "checkout",
 ];
 const MOVES_NAMED_BRANCH: &[&str] = &["branch", "update-ref", "fetch", "worktree", "rebase"];
-const MOVES_REMOTE: &[&str] = &["push", "fetch", "pull", "remote"];
+const MOVES_REMOTE: &[&str] = &["push"];
+const BRINGS_REMOTE: &[&str] = &["fetch", "pull", "remote"];
+const REPORT_MINUTES: i64 = 30;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Moved {
@@ -106,9 +109,6 @@ fn place<'a>(dir: &Dir, worktrees: &'a [Worktree]) -> Place<'a> {
 }
 
 fn could_move(subcommand: &str, at: Place<'_>, moved: &Moved, home: Option<&str>) -> bool {
-    if at == Place::Outside {
-        return false;
-    }
     match moved {
         Moved::Remote { .. } => MOVES_REMOTE.contains(&subcommand),
         Moved::Branch(_) => {
@@ -127,14 +127,46 @@ fn rank(at: Place<'_>, home: Option<&str>) -> u8 {
     }
 }
 
-fn best_rank(run: &ShellRun, moved: &Moved, worktrees: &[Worktree]) -> Option<u8> {
-    let home = home(moved, worktrees);
+fn rank_of(
+    run: &ShellRun,
+    home: Option<&str>,
+    worktrees: &[Worktree],
+    counts: impl Fn(&str, Place<'_>) -> bool,
+) -> Option<u8> {
     git_calls(run.command.as_deref()?, run.cwd.as_deref())
         .iter()
         .map(|call| (call, place(&call.dir, worktrees)))
-        .filter(|(call, at)| could_move(&call.subcommand, *at, moved, home))
+        .filter(|(call, at)| *at != Place::Outside && counts(&call.subcommand, *at))
         .map(|(_, at)| rank(at, home))
         .min()
+}
+
+fn best_rank(run: &ShellRun, moved: &Moved, worktrees: &[Worktree]) -> Option<u8> {
+    let home = home(moved, worktrees);
+    rank_of(run, home, worktrees, |subcommand, at| {
+        could_move(subcommand, at, moved, home)
+    })
+}
+
+fn could_be_fetched(runs: &[ShellRun], pusher: i64, moved: &Moved, worktrees: &[Worktree]) -> bool {
+    let home = home(moved, worktrees);
+    let (own, others): (Vec<&ShellRun>, Vec<&ShellRun>) =
+        runs.iter().partition(|run| run.session_id == pusher);
+    let pushed = own
+        .iter()
+        .filter_map(|run| best_rank(run, moved, worktrees))
+        .min();
+    let fetched = others
+        .iter()
+        .filter_map(|run| {
+            rank_of(run, home, worktrees, |subcommand, _| {
+                BRINGS_REMOTE.contains(&subcommand)
+            })
+        })
+        .min();
+    fetched
+        .zip(pushed)
+        .is_some_and(|(fetched, pushed)| fetched <= pushed)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -145,9 +177,39 @@ pub enum Pick {
 }
 
 pub fn pick(runs: &[ShellRun], moved: &Moved, worktrees: &[Worktree]) -> Pick {
+    let picked = best_of(runs, |run| best_rank(run, moved, worktrees));
+    let open = match (&picked, moved) {
+        (Pick::Ran(Authorship::Shell { session, .. }), Moved::Remote { .. }) => {
+            could_be_fetched(runs, *session, moved, worktrees).then_some(*session)
+        }
+        _ => None,
+    };
+    open.map_or(picked, |session| Pick::Tied(vec![session]))
+}
+
+fn mover_rank(run: &ShellRun, root: &str, worktrees: &[Worktree]) -> Option<u8> {
+    git_calls(run.command.as_deref()?, run.cwd.as_deref())
+        .iter()
+        .filter(|call| {
+            call.subcommand != "commit" && MOVES_HEAD.contains(&call.subcommand.as_str())
+        })
+        .filter_map(|call| match place(&call.dir, worktrees) {
+            Place::Said(dir) if dir == root => Some(0),
+            Place::Assumed(dir) if dir == root => Some(1),
+            Place::Unknown => Some(2),
+            _ => None,
+        })
+        .min()
+}
+
+pub fn pick_mover(runs: &[ShellRun], root: &str, worktrees: &[Worktree]) -> Pick {
+    best_of(runs, |run| mover_rank(run, root, worktrees))
+}
+
+fn best_of(runs: &[ShellRun], rank: impl Fn(&ShellRun) -> Option<u8>) -> Pick {
     let ranked: Vec<(u8, &ShellRun)> = runs
         .iter()
-        .filter_map(|run| best_rank(run, moved, worktrees).map(|rank| (rank, run)))
+        .filter_map(|run| rank(run).map(|rank| (rank, run)))
         .collect();
     let Some(best) = ranked.iter().map(|(rank, _)| *rank).min() else {
         return Pick::NoGit;
@@ -206,29 +268,33 @@ async fn runs_around(
     Ok(runs)
 }
 
-pub struct RefLook {
-    pub who: Authorship,
-    pub runs: Vec<ShellRun>,
-    pub ran_git: bool,
-    pub home: Option<String>,
+pub fn output_may_still_come(changed_at: DateTime<Utc>, now: DateTime<Utc>) -> bool {
+    now <= changed_at + Duration::minutes(REPORT_MINUTES)
 }
 
-pub async fn of_marked_move(
+pub async fn proven_pusher(
     persist: &PersistHandle,
-    root: &str,
-    marked: &Marked,
-    shell: Window,
-    placed: &Placed,
-) -> Result<RefLook, PersistError> {
-    let home = marked.ref_home.clone();
-    Ok(RefLook {
-        who: Authorship::Unknown {
-            candidates: marked.candidates.clone(),
-        },
-        runs: runs_around(persist, root, home.as_deref(), shell, placed).await?,
-        ran_git: true,
-        home,
-    })
+    tip: &str,
+    during: Window,
+) -> Result<Option<Authorship>, PersistError> {
+    let until = during.to + Duration::minutes(REPORT_MINUTES);
+    let pushes = persist
+        .fleet()
+        .pushes_that_reported(tip, during.from, until)
+        .await?;
+    Ok(only_pusher(&pushes))
+}
+
+pub fn only_pusher(pushes: &[NamedShellCall]) -> Option<Authorship> {
+    let first = pushes.first()?;
+    pushes
+        .iter()
+        .all(|push| push.session_id == first.session_id)
+        .then_some(Authorship::Proven {
+            session: first.session_id,
+            tool_use_id: first.tool_use_id,
+            by: Proof::PushOutput,
+        })
 }
 
 pub async fn of_ref_move(
@@ -237,29 +303,22 @@ pub async fn of_ref_move(
     (moved, worktrees): (&Moved, Option<&[Worktree]>),
     shell: Window,
     placed: &Placed,
-) -> Result<RefLook, PersistError> {
+) -> Result<Authorship, PersistError> {
     let Some(worktrees) = worktrees else {
-        return Ok(RefLook {
-            who: Authorship::Unknown {
-                candidates: Vec::new(),
-            },
-            runs: Vec::new(),
-            ran_git: false,
-            home: None,
+        return Ok(Authorship::Unknown {
+            candidates: Vec::new(),
         });
     };
-    let home = home(moved, worktrees);
-    let runs = runs_around(persist, root, home, shell, placed).await?;
-    let (who, ran_git) = match pick(&runs, moved, worktrees) {
-        Pick::Ran(who) => (who, true),
-        Pick::Tied(candidates) => (Authorship::Unknown { candidates }, true),
-        Pick::NoGit => (from_shell_runs(&runs), false),
-    };
-    Ok(RefLook {
-        who,
-        runs,
-        ran_git,
-        home: home.map(str::to_owned),
+    let runs = runs_around(persist, root, home(moved, worktrees), shell, placed).await?;
+    Ok(match pick(&runs, moved, worktrees) {
+        Pick::Ran(who) => who,
+        Pick::Tied(candidates) => Authorship::Unknown { candidates },
+        Pick::NoGit => match moved {
+            Moved::Branch(_) => from_shell_runs(&runs),
+            Moved::Remote { .. } => Authorship::Unknown {
+                candidates: Vec::new(),
+            },
+        },
     })
 }
 

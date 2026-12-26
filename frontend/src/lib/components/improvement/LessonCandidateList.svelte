@@ -5,6 +5,7 @@ lessons grouped by project (alphabetical, "No project" last) and by the conversa
 from, newest first. A decided lesson stays in its place; `decided` says how each was decided.
 -->
 <script lang="ts">
+	import { SvelteSet } from 'svelte/reactivity';
 	import type { ResolvedPathname } from '$app/types';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import PartPlaceholder from './PartPlaceholder.svelte';
@@ -40,23 +41,22 @@ from, newest first. A decided lesson stays in its place; `decided` says how each
 		[...candidates].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 	);
 
-	let busyId = $state<number | null>(null);
+	// One lesson is often answered before the one above it is saved.
+	const saving = new SvelteSet<number>();
+	let announcement = $state('');
 
-	async function approve(id: number): Promise<void> {
-		busyId = id;
+	async function answer(
+		id: number,
+		as: 'approved' | 'rejected',
+		send: () => Promise<void>
+	): Promise<void> {
+		saving.add(id);
+		announcement = '';
 		try {
-			await onApprove(id);
+			await send();
+			announcement = `Lesson ${id} ${decided.get(id) ?? as}.`;
 		} finally {
-			busyId = null;
-		}
-	}
-
-	async function reject(id: number, reason: RejectReason, note?: string): Promise<void> {
-		busyId = id;
-		try {
-			await onReject(id, reason, note);
-		} finally {
-			busyId = null;
+			saving.delete(id);
 		}
 	}
 </script>
@@ -68,7 +68,8 @@ from, newest first. A decided lesson stays in its place; `decided` says how each
 >
 	<div class="band-body lcl-lead" data-testid="lesson-action-effect">
 		Approve sends a rule to later sessions of its project, starting with their next message. Reject
-		keeps it from ever being sent, and saves the reason you pick.
+		keeps it from ever being sent, and the reason you pick is kept as feedback.
+		<span class="sr-only" role="status">{announcement}</span>
 	</div>
 	{#if error}
 		<div class="band-body pt-3">
@@ -86,9 +87,10 @@ from, newest first. A decided lesson stays in its place; `decided` says how each
 					showSession={false}
 					detailHref={detailHrefFor(candidate.id)}
 					decision={decided.get(candidate.id) ?? 'waiting'}
-					busy={busyId !== null && busyId !== candidate.id}
-					onApprove={() => approve(candidate.id)}
-					onReject={(reason, note) => reject(candidate.id, reason, note)}
+					busy={saving.has(candidate.id)}
+					onApprove={() => answer(candidate.id, 'approved', () => onApprove(candidate.id))}
+					onReject={(reason, note) =>
+						answer(candidate.id, 'rejected', () => onReject(candidate.id, reason, note))}
 				/>
 			{/snippet}
 		</ProjectConversationGroups>

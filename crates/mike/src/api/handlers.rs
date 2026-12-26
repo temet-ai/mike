@@ -55,8 +55,9 @@ mod operator_turns_ledger;
 mod operator_turns_outcomes;
 #[cfg(test)]
 mod operator_turns_session_filter_tests;
+mod project_different;
 mod project_merge;
-mod project_merge_suggest;
+pub(crate) mod project_merge_suggest;
 #[cfg(test)]
 mod recall_own_turn_tests;
 #[cfg(test)]
@@ -125,6 +126,7 @@ pub(crate) use models::*;
 pub(crate) use operator_turns::*;
 pub(crate) use operator_turns_ledger::*;
 pub(crate) use operator_turns_outcomes::*;
+pub(crate) use project_different::post_project_different;
 pub(crate) use project_merge::*;
 pub(crate) use project_merge_suggest::get_project_merge_suggestions;
 pub(crate) use recall_context::*;

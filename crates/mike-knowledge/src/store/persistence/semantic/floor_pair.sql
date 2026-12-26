@@ -24,12 +24,12 @@ WITH fa AS (
       JOIN sessions.sessions ks ON ks.id = f.session_id
      WHERE $8::text = 'corr'
        AND pf.operator_turn_id IN (
-               SELECT l.subject_id FROM eval.labels_as_of('infinity'::timestamptz) l
+               SELECT l.subject_id FROM eval.counted_labels_as_of('infinity'::timestamptz) l
                 WHERE l.subject_kind = 'turn' AND l.axis = 'reaction' AND l.label = 'corrected'
                   AND l.split = 'dev' AND l.tier IN ('gold', 'relayed', 'seed')
                UNION
-               SELECT v.operator_turn_id FROM memory.turn_verdicts v
-                WHERE v.mode = 'live' AND v.projected AND v.reaction = 'corrected')
+               SELECT v.operator_turn_id FROM memory.live_corrections_v v
+                WHERE v.projected)
        AND i.kind = 'turn_prompt' AND i.embedder_key = $1
        AND f.prompt_kind = 'genuine' AND sessions.session_class_of(ks.kind) = 'operator'
        AND NOT EXISTS (
@@ -75,12 +75,12 @@ fb AS (
       JOIN sessions.sessions ks ON ks.id = f.session_id
      WHERE $9::text = 'corr'
        AND pf.operator_turn_id IN (
-               SELECT l.subject_id FROM eval.labels_as_of('infinity'::timestamptz) l
+               SELECT l.subject_id FROM eval.counted_labels_as_of('infinity'::timestamptz) l
                 WHERE l.subject_kind = 'turn' AND l.axis = 'reaction' AND l.label = 'corrected'
                   AND l.split = 'dev' AND l.tier IN ('gold', 'relayed', 'seed')
                UNION
-               SELECT v.operator_turn_id FROM memory.turn_verdicts v
-                WHERE v.mode = 'live' AND v.projected AND v.reaction = 'corrected')
+               SELECT v.operator_turn_id FROM memory.live_corrections_v v
+                WHERE v.projected)
        AND i.kind = 'turn_prompt' AND i.embedder_key = $1
        AND f.prompt_kind = 'genuine' AND sessions.session_class_of(ks.kind) = 'operator'
        AND NOT EXISTS (

@@ -1,5 +1,5 @@
 UPDATE memory.dossier_entries d
-   SET data = (d.data - 'polarity' - 'read_as') || x.data,
+   SET data = (d.data - 'polarity' - 'read_as' - 'withheld') || x.data,
        status = CASE WHEN x.withdrawn THEN 'withdrawn'
                      WHEN d.status = 'withdrawn' THEN 'open'
                      ELSE d.status END,

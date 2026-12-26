@@ -28,7 +28,7 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
                           l.operator_turn_id AS "corrected_turn_id!",
                           t.created_at AS "corrected_created_at!",
                           COALESCE(t.user_prompt, '') AS "corrected_prompt!"
-                     FROM eval.labels_as_of($2) l
+                     FROM eval.counted_labels_as_of($2) l
                      JOIN memory.operator_turns t ON t.id = l.operator_turn_id
                     WHERE l.session_uuid = $1
                       AND l.subject_kind = 'turn'

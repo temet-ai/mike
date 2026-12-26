@@ -164,19 +164,23 @@ async function linkedReply(
   }
 }
 
-async function replyTarget($: EngineInterface, self: string, sender: string, reply: string): Promise<string | undefined> {
+type ReplyTarget = { in_reply_to?: string; reply_origin?: 'inferred' | 'newest' | 'none' }
+
+// mike asks nothing again about a reply that says where its link came from, `none` included. Without
+// an answer the origin is left out, and mike decides after the send.
+async function replyTarget($: EngineInterface, self: string, sender: string, reply: string): Promise<ReplyTarget> {
   const candidates = await inboxFrom($, self, sender)
-  if (candidates.length === 0) return undefined
+  const newest = candidates.at(-1)
+  if (newest === undefined) return {}
   const answer = await linkedReply($, self, sender, reply, candidates)
-  if (answer.decided_by === 'off') return candidates.at(-1)
-  return answer.in_reply_to ?? undefined
+  if (answer.decided_by === 'off') return { in_reply_to: newest, reply_origin: 'newest' }
+  if (answer.in_reply_to) return { in_reply_to: answer.in_reply_to, reply_origin: 'inferred' }
+  return answer.decided_by === 'rule' || answer.decided_by === 'model' ? { reply_origin: 'none' } : {}
 }
 
 async function sendThroughMike($: EngineInterface, e: SessionSendInput, to: string): Promise<string | null> {
   const self = await $.session.id()
-  const inReplyTo = await replyTarget($, self, to, e.text)
-  const body: Record<string, string> = { message: e.text, from_session_id: self }
-  if (inReplyTo !== undefined) body.in_reply_to = inReplyTo
+  const body = { message: e.text, from_session_id: self, ...(await replyTarget($, self, to, e.text)) }
   try {
     const res = await $.http.fetch(`${INSPECT}/api/sessions/${to}/message`, {
       method: 'POST',

@@ -1,7 +1,13 @@
 import type { OperatorTurnDto } from '$lib/types';
 
 export type VerdictSource =
-	'judge' | 'operator' | 'frustration close' | 'no verdict' | 'legacy' | 'pending';
+	| 'judge'
+	| 'operator'
+	| 'unverified review'
+	| 'frustration close'
+	| 'no verdict'
+	| 'legacy'
+	| 'pending';
 
 type ProjectionFields = Pick<
 	OperatorTurnDto,
@@ -14,6 +20,8 @@ export function verdictSource(turn: ProjectionFields): VerdictSource {
 			return 'judge';
 		case 'operator':
 			return 'operator';
+		case 'review':
+			return 'unverified review';
 		case 'frustration_close':
 			return 'frustration close';
 		case 'no_verdict':
@@ -25,7 +33,9 @@ export function verdictSource(turn: ProjectionFields): VerdictSource {
 
 const SOURCE_TIP: Record<VerdictSource, string> = {
 	judge: 'Label written from the live turn judge verdict of the promoted bundle.',
-	operator: 'Label written from your gold label; it always wins over the judge.',
+	operator: 'Answered by the operator in a blind check. It is shown in place of the judge’s label.',
+	'unverified review':
+		'Label chosen on a page of mike. Nobody knows who chose it. It is shown in place of the judge’s label.',
 	'frustration close': 'The session closed in frustration on this, its final genuine turn.',
 	'no verdict': 'Not judged: the turn is not a real operator turn, or judging failed permanently.',
 	legacy: 'A label written before the judge was promoted; it has not been re-judged.',

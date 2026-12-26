@@ -7,9 +7,12 @@ use chrono::Utc;
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{ForPromptRequest, post_for_prompt};
+use super::{ForPromptRequest, deadline::typed};
 use crate::config::ProxyConfig;
-use crate::lesson_cache::{InjectableLesson, LessonRoute, LessonSnapshot, UseCalibration};
+use crate::lesson_cache::selection_model::{Cut, Cuts, INPUTS, Priors};
+use crate::lesson_cache::{
+    ActiveSelection, InjectableLesson, LessonRoute, LessonSnapshot, SelectionModel,
+};
 use crate::llm::decisions::typed_stub;
 use crate::reminders::supply_floor;
 use crate::reminders::supply_floor::rows_tests::{reply, stub};
@@ -100,9 +103,10 @@ pub(super) async fn ask(state: &AppState, session: Uuid, prompt: &str) -> anyhow
         _refresh: false,
         cwd: None,
         card: false,
+        tool_context: None,
         project_id: None,
     });
-    let answer = post_for_prompt(State(state.clone()), request)
+    let answer = typed(State(state.clone()), request)
         .await
         .map_err(|status| anyhow::anyhow!("route answered {status}"))?;
     Ok(answer.lessons.iter().map(|lesson| lesson.id).collect())
@@ -186,10 +190,24 @@ async fn lesson_supply_calls_unlikely_records_best_probability() -> anyhow::Resu
     let f = Fixture::shared().await?;
     let state = route_on(&f, snapshot(&f.lessons, None)).await?;
     let relevance = state.lesson_cache.load().relevance.clone();
-    relevance.replace_calibration(UseCalibration {
-        floor: 0.99,
-        ..UseCalibration::BUILT_IN
-    });
+    let hold_all = Cut {
+        hold_below: Some(0.99),
+        keep: None,
+    };
+    relevance.replace_provable(f.lessons.iter().copied().collect());
+    relevance.replace_model(Some(ActiveSelection {
+        fit_id: 7,
+        learnt_until: chrono::DateTime::UNIX_EPOCH,
+        model: SelectionModel::new(
+            vec![0.0; INPUTS],
+            Some(vec![0.0; INPUTS]),
+            Priors::EVEN,
+            Cuts {
+                warm: hold_all,
+                cold: hold_all,
+            },
+        ),
+    }));
     assert!(ask(&state, f.session, "make fmt toggle").await?.is_empty());
     let row = recorded(&state, &f).await?;
     assert_eq!((row.reason.as_str(), row.supplied), ("unlikely", 0));

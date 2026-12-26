@@ -1,10 +1,10 @@
 use chrono::Utc;
-use mike::store::persistence::dossier_repo::DossierPersist as _;
-use mike::store::persistence::eval_repo::EvalPersist as _;
 use mike::store::persistence::eval_runs::{
     Disagreement, ItemLabelFilter, NewEvalRun, RunItemWrite, RunItemsFilter, RunItemsPage,
     RunsFilter,
 };
+use mike::store::persistence::test_support::seed_final_answers;
+use mike::store::persistence::{dossier_repo::DossierPersist as _, eval_repo::EvalPersist as _};
 use serde_json::{Value, json};
 
 use crate::eval_labels::{Api, SPA, api};
@@ -13,11 +13,11 @@ use crate::turn_facts::{
     test_import_batch,
 };
 
-struct Seeded {
-    run_id: i64,
-    a: i64,
-    b: i64,
-    c: i64,
+pub struct Seeded {
+    pub run_id: i64,
+    pub a: i64,
+    pub b: i64,
+    pub c: i64,
     a_reaction_label: i64,
 }
 
@@ -162,10 +162,11 @@ async fn facts(f: &Fixture, a: i64, b: i64) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn seed(f: &Fixture) -> anyhow::Result<Seeded> {
+pub async fn seed(f: &Fixture) -> anyhow::Result<Seeded> {
     let bundle_id = bundle(f).await?;
     let run_id = run(f, bundle_id).await?;
     let a = turn(f, 501, Some("done")).await?;
+    seed_final_answers(f.handle.pool(), &[a]).await?;
     let b = turn(f, 502, None).await?;
     let c = turn(f, 503, Some("half")).await?;
     let a_reaction_label = judged(
@@ -302,7 +303,7 @@ async fn label_and_severity_filters_match_run_gold_and_the_evaluated_verdict() -
     Ok(())
 }
 
-async fn get(api: &Api, route: &str) -> anyhow::Result<(u16, Value)> {
+pub async fn get(api: &Api, route: &str) -> anyhow::Result<(u16, Value)> {
     let response = reqwest::get(format!("{}{route}", api.base)).await?;
     let status = response.status().as_u16();
     Ok((status, response.json().await.unwrap_or(Value::Null)))
@@ -425,16 +426,14 @@ async fn review_detail_names_every_evidence_state_explicitly() -> anyhow::Result
     };
     let s = seed(&f).await?;
     let api = api(&f).await?;
-    let (status, a) = get(
-        &api,
-        &format!("/api/eval/runs/{}/items/{}/review", s.run_id, s.a),
-    )
-    .await?;
+    let route = format!("/api/eval/runs/{}/items/{}/review", s.run_id, s.a);
+    let (status, a) = get(&api, &route).await?;
     assert_eq!(status, 200);
     assert_eq!(a["context"]["prompt_state"], "present");
     assert_eq!(a["context"]["assistant_state"], "present");
     assert_eq!(a["context"]["next_message_state"], "present");
-    assert_eq!(a["context"]["next_genuine_text"], "prompt");
+    let reply = ["next_genuine_text", "reply_is_open"].map(|key| &a["context"][key]);
+    assert_eq!(reply, [&json!("prompt"), &json!(false)]);
     assert_eq!(a["item"]["verdict"]["rationale"], "the stored rationale");
     assert_eq!(a["labels"]["run_gold"][0]["axis"], "reaction");
     assert_eq!(a["labels"]["run_gold"][0]["severity"], "severe");

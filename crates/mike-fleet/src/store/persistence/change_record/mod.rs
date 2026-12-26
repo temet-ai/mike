@@ -7,6 +7,7 @@ pub mod events;
 mod failed_edit_tests;
 mod newest_memo;
 pub mod open_memo;
+pub mod past_changes;
 pub mod places;
 pub mod seen;
 #[cfg(any(test, feature = "test-seams"))]

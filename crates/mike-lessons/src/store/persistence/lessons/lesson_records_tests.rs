@@ -1,132 +1,131 @@
 use super::LessonOutcome;
 use crate::analysis::embeddings::{EmbeddingConfig, EmbeddingService};
-use crate::lesson_cache::{Ask, LessonRelevance, LessonSituation, LessonSnapshot, SessionAudience};
+use crate::lesson_cache::{Ask, LessonRelevance, LessonSnapshot, SessionAudience};
 use crate::lesson_worker::LessonCache;
 use crate::lesson_worker::refresh::refresh_lesson_cache_inner;
 use crate::lesson_worker::relevance::refresh;
-use crate::store::persistence::lessons::situation_test_fixture::{SituationFixture, axes};
+use crate::store::persistence::lessons::situation_test_fixture::SituationFixture;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
-
-struct Line {
-    split: i64,
-    old: i64,
-    new: i64,
-}
-
-async fn reworded_line(f: &SituationFixture) -> anyhow::Result<Line> {
-    let split = f.lesson("Rebuild the index, and tag the build").await?;
-    f.judged(split, 0, "used", None).await?;
-    let old = f
-        .rewritten(split, "Rebuild the index", "shape_pass")
-        .await?;
-    let new = f
-        .rewritten(old, "After a restore, rebuild the index", "project_review")
-        .await?;
-    Ok(Line { split, old, new })
-}
-
-async fn situation(f: &SituationFixture, lesson: i64) -> anyhow::Result<LessonSituation> {
-    let lessons = f.handle.lessons();
-    lessons
-        .refresh_lesson_situations(&f.model, &f.embedder_key)
-        .await?;
-    lessons
-        .lesson_situations(&f.model)
-        .await?
-        .into_iter()
-        .find(|row| row.lesson_id == lesson)
-        .ok_or_else(|| anyhow::anyhow!("no situation for lesson {lesson}"))
-}
 
 async fn record(f: &SituationFixture, lesson: i64) -> anyhow::Result<Option<(i64, i64, i64)>> {
     let found = f.handle.lessons().lesson_records(&[lesson]).await?;
     Ok(found
         .iter()
         .find(|row: &&LessonOutcome| row.lesson_id == lesson)
-        .map(|row| (row.judged, row.used, row.ignored)))
+        .map(|row| (row.judged_all, row.judged, row.used)))
 }
 
 #[tokio::test]
-async fn reworded_lesson_starts_from_the_old_texts_situations() -> anyhow::Result<()> {
-    let f = SituationFixture::shared().await?;
-    let line = reworded_line(&f).await?;
-    f.judged(line.old, 1, "used", None).await?;
-    f.judged(line.old, 2, "not_applicable", None).await?;
-    f.judged_in_rules_file(line.old, 3, "used").await?;
-    let first = situation(&f, line.new).await?;
-    assert_eq!((first.used_n, first.not_used_n), (1, 1));
-    assert_eq!(first.used_mean, Some(axes(&[(0, 0.5), (1, 0.5)])));
-
-    f.judged_in_rules_file(line.new, 4, "used").await?;
-    f.judged(line.new, 4, "ignored", None).await?;
-    let later = situation(&f, line.new).await?;
-    assert_eq!((later.used_n, later.not_used_n), (1, 2));
-    assert_eq!(later.used_mean, first.used_mean);
-    Ok(())
-}
-
-#[tokio::test]
-async fn lesson_taken_out_of_the_rules_file_drops_the_situations_it_had_there() -> anyhow::Result<()>
-{
-    let f = SituationFixture::shared().await?;
-    let lesson = f.lesson("Name the port in the log line").await?;
-    f.judged_in_rules_file(lesson, 1, "used").await?;
-    assert_eq!(situation(&f, lesson).await?.used_n, 1);
-
-    f.taken_out_of_rules_file(lesson).await?;
+async fn lesson_record_counts_receipts_and_no_verdict_of_a_model() -> anyhow::Result<()> {
+    let f = SituationFixture::isolated().await?;
+    let lesson = f.lesson("Read the log before restarting").await?;
+    let model_only = f.lesson("Quote the path in every command").await?;
+    f.judged(model_only, 0, "used", None).await?;
+    f.judged(lesson, 0, "used", None).await?;
+    f.judged(model_only, 1, "not_applicable", Some("used"))
+        .await?;
     sqlx::query(
-        "UPDATE memory.lesson_situations SET refreshed_at = now() - interval '2 days'
-          WHERE lesson_id = $1",
+        "UPDATE memory.supplied_item_verdicts v SET model = 'local/qwen3-4b-decisions-2'
+           FROM memory.supplied_items i
+          WHERE i.id = v.supplied_item_id AND i.lesson_id = $1",
     )
-    .bind(lesson)
+    .bind(model_only)
     .execute(f.handle.pool())
     .await?;
-    let found = situation(&f, lesson).await?;
-    assert_eq!((found.used_n, found.used_mean.is_none()), (0, true));
-    Ok(())
+    f.received(lesson, 1, "not_applicable").await?;
+    f.rebuilt().await?;
+    assert_eq!(record(&f, lesson).await?, Some((1, 0, 0)));
+    let unknown = f
+        .lesson("It applied, and nobody saw what came of it")
+        .await?;
+    f.received(unknown, 1, "applied").await?;
+    f.rebuilt().await?;
+    let found = f.handle.lessons().lesson_records(&[unknown]).await?;
+    assert_eq!(
+        (found[0].judged, found[0].used, found[0].ignored),
+        (1, 0, 0)
+    );
+    assert_eq!(record(&f, model_only).await?, None);
+    let outcome = f.handle.lessons().lesson_outcome(model_only).await?;
+    assert_eq!(
+        (outcome.judged_all, outcome.used, outcome.ignored),
+        (0, 0, 0)
+    );
+    f.db.cleanup().await
 }
 
 #[tokio::test]
-async fn reworded_lesson_starts_from_the_old_texts_record() -> anyhow::Result<()> {
-    let f = SituationFixture::shared().await?;
-    let line = reworded_line(&f).await?;
-    f.judged(line.old, 1, "ignored", None).await?;
-    f.judged_in_rules_file(line.old, 2, "used").await?;
-    assert_eq!(record(&f, line.new).await?, Some((1, 0, 1)));
-    f.judged_in_rules_file(line.new, 3, "used").await?;
-    assert_eq!(record(&f, line.new).await?, Some((1, 0, 1)));
+async fn lesson_record_leaves_out_what_the_rules_file_gave() -> anyhow::Result<()> {
+    let f = SituationFixture::isolated().await?;
+    let lesson = f.lesson("Name the port in the log line").await?;
+    f.received_on(lesson, 0, "used", "standing").await?;
+    f.rebuilt().await?;
+    assert_eq!(record(&f, lesson).await?, None);
+    f.received(lesson, 1, "ignored").await?;
+    f.rebuilt().await?;
+    assert_eq!(record(&f, lesson).await?, Some((1, 1, 0)));
+    f.db.cleanup().await
+}
 
-    let ids = [line.split, line.old, line.new];
-    let mut judged: Vec<_> = f
+#[tokio::test]
+async fn a_verdict_set_by_hand_takes_a_receipt_it_denies_out_and_teaches_nothing()
+-> anyhow::Result<()> {
+    let f = SituationFixture::isolated().await?;
+    let denied = f.lesson("Not used, says the receipt").await?;
+    let beside = f.lesson("Used, says the receipt").await?;
+    let agreed = f.lesson("Used, say both").await?;
+    let unsettled = f.lesson("Only set by hand").await?;
+    let item = f.received(denied, 0, "ignored").await?;
+    f.checked_by_hand(item, "used").await?;
+    let item = f.received(beside, 0, "used").await?;
+    f.checked_by_hand(item, "not_applicable").await?;
+    let item = f.received(agreed, 0, "used").await?;
+    f.checked_by_hand(item, "used").await?;
+    f.judged(unsettled, 0, "ignored", Some("used")).await?;
+    let evidence = f.rebuilt().await?;
+    for lesson in [denied, beside, unsettled] {
+        assert_eq!(record(&f, lesson).await?, None);
+    }
+    assert_eq!(record(&f, agreed).await?, Some((1, 1, 1)));
+    let taught: Vec<i64> =
+        crate::lesson_use::examples::examples(&evidence, f.database_now().await?)
+            .iter()
+            .map(|row| row.lesson_id)
+            .collect();
+    assert_eq!(taught, [agreed]);
+    f.db.cleanup().await
+}
+
+#[tokio::test]
+async fn outcome_counts_return_not_applicable_and_judged_all() -> anyhow::Result<()> {
+    let f = SituationFixture::shared().await?;
+    let mixed = f.lesson("used once and beside the point once").await?;
+    let beside = f.lesson("beside the point").await?;
+    let by_model = f.lesson("judged by a model and by hand only").await?;
+    f.received(mixed, 0, "not_applicable").await?;
+    f.received(mixed, 1, "used").await?;
+    f.received(beside, 0, "not_applicable").await?;
+    f.judged(by_model, 0, "used", Some("used")).await?;
+    let mut found = f
         .handle
         .lessons()
-        .judged_lesson_supplies()
-        .await?
-        .into_iter()
-        .filter(|supply| ids.contains(&supply.lesson_id))
-        .map(|supply| (supply.lesson_id, supply.verdict))
+        .lesson_outcomes(&[mixed, beside, by_model])
+        .await?;
+    found.sort_by_key(|outcome| outcome.lesson_id);
+    let counts: Vec<_> = found
+        .iter()
+        .map(|o| {
+            (
+                o.lesson_id,
+                o.judged,
+                o.used,
+                o.ignored,
+                o.not_applicable,
+                o.judged_all,
+            )
+        })
         .collect();
-    judged.sort_unstable();
-    let expected = [(line.split, "used"), (line.new, "ignored")];
-    assert_eq!(judged, expected.map(|(id, verdict)| (id, verdict.into())));
-    Ok(())
-}
-
-#[tokio::test]
-async fn lesson_record_leaves_out_the_rules_file_only_for_a_prompt_only_lesson()
--> anyhow::Result<()> {
-    let f = SituationFixture::shared().await?;
-    let line = reworded_line(&f).await?;
-    let plain = f.lesson("Read the log before restarting").await?;
-    let taken_out = f.lesson("Quote the path in every command").await?;
-    f.taken_out_of_rules_file(taken_out).await?;
-    for lesson in [plain, taken_out, line.old] {
-        f.judged(lesson, 1, "ignored", None).await?;
-        f.judged_in_rules_file(lesson, 2, "used").await?;
-    }
-    assert_eq!(record(&f, plain).await?, Some((1, 1, 0)));
-    assert_eq!(record(&f, line.old).await?, Some((1, 1, 0)));
-    assert_eq!(record(&f, taken_out).await?, Some((1, 0, 1)));
+    assert_eq!(counts, [(mixed, 1, 1, 0, 0, 1), (beside, 0, 0, 0, 1, 1)]);
     Ok(())
 }
 
@@ -139,15 +138,21 @@ fn match_score(relevance: &LessonRelevance, lessons: &LessonSnapshot, project: i
         limit: 1,
         audience: SessionAudience::Operator,
         topic_only: None,
+        program: false,
     };
     relevance.select_counted(&candidates, ask).best_score
 }
 
 #[tokio::test]
 async fn lesson_selection_ranks_a_reworded_lesson_by_the_old_texts_record() -> anyhow::Result<()> {
-    let f = SituationFixture::shared().await?;
-    let line = reworded_line(&f).await?;
-    f.judged(line.old, 1, "ignored", None).await?;
+    let f = SituationFixture::isolated().await?;
+    let old = f.lesson("Rebuild the index").await?;
+    f.received(old, 1, "ignored").await?;
+    let new = f
+        .rewritten(old, "After a restore, rebuild the index", "project_review")
+        .await?;
+    f.rebuilt().await?;
+    assert_eq!(record(&f, new).await?, Some((1, 1, 0)));
     let cache = LessonCache::default();
     refresh_lesson_cache_inner(&f.handle, &cache).await;
     let lessons = cache.load_full();
@@ -157,44 +162,5 @@ async fn lesson_selection_ranks_a_reworded_lesson_by_the_old_texts_record() -> a
     refresh(&relevance, &embedder, &f.handle, &lessons).await;
     let after = match_score(&relevance, &lessons, f.project);
     assert!(before.is_some() && after < before, "{before:?} {after:?}");
-    Ok(())
-}
-
-#[tokio::test]
-async fn verdicts_by_our_own_model_count_nowhere() -> anyhow::Result<()> {
-    let f = SituationFixture::shared().await?;
-    let lesson = f.lesson("Close the pager before the shell").await?;
-    f.judged(lesson, 1, "ignored", None).await?;
-    f.judged(lesson, 2, "not_applicable", Some("used")).await?;
-    let before = situation(&f, lesson).await?;
-    assert_eq!((before.used_n, before.not_used_n), (1, 1));
-    sqlx::query(
-        "UPDATE memory.supplied_item_verdicts v SET model = 'local/qwen3-4b-decisions-2'
-           FROM memory.supplied_items i
-          WHERE i.id = v.supplied_item_id AND i.lesson_id = $1",
-    )
-    .bind(lesson)
-    .execute(f.handle.pool())
-    .await?;
-    sqlx::query(
-        "UPDATE memory.lesson_situations SET refreshed_at = now() - interval '2 days'
-          WHERE lesson_id = $1",
-    )
-    .bind(lesson)
-    .execute(f.handle.pool())
-    .await?;
-
-    let after = situation(&f, lesson).await?;
-    assert_eq!((after.used_n, after.not_used_n), (1, 0));
-    assert_eq!(record(&f, lesson).await?, Some((1, 1, 0)));
-    let outcome = f.handle.lessons().lesson_outcome(lesson).await?;
-    assert_eq!((outcome.used, outcome.ignored), (1, 0));
-    let supplies = f.handle.lessons().judged_lesson_supplies().await?;
-    let verdicts: Vec<_> = supplies
-        .iter()
-        .filter(|supply| supply.lesson_id == lesson)
-        .map(|supply| supply.verdict.as_str())
-        .collect();
-    assert_eq!(verdicts, ["used"], "only the one checked by hand");
-    Ok(())
+    f.db.cleanup().await
 }

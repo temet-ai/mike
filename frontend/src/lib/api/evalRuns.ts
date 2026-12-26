@@ -47,6 +47,8 @@ export interface EvalRunDto {
 	label_count: number;
 	label_ids_hash: string;
 	repeat_of_run_id: number | null;
+	/** Turns of this run that were scored with a label nobody can prove a person chose. */
+	unverified_reviews: number;
 	max_usd: number;
 	cost_usd: number;
 	items_judged: number;
@@ -61,10 +63,13 @@ export interface EvalVerdictDto {
 	reaction: string | null;
 	delivery: string | null;
 	confidence: number;
-	rationale: string;
-	unmet_ask: string;
+	/** Null, as is `unmet_ask`, when `input_is_left_out`. */
+	rationale: string | null;
+	unmet_ask: string | null;
 	evidence_quality: string;
 	input_text?: string | null;
+	/** The turn or its reply is kept out of what mike learns from, so the server does not send the input. */
+	input_is_left_out?: boolean;
 	severity: string | null;
 	model: string;
 	bundle_id: number | null;
@@ -121,8 +126,12 @@ export interface EvalRunsPage {
 	offset: number;
 }
 
-export type TextState = 'present' | 'empty_turn' | 'missing';
-export type NextMessageState = 'present' | 'none' | 'pending' | 'missing' | 'unknown';
+/** `left_out`: the words are there and are withheld, because the turn is left out of what mike learns from. */
+export type TextState = 'present' | 'empty_turn' | 'missing' | 'left_out';
+export type NextMessageState = 'present' | 'none' | 'pending' | 'missing' | 'unknown' | 'left_out';
+
+/** Why a turn has no final answer. */
+export type MissingAnswer = 'still_working' | 'cut_off' | 'said_nothing' | 'no_request';
 
 export interface EvalReviewContextDto {
 	operator_turn_id: number;
@@ -130,6 +139,10 @@ export interface EvalReviewContextDto {
 	closed_at: string | null;
 	user_prompt: string | null;
 	final_assistant_text: string | null;
+	final_answer: string | null;
+	missing_answer: MissingAnswer | null;
+	/** What the session last said when there is no final answer. Never the answer itself. */
+	last_words: string | null;
 	facts_present: boolean;
 	text_chars: number | null;
 	text_cut_at: number | null;
@@ -140,6 +153,12 @@ export interface EvalReviewContextDto {
 	next_genuine_request_id: number | null;
 	next_genuine_at: string | null;
 	next_genuine_text: string | null;
+	/** It is not settled which turn this reply answers. Missing from an older mike. */
+	reply_is_open?: boolean;
+	/** The turn or its session is left out: its words are withheld. Missing from an older mike. */
+	is_left_out?: boolean;
+	/** The turn that holds the reply is left out, so only the reply is withheld. */
+	reply_is_left_out?: boolean;
 	prompt_state: TextState;
 	assistant_state: TextState;
 	next_message_state: NextMessageState;
@@ -152,6 +171,8 @@ export interface EvalReviewDetailDto {
 		run_gold: EvalLabelDto[];
 		current: EvalLabelDto[];
 		reviews: EvalLabelDto[];
+		/** What was written about these labels is withheld. The labels themselves are not. */
+		words_are_left_out?: boolean;
 	};
 }
 

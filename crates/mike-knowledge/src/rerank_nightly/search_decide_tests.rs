@@ -1,5 +1,5 @@
 use super::*;
-use crate::llm::decisions::Answer;
+use crate::llm::decisions::learning::reading::THIS_QUESTION;
 
 fn shown(position: usize) -> Shown<'static> {
     Shown {
@@ -51,4 +51,28 @@ fn questions_and_state_cover_each_result_and_the_turn() {
     assert_eq!(value["query"], "query text");
     assert_eq!(value["results"][1]["position"], 2);
     assert_eq!(value["results"][0]["reranker_score_for_query"], 0.4);
+}
+
+#[test]
+fn a_result_is_relevant_from_the_cut_off_of_the_grader() {
+    let said = |p: f64| {
+        effective_relevance(
+            &BTreeMap::from([(question_key(3), answer(p))]),
+            &Value::Null,
+        )
+    };
+    assert_eq!(said(0.51).as_deref(), Some("true"));
+    assert_eq!(said(0.49).as_deref(), Some("false"));
+    assert_eq!(effective_relevance(&BTreeMap::new(), &Value::Null), None);
+}
+
+#[test]
+fn a_page_of_results_is_read_for_the_one_it_was_kept_for() {
+    let page = BTreeMap::from([
+        (question_key(1), answer(0.9)),
+        (question_key(4), answer(0.1)),
+    ]);
+    let ask = json!({ THIS_QUESTION: question_key(4) });
+    assert_eq!(effective_relevance(&page, &ask).as_deref(), Some("false"));
+    assert_eq!(effective_relevance(&page, &json!({})), None);
 }

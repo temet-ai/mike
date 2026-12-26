@@ -8,6 +8,7 @@ use super::*;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::supplied_items::tests::Fixture;
 use crate::store::persistence::supplied_items::{SpanTurn, SuppliedTopic};
+use crate::store::persistence::test_support::seed_final_answers;
 use crate::wire::genuine::PromptAuthor;
 
 const TAG: &str = "Done. <mem:recall topic=\"deploy\"/>";
@@ -19,10 +20,12 @@ fn item(final_reply: &str, delivered: Option<bool>) -> PendingVerdict {
         item_id: 1,
         item_kind: "topic".to_owned(),
         route: "tether".to_owned(),
-        chance: 1.0,
+        chance: Some(1.0),
         item_text:
             "Project memory topic relevant here: deploy — seen before: Use the script · lesson 5."
                 .to_owned(),
+        lesson_id: None,
+        thread_id: None,
         session_id: 5,
         session_uuid: uuid::Uuid::nil(),
         turn_id: 9,
@@ -31,9 +34,10 @@ fn item(final_reply: &str, delivered: Option<bool>) -> PendingVerdict {
         final_reply: Some(final_reply.to_owned()),
         tools_used: Vec::new(),
         files_touched: Vec::new(),
-        reaction: None,
+        next_request_id: None,
         next_message: None,
         thread_call: None,
+        receipt: None,
         topic: Some(TopicRecall {
             topic: "deploy".to_owned(),
             came: delivered == Some(true),
@@ -134,10 +138,13 @@ async fn topic_row_with_recall_tag_is_stored_as_used_without_asking_the_judge() 
 {
     let f = Fixture::boot().await?;
     let pool = f.handle.pool();
-    sqlx::query("UPDATE memory.operator_turns SET final_assistant_text = $1")
-        .bind(TAG)
-        .execute(pool)
-        .await?;
+    let turns: Vec<i64> = sqlx::query_scalar(
+        "UPDATE memory.operator_turns SET final_assistant_text = $1 RETURNING id",
+    )
+    .bind(TAG)
+    .fetch_all(pool)
+    .await?;
+    seed_final_answers(pool, &turns).await?;
     sqlx::query("UPDATE sessions.sessions SET kind = 'interactive', kind_rule = 'entrypoint_cli'")
         .execute(pool)
         .await?;

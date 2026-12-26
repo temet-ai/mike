@@ -7,9 +7,10 @@ pub struct PlacementWrite<'a> {
     pub reason: &'a str,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct UnplacedLesson {
     pub id: i64,
+    pub revision: i32,
     pub project_id: i64,
     pub text: String,
     pub kind: String,
@@ -25,19 +26,12 @@ pub struct SkillPurpose {
     pub shipped: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TopicMove {
-    pub from: String,
-    pub to: String,
-}
-
 impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
     pub async fn unplaced_lessons(self, limit: i64) -> Result<Vec<UnplacedLesson>, PersistError> {
         crate::metrics::time_db("unplaced_lessons", async move {
-            Ok(sqlx::query_as!(
-                UnplacedLesson,
-                r#"SELECT l.id, l.project_id AS "project_id!", l.text, k.code AS "kind!",
-                          l.topic, a.name AS "agent_name?"
+            Ok(sqlx::query_as(
+                "SELECT l.id, l.revision, l.project_id, l.text, k.code AS kind,
+                          l.topic, a.name AS agent_name
                      FROM memory.lessons l
                      JOIN memory.lesson_kinds k ON k.id = l.kind_id
                      LEFT JOIN agents.agents a ON a.id = l.agent_id
@@ -50,9 +44,9 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                            OR (f.attempts < 3
                                AND f.last_failed_at <= now() - interval '1 hour' * (2 ^ f.attempts)))
                     ORDER BY l.id
-                    LIMIT $1"#,
-                limit
+                    LIMIT $1",
             )
+            .bind(limit)
             .fetch_all(&self.pool)
             .await?)
         })
@@ -140,37 +134,6 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             )
             .fetch_all(&self.pool)
             .await?)
-        })
-        .await
-    }
-
-    pub async fn retopic_skill_lessons(
-        self,
-        project_id: i64,
-        moves: &[TopicMove],
-    ) -> Result<u64, PersistError> {
-        if moves.is_empty() {
-            return Ok(0);
-        }
-        let from: Vec<String> = moves.iter().map(|m| m.from.clone()).collect();
-        let to: Vec<String> = moves.iter().map(|m| m.to.clone()).collect();
-        crate::metrics::time_db("retopic_skill_lessons", async move {
-            let result = sqlx::query!(
-                "UPDATE memory.lessons l
-                    SET topic = m.to_topic
-                   FROM unnest($2::text[], $3::text[]) AS m(from_topic, to_topic),
-                        memory.lesson_placements lp
-                  WHERE lp.id = l.placement_id AND lp.code = 'skill'
-                    AND l.project_id = $1
-                    AND l.topic = m.from_topic
-                    AND l.archived_at IS NULL",
-                project_id,
-                &from,
-                &to
-            )
-            .execute(&self.pool)
-            .await?;
-            Ok(result.rows_affected())
         })
         .await
     }

@@ -84,6 +84,13 @@ impl RenderedDossier {
     }
 }
 
+pub fn version_of(audience: &Audience) -> &'static str {
+    match audience {
+        Audience::SessionJudge => session_judge::VERSION,
+        _ => RENDERER_VERSION,
+    }
+}
+
 pub fn render_inputs(
     inputs: &DossierInputs,
     audience: &Audience,
@@ -122,7 +129,7 @@ pub fn render_inputs(
     };
     Ok(RenderedDossier {
         text,
-        renderer_version: RENDERER_VERSION,
+        renderer_version: version_of(audience),
         audience: code,
         as_of: inputs.as_of,
         budget_chars,

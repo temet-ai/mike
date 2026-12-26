@@ -1,32 +1,39 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Value, json};
+use uuid::Uuid;
 
+pub use super::memory_words::memory_text;
 use super::prompt::Answer;
 use super::span_text::{Shown, shown_turns, tool_lines};
+use super::traced::{answers_shown_by, effects, rule_named, subject};
 use super::{JudgeError, Judgment, Purpose, SupplyJudge, topic_use};
 use crate::lesson_situation::{AFTERWARDS, MET_AT};
+use crate::llm::decisions::Question;
 use crate::llm::decisions::env::{head_chars, tail_chars};
 use crate::llm::decisions::operator_text::typed_by_operator;
 use crate::llm::decisions::point::{Asked, Decider, noul};
-use crate::llm::decisions::{Question, record::DecisionSubject};
+use crate::llm::decisions::trace::ByRule;
 use crate::steerer::prod_point::about_this_call_only;
-use crate::store::persistence::supplied_items::{PendingVerdict, SpanTurn};
+use crate::store::persistence::supplied_items::{PendingVerdict, SavedJudgment, SpanTurn};
 use crate::wire::genuine::PromptAuthor;
-use crate::wire::mail_text::MAIL_LEAD;
 
 pub const POINT: &str = "supply_verdict";
-pub const QUESTION_SET: &str = "supply_verdict_v5";
+pub const QUESTION_SET: &str = "supply_verdict_v6";
+const RUBRIC_QUESTION_SET: &str = SAME_QUESTIONS_WITH_THE_TURN_JUDGES_REACTION[0];
 const RUBRIC_MODEL: &str = "typesafe/jev-1.14-20261014";
-pub const PROGRAM_QUESTION_SET: &str = "supply_verdict_program_v1";
+pub const PROGRAM_QUESTION_SET: &str = "supply_verdict_program_v2";
+const SAME_QUESTIONS_WITH_THE_TURN_JUDGES_REACTION: [&str; 2] =
+    ["supply_verdict_v5", "supply_verdict_program_v1"];
 const TOOL_BYTES: usize = 1024;
 const MAX_SPAN_TURNS: usize = 10;
 const OPENING_CHARS: usize = 300;
 const SPAN_REPLY_CHARS: usize = 800;
-const SITUATION: &str = "situation_met";
-const CORRECTS: &str = "next_message_corrects_memory";
-const ACTED: &str = "acted_on_memory";
+pub const SITUATION: &str = "situation_met";
+pub const CORRECTS: &str = "next_message_corrects_memory";
+pub const ACTED: &str = "acted_on_memory";
 const PROMPT_CHARS: usize = 1500;
 const REPLY_CHARS: usize = 2500;
 const NEXT_CHARS: usize = 800;
@@ -36,13 +43,12 @@ const MAX_FILES: usize = 30;
 pub const YES_AT: f64 = 0.7;
 pub const NO_AT: f64 = 0.3;
 
-const CARD_TAGS: [&str; 3] = ["[thread:", "[entry:", "[keeper:"];
-use crate::wire::system_reminder::{CLOSE as REMINDER_CLOSE, OPEN_PREFIX as REMINDER_OPEN};
-const CHANNEL_OPEN: &str = "<channel ";
-const CHANNEL_CLOSE: &str = "</channel>";
-
-pub fn current_question_sets() -> [String; 2] {
-    [QUESTION_SET.to_owned(), PROGRAM_QUESTION_SET.to_owned()]
+pub fn current_question_sets() -> Vec<String> {
+    [QUESTION_SET, PROGRAM_QUESTION_SET]
+        .into_iter()
+        .chain(SAME_QUESTIONS_WITH_THE_TURN_JUDGES_REACTION)
+        .map(str::to_owned)
+        .collect()
 }
 
 pub fn question_set(asker: PromptAuthor) -> &'static str {
@@ -91,50 +97,6 @@ pub fn questions(asker: PromptAuthor) -> BTreeMap<String, Question> {
     ])
 }
 
-fn without_card_tags(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut rest = line;
-    while let Some(at) = CARD_TAGS.iter().filter_map(|tag| rest.find(tag)).min() {
-        let Some(close) = rest[at..].find(']') else {
-            break;
-        };
-        out.push_str(&rest[..at]);
-        rest = &rest[at + close + 1..];
-    }
-    out.push_str(rest);
-    out.trim_end().to_owned()
-}
-
-fn without_envelope(line: &str) -> &str {
-    let mut text = line.trim();
-    if text.starts_with(REMINDER_OPEN) {
-        text = text.split_once('>').map_or("", |(_, rest)| rest.trim());
-    }
-    if text.starts_with(CHANNEL_OPEN) {
-        text = text.split_once('>').map_or("", |(_, rest)| rest.trim());
-    }
-    text = text
-        .strip_suffix(REMINDER_CLOSE)
-        .or_else(|| text.strip_suffix(CHANNEL_CLOSE))
-        .unwrap_or(text)
-        .trim();
-    match text
-        .strip_prefix(MAIL_LEAD)
-        .and_then(|rest| rest.split_once(": "))
-    {
-        Some((_, body)) => body,
-        None => text,
-    }
-}
-
-pub fn memory_text(text: &str) -> String {
-    text.lines()
-        .map(|line| without_card_tags(without_envelope(line)))
-        .filter(|line| !line.trim().is_empty())
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 fn words_of(asker: PromptAuthor, text: Option<&str>) -> Option<String> {
     let text = text?;
     typed_by_operator(text).or_else(|| {
@@ -166,7 +128,7 @@ pub fn state(item: &PendingVerdict) -> Value {
     let prompt = words_of(item.asker, item.user_prompt.as_deref()).unwrap_or_default();
     let next = words_of(item.asker, item.next_message.as_deref());
     let (prompt_key, next_key) = prompt_keys(item.asker);
-    json!({
+    let mut state = json!({
         "memory": memory(item),
         prompt_key: head_chars(&prompt, PROMPT_CHARS),
         "tools_used": item.tools_used,
@@ -174,9 +136,10 @@ pub fn state(item: &PendingVerdict) -> Value {
         "files_touched": files,
         "final_reply": tail_chars(item.final_reply.as_deref().unwrap_or(""), REPLY_CHARS),
         "machine_turns_after": machine_turns_after(&item.span),
-        "turn_reaction_recorded_by_the_turn_judge": item.reaction.as_deref().unwrap_or("none"),
         next_key: next.map(|m| head_chars(&m, NEXT_CHARS)),
-    })
+    });
+    state["_learning"] = super::numbers::by_question(&state);
+    state
 }
 
 fn machine_turns_after(span: &[SpanTurn]) -> Value {
@@ -293,6 +256,7 @@ pub struct JevJudge<'a, J> {
     last_was_jev: AtomicBool,
     answered: AtomicBool,
     unreached: AtomicBool,
+    attempt: Mutex<Option<Uuid>>,
 }
 
 impl<'a, J: SupplyJudge> JevJudge<'a, J> {
@@ -306,6 +270,7 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
             last_was_jev: AtomicBool::new(false),
             answered: AtomicBool::new(false),
             unreached: AtomicBool::new(false),
+            attempt: Mutex::new(None),
         }
     }
 
@@ -313,6 +278,10 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
         self.decider.applies()
             && self.unreached.load(Ordering::Relaxed)
             && !self.answered.load(Ordering::Relaxed)
+    }
+
+    fn made(&self, attempt: Option<Uuid>) {
+        *self.attempt.lock().unwrap_or_else(PoisonError::into_inner) = attempt;
     }
 
     async fn ask_the_model(
@@ -354,14 +323,11 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
                 question_set(item.asker),
                 state(item),
                 questions(item.asker),
-                DecisionSubject {
-                    session_id: Some(item.session_id),
-                    operator_turn_id: Some(item.turn_id),
-                    ..DecisionSubject::default()
-                },
+                subject(item),
                 json!({"purpose": purpose.actor()}),
             )
             .await;
+        self.made(asked.attempt_id);
         if asked.next_would_fail() {
             self.tripped.store(true, Ordering::Relaxed);
             if !about_this_call_only(&asked) {
@@ -380,18 +346,18 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
         let score = decided.map_or(0.0, |(_, p)| p);
         let chosen = decided.map(|(a, _)| a.verdict.as_str());
         self.decider
-            .mark(
+            .mark_items(
                 &asked,
                 asked.composed(json!({
                     "score": score,
                     "item_id": item.item_id,
                     "verdict": chosen,
-                    "reaction": item.reaction,
                     "unsure": matches!(composed, Some(Composed::Unsure)),
                     "yes_at": YES_AT,
                     "no_at": NO_AT,
                 })),
                 applied,
+                &effects(item, &asked, chosen),
             )
             .await;
         match composed {
@@ -404,7 +370,9 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
 }
 
 fn was_held(item: &PendingVerdict) -> bool {
-    item.item_kind == "lesson" && item.route != "standing" && item.chance < 1.0
+    item.item_kind == "lesson"
+        && item.route != "standing"
+        && item.chance.is_none_or(|chance| chance < 1.0)
 }
 
 enum Outcome {
@@ -416,7 +384,7 @@ enum Outcome {
 impl<J: SupplyJudge + Sync> SupplyJudge for JevJudge<'_, J> {
     fn rubric(&self) -> String {
         super::evaluation::fingerprint(&format!(
-            "{QUESTION_SET}:{YES_AT}:{NO_AT}:{}:{}:{}",
+            "{RUBRIC_QUESTION_SET}:{YES_AT}:{NO_AT}:{}:{}:{}",
             self.decider.applies(),
             RUBRIC_MODEL,
             self.inner.rubric()
@@ -441,6 +409,38 @@ impl<J: SupplyJudge + Sync> SupplyJudge for JevJudge<'_, J> {
         !self.tripped.load(Ordering::Relaxed) && self.decider.applies()
     }
 
+    fn attempt(&self) -> Option<Uuid> {
+        *self.attempt.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    async fn settled(&self, item: &PendingVerdict, saved: &SavedJudgment) {
+        self.made(None);
+        let Some(rule) = rule_named(&saved.model) else {
+            return;
+        };
+        let by = ByRule {
+            rule,
+            answers: answers_shown_by(&saved.verdict),
+        };
+        let asked = self.decider.settled_by_rule(
+            question_set(item.asker),
+            &state(item),
+            &questions(item.asker),
+            &subject(item),
+            by,
+        );
+        self.made(asked.attempt_id);
+        let verdict = Some(saved.verdict.as_str());
+        self.decider
+            .mark_items(
+                &asked,
+                json!({"score": 1.0, "item_id": item.item_id, "verdict": verdict, "rule": rule}),
+                "labelled",
+                &effects(item, &asked, verdict),
+            )
+            .await;
+    }
+
     async fn judge(
         &self,
         item: &PendingVerdict,
@@ -448,6 +448,7 @@ impl<J: SupplyJudge + Sync> SupplyJudge for JevJudge<'_, J> {
         purpose: Purpose,
     ) -> Result<Judgment, JudgeError> {
         self.last_was_jev.store(false, Ordering::Relaxed);
+        self.made(None);
         if was_held(item) {
             return self.ask_inner(item, user, purpose).await;
         }

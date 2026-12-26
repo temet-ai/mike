@@ -1,14 +1,20 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Datelike as _, Days, NaiveDate, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
 
 use crate::store::persistence::PersistError;
 
 pub const WEEKS: u64 = 8;
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Agreed {
+    pub right: i64,
+    pub total: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow)]
 pub struct AnswererWeek {
     #[serde(skip)]
     pub point: String,
@@ -23,6 +29,8 @@ pub struct AnswererWeek {
     pub labelled_right: i64,
     pub unsure: i64,
     pub unsure_right: i64,
+    pub claude: Json<Agreed>,
+    pub events: Json<Agreed>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -55,13 +63,10 @@ impl super::DecisionStore<'_> {
         weeks: &[NaiveDate],
     ) -> Result<Vec<AnswererWeek>, PersistError> {
         crate::metrics::time_db("decision_weekly_answers", async move {
-            Ok(sqlx::query_file_as!(
-                AnswererWeek,
-                "src/llm/decisions/sql/weekly.sql",
-                start_of(weeks)
-            )
-            .fetch_all(self.0.pool())
-            .await?)
+            Ok(sqlx::query_as(include_str!("sql/weekly.sql"))
+                .bind(start_of(weeks))
+                .fetch_all(self.0.pool())
+                .await?)
         })
         .await
     }
@@ -78,7 +83,7 @@ impl super::DecisionStore<'_> {
                           count(hold_was_right) FILTER (WHERE writer NOT IN ('jev', 'our_model', 'unknown')) AS "judged!",
                           count(*) FILTER (WHERE hold_was_right AND writer NOT IN ('jev', 'our_model', 'unknown')) AS "right!"
                      FROM decisions.let_through_lessons
-                    WHERE supplied_at >= $1
+                    WHERE supplied_at >= $1 AND stage <> 'step'
                     GROUP BY 1 ORDER BY 1"#,
                 start_of(weeks)
             )

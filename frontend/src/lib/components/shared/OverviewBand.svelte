@@ -57,7 +57,7 @@
 	.overview-facts dd {
 		margin: 0;
 		font: var(--weight-display) var(--text-xl) / var(--leading-tight) var(--font-display);
-		font-variant-numeric: tabular-nums;
+		font-variant-numeric: tabular-nums lining-nums;
 	}
 	.overview-note {
 		max-width: 50ch;

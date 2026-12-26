@@ -89,6 +89,10 @@ pub async fn project_turn_outcomes_on(
         .await?;
         changed.extend(rows.into_iter().map(|row| (row.id, row.code)));
     }
+    sqlx::query(include_str!("ask_kinds.sql"))
+        .bind(turn_ids)
+        .execute(&mut *conn)
+        .await?;
     Ok(changed)
 }
 
@@ -130,27 +134,6 @@ pub async fn promote_on(
         ..*params
     };
     let changed = project_turn_outcomes_on(conn, &[turn_id], &apply).await?;
-    sqlx::query!(
-        "UPDATE memory.ask_ledger_entries a
-            SET kind = CASE ot.reaction
-                           WHEN 'corrected' THEN 'correction'
-                           WHEN 'redirected' THEN 'redirect'
-                           ELSE 'clarification'
-                       END,
-                kind_source = CASE WHEN ot.outcome_source = 'operator' THEN 'operator' ELSE 'judge' END,
-                kind_updated_at = now()
-           FROM memory.operator_turns ot
-           JOIN memory.turn_facts f ON f.operator_turn_id = ot.id
-           JOIN memory.operator_turns nt ON nt.start_request_id = f.next_genuine_request_id
-          WHERE ot.id = $1
-            AND a.operator_turn_id = nt.id
-            AND ot.reaction IN ('corrected', 'redirected', 'accepted', 'unclear')
-            AND a.kind <> 'initial'
-            AND a.kind_source <> 'operator'",
-        turn_id,
-    )
-    .execute(&mut *conn)
-    .await?;
     let outcome = match changed.first() {
         Some((_, code)) => code.clone(),
         None => current_outcome(conn, turn_id).await?,
@@ -169,8 +152,10 @@ impl PersistHandle {
         params: &ProjectionParams,
     ) -> Result<Vec<(i64, String)>, PersistError> {
         crate::metrics::time_db("project_turn_outcomes", async move {
-            let mut conn = self.pool.acquire().await?;
-            project_turn_outcomes_on(&mut conn, turn_ids, params).await
+            let mut tx = self.pool.begin().await?;
+            let changed = project_turn_outcomes_on(&mut tx, turn_ids, params).await?;
+            tx.commit().await?;
+            Ok(changed)
         })
         .await
     }
@@ -190,6 +175,10 @@ impl PersistHandle {
         .await
     }
 }
+
+#[cfg(test)]
+#[path = "ask_kinds_db_tests.rs"]
+mod ask_kinds_db_tests;
 
 #[cfg(test)]
 mod tests {

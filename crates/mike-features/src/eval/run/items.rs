@@ -2,9 +2,10 @@ use crate::store::persistence::eval_repo::EvalPersist as _;
 use serde_json::Value;
 
 use super::slice_texts::load_slice_texts;
-use crate::analysis::judge::input_v2::INPUT_BUILDER_R3;
+use crate::analysis::judge::input_v2::{INPUT_BUILDER_R3, INPUT_BUILDER_V2_FINAL};
 use crate::analysis::judge::rubric::EffectiveRubric;
 use crate::analysis::judge::{JudgeOutcome, build_judge_user_message, run_judge_with_usage};
+use crate::eval::left_out::may_be_sent;
 use crate::judge_worker::v2_judge::{
     V2InsertTarget, V2JudgeConfig, context_from_row, judge_turn_v2_sliced, verdict_usage,
 };
@@ -37,7 +38,7 @@ impl RunJudge {
 
     pub fn builder(&self) -> &'static str {
         match self {
-            Self::V2(cfg) => cfg.builder,
+            Self::V2(_) => INPUT_BUILDER_V2_FINAL,
             Self::R3 { .. } => INPUT_BUILDER_R3,
         }
     }
@@ -192,7 +193,7 @@ async fn judge_r3(
     let candidate = JudgeCandidateRow {
         turn_id: job.row.turn_id,
         user_prompt: job.row.user_prompt.clone(),
-        final_assistant_text: job.row.final_assistant_text.clone(),
+        final_assistant_text: job.row.final_answer.clone().unwrap_or_default(),
         tool_call_count: job.row.tool_call_count,
         tool_error_count: job.row.tool_error_count,
     };
@@ -224,6 +225,8 @@ async fn judge_r3(
         next_genuine_request_id: None,
         as_of: job.row.closed_at,
         input_text: &message,
+        facts: None,
+        attempts: Vec::new(),
         usage: verdict_usage(&usage),
     };
     let verdict_id = job.persist.eval().insert_turn_verdict(insert).await?;
@@ -237,7 +240,7 @@ async fn judge_r3(
 
 pub async fn judge_item(job: &ItemJob<'_>) -> anyhow::Result<ItemResult> {
     let decision = actors::decide_one(job.persist, &crate::eval::POLICY, job.row.session_id).await;
-    if !decision.acts() {
+    if !decision.acts() || !may_be_sent(job.persist, job.row.session_id).await {
         return Ok(ItemResult::Skipped);
     }
     match job.judge {

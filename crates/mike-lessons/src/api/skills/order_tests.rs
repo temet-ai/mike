@@ -44,7 +44,7 @@ fn waiting_keeps_only_drafts_the_operator_still_has_to_review() {
 }
 
 #[test]
-fn order_by_suggestion_puts_likely_approvals_first_and_other_folders_last() {
+fn arrange_puts_likely_approvals_first_and_other_folders_last() {
     let mut rows = vec![
         row(1, "accepted", None),
         row(2, "accepted", Some("approved")),
@@ -52,7 +52,7 @@ fn order_by_suggestion_puts_likely_approvals_first_and_other_folders_last() {
         row(4, "accepted", None),
     ];
     let suggested = BTreeMap::from([(3, 0.9), (1, 0.2)]);
-    order_by_suggestion(&mut rows, &suggested, Mode::Ask);
+    arrange(&mut rows, &suggested, Mode::Ask, Utc::now());
     assert_eq!(
         rows.iter().filter_map(|r| r.draft_id).collect::<Vec<_>>(),
         vec![3, 1, 4, 2]
@@ -71,5 +71,5 @@ fn candidate_state_describes_the_skill_draft() {
 #[test]
 fn cached_is_empty_without_a_background_guess() {
     let rows = [row(900_001, "accepted", None)];
-    assert!(cached(&rows, Mode::Ask).is_empty());
+    assert_eq!(cached(None, &rows, Mode::Ask), Suggested::default());
 }

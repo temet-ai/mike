@@ -21,8 +21,9 @@ use crate::store::persistence::turn_verdicts::VerdictMode;
 
 use super::claim_gate;
 use super::live_shared::LiveJudgeShared;
-use super::turn_sweep::{SweepReport, attribute_turn, reserve_claim_batch};
-use super::v2_judge::{V2InsertTarget, V2JudgeConfig, context_from_row, judge_turn_v2};
+use super::reach::Reach;
+use super::turn_sweep::{SweepReport, reserve_claim_batch};
+use super::v2_judge::{V2InsertTarget, V2JudgeConfig};
 
 const ANNOUNCE_SOURCE: &str = r#"{"actor":"judge_worker","reason":"turn_judge.live_bundle_id"}"#;
 
@@ -44,6 +45,7 @@ pub struct LiveJudge<'a> {
     pub backoff_max_secs: i64,
     pub jev: Option<Decider>,
     pub local: Option<crate::local_judge::LocalJudge>,
+    pub reach: Reach,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -53,6 +55,15 @@ pub struct JudgeRun {
 }
 
 impl LiveJudge<'_> {
+    pub fn reaching(&self, reach: Reach) -> LiveJudge<'_> {
+        LiveJudge {
+            jev: self.jev.clone(),
+            local: self.local.clone(),
+            reach,
+            ..*self
+        }
+    }
+
     pub fn params(&self, mode: ProjectionMode) -> ProjectionParams {
         ProjectionParams {
             live_bundle_id: self.bundle.id,
@@ -142,9 +153,13 @@ pub async fn mark_bundle_live(persist: &PersistHandle, bundle_id: i64, source_js
 }
 
 async fn mark_failed(judge: &LiveJudge<'_>, turn_id: i64, failure: JudgeFailure) {
+    mark_unjudged(judge, turn_id, failure.as_db_code()).await;
+}
+
+async fn mark_unjudged(judge: &LiveJudge<'_>, turn_id: i64, reason: &'static str) {
     let failure = LiveFailure {
         turn_id,
-        reason: failure.as_db_code(),
+        reason,
         bundle_id: judge.bundle.id,
         backoff_base_secs: judge.backoff_base_secs,
         backoff_max_secs: judge.backoff_max_secs,
@@ -248,7 +263,9 @@ async fn store_verdict(
     promoted
 }
 
+mod fresh;
 mod input;
+use fresh::judge_fresh;
 pub(crate) use input::process_input;
 
 async fn judge_one(
@@ -303,48 +320,6 @@ async fn judge_owned(
             ControlFlow::Continue(()) => ControlFlow::Continue(false),
         },
     })
-}
-
-async fn judge_fresh(
-    judge: &LiveJudge<'_>,
-    reservation: &Reservation,
-    turn_id: i64,
-) -> Option<Result<super::v2_judge::V2Judged, JudgeOutcome>> {
-    let row = ok_or_warn(
-        judge
-            .persist
-            .eval()
-            .eligible_judge_turn_context(judge.bundle.id, turn_id)
-            .await,
-        "live_judge.refresh_context",
-    )??;
-    let ctx = context_from_row(&row)?;
-    let turn_llm = attribute_turn(judge.persist, judge.llm, reservation, turn_id).await?;
-    if let Some(decider) = judge.jev.as_ref()
-        && let Some(judged) = super::jev_turn::judge_v2(
-            decider,
-            judge.local.as_ref(),
-            &turn_llm,
-            &judge.bundle.cfg,
-            &ctx,
-            judge.threshold,
-        )
-        .await
-    {
-        return Some(Ok(judged));
-    }
-    if waits_for_our_model(judge, &ctx) {
-        return Some(Err(JudgeOutcome::Refused));
-    }
-    Some(judge_turn_v2(&turn_llm, &judge.bundle.cfg, &ctx).await)
-}
-
-fn waits_for_our_model(
-    judge: &LiveJudge<'_>,
-    ctx: &crate::analysis::judge::input_v2::JudgeTurnContext,
-) -> bool {
-    judge.jev.as_ref().is_some_and(Decider::applies)
-        && crate::analysis::judge::jev::askable(&super::jev_turn::facts_of(ctx))
 }
 
 pub async fn judge_and_promote(

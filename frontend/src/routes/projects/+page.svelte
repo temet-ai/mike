@@ -3,10 +3,21 @@
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { SvelteMap } from 'svelte/reactivity';
 	import { Search, X } from '@lucide/svelte';
 	import { getFleetProjectsWithCounts, FleetApiError } from '$lib/fleet/api';
-	import { getProjectMergeSuggestions, type ProjectMergeSuggestion } from '$lib/api';
-	import ProjectMergeSuggestions from '$lib/components/projects/ProjectMergeSuggestions.svelte';
+	import {
+		ApiError,
+		getProjectMergeSuggestions,
+		markProjectsDifferent,
+		type ProjectMergeSuggestion,
+		type ProjectMergeSuggestions as MergeSuggestionsAnswer
+	} from '$lib/api';
+	import { showHeldProjectPairs } from '$lib/api/projectPairs';
+	import { failureOf } from '$lib/decisions/loaded.svelte';
+	import ProjectMergeSuggestions, {
+		pairKey
+	} from '$lib/components/projects/ProjectMergeSuggestions.svelte';
 	import {
 		createProjectFor as createProjectIn,
 		mergeProject as mergeProjectIn,
@@ -54,10 +65,33 @@
 	let mergeSuggestions = $state<ProjectMergeSuggestion[]>([]);
 	let mergeTargetUuid = $state<string | undefined>(undefined);
 
+	let heldBack = $state(0);
+	let heldShown = $state(false);
+
+	function takeSuggestions(answer: MergeSuggestionsAnswer): void {
+		mergeSuggestions = Array.isArray(answer.suggestions) ? answer.suggestions : [];
+		heldBack = answer.held_back ?? 0;
+	}
+
+	/** The hold ends before mike answers, so it can be over although the request failed. */
+	async function showHeldPairs(): Promise<string | null> {
+		try {
+			takeSuggestions(await showHeldProjectPairs());
+		} catch (err) {
+			try {
+				takeSuggestions(await getProjectMergeSuggestions());
+			} catch {
+				return failureOf(err).message;
+			}
+			if (heldBack > 0) return failureOf(err).message;
+		}
+		heldShown = true;
+		return null;
+	}
+
 	async function loadMergeSuggestions(): Promise<void> {
 		try {
-			const res = await getProjectMergeSuggestions();
-			mergeSuggestions = Array.isArray(res.suggestions) ? res.suggestions : [];
+			takeSuggestions(await getProjectMergeSuggestions());
 		} catch {
 			mergeSuggestions = [];
 		}
@@ -71,7 +105,26 @@
 		)
 	);
 
+	const differentErrors = new SvelteMap<string, string>();
+
+	function whyNotSaved(err: unknown): string {
+		if (!(err instanceof ApiError)) return 'mike did not answer';
+		if (err.status === 404) return 'mike no longer has one of these projects';
+		return `mike could not store it (${err.status})`;
+	}
+
+	async function callDifferent(suggestion: ProjectMergeSuggestion): Promise<void> {
+		differentErrors.delete(pairKey(suggestion));
+		try {
+			await markProjectsDifferent(suggestion.source_path, suggestion.target_uuid);
+			mergeSuggestions = mergeSuggestions.filter((s) => s !== suggestion);
+		} catch (err) {
+			differentErrors.set(pairKey(suggestion), whyNotSaved(err));
+		}
+	}
+
 	function reviewMerge(suggestion: ProjectMergeSuggestion): void {
+		differentErrors.delete(pairKey(suggestion));
 		mergeTargetUuid = suggestion.target_uuid;
 		settingsPath = suggestion.source_path;
 	}
@@ -286,7 +339,13 @@
 				</div>
 			{:else}
 				<div class="pt-list-col flex flex-col gap-6 px-6 py-4" data-slot="projects-list">
-					<ProjectMergeSuggestions suggestions={listedMergeSuggestions} onMerge={reviewMerge} />
+					<ProjectMergeSuggestions
+						suggestions={listedMergeSuggestions}
+						onMerge={reviewMerge}
+						onDifferent={callDifferent}
+						errors={differentErrors}
+						held={{ count: heldBack, shown: heldShown, onShow: showHeldPairs }}
+					/>
 					<ProjectDirectory
 						projects={nonEmptyProjects}
 						query={searchQuery}

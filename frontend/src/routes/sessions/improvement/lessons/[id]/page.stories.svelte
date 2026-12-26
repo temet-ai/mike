@@ -20,6 +20,7 @@
 		LESSON_DETAIL_RETIRED
 	} from '$lib/test-support/improvementFixtures';
 	import type { LessonDetail } from '$lib/api/improvement';
+	import type { LessonChange } from '$lib/api/lessonFiling';
 	import { formatDayClock } from '$lib/components/eval/evalReview';
 	import { stubFetchJsonRouter, typed, type TypedBody } from '$lib/test-support/storyFetchStubs';
 
@@ -55,6 +56,7 @@
 			approvedBody = body;
 			return typed<{ id: number; stage: string }>({ id: LESSON_DETAIL_RAW.id, stage: 'daily' });
 		}
+		if (url.endsWith('/changes')) return typed<LessonChange[]>([]);
 		return typed<Record<string, never>>({});
 	}
 
@@ -69,7 +71,14 @@
 		component: LessonDetailPage,
 		tags: ['autodocs'],
 		parameters: { layout: 'fullscreen' },
-		argTypes: { data: { control: false } }
+		argTypes: { data: { control: false } },
+		// Every lesson reads what changed its filing.
+		loaders: [
+			async () => {
+				stubFetchJsonRouter(router);
+				return {};
+			}
+		]
 	});
 </script>
 
@@ -140,6 +149,13 @@
 		await expect(Math.abs(decide.getBoundingClientRect().top - decideTop)).toBeLessThan(2);
 		await expect(canvas.getByTestId('lesson-action-effect')).toBeInTheDocument();
 
+		const filing = canvas.getByRole('region', { name: 'Filing' });
+		await expect(within(filing).getByRole('textbox', { name: 'Topic' })).toHaveValue(
+			'release-notes'
+		);
+		await expect(within(filing).getByRole('radio', { name: /^Every session/ })).toBeChecked();
+		await expect(await canvas.findByText('Its filing has not changed.')).toBeInTheDocument();
+
 		// Reject shows the reasons; rejecting again cancels them.
 		const rejectButton = canvas.getByRole('button', { name: 'Reject' });
 		await userEvent.click(rejectButton);
@@ -148,8 +164,20 @@
 		await expect(
 			within(reasons).getByRole('button', { name: 'Too specific to be a general rule' })
 		).toBeInTheDocument();
-		await userEvent.click(rejectButton);
+		// They go across the page, between the two columns and the filing.
+		const box = (element: Element) => element.getBoundingClientRect();
+		const across = document.getElementById(rejectButton.getAttribute('aria-controls')!)!;
+		const columns = canvasElement.querySelector('.les-work')!;
+		await expect(box(across).width).toBeCloseTo(box(columns).width, 0);
+		await expect(box(across).top).toBeGreaterThan(box(columns).bottom);
+		await expect(box(across).bottom).toBeLessThan(box(filing).top);
+		await userEvent.click(within(reasons).getByRole('textbox', { name: /^Something else/ }));
+		await userEvent.keyboard('{Escape}');
 		await expect(canvas.queryByRole('group', { name: 'Why reject it?' })).not.toBeInTheDocument();
+		await expect(rejectButton).toHaveFocus();
+
+		const band = decide.closest('section')!;
+		const bandHeight = band.getBoundingClientRect().height;
 
 		await userEvent.click(canvas.getByRole('button', { name: 'Approve' }));
 		await waitFor(() =>
@@ -157,12 +185,17 @@
 				text: 'Leave the code better than you found it, always.'
 			})
 		);
-		await expect(await canvas.findByText('Saved. You can leave this page.')).toBeInTheDocument();
+		await expect(await canvas.findByText('Approved')).toBeInTheDocument();
 		await expect(
 			canvas.getByRole('heading', { level: 1, name: 'Approved lesson' })
 		).toBeInTheDocument();
 		await expect(canvas.getByText(/^You approved it on /)).toBeInTheDocument();
 		await expect(canvas.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
+		await expect(within(band).getByRole('status')).toHaveTextContent('Lesson approved.');
+		await expect(canvas.getByText('Approved')).toHaveFocus();
+		await expect(band.getBoundingClientRect().height).toBe(bandHeight);
+		await expect(textarea).toHaveAttribute('readonly');
+		await expect(textarea).toHaveValue('Leave the code better than you found it, always.');
 	}}
 />
 
@@ -286,6 +319,8 @@
 			canvas.getByText(/^It was archived on .* because another lesson says the same/)
 		).toBeInTheDocument();
 		await expect(canvas.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+		await expect(canvas.getByText('An archived lesson cannot be filed.')).toBeInTheDocument();
+		await expect(canvas.queryByRole('textbox', { name: 'Topic' })).not.toBeInTheDocument();
 	}}
 />
 

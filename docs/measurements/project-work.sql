@@ -192,19 +192,19 @@ SELECT c.model, c.outcome, count(*) AS calls, round(avg(c.prompt_tokens)) AS inp
 \endif
 
 -- How often a lesson that met the rewording rule at lo went to its own project's sessions between lo
--- and hi, beside every other lesson. The rule reads the verdicts of the 14 days before lo, on lessons
--- in use at lo and not written by the operator. A lesson counts as reworded when a project review
+-- and hi, beside every other lesson. The rule reads what the sessions' own calls had settled before lo
+-- (#1126), on lessons in use at lo and not written by the operator. A lesson counts as reworded when a project review
 -- replaced it before hi. The 5,025 times for 69 lessons read on 16 December 2026 covered 14 days, by a
--- query that left out every lesson archived since, so compare windows of equal length instead.
+-- query that read the models' verdicts and left out every lesson archived since, so do not compare with them.
 WITH judged AS (
-    SELECT i.lesson_id, i.session_id, bool_or(coalesce(v.hand_verdict, v.verdict) = 'used') AS used
-      FROM memory.supplied_item_verdicts v
+    SELECT i.lesson_id, i.session_id, bool_or(v.verdict = 'used') AS used
+      FROM decisions.independent_supply_verdicts v
       JOIN memory.supplied_items i ON i.id = v.supplied_item_id
       JOIN memory.lessons l ON l.id = i.lesson_id
        AND coalesce(l.archived_at, 'infinity') >= :'lo' AND coalesce(l.retired_at, 'infinity') >= :'lo'
       JOIN memory.lesson_sources o ON o.id = l.source_id AND o.code <> 'operator'
       JOIN sessions.sessions s ON s.id = i.session_id AND s.project_id = l.project_id
-     WHERE v.judged_at >= :'lo'::timestamptz - interval '14 days' AND v.judged_at < :'lo'
+     WHERE v.available_at < :'lo'
      GROUP BY i.lesson_id, i.session_id
 ), weak AS (
     SELECT j.lesson_id, EXISTS (SELECT 1 FROM memory.lesson_relations r
@@ -235,12 +235,12 @@ WITH reworded AS (
     SELECT from_lesson_id AS new FROM memory.lesson_relations
      WHERE decided_by = 'project_review' AND decided_at < :'hi'
 ), judged AS (
-    SELECT w.new, i.session_id, bool_or(coalesce(v.hand_verdict, v.verdict) = 'used') AS used,
+    SELECT w.new, i.session_id, bool_or(v.verdict = 'used') AS used,
            bool_or(i.supplied_at >= :'lo') AS given_in_window,
-           bool_or(i.supplied_at >= :'lo' AND coalesce(v.hand_verdict, v.verdict) = 'used') AS used_in_window
+           bool_or(i.supplied_at >= :'lo' AND v.verdict = 'used') AS used_in_window
       FROM reworded w
       JOIN memory.supplied_items i ON i.lesson_id = w.new
-      JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id AND v.judged_at < :'hi'
+      JOIN decisions.independent_supply_verdicts v ON v.supplied_item_id = i.id AND v.available_at < :'hi'
      GROUP BY w.new, i.session_id
 )
 SELECT (SELECT count(*) FROM reworded) AS rewordings,
@@ -259,13 +259,13 @@ WITH reworded AS (
      WHERE r.decided_by = 'project_review' AND r.decided_at >= :'lo' AND r.decided_at < :'hi'
 )
 SELECT w.old AS old_lesson, w.new AS new_lesson, w.decided_at, count(DISTINCT i.session_id) AS sessions_judged,
-       count(DISTINCT i.session_id) FILTER (WHERE coalesce(v.hand_verdict, v.verdict) = 'used') AS used_in,
-       (array_agg(s.session_uuid ORDER BY v.judged_at))[1] AS first_session,
-       (array_agg(coalesce(v.hand_verdict, v.verdict) ORDER BY v.judged_at))[1] AS its_verdict,
-       (array_agg(v.judged_at ORDER BY v.judged_at))[1] AS judged_at
+       count(DISTINCT i.session_id) FILTER (WHERE v.verdict = 'used') AS used_in,
+       (array_agg(s.session_uuid ORDER BY v.available_at))[1] AS first_session,
+       (array_agg(v.verdict ORDER BY v.available_at))[1] AS its_verdict,
+       (array_agg(v.available_at ORDER BY v.available_at))[1] AS judged_at
   FROM reworded w
   JOIN memory.supplied_items i ON i.lesson_id = w.new
-  JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id
+  JOIN decisions.independent_supply_verdicts v ON v.supplied_item_id = i.id
   JOIN sessions.sessions s ON s.id = i.session_id
  GROUP BY w.old, w.new, w.decided_at
  ORDER BY sessions_judged DESC, w.new LIMIT 1;

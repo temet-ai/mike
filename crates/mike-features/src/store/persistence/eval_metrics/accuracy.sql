@@ -5,13 +5,14 @@ WITH cm AS (
 ),
 lab AS (
     SELECT l.operator_turn_id, l.axis, l.label, l.tier, l.split, l.source, l.inclusion_prob
-      FROM eval.labels_as_of($1) l
+      FROM eval.counted_labels_as_of($1) l
      WHERE l.subject_kind IN ('turn', 'session_end')
 ),
 pop AS (
     SELECT p.operator_turn_id, p.session_id, p.is_replied, p.legacy_outcome, p.bundle_label,
-           p.writer_role
+           p.writer_role, coalesce(t.outcome_source IN ('review', 'operator'), false) AS is_set_by_hand
       FROM eval.turn_population_v p
+      JOIN memory.operator_turns t ON t.id = p.operator_turn_id
      WHERE p.is_real AND p.created_at < $2 AND p.created_at >= COALESCE($3::timestamptz, '-infinity'::timestamptz)
 ),
 sv AS (
@@ -26,6 +27,7 @@ prod AS (
     SELECT p.operator_turn_id, p.is_replied, 'legacy_outcome'::text AS production_axis,
            p.legacy_outcome AS verdict, p.bundle_label, p.writer_role, 'turn_judge'::text AS role
       FROM pop p
+     WHERE NOT p.is_set_by_hand
     UNION ALL
     SELECT p.operator_turn_id, p.is_replied, 'legacy_session_outcome', sv.code,
            'legacy:' || sv.judge_model || ':' || sv.rubric_version::text, 'session_judge', 'session_judge'

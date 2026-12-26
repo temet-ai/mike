@@ -31,7 +31,7 @@ const WORD_OVERLAP_FLOOR: usize = 2;
 const MIN_SINGLE_WORD_SLUG_CHARS: usize = 6;
 const MIN_SLUG_PHRASE_PARTS: usize = 2;
 
-const OPEN_STATUSES: &[&str] = &["active", "implementing", "review", "in-progress"];
+pub(super) const OPEN_STATUSES: &[&str] = &["active", "implementing", "review", "in-progress"];
 const DEFAULT_BRANCHES: &[&str] = &["main", "master"];
 
 pub use crate::lesson_cache::keeper::ThreadFacts;
@@ -363,8 +363,7 @@ fn name_word_count(thread: &ThreadFacts, ctx: &Context<'_>) -> usize {
 }
 
 fn linked(thread: &ThreadFacts, session: &SessionFacts<'_>) -> bool {
-    thread.linked_sessions.contains(&session.session_uuid)
-        || thread.last_session_uuid == Some(session.session_uuid)
+    thread.is_of(session.session_uuid)
 }
 
 fn trimmed(path: &str) -> &str {

@@ -14,11 +14,9 @@ use crate::store::persistence::fleet_repo::FleetPersist as _;
 
 #[path = "effort_pass.rs"]
 mod pass;
-#[cfg(test)]
-use pass::label_rest_within;
 pub use pass::{finish, label_pass, label_rest};
 
-pub const QUESTION_SET: &str = "fleet_effort_v3";
+pub const QUESTION_SET: &str = "fleet_effort_v4";
 pub const LABEL_AT: f64 = 0.6;
 const CHANNEL_OPEN: &str = "<channel ";
 const CHANNEL_CLOSE: &str = "</channel>";
@@ -27,6 +25,17 @@ const STEP_TEXT_BYTES: usize = 500;
 const STEP_RESPONSE_CHARS: usize = 600;
 const MACHINERY_TOOL_PREFIXES: [&str; 2] = ["mcp__mike__fleet_", "mcp__mike__send_session_message"];
 const MACHINERY_TOOLS: [&str; 1] = ["AskUserQuestion"];
+const FILE_TOOLS: [&str; 7] = [
+    "Edit",
+    "Write",
+    "MultiEdit",
+    "NotebookEdit",
+    "Read",
+    "Grep",
+    "Glob",
+];
+const NOT_PROJECT_FILES: [&str; 5] = ["/.claude/", ".claude/fleet", "/tasks/", "brief", ".output"];
+const WAITING_TOOLS: [&str; 2] = ["Monitor", "mcp__mike__wait_for"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Trigger {
@@ -130,13 +139,38 @@ fn machinery_tool(name: &str) -> bool {
             .any(|prefix| name.starts_with(prefix))
 }
 
-pub fn machinery_tools_only(tools: &str) -> bool {
+fn only(tools: &str, is_one: impl Fn(&str, &str) -> bool) -> bool {
     let mut lines = tools
         .lines()
         .filter(|line| !line.trim().is_empty())
         .peekable();
     lines.peek().is_some()
-        && lines.all(|line| machinery_tool(line.split(':').next().unwrap_or_default().trim()))
+        && lines.all(|line| {
+            let (name, on) = line.split_once(':').unwrap_or((line, ""));
+            is_one(name.trim(), on.trim())
+        })
+}
+
+fn only_sleeps(command: &str) -> bool {
+    command.strip_prefix("sleep ").is_some_and(|time| {
+        time.chars()
+            .all(|c| c.is_ascii_digit() || ".smh".contains(c))
+    })
+}
+
+pub fn label_by_tools(tools: &str) -> Option<Label> {
+    if only(tools, |name, _| machinery_tool(name)) {
+        return Some(Label::Machinery);
+    }
+    if only(tools, |name, on| {
+        WAITING_TOOLS.contains(&name) || (name == "Bash" && only_sleeps(on))
+    }) {
+        return Some(Label::Waiting);
+    }
+    only(tools, |name, on| {
+        FILE_TOOLS.contains(&name) && !NOT_PROJECT_FILES.iter().any(|mark| on.contains(mark))
+    })
+    .then_some(Label::Work)
 }
 
 pub fn effort_row(request: &SeatRequest) -> EffortRow {
@@ -229,6 +263,8 @@ fn step_facts(step: &Unlabelled) -> Value {
         "started_by": started_by(&step.trigger),
         "prompt": prompt_of(step),
         "tool_calls": text::head(&step.tools, STEP_TEXT_BYTES),
+        "tools_took_seconds": step.seconds,
+        "a_check_of_this_seat_was_running": step.own_check_running,
     });
     if step.tools.is_empty() && !step.response.is_empty() {
         facts["response_text"] = json!(
@@ -275,17 +311,19 @@ async fn settle_by_tools(
 ) -> (usize, Vec<Unlabelled>) {
     let (settled, rest): (Vec<Unlabelled>, Vec<Unlabelled>) = steps
         .into_iter()
-        .partition(|step| machinery_tools_only(&step.tools));
+        .partition(|step| label_by_tools(&step.tools).is_some());
     if settled.is_empty() {
         return (0, rest);
     }
     let labelled: Vec<Labelled> = settled
         .iter()
-        .map(|step| Labelled {
-            request_id: step.request_id,
-            label: Label::Machinery.as_str().to_owned(),
-            decided_by: "tools".to_owned(),
-            record_id: None,
+        .filter_map(|step| {
+            Some(Labelled {
+                request_id: step.request_id,
+                label: label_by_tools(&step.tools)?.as_str().to_owned(),
+                decided_by: "tools".to_owned(),
+                record_id: None,
+            })
         })
         .collect();
     let done = persist
@@ -309,7 +347,7 @@ pub fn shares_document(rows: &[EffortShare]) -> Value {
         all.1 += row.tokens;
     }
     json!({
-        "basis": "input plus output tokens per request, labelled work, machinery or waiting; `unlabelled` has no label yet",
+        "basis": "input plus output tokens per request, labelled work, machinery or waiting. `unsure` is a step the model was not sure of and `unlabelled` has no label yet; neither belongs to one of the three. The shares are for reading, not for judging a seat or a task",
         "all_seats": cell_document(&total),
         "by_seat": by_seat.iter().map(|(seat, cells)| ((*seat).to_owned(), cell_document(cells))).collect::<BTreeMap<_, _>>(),
     })

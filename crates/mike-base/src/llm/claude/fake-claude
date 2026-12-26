@@ -1,0 +1,36 @@
+#!/bin/sh
+set -e
+dir=${0%/*}
+IFS= read -r mode < "$dir/mode"
+case "$mode" in
+    prompt)
+        case "$(cat)" in *'say hi'*) ;; *) exit 9 ;; esac
+        ;;
+    logged-out)
+        cat "$dir/reply"
+        exit 1
+        ;;
+    effort)
+        case "$*" in
+            *--effort*)
+                echo rejected >> "$dir/calls"
+                printf '%s' '{"is_error":true,"subtype":"success","result":"model does not support effort","type":"result"}'
+                exit 1
+                ;;
+        esac
+        echo accepted >> "$dir/calls"
+        ;;
+    timeout) exec sleep 30 ;;
+    environment)
+        if [ -n "$ANTHROPIC_BASE_URL" ] || [ -n "$HTTPS_PROXY" ]; then exit 7; fi
+        ;;
+    silent) cat >/dev/null; exit 0 ;;
+    limited)
+        cat >/dev/null
+        echo x >> "$dir/calls"
+        cat "$dir/reply"
+        exit 1
+        ;;
+    *) exit 64 ;;
+esac
+cat "$dir/reply"

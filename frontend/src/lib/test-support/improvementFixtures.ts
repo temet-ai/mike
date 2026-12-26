@@ -416,7 +416,8 @@ export const LESSON_DETAIL_RAW: LessonDetail = {
 	measuredFrom: 20,
 	measuredDays: 14,
 	outcomes: { judged: 0, used: 0, correctedAnyway: 0, ignored: 0 },
-	retirement: null
+	retirement: null,
+	filing: { topic: 'release-notes', audience: 'any', role: null }
 };
 
 export const LESSON_DETAIL_LIVE: LessonDetail = {

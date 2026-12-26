@@ -1,11 +1,16 @@
 use serde_json::{Value, json};
 
-use super::questions::{CORRECTS, KIND, KINDS};
+use super::questions::{CORRECTS, KIND, KINDS, STAGE_CORRECTION};
 use crate::dossier::asking::Asking;
 use crate::llm::decisions::point::Asked;
+use crate::llm::decisions::trace::ItemEffect;
 
 pub const CORRECTION_AT: f64 = 0.5;
 pub const CLARIFICATION_AT: f64 = 0.2;
+pub const STAGE_CORRECTION_AT: f64 = 0.6;
+pub const ASK_LEDGER: &str = "ask_ledger";
+pub const INTERJECTIONS: &str = "interjections";
+pub const OPEN_LINK: &str = "open_link";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Classified {
@@ -51,11 +56,18 @@ pub struct InterjectionKind {
     pub probability: f64,
 }
 
+impl InterjectionKind {
+    fn is_acted_on(&self) -> bool {
+        self.code != STAGE_CORRECTION || self.probability >= STAGE_CORRECTION_AT
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Reading {
     pub ask: Option<Classified>,
     pub interjection: Option<InterjectionKind>,
     pub nobody_answers: bool,
+    pub held_by_an_open_link: bool,
 }
 
 impl Reading {
@@ -64,6 +76,18 @@ impl Reading {
             ask: compose(asked),
             interjection: compose_kind(asked),
             nobody_answers: Asking::of(asked) == Asking::Nobody,
+            held_by_an_open_link: false,
+        }
+    }
+
+    pub fn held_while_open(self, is_open: bool) -> Self {
+        if !is_open {
+            return self;
+        }
+        Self {
+            ask: None,
+            held_by_an_open_link: true,
+            ..self
         }
     }
 
@@ -73,6 +97,43 @@ impl Reading {
             (None, None) => "none",
             _ => "passed",
         }
+    }
+
+    pub fn acted_on(&self, question: &str) -> Option<String> {
+        match question {
+            CORRECTS => self
+                .ask
+                .as_ref()
+                .map(|ask| (ask.kind == "correction").to_string()),
+            KIND => self
+                .interjection
+                .filter(InterjectionKind::is_acted_on)
+                .map(|kind| kind.code.to_owned()),
+            _ => None,
+        }
+    }
+
+    pub fn effects(&self, asked: &Asked, request_id: i64) -> Vec<ItemEffect> {
+        asked
+            .answers
+            .keys()
+            .map(|key| {
+                let effective = self.acted_on(key);
+                let action = effective.clone().unwrap_or_else(|| "none".to_owned());
+                let consumer = if key == KIND {
+                    INTERJECTIONS
+                } else {
+                    ASK_LEDGER
+                };
+                let held = self.held_by_an_open_link && key == CORRECTS;
+                ItemEffect {
+                    effective: effective.map(Value::from),
+                    overridden_by: held.then(|| OPEN_LINK.to_owned()),
+                    destination: Some(format!("request:{request_id}")),
+                    ..ItemEffect::new(key.as_str(), consumer, action)
+                }
+            })
+            .collect()
     }
 
     pub fn json(&self, asked: &Asked) -> Value {

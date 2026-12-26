@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use super::topic::{self, Mapping, NearMissContext, POLICY};
 use super::topic_cache::{Cache, Completed, Key, Lookup, Stamp, Work};
+use crate::llm::decisions::asked_for;
 use crate::llm::decisions::env::{DecisionEnv, tail_chars};
 use crate::llm::decisions::point::Decider;
 use crate::session_state::{actors, current};
@@ -14,7 +15,6 @@ use crate::store::persistence::lessons_repo::LessonsPersist as _;
 pub(super) struct Request<'a> {
     pub session: &'a str,
     pub text: &'a str,
-    pub request_id: Option<i64>,
 }
 
 pub(super) fn lookup(
@@ -44,16 +44,10 @@ pub(super) fn lookup(
         Lookup::Pending => Vec::new(),
         Lookup::Start(work) => {
             let persist = persist.clone();
-            let request_id = request.request_id;
+            let asked_for = asked_for::now();
             tokio::spawn(async move {
-                Job {
-                    key,
-                    missing,
-                    text,
-                    request_id,
-                }
-                .run(&persist, &decider, work)
-                .await;
+                let job = Job { key, missing, text };
+                asked_for::within(asked_for, job.run(&persist, &decider, work)).await;
             });
             Vec::new()
         }
@@ -63,7 +57,7 @@ pub(super) fn lookup(
 fn key(session: Uuid, project: i64, missing: &[String], text: &str, decider: &Decider) -> Key {
     let input = serde_json::json!({
         "topics": missing, "context": text, "rubric": topic::QUESTION_SET,
-        "threshold": topic::MIN_MAP, "model": decider.model(), "applies": decider.applies(),
+        "threshold": topic::MIN_MAP, "answerer": decider.answerer(topic::QUESTION_SET).as_str(), "applies": decider.applies(),
     });
     Key {
         session,
@@ -90,17 +84,11 @@ struct Job {
     key: Key,
     missing: Vec<String>,
     text: String,
-    request_id: Option<i64>,
 }
 
 impl Job {
     async fn run(self, persist: &PersistHandle, decider: &Decider, work: Work) {
-        let Self {
-            key,
-            missing,
-            text,
-            request_id,
-        } = self;
+        let Self { key, missing, text } = self;
         let Ok(Some(session_id)) = persist
             .resolve_session_db_id(&key.session.to_string())
             .await
@@ -119,14 +107,13 @@ impl Job {
         let Ok(generation) = persist.lessons().topic_catalog_generation().await else {
             return;
         };
-        let mut catalog = match &work.previous {
+        let catalog = match &work.previous {
             Some(previous) if previous.generation == generation => previous.catalog.clone(),
             _ => match persist.lessons().project_topics(key.project).await {
                 Ok(catalog) => catalog,
                 Err(_) => return,
             },
         };
-        catalog.truncate(topic::MAX_CATALOG);
         let Ok(current_generation) = persist.lessons().topic_catalog_generation().await else {
             return;
         };
@@ -140,7 +127,6 @@ impl Job {
             _ => {
                 let context = NearMissContext {
                     text: &text,
-                    request_id,
                     session_id: Some(session_id),
                 };
                 let Some(mappings) = topic::map_catalog(

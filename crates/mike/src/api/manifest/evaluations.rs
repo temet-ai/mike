@@ -24,6 +24,13 @@ pub(super) const ROUTES: &[RouteEntry] = &[
         },
     ),
     route(
+        "POST",
+        "/api/decisions/blocked-dialog/shown",
+        Coverage::Exempt {
+            reason: "called by the mike spawn CLI after it put a dialog's name in its status; no session workflow needs it as a tool",
+        },
+    ),
+    route(
         "GET",
         "/api/decisions/calibration",
         Coverage::Exempt {
@@ -64,6 +71,10 @@ pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
         .route(
             "/api/decisions/blocked-dialog",
             post(decisions_blocked_dialog::post_blocked_dialog),
+        )
+        .route(
+            "/api/decisions/blocked-dialog/shown",
+            post(decisions_blocked_dialog::post_blocked_dialog_shown),
         )
         .route(
             "/api/decisions/calibration",

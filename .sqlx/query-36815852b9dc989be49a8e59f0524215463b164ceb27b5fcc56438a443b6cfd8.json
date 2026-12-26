@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH suggested AS (\n    SELECT r.id AS record_id, r.created_at, th.status, th.updated_at,\n           coalesce(r.composed -> 'verdict' ->> 'suggested_status',\n                    CASE (r.answers -> 'finished' ->> 'noul')::float8\n                         >= (r.answers -> 'parked' ->> 'noul')::float8\n                         WHEN true THEN 'done' WHEN false THEN 'parked' END) AS suggested\n      FROM decisions.records r\n      JOIN work.threads th\n        ON th.project_id = r.project_id\n       AND th.slug = r.composed -> 'verdict' ->> 'slug'\n     WHERE r.point = 'thread_status'\n       AND r.created_at >= now() - interval '30 days'\n       AND r.applied = 'suggested'\n)\nINSERT INTO decisions.outcomes (record_id, label, label_source, evidence, writer)\nSELECT s.record_id,\n       CASE WHEN s.status = s.suggested AND s.updated_at > s.created_at\n            THEN 'right' ELSE 'wrong' END,\n       'operator_status_change',\n       jsonb_build_object('status_now', s.status, 'suggested', s.suggested),\n       CASE WHEN s.status IN ('done', 'parked') AND s.updated_at > s.created_at\n            THEN 'session' ELSE 'silence' END\n  FROM suggested s\n WHERE s.suggested IS NOT NULL\n   AND ((s.status IN ('done', 'parked') AND s.updated_at > s.created_at)\n        OR s.created_at <= now() - interval '14 days')\n   AND NOT EXISTS (SELECT 1 FROM decisions.outcomes o\n                    WHERE o.record_id = s.record_id AND o.label_source = 'operator_status_change')\nON CONFLICT (record_id, label_source, label) DO NOTHING\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "36815852b9dc989be49a8e59f0524215463b164ceb27b5fcc56438a443b6cfd8"
+}

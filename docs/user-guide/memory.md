@@ -40,6 +40,9 @@ not need automatic lesson proposals, a judge model or embeddings to record this 
    counts in the turn's last reply, not in text written before a tool call. `kind` is
    `correction`, `convention`, `warning` or `preference`; a tag without one is stored as
    `convention`. This runs by default and makes no model call.
+   You can add who the rule is for: `audience="operator"` for sessions you type into yourself, or
+   `audience="any"` for every session, those a program starts included. With `record_lesson`, end the
+   text with a line `audience: any` instead; it is taken out of the rule. Without it mike decides.
 3. Check it was stored. Ask Claude to call `list_lessons` for the same project path and
    show the new lesson's id, text, kind and topic. Keep the id so you can distinguish it from
    an older similar rule. A promise to remember is not proof that the tool saved anything;
@@ -267,8 +270,9 @@ older one also stays out while the session still has the newer one, or reads it 
 file. Both stay in your list.
 
 **Some held lessons are sent anyway.** Otherwise mike could never learn that holding one was wrong. About
-5 in 100 go out, picked at random, and the judge then says whether the session used them. In your own
-sessions this leaves out every lesson whose situation has not come up. In sessions that a program runs,
+5 in 100 go out, picked at random, and the judge then says whether the session used them. The same goes for
+lessons held back after a tool step, at most once for each lesson until the conversation is compacted or
+cleared. In your own sessions this leaves out every lesson whose situation has not come up. In sessions that a program runs,
 such as a fleet's, any held lesson can be picked. The two shares are **Held lessons sent anyway (%)** and
 **Held lessons sent anyway, program sessions (%)** in [Settings](settings.md); 0 sends none.
 
@@ -284,7 +288,7 @@ this answer.
 To have these lessons given, switch on **Decisions**, as in
 [Switch decisions on](decisions.md#switch-decisions-on), and leave the **Lesson supply floor** point
 on **On**. `mike features recommended` does not switch decisions on. With decisions off or no
-model running, or with that point on **Off** or **Shadow**, these lessons are not given for any
+model running, or with that point on **Off** or **Record only**, these lessons are not given for any
 prompt. The question sends the decision model the lesson, your prompt, what you asked before it and what
 Claude last did; see [Privacy](privacy.md).
 
@@ -293,9 +297,11 @@ Recall, subagent lessons and the project's rules file do not ask this question.
 ### Lessons that mike rewords
 
 With the lesson calls on (`judge_lessons`, off in a fresh install), mike reviews the lessons of each
-project about once a day, and only when at least 20 new verdicts say what became of them. A lesson
-that reached ten or more sessions in two weeks and was used in a tenth of them or fewer may be
-rewritten so that it opens with the situation it applies to. The new text is given only for a prompt
+project once at least 20 new verdicts say what became of them, and at most about once a day. A verdict
+comes only from what a session then did: it ran the command the lesson names, ran one the lesson
+forbids, or never came to the moment the lesson is about. Most lessons that are given leave none, so
+reviews can be weeks apart. A lesson with verdicts from ten or more sessions that was used in a tenth
+of them or fewer may be rewritten so that it opens with the situation it applies to. The new text is given only for a prompt
 that comes to that situation, so it needs **Decisions** on. It keeps the record of the text it
 replaced when mike works out how likely it is to be useful, and the next review compares the two. At
 most two lessons of a project are reworded in one review, and never one that you wrote yourself.
@@ -407,7 +413,8 @@ nightly: it merges near-duplicates, retires stale lessons and archives them. The
 shows what it did, with the evidence behind each step:
 
 - A strip of recent consolidation runs.
-- Lessons it thinks are related, which you confirm or reject.
+- **Topics that may be the same**, for you to join or keep apart; see below.
+- **Relationships**: lessons it found to be related, for you to confirm or reject; see below.
 - Outcomes: whether corrections fell after a lesson was delivered.
 - **Decisions**: every promotion, archive, evaluation and restore, newest first. Filter by
   **Project**, **Session**, **File** or **Action**, then **Apply**; **Clear** resets the
@@ -425,6 +432,49 @@ project has no lessons, nothing here is wrong; record one as above.
 To remove a lesson outright, ask Claude to call `delete_lesson` with its id from
 `list_lessons`. There is no delete button on the page; deleting is permanent, unlike an
 archive.
+
+### Decide whether two topics are the same
+
+When mike drafts skills, it puts the lessons of one topic together, so two names for the same topic
+split a skill in two. In the same pass it compares the topics of each project. With **Decisions** on it
+joins two topics when it is at least 90% sure that they are the same, and asks you from 70%. It also
+asks you when both already have a skill. With **Decisions** off it joins topics whose names share most
+of their words, without asking.
+
+**Topics that may be the same** has three views: **Waiting**, **Merged** and **Apart**. Open a pair to
+read the lessons of both topics, then choose:
+
+- **Same topic** moves the lessons of the first topic to the second.
+- **Different topics** moves nothing, and mike does not suggest the pair again.
+
+Under **Merged**, **Undo the merge** moves the lessons back, and mike does not join the two again. A
+lesson that was filed somewhere else in the meantime stays where it is.
+
+### Confirm or reject a relation between two lessons
+
+Each relation under **Relationships** shows both lessons in full. Read them, then choose:
+
+- **Confirm** when the relation is right. If it says that one lesson replaces the other, sessions
+  stop getting the replaced one. Confirming any other kind only records that it is right.
+- **Reject** when it is wrong. The relation is dropped, and both lessons stay as they are.
+- **is unrelated**, **says the same again** or another reason after **Reject, because** when you also
+  know what is true instead. It rejects the relation and keeps your reason. mike makes no new
+  relation from it.
+
+An answer cannot be taken back.
+
+### File a lesson yourself
+
+mike gives each lesson a topic and decides which sessions get it. To change that for a lesson mike
+proposed, open it from **What the judge did**. Under **Filing**:
+
+1. Type another topic, or choose who gets the lesson. That is **Only sessions you run yourself**, or **Every
+   session**, which includes the ones a program starts.
+2. Choose **Save**. The change applies at once.
+
+**Changes to its filing** below it lists what changed, when, and whether you or mike did it. mike may
+write a topic differently from how you typed it, and then shows the name it saved. A lesson meant for
+one kind of agent can get another topic, but who gets it is fixed. An archived lesson cannot be filed.
 
 ### Check search telemetry coverage before judging memory
 
@@ -476,7 +526,9 @@ Code skill from them. Open **Skills** in the menu, or <http://localhost:9990/ski
 
 Some lessons suit a standing rule for certain files, or an instruction for one of your own
 agents, rather than a skill. They appear on **Proposals**, <http://localhost:9990/proposals>,
-with the file they would go in and the text they would add. Choose **Accept** or **Decline**.
+with the file they would go in and the text they would add. Choose **Accept** or **Decline**, or one of
+the reasons after **Decline, because it is**, such as **not for this file**, which declines it and keeps
+your reason. **Undo decision** makes it wait again.
 mike never writes a proposal into a project on its own. Until you accept one, sessions get the
 lesson like any other.
 

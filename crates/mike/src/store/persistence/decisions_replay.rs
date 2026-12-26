@@ -68,6 +68,8 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
                      ) v ON true
                     WHERE t.closed_at IS NOT NULL
                       AND t.closed_at >= $1
+                      AND NOT sessions.a_program_drives(t.session_id)
+                      AND decisions.replay_may_read_session(t.session_id)
                     ORDER BY t.id DESC
                     LIMIT $2"#,
                 since,
@@ -91,10 +93,12 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
                           e.request_id AS "request_id!", e.kind AS "kind!", e.keyword_kind,
                           e.content AS "content!", e.created_at AS "created_at!"
                      FROM memory.ask_ledger_entries e
-                    WHERE e.kind_source = 'operator'
+                    WHERE e.kind_source IN ('review', 'operator')
                       AND e.kind IN ('correction', 'clarification')
                       AND e.request_id IS NOT NULL
                       AND e.created_at >= $1
+                      AND NOT sessions.a_program_drives(e.session_id)
+                      AND decisions.replay_may_read_session(e.session_id)
                     ORDER BY e.id DESC
                     LIMIT $2"#,
                 since,

@@ -23,7 +23,7 @@ pub(super) async fn rejudge(
         )
         .await;
     let items = match listed {
-        Ok(items) => items,
+        Ok(items) => super::receipts::with_receipts(persist, items, now).await,
         Err(error) => {
             tracing::warn!(%error, "supply_verdict: could not list verdicts to judge again");
             pass.storage_failed(error.to_string());

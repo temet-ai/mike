@@ -63,6 +63,12 @@ async fn attach_reply_to_an_unthreaded_parent_threads_both_and_links_the_reply_o
     assert!(parent_thread.is_some());
     assert_eq!(reply_thread, parent_thread);
     assert_eq!(reply_to, Some(parent_id));
+    let origin: Option<String> =
+        sqlx::query_scalar("SELECT reply_origin FROM mailbox.messages WHERE message_uuid = $1")
+            .bind(reply)
+            .fetch_one(handle.pool())
+            .await?;
+    assert_eq!(origin.as_deref(), Some("inferred"));
     assert!(
         !handle
             .launch()

@@ -220,87 +220,174 @@ async fn text_view_of_an_open_turn_reads_as_it_will_be_stored() -> anyhow::Resul
     Ok(())
 }
 
-#[tokio::test]
-async fn answer_of_a_narrated_turn_is_what_its_last_speaking_request_said() -> anyhow::Result<()> {
-    let Some(handle) = shared_handle().await? else {
-        return Ok(());
-    };
-    let turn = seed_narrated_turn(&handle).await?;
+#[derive(Debug, PartialEq, sqlx::FromRow)]
+struct Closing {
+    answer: Option<String>,
+    missing: Option<String>,
+    last_words: Option<String>,
+}
 
-    let answer: Option<String> =
-        sqlx::query_scalar("SELECT answer FROM memory.turn_answers($1) WHERE turn_id = $2")
-            .bind(vec![turn])
+impl Closing {
+    fn answered(answer: &str) -> Self {
+        Self {
+            answer: Some(answer.to_owned()),
+            missing: None,
+            last_words: None,
+        }
+    }
+
+    fn without(missing: &str, last_words: Option<&str>) -> Self {
+        Self {
+            answer: None,
+            missing: Some(missing.to_owned()),
+            last_words: last_words.map(str::to_owned),
+        }
+    }
+}
+
+struct Turns {
+    handle: PersistHandle,
+    project_id: i64,
+    session_id: i64,
+}
+
+type Said<'a> = (&'a str, &'a [&'a str], Option<&'a str>);
+
+impl Turns {
+    async fn new() -> anyhow::Result<Option<Self>> {
+        let Some(handle) = shared_handle().await? else {
+            return Ok(None);
+        };
+        let (project_id, session_id) = seed_session(&handle.pool).await?;
+        Ok(Some(Self {
+            handle,
+            project_id,
+            session_id,
+        }))
+    }
+
+    async fn turn(&self, requests: &[Said<'_>]) -> anyhow::Result<(i64, Vec<i64>)> {
+        let pool = &self.handle.pool;
+        let mut ids = Vec::new();
+        for (origin, texts, stop) in requests {
+            let id = seed_request(pool, self.session_id, self.project_id, origin, texts).await?;
+            if let Some(reason) = stop {
+                test_util::seed_stop(pool, id, reason).await?;
+            }
+            ids.push(id);
+        }
+        let turn = turn_over(pool, self.session_id, self.project_id, &ids).await?;
+        sqlx::query("UPDATE memory.operator_turns SET final_assistant_text = 'x' WHERE id = $1")
             .bind(turn)
-            .fetch_one(&handle.pool)
+            .execute(pool)
             .await?;
+        Ok((turn, ids))
+    }
 
-    assert_eq!(
-        answer.as_deref(),
-        Some("The disk was full.\n\nI freed 4 GB.")
-    );
-    Ok(())
-}
-
-async fn answer_of(handle: &PersistHandle, turn: i64) -> anyhow::Result<Option<String>> {
-    Ok(handle.turn_answers(&[turn]).await?.remove(&turn))
+    async fn closing(&self, turn: i64) -> anyhow::Result<Closing> {
+        Ok(
+            sqlx::query_as("SELECT answer, missing, last_words FROM memory.turn_closings($1)")
+                .bind(vec![turn])
+                .fetch_one(&self.handle.pool)
+                .await?,
+        )
+    }
 }
 
 #[tokio::test]
-async fn answer_is_the_sessions_own_even_when_its_agent_spoke_later() -> anyhow::Result<()> {
-    let Some(handle) = shared_handle().await? else {
+async fn the_final_answer_is_what_the_last_main_request_said_when_it_stopped() -> anyhow::Result<()>
+{
+    let Some(t) = Turns::new().await? else {
         return Ok(());
     };
-    let (project_id, session_id) = seed_session(&handle.pool).await?;
-    let own = seed_request(
-        &handle.pool,
-        session_id,
-        project_id,
-        "primary",
-        &["An agent has it."],
-    )
-    .await?;
-    let agent = seed_request(
-        &handle.pool,
-        session_id,
-        project_id,
-        "subagent",
-        &["I found three callers."],
-    )
-    .await?;
-    let both = turn_over(&handle.pool, session_id, project_id, &[own, agent]).await?;
-    assert_eq!(
-        answer_of(&handle, both).await?.as_deref(),
-        Some("An agent has it.")
-    );
-
-    sqlx::query("DELETE FROM responses.stream_blocks WHERE request_id = $1")
-        .bind(own)
-        .execute(&handle.pool)
+    let (turn, _) = t
+        .turn(&[
+            ("primary", &["I look first."], Some("tool_use")),
+            (
+                "primary",
+                &["It works.", "Two files changed."],
+                Some("end_turn"),
+            ),
+            ("monitor_sidecar", &["All quiet."], Some("end_turn")),
+            ("subagent", &["I found three callers."], Some("end_turn")),
+        ])
         .await?;
-    assert_eq!(
-        answer_of(&handle, both).await?.as_deref(),
-        Some("I found three callers.")
-    );
+    let answer = "It works.\n\nTwo files changed.";
+    assert_eq!(t.closing(turn).await?, Closing::answered(answer));
+    let answers = t.handle.turn_answers(&[turn]).await?;
+    assert_eq!(answers.get(&turn).map(String::as_str), Some(answer));
+    assert!(t.handle.turn_answers(&[]).await?.is_empty());
     Ok(())
 }
 
 #[tokio::test]
-async fn answer_of_a_turn_without_captured_blocks_is_its_stored_text() -> anyhow::Result<()> {
-    let Some(handle) = shared_handle().await? else {
+async fn nothing_stands_in_for_a_final_answer_that_is_not_there() -> anyhow::Result<()> {
+    let Some(t) = Turns::new().await? else {
         return Ok(());
     };
-    let (project_id, session_id) = seed_session(&handle.pool).await?;
-    let request = seed_request(&handle.pool, session_id, project_id, "primary", &[]).await?;
-    let turn = turn_over(&handle.pool, session_id, project_id, &[request]).await?;
-    assert_eq!(answer_of(&handle, turn).await?, None);
+    let cases: [(&[Said<'_>], Closing); 5] = [
+        (
+            &[
+                ("primary", &["Now I run it."], Some("tool_use")),
+                ("primary", &[], Some("tool_use")),
+            ],
+            Closing::without("still_working", Some("Now I run it.")),
+        ),
+        (
+            &[
+                ("primary", &["Done."], Some("end_turn")),
+                ("primary", &["One more th"], None),
+            ],
+            Closing::without("cut_off", Some("One more th")),
+        ),
+        (
+            &[
+                ("primary", &[], Some("tool_use")),
+                ("subagent", &["I found three callers."], Some("end_turn")),
+            ],
+            Closing::without("still_working", None),
+        ),
+        (
+            &[("primary", &[], Some("end_turn"))],
+            Closing::without("said_nothing", None),
+        ),
+        (
+            &[("monitor_sidecar", &["All quiet."], Some("end_turn"))],
+            Closing::without("no_request", None),
+        ),
+    ];
+    for (requests, wanted) in cases {
+        let (turn, _) = t.turn(requests).await?;
+        assert_eq!(t.closing(turn).await?, wanted, "{requests:?}");
+        assert!(t.handle.turn_answers(&[turn]).await?.is_empty());
+    }
+    Ok(())
+}
 
-    sqlx::query("UPDATE memory.operator_turns SET final_assistant_text = 'Done.' WHERE id = $1")
-        .bind(turn)
-        .execute(&handle.pool)
+#[tokio::test]
+async fn a_recap_and_a_request_an_agent_made_are_not_the_sessions_answer() -> anyhow::Result<()> {
+    let Some(t) = Turns::new().await? else {
+        return Ok(());
+    };
+    let said: Said<'_> = ("primary", &["Fixed."], Some("end_turn"));
+    let other: Said<'_> = ("primary", &["You were fixing a test."], Some("end_turn"));
+    let (recapped, requests) = t.turn(&[said, other]).await?;
+    sqlx::query(
+        "INSERT INTO prompt_kinds.classifications (request_id, session_id, kind_id)
+         SELECT $1, $2, k.id FROM prompt_kinds.kinds k WHERE k.code = 'session-recap'",
+    )
+    .bind(requests[1])
+    .bind(t.session_id)
+    .execute(&t.handle.pool)
+    .await?;
+    let (by_an_agent, requests) = t.turn(&[said, other]).await?;
+    sqlx::query("UPDATE requests.requests SET claude_code_agent_id = 'a1' WHERE id = $1")
+        .bind(requests[1])
+        .execute(&t.handle.pool)
         .await?;
-
-    assert_eq!(answer_of(&handle, turn).await?.as_deref(), Some("Done."));
-    assert!(handle.turn_answers(&[]).await?.is_empty());
+    for turn in [recapped, by_an_agent] {
+        assert_eq!(t.closing(turn).await?, Closing::answered("Fixed."));
+    }
     Ok(())
 }
 

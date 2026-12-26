@@ -75,20 +75,20 @@ async fn saved_by_nobody_known(w: &World, lesson: i64) -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn advice_that_was_corrected_is_retired_only_when_a_person_confirmed_it_on_its_text()
+async fn advice_that_was_corrected_is_retired_only_when_receipts_say_so_on_its_text()
 -> anyhow::Result<()> {
     let w = World::new().await?;
     let project = w.project("/review/confirmed").await?;
-    let by_claude = w.lesson(project, "Restart after each edit.").await?;
+    let guessed = w.lesson(project, "Restart after each edit.").await?;
     let confirmed = w.lesson(project, "Clear the cache first.").await?;
     let helps_more = w.lesson(project, "Tag the build.").await?;
     let on_another_text = w.lesson(project, "Name the port.").await?;
-    let quoted = w.judged((project, by_claude), "came_back", 4, 60).await?;
-    w.quoted_by_claude(&quoted).await?;
+    let followed = w.judged((project, guessed), "used", 4, 60).await?;
+    w.disputed_by_a_model(&followed).await?;
+    w.checked_by_hand(&followed[..3]).await?;
     w.judged((project, helps_more), "used", 2, 60).await?;
     for lesson in [confirmed, helps_more, on_another_text] {
-        let items = w.judged((project, lesson), "came_back", 1, 60).await?;
-        w.checked_by_a_person(&items).await?;
+        w.judged((project, lesson), "came_back", 1, 60).await?;
     }
     sqlx::query("UPDATE memory.supplied_items SET item_text = 'Name it.' WHERE lesson_id = $1")
         .bind(on_another_text)
@@ -100,9 +100,9 @@ async fn advice_that_was_corrected_is_retired_only_when_a_person_confirmed_it_on
     let ids: Vec<i64> = retired.iter().map(|(id, _)| *id).collect();
     assert_eq!(ids, [confirmed], "{retired:?}");
     assert!(
-        retired[0]
-            .1
-            .starts_with("A person confirmed that 1 of the 1 judged sessions"),
+        retired[0].1.starts_with(
+            "In 1 of the 1 judged sessions given its present text, the session followed it"
+        ),
         "{retired:?}"
     );
     w.finish().await

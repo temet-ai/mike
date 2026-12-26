@@ -74,7 +74,8 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
         crate::metrics::time_db("set_ask_kind_by_judge", async move {
             let done = sqlx::query!(
                 "UPDATE memory.ask_ledger_entries
-    SET kind = $2, kind_source = 'judge', kind_updated_at = now()
+    SET kind = $2, kind_source = 'judge', kind_updated_at = now(),
+        judged_kind = $2, judged_at = now()
   WHERE request_id = $1 AND kind_source = 'keyword' AND kind <> 'initial'",
                 request_id,
                 kind,

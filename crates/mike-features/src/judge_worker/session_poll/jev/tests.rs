@@ -2,7 +2,6 @@ use std::collections::BTreeMap;
 
 use super::compose::{compose, quality_of};
 use super::questions::{OUTCOME, QUALITY, QUALITY_LEVELS};
-use super::state::state;
 use super::{apply, synthesized};
 use crate::llm::decisions::Answer;
 use crate::llm::decisions::point::Asked;
@@ -123,6 +122,43 @@ fn reconcile_failed_llm_text_still_stores_the_composed_verdict() {
 }
 
 #[test]
+fn reconcile_keeps_the_ordinary_verdict_when_the_answer_settles_nothing() {
+    use super::super::verdict_write::JudgeCall;
+    let sure = decided("failure");
+    let ordinary = || synthesized(&sure.decision);
+    let mut unsure = decided("success");
+    unsure.asked = asked(outcome("success", 0.3), quality(4));
+    unsure.decision = compose(&unsure.asked).unwrap_or_else(|| sure.decision.clone());
+    for jev in [decided("unknown"), decided("in_progress"), unsure] {
+        let call = super::reconcile(JudgeCall::Verdict(ordinary()), Some(&jev));
+        let JudgeCall::Verdict(kept) = call else {
+            panic!("expected a verdict");
+        };
+        assert_eq!(kept.outcome, "failure");
+        assert!(!kept.quality_unknown);
+        assert_eq!(jev.decision.json()["kept_model"], true);
+        assert!(matches!(
+            super::reconcile(JudgeCall::Failed, Some(&jev)),
+            JudgeCall::Failed
+        ));
+    }
+}
+
+#[test]
+fn reconcile_an_unknown_that_open_work_forces_replaces_the_ordinary_verdict() {
+    use super::super::verdict_write::JudgeCall;
+    let mut held = decided("success");
+    held.decision =
+        super::compose::held_by(held.decision, Some(super::ledger::LeftOpen::WorkStillRuns));
+    let ordinary = JudgeCall::Verdict(synthesized(&decided("success").decision));
+    let JudgeCall::Verdict(verdict) = super::reconcile(ordinary, Some(&held)) else {
+        panic!("expected a verdict");
+    };
+    assert_eq!(verdict.outcome, "unknown");
+    assert!(verdict.quality_unknown);
+}
+
+#[test]
 fn reconcile_without_a_decision_leaves_the_call_as_it_was() {
     use super::super::verdict_write::JudgeCall;
     assert!(matches!(
@@ -133,40 +169,6 @@ fn reconcile_without_a_decision_leaves_the_call_as_it_was() {
         super::reconcile(JudgeCall::Refused, Some(&decided("success"))),
         JudgeCall::Refused
     ));
-}
-
-#[test]
-fn state_keeps_the_end_of_the_session_digest() {
-    let digest = format!("{}FINISHED", "a".repeat(20_000));
-    let asks = ["build it"; 12];
-    let s = state(&digest, &asks);
-    let end = s["session_end"].as_str().unwrap_or_default();
-    assert!(end.ends_with("FINISHED"));
-    assert_eq!(end.chars().count(), 6_000);
-    assert_eq!(s["operator_turns"], 12);
-    assert_eq!(s["first_ask"], "build it");
-}
-
-#[test]
-fn state_carries_the_latest_three_asks_cut_to_300_chars() {
-    let long = "z".repeat(500);
-    let asks = ["one", "two", "three", long.as_str(), "five"];
-    let s = state("digest", &asks);
-    let recent = s["recent_asks"].as_array().cloned().unwrap_or_default();
-    assert_eq!(recent.len(), 3);
-    assert_eq!(recent[0], "three");
-    assert_eq!(recent[1].as_str().map(|a| a.chars().count()), Some(300));
-    assert_eq!(recent[2], "five");
-    assert_eq!(s["first_ask"], "one");
-    assert_eq!(s["operator_turns"], 5);
-}
-
-#[test]
-fn state_without_asks_has_empty_first_and_recent_asks() {
-    let s = state("digest", &[]);
-    assert_eq!(s["first_ask"], "");
-    assert_eq!(s["recent_asks"], serde_json::json!([]));
-    assert_eq!(s["operator_turns"], 0);
 }
 
 #[test]

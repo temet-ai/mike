@@ -2,15 +2,20 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 const ITEM_DONE: &str = "response.output_item.done";
+const FINAL_ANSWER: &str = "final_answer";
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Answer {
     pub blocks: Vec<AnswerBlock>,
+    pub ends_on_commentary: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum AnswerBlock {
-    Text(String),
+    Text {
+        text: String,
+        phase: Option<String>,
+    },
     Call {
         id: String,
         name: String,
@@ -47,6 +52,7 @@ struct OutputItem {
     id: Option<String>,
     call_id: Option<String>,
     name: Option<String>,
+    phase: Option<String>,
     arguments: Option<Value>,
     input: Option<Value>,
     action: Option<Value>,
@@ -67,7 +73,8 @@ impl OutputItem {
                 .into_iter()
                 .filter_map(|part| part.text)
                 .collect();
-            return (!text.is_empty()).then_some(AnswerBlock::Text(text));
+            let phase = self.phase;
+            return (!text.is_empty()).then_some(AnswerBlock::Text { text, phase });
         }
         let tool = self.kind.strip_suffix("_call")?;
         let runs_here = self.call_id.is_some();
@@ -93,15 +100,30 @@ fn call_input(raw: Option<Value>) -> Value {
 }
 
 pub fn read_answer(stream: &[u8]) -> Answer {
-    let blocks = stream
+    let items: Vec<OutputItem> = stream
         .split(|byte| *byte == b'\n')
         .filter_map(|line| line.strip_prefix(b"data:"))
         .filter(|data| mentions(data, ITEM_DONE.as_bytes()))
         .filter_map(|data| serde_json::from_slice::<Event>(data).ok())
         .filter(|event| event.kind == ITEM_DONE)
-        .filter_map(|event| event.item?.into_block())
+        .filter_map(|event| event.item)
         .collect();
-    Answer { blocks }
+    Answer {
+        ends_on_commentary: ends_on_commentary(&items),
+        blocks: items
+            .into_iter()
+            .filter_map(OutputItem::into_block)
+            .collect(),
+    }
+}
+
+fn ends_on_commentary(items: &[OutputItem]) -> bool {
+    let mut phases = items
+        .iter()
+        .filter(|item| item.kind == "message")
+        .map(|item| item.phase.as_deref());
+    let last = phases.clone().next_back().flatten();
+    last.is_some() && !phases.any(|phase| phase == Some(FINAL_ANSWER))
 }
 
 fn mentions(data: &[u8], wanted: &[u8]) -> bool {

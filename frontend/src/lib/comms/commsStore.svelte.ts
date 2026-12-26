@@ -343,7 +343,7 @@ export function createCommsStore(): CommsStore {
 			await postThreadMessage(threadUuid, {
 				from_session_id: sessionId,
 				body,
-				...(inReplyTo ? { in_reply_to: inReplyTo } : {}),
+				...(inReplyTo ? { in_reply_to: inReplyTo, reply_origin: 'reply_action' as const } : {}),
 				...(context ? { context } : {})
 			});
 			await selectThread(threadUuid);

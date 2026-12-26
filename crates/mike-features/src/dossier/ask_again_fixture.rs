@@ -14,7 +14,9 @@ use crate::llm::decisions::env::DecisionEnv;
 use crate::llm::decisions::typed_stub;
 use crate::settings::SettingsOverlay;
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db, seed_project};
+use crate::store::persistence::test_support::{
+    TestDb, TestDbHandle, acquire_ephemeral_db, seed_project_once,
+};
 
 pub(crate) const READ_AS_A_PROBE: &str = "Reply with only the names of the failing tests";
 pub(crate) const PUSH_BACK: &str = "read the review and please push back where it is wrong";
@@ -48,8 +50,15 @@ fn said(sentence: &str) -> &'static str {
     }
 }
 
+fn asked_about(request: &Request) -> String {
+    let body: Value = request.body_json().unwrap_or_default();
+    body["state"]["operator_next_message"]
+        .as_str()
+        .map_or_else(|| body.to_string(), str::to_owned)
+}
+
 fn reply(request: &Request, unusable: bool, slow_ones_wait: bool) -> ResponseTemplate {
-    let asked = String::from_utf8_lossy(&request.body);
+    let asked = asked_about(request);
     if asked.contains(REFUSED) {
         return ResponseTemplate::new(422);
     }
@@ -102,11 +111,22 @@ fn answers(request: &Request, unusable: bool) -> Value {
 
 impl Fixture {
     pub(crate) async fn with_the_decider_down() -> anyhow::Result<Option<Self>> {
-        let Some(db) = acquire_ephemeral_db().await? else {
-            return Ok(None);
-        };
+        match acquire_ephemeral_db().await? {
+            Some(db) => Self::on(db).await.map(Some),
+            None => Ok(None),
+        }
+    }
+
+    pub(crate) async fn for_its_own_sessions() -> anyhow::Result<Option<Self>> {
+        match TestDb::bootstrap().await? {
+            Some(server) => Self::on(server.acquire_shared().await?).await.map(Some),
+            None => Ok(None),
+        }
+    }
+
+    async fn on(db: TestDbHandle) -> anyhow::Result<Self> {
         let persist = db.persist().await?;
-        let project = seed_project(persist.pool(), "/srv/ask-again").await?;
+        let project = seed_project_once(persist.pool(), "/srv/ask-again").await?;
         let down = Arc::new(AtomicBool::new(true));
         let server = MockServer::start().await;
         let is_down = down.clone();
@@ -125,7 +145,7 @@ impl Fixture {
             })
             .mount(&server)
             .await;
-        Ok(Some(Self {
+        Ok(Self {
             db,
             persist,
             project,
@@ -134,7 +154,7 @@ impl Fixture {
             unusable,
             slow,
             started: Utc::now() - chrono::Duration::hours(2),
-        }))
+        })
     }
 
     pub(crate) fn comes_back(&self) {

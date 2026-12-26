@@ -4,11 +4,15 @@ use std::time::Duration;
 use tokio::sync::RwLock;
 use tokio_util::task::TaskTracker;
 
+use crate::llm::decisions::trace;
 use crate::store::RequestStore;
+use crate::store::persistence::PersistHandle;
 
 pub(super) const TRACKER_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub(super) const RETRIES_TIMEOUT: Duration = Duration::from_secs(10);
+
+const DECISIONS_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DrainOutcome {
@@ -34,6 +38,19 @@ pub(super) async fn drain_tracker(tracker: TaskTracker, limit: Duration) -> Drai
         Err(_) => DrainOutcome::TimedOut {
             unfinished_tasks: tracker.len(),
         },
+    }
+}
+
+pub(super) async fn finish_decisions(persist: Option<&PersistHandle>) {
+    let Some(persist) = persist else {
+        return;
+    };
+    let lost = trace::settled_within(persist, DECISIONS_TIMEOUT).await;
+    if lost > 0 {
+        tracing::error!(
+            lost,
+            "decisions: mike stopped before every capture row was written"
+        );
     }
 }
 

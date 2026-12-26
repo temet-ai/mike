@@ -15,12 +15,14 @@ fn facts(uncommitted: usize, passed_after: bool, running: bool) -> StopFacts {
         check_running: running,
         own_check_running: false,
         own_command_running: None,
+        own_agent_running: None,
         done_when: None,
         last_commit_sha: None,
         last_commit_at: None,
         last_report_at: None,
         report_filed_awaiting_verdict: false,
         last_report_refusal: None,
+        ..StopFacts::default()
     }
 }
 
@@ -81,33 +83,33 @@ fn code_step_nothing_uncommitted_and_no_passing_check_asks_the_model() {
 
 #[test]
 fn compose_a_done_claim_lets_the_stop_through() {
-    let (decision, _, _) = compose(&answered(0.9, 0.1, 0.1), &first_stop());
+    let (decision, _, _) = compose(&answered(0.9, 0.1, 0.1), (&working(), &first_stop()));
     assert_eq!(decision, Decision::LetThrough);
 }
 
 #[test]
 fn compose_waiting_lets_the_stop_through() {
-    let (decision, _, _) = compose(&answered(0.1, 0.9, 0.1), &first_stop());
+    let (decision, _, _) = compose(&answered(0.1, 0.9, 0.1), (&working(), &first_stop()));
     assert_eq!(decision, Decision::LetThrough);
 }
 
 #[test]
 fn compose_an_unanswered_question_lets_the_stop_through() {
-    let (decision, _, _) = compose(&answered(0.1, 0.1, 0.9), &first_stop());
+    let (decision, _, _) = compose(&answered(0.1, 0.1, 0.9), (&working(), &first_stop()));
     assert_eq!(decision, Decision::LetThrough);
 }
 
 #[test]
 fn compose_none_of_the_three_pushes_back_once() {
-    let (first, _, _) = compose(&answered(0.1, 0.1, 0.1), &first_stop());
-    let (second, _, _) = compose(&answered(0.1, 0.1, 0.1), &second_stop());
+    let (first, _, _) = compose(&answered(0.1, 0.1, 0.1), (&working(), &first_stop()));
+    let (second, _, _) = compose(&answered(0.1, 0.1, 0.1), (&working(), &second_stop()));
     assert_eq!((first, second), (Decision::PushBack, Decision::LetThrough));
 }
 
 #[test]
 fn compose_a_failed_call_sends_the_stop_back_once_and_lets_the_second_through() {
-    let (first, reason, _) = compose(&Asked::failed_with("timeout"), &first_stop());
-    let (second, _, _) = compose(&Asked::failed_with("timeout"), &second_stop());
+    let (first, reason, _) = compose(&Asked::failed_with("timeout"), (&working(), &first_stop()));
+    let (second, _, _) = compose(&Asked::failed_with("timeout"), (&working(), &second_stop()));
     assert_eq!((first, second), (Decision::PushBack, Decision::LetThrough));
     assert!(reason.contains("say which and stop again"), "{reason}");
 }
@@ -158,53 +160,77 @@ fn message_for_jev_keeps_a_short_message_whole() {
 
 #[test]
 fn message_for_jev_keeps_the_head_and_the_tail_of_a_long_report() {
-    let long = format!("HEAD{}MIDDLE{}TAIL", "a".repeat(1000), "b".repeat(1000));
+    let long = format!("HEAD{}MIDDLE{}TAIL", "a".repeat(3000), "b".repeat(3000));
     let sent = message_for_jev(&long);
     assert!(sent.starts_with("HEADaaa"));
     assert!(sent.ends_with("bbbTAIL"));
     assert!(!sent.contains("MIDDLE"));
-    assert_eq!(sent.len(), MESSAGE_HEAD_BYTES + MESSAGE_TAIL_BYTES);
+    assert_eq!(
+        sent.len(),
+        MESSAGE_HEAD_BYTES + MESSAGE_TAIL_BYTES + CUT.len()
+    );
 }
 
-fn after(base: DateTime<Utc>, seconds: i64) -> Option<DateTime<Utc>> {
-    Some(base + chrono::Duration::seconds(seconds))
+fn working() -> StopFacts {
+    facts(0, false, false)
 }
 
-#[test]
-fn pushback_label_is_wrong_when_nothing_happened_after_the_push() {
-    let pushed = Utc::now();
-    let idle = StopFacts {
-        last_change_at: after(pushed, -30),
-        last_commit_at: after(pushed, -20),
-        last_report_at: after(pushed, -10),
-        ..facts(0, false, false)
-    };
-    assert_eq!(pushback_label(&idle, pushed), "wrong");
-}
-
-#[test]
-fn pushback_label_is_right_for_a_change_a_commit_a_report_or_a_check_after_the_push() {
-    let pushed = Utc::now();
-    let changed = StopFacts {
-        last_change_at: after(pushed, 3),
-        ..facts(0, false, false)
-    };
-    let committed = StopFacts {
-        last_commit_at: after(pushed, 3),
-        ..facts(0, false, false)
-    };
-    let reported = StopFacts {
-        last_report_at: after(pushed, 3),
-        ..facts(0, false, false)
-    };
-    let checked = StopFacts {
-        last_check: Some(crate::launch::fleet::decisions::stop_facts::LastCheck {
-            passed: false,
-            finished_at: after(pushed, 3),
-        }),
-        ..facts(0, false, false)
-    };
-    for facts in [changed, committed, reported, checked] {
-        assert_eq!(pushback_label(&facts, pushed), "right");
+fn owing(report: ReportStanding) -> StopFacts {
+    StopFacts {
+        must_report: true,
+        report,
+        still_needed: Some("show the parser reads quotes".into()),
+        ..working()
     }
+}
+
+#[test]
+fn compose_a_done_claim_without_the_report_the_task_needs_is_sent_back() {
+    let done = answered(0.9, 0.1, 0.1);
+    let (never, reason, _) = compose(&done, (&owing(ReportStanding::NeverFiled), &first_stop()));
+    assert_eq!(never, Decision::PushBack);
+    assert!(reason.contains("no report for task T1"), "{reason}");
+    let (failed, reason, _) = compose(&done, (&owing(ReportStanding::Failed), &first_stop()));
+    assert_eq!(failed, Decision::PushBack);
+    assert!(reason.contains("reads quotes"), "{reason}");
+}
+
+#[test]
+fn compose_a_done_claim_without_a_report_still_waits_and_is_sent_back_only_once() {
+    let owing = owing(ReportStanding::NeverFiled);
+    let waits = compose(&answered(0.9, 0.9, 0.1), (&owing, &first_stop()));
+    assert_eq!(waits.0, Decision::LetThrough);
+    let again = compose(&answered(0.9, 0.1, 0.1), (&owing, &second_stop()));
+    assert_eq!(again.0, Decision::LetThrough);
+}
+
+#[test]
+fn compose_a_seat_that_was_sent_back_twice_for_nothing_is_let_through() {
+    let pushed = StopFacts {
+        earlier_pushes: PUSHES_WITHOUT_DELIVERY,
+        ..working()
+    };
+    let (decision, reason, _) = compose(&answered(0.1, 0.1, 0.1), (&pushed, &first_stop()));
+    assert_eq!(decision, Decision::LetThrough);
+    assert!(reason.contains("sent back 2 times"), "{reason}");
+}
+
+#[test]
+fn code_step_a_report_that_passed_lets_the_stop_through_unless_files_changed_since() {
+    let passed = StopFacts {
+        report: ReportStanding::Passed,
+        ..working()
+    };
+    assert!(matches!(
+        code_step(&passed, &first_stop()),
+        Step::Settled(Decision::LetThrough, _)
+    ));
+    let changed = StopFacts {
+        report: ReportStanding::Passed,
+        ..facts(2, false, false)
+    };
+    assert!(matches!(
+        code_step(&changed, &first_stop()),
+        Step::Settled(Decision::PushBack, _)
+    ));
 }

@@ -42,13 +42,21 @@
 </td>
 
 <style>
+	/* A dense table sets --dt-cell-y, --dt-cell-x and, for its outer edges, --dt-edge-x. */
 	.dt-cell {
-		padding: var(--space-2) var(--space-3);
+		padding: var(--dt-cell-y, var(--space-2)) var(--dt-cell-x, var(--space-3));
 		text-align: left;
 		vertical-align: top;
 		font-size: var(--text-sm);
 		color: var(--text-1);
 		border-bottom: var(--hairline) solid var(--border-subtle);
+	}
+	/* :where adds no weight, so a table that sets its own padding keeps it. */
+	.dt-cell:where(:first-child) {
+		padding-left: var(--dt-edge-x, var(--dt-cell-x, var(--space-3)));
+	}
+	.dt-cell:where(:last-child) {
+		padding-right: var(--dt-edge-x, var(--dt-cell-x, var(--space-3)));
 	}
 	.dt-cell[data-align='end'] {
 		text-align: right;

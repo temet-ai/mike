@@ -1,7 +1,12 @@
 WITH supplied AS MATERIALIZED (
-    SELECT i.id, i.supplied_at, i.session_id, i.request_id, i.item_kind, i.route, i.card_hash
+    -- A held lesson that a draw sent anyway is one of few, and only Claude may judge it. It is listed
+    -- first, and waits a month longer than the others for a day on which Claude has room.
+    SELECT i.id, i.supplied_at, i.session_id, i.request_id, i.item_kind, i.route, i.card_hash,
+           i.item_kind = 'lesson' AND i.route <> 'standing' AND coalesce(i.chance, 1) < 1 AS sampled
       FROM memory.supplied_items i
-     WHERE i.supplied_at >= $2
+     WHERE (i.supplied_at >= $2
+            OR (i.supplied_at >= $2::timestamptz - interval '31 days'
+                AND i.item_kind = 'lesson' AND i.route <> 'standing' AND i.chance < 1))
        AND i.supplied_at < $3
        AND i.session_id <> ALL($7::bigint[])
 ),
@@ -30,7 +35,7 @@ pending AS MATERIALIZED (
        AND (s.active OR NOT known.answered)
 ),
 eligible AS (
-    SELECT p.id, p.supplied_at, p.item_kind, p.route, p.answered,
+    SELECT p.id, p.supplied_at, p.item_kind, p.route, p.answered, p.sampled,
            row_number() OVER (
                PARTITION BY ot.id, p.session_id, coalesce(p.card_hash, 'item:' || p.id::text)
                ORDER BY p.supplied_at, p.id) AS copy
@@ -72,7 +77,7 @@ eligible AS (
               AND jr.operator_turn_id = ot.id)
 ),
 ready AS (
-    SELECT e.id, e.supplied_at,
+    SELECT e.id, e.supplied_at, e.sampled,
            row_number() OVER (
                PARTITION BY e.item_kind, e.route
                ORDER BY e.supplied_at DESC, e.id DESC) AS from_newest,
@@ -85,18 +90,19 @@ chosen AS (
     -- cannot hold them back until they leave the lookback. They are asked last, so one
     -- that stops the pass does not take the new ones with it.
     SELECT id, from_oldest <= $1::bigint / 5 AS held_back FROM ready
-     ORDER BY held_back DESC, from_newest, supplied_at DESC, id DESC
+     ORDER BY sampled DESC, held_back DESC, from_newest, supplied_at DESC, id DESC
      LIMIT $1::bigint
 )
 SELECT i.id AS "id!", i.supplied_at AS "supplied_at!",
        rev.source_revision AS "source_revision!", i.item_kind AS "item_kind!", i.route AS "route!",
-       i.item_text AS "item_text!", i.session_id AS "session_id!",
+       i.item_text AS "item_text!", i.lesson_id AS "lesson_id?", i.thread_id AS "thread_id?",
+       i.session_id AS "session_id!",
        s.session_uuid AS "session_uuid!", ot.id AS "turn_id!",
        f.prompt_kind AS "prompt_kind!", ot.user_prompt AS "user_prompt?", said.answer AS "final_reply?",
        ot.tools_used AS "tools_used?", ot.files_touched AS "files_touched?",
-       ot.reaction AS "reaction?", nxt.human_prompt AS "next_message?",
+       nxt.id AS "next_request_id?", nxt.human_prompt AS "next_message?",
        f.reply_window_segment_ids AS "span_turn_ids!",
-       coalesce(i.chance, 1) AS "chance!"
+       CASE WHEN i.decision_known IS FALSE THEN i.chance ELSE coalesce(i.chance, 1) END AS "chance?"
   FROM chosen c
   JOIN memory.supplied_items i ON i.id = c.id
   JOIN memory.supply_judgment_inputs rev ON rev.supplied_item_id = i.id

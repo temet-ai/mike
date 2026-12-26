@@ -17,7 +17,8 @@ pub struct SessionJudgeConfig {
 
     pub request_timeout_secs: u64,
 
-    pub max_turns_in_prompt: usize,
+    #[serde(rename = "max_turns_in_prompt", skip_serializing)]
+    pub read_from_old_files_only: Option<usize>,
 
     pub batch_size: i64,
 
@@ -38,7 +39,7 @@ impl Default for SessionJudgeConfig {
             poll_interval_secs: 120,
             min_session_age_secs: 60,
             request_timeout_secs: 30,
-            max_turns_in_prompt: 40,
+            read_from_old_files_only: None,
             batch_size: 25,
             circuit_breaker_threshold: 5,
             circuit_breaker_cooldown_base_secs: 120,
@@ -58,6 +59,13 @@ mod tests {
     }
 
     #[test]
+    fn a_config_file_with_the_removed_turn_limit_still_loads() -> anyhow::Result<()> {
+        let parsed: SessionJudgeConfig = toml::from_str("max_turns_in_prompt = 40")?;
+        assert!(!toml::to_string(&parsed)?.contains("max_turns_in_prompt"));
+        Ok(())
+    }
+
+    #[test]
     fn session_judge_config_roundtrips_toml() -> anyhow::Result<()> {
         let cfg = SessionJudgeConfig::default();
         let toml = toml::to_string(&cfg)?;
@@ -68,7 +76,6 @@ mod tests {
         assert_eq!(parsed.poll_interval_secs, cfg.poll_interval_secs);
         assert_eq!(parsed.min_session_age_secs, cfg.min_session_age_secs);
         assert_eq!(parsed.request_timeout_secs, cfg.request_timeout_secs);
-        assert_eq!(parsed.max_turns_in_prompt, cfg.max_turns_in_prompt);
         assert_eq!(parsed.batch_size, cfg.batch_size);
         assert_eq!(
             parsed.circuit_breaker_threshold,

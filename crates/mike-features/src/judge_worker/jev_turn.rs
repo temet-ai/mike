@@ -1,8 +1,10 @@
 use serde_json::json;
 
+use crate::analysis::exchange::Closing;
+use crate::analysis::judge::evidence::{self, TurnEvidence};
 use crate::analysis::judge::input_v2::JudgeTurnContext;
 use crate::analysis::judge::jev::{
-    self, Composed, JevVerdict, LocalCorrection, Shape, TurnFacts, with_correction_from,
+    self, Composed, JevVerdict, LocalCorrection, Shape, Stop, TurnFacts, with_correction_from,
 };
 use crate::analysis::judge::two_axis::TwoAxisVerdict;
 use crate::analysis::judge::{JudgeVerdict, run_judge_with_usage};
@@ -17,7 +19,7 @@ use super::v2_judge::{V2JudgeConfig, V2Judged, judge_turn_v2};
 
 #[cfg(test)]
 #[path = "jev_turn_tests.rs"]
-mod jev_turn_tests;
+pub(super) mod jev_turn_tests;
 
 const REJUDGE_SOURCE: &str = "sonnet_rejudge";
 
@@ -59,23 +61,31 @@ pub fn legacy_verdict(composed: &Composed, words: Option<Words>) -> JudgeVerdict
 }
 
 pub fn with_jev_cost(mut usage: CallUsage, jev: &JevVerdict) -> CallUsage {
-    usage.cost_usd = match (usage.cost_usd, jev.asked.cost_usd) {
+    usage.cost_usd = match (usage.cost_usd, jev.cost_usd()) {
         (Some(text), Some(jev)) => Some(text + jev),
         (text, jev) => text.or(jev),
     };
     usage
 }
 
-pub fn facts_of(ctx: &JudgeTurnContext) -> TurnFacts<'_> {
+pub fn facts_of<'a>(ctx: &'a JudgeTurnContext, evidence: &'a TurnEvidence) -> TurnFacts<'a> {
     TurnFacts {
         turn_id: ctx.turn_id,
         session_id: Some(ctx.session_id),
         asker: ctx.asker,
         request: &ctx.user_prompt,
-        assistant_text: &ctx.final_assistant_text,
+        closing: ctx.closing(),
         tool_call_count: ctx.tool_call_count,
         tool_error_count: ctx.tool_error_count,
         next_message: ctx.next_genuine_text.as_deref(),
+        stop: Stop {
+            aborted: ctx.stopped.aborted,
+            interrupted: ctx.stopped.interrupted,
+            closed_at: Some(ctx.closed_at),
+            replied_at: ctx.next_genuine_at,
+            reply_request_id: ctx.next_genuine_request_id,
+        },
+        evidence,
     }
 }
 
@@ -112,13 +122,14 @@ async fn said_by_the_local_model(
     facts: &TurnFacts<'_>,
 ) -> Option<Said> {
     let local = local?;
-    let state = jev::state::state(facts, true);
+    let state = jev::state::reply_state(facts, &facts.next_prompt()?);
     let texts = Texts::of_state(&state).filter(|_| jev::askable(facts))?;
     local.corrected(texts).await
 }
 
 async fn with_the_local_answer(
     decider: &Decider,
+    facts: &TurnFacts<'_>,
     mut verdict: JevVerdict,
     said: Option<Said>,
 ) -> JevVerdict {
@@ -128,13 +139,14 @@ async fn with_the_local_answer(
     if let Some(record_id) = verdict.asked.record_id {
         said.store(decider.persist(), record_id).await;
     }
-    verdict.local = said
-        .probability()
-        .and_then(|corrected| with_correction_from(&verdict.asked, corrected))
-        .map(|composed| LocalCorrection {
+    verdict.local = said.probability().and_then(|corrected| {
+        let composed = with_correction_from(&verdict.asked, corrected, &jev::seen(facts))?;
+        Some(LocalCorrection {
             composed,
+            corrected,
             model: said.model,
-        });
+        })
+    });
     verdict
 }
 
@@ -158,7 +170,7 @@ fn naming_the_local_model(verdict: &JevVerdict, words: Option<Words>) -> Option<
 pub async fn judge_v2(
     decider: &Decider,
     local: Option<&LocalJudge>,
-    llm: &OpenRouterClient,
+    second: Option<&OpenRouterClient>,
     cfg: &V2JudgeConfig,
     ctx: &JudgeTurnContext,
     threshold: f32,
@@ -166,7 +178,8 @@ pub async fn judge_v2(
     let shape = Shape::TwoAxis {
         has_next: ctx.next_genuine_text.is_some(),
     };
-    let facts = facts_of(ctx);
+    let evidence = evidence::load_one(decider.persist(), ctx).await;
+    let facts = facts_of(ctx, &evidence);
     let (verdict, said) = tokio::join!(
         Box::pin(jev::decide(decider, &facts, shape, threshold)),
         Box::pin(said_by_the_local_model(
@@ -174,11 +187,10 @@ pub async fn judge_v2(
             &facts
         )),
     );
-    let verdict = Box::pin(with_the_local_answer(decider, verdict?, said)).await;
-    let text = if verdict.composed.uncertain() {
-        rejudge(decider, llm, cfg, ctx, &verdict).await
-    } else {
-        None
+    let verdict = Box::pin(with_the_local_answer(decider, &facts, verdict?, said)).await;
+    let text = match second.filter(|_| verdict.composed.uncertain()) {
+        Some(llm) => rejudge(decider, llm, cfg, ctx, &verdict).await,
+        None => None,
     };
     let (words, usage) = match text {
         Some(judged) => (
@@ -190,12 +202,13 @@ pub async fn judge_v2(
         ),
         None => (None, CallUsage::default()),
     };
-    let input = crate::analysis::judge::input_v2::build_judge_input_v2(ctx, cfg.builder);
+    let input = crate::analysis::judge::input_v2::build_judge_input_v2(ctx);
     Some(V2Judged {
         verdict: two_axis_verdict(verdict.live(), naming_the_local_model(&verdict, words)),
         usage: with_jev_cost(usage, &verdict),
         input,
         model: Some(decider.model().to_owned()),
+        facts: Some(verdict.live().facts()),
         jev: Some(verdict),
     })
 }
@@ -214,15 +227,21 @@ pub async fn judge_legacy(
     user_msg: &str,
     threshold: f32,
 ) -> Option<LegacyJudged> {
+    let evidence = TurnEvidence {
+        receipts: evidence::receipts_of(decider.persist(), c.turn_id, c.tool_call_count).await,
+        ..TurnEvidence::default()
+    };
     let facts = TurnFacts {
         turn_id: c.turn_id,
         session_id: None,
         asker: PromptAuthor::Person,
         request: &c.user_prompt,
-        assistant_text: &c.final_assistant_text,
+        closing: Closing::answered(&c.final_assistant_text),
         tool_call_count: c.tool_call_count,
         tool_error_count: c.tool_error_count,
         next_message: None,
+        stop: Stop::default(),
+        evidence: &evidence,
     };
     let verdict = jev::decide(decider, &facts, Shape::Legacy, threshold).await?;
     let text = if verdict.composed.uncertain() {

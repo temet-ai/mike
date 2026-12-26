@@ -2,16 +2,93 @@ use crate::store::persistence::lesson_relations::CandidateLessonPair;
 
 use super::evidence;
 
-pub fn find_artifact_reference(
-    citing_text: &str,
-    cited_lesson_id: i64,
-) -> Option<(String, usize, usize)> {
-    let pattern = format!(r"(?i)\blesson\s*#?\s*{id}\b|#{id}\b", id = cited_lesson_id);
+const OTHER_NUMBERED_THINGS: [&str; 15] = [
+    "issue",
+    "issues",
+    "pr",
+    "prs",
+    "request",
+    "requests",
+    "mr",
+    "ticket",
+    "bug",
+    "milestone",
+    "step",
+    "item",
+    "run",
+    "turn",
+    "commit",
+];
+const REPLACING_WORDS: [&str; 5] = [
+    "replaces",
+    "supersedes",
+    "overrides",
+    "corrects",
+    "instead of",
+];
+const WORDING_CHARS: usize = 40;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Names {
+    TheLesson,
+    SomethingElse,
+    Unclear,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reference {
+    pub quote: String,
+    pub char_start: usize,
+    pub char_end: usize,
+    pub names: Names,
+    pub says_it_replaces: bool,
+}
+
+fn what_it_names(quote: &str, before: &str) -> Names {
+    if !quote.starts_with('#') {
+        return Names::TheLesson;
+    }
+    if before.ends_with(|c: char| c.is_alphanumeric()) {
+        return Names::SomethingElse;
+    }
+    let last_word = before
+        .split(|c: char| !c.is_alphanumeric())
+        .rfind(|word| !word.is_empty())
+        .unwrap_or_default()
+        .to_lowercase();
+    if OTHER_NUMBERED_THINGS.contains(&last_word.as_str()) {
+        Names::SomethingElse
+    } else {
+        Names::Unclear
+    }
+}
+
+fn says_it_replaces(before: &str) -> bool {
+    let from = before
+        .char_indices()
+        .rev()
+        .nth(WORDING_CHARS - 1)
+        .map_or(0, |(at, _)| at);
+    let near = before[from..].to_lowercase();
+    REPLACING_WORDS.iter().any(|word| near.contains(word))
+}
+
+pub fn find_artifact_reference(citing_text: &str, cited_lesson_id: i64) -> Option<Reference> {
+    let pattern = format!(r"(?i)\blessons?\s*[:#]?\s*{cited_lesson_id}\b|#{cited_lesson_id}\b");
     let re = regex::Regex::new(&pattern).ok()?;
-    let m = re.find(citing_text)?;
-    let start = citing_text[..m.start()].chars().count();
-    let end = citing_text[..m.end()].chars().count();
-    Some((m.as_str().to_string(), start, end))
+    re.find_iter(citing_text)
+        .map(|m| {
+            let before = &citing_text[..m.start()];
+            Reference {
+                quote: m.as_str().to_owned(),
+                char_start: before.chars().count(),
+                char_end: citing_text[..m.end()].chars().count(),
+                names: what_it_names(m.as_str(), before),
+                says_it_replaces: says_it_replaces(before),
+            }
+        })
+        .filter(|found| found.names != Names::SomethingElse)
+        .min_by_key(|found| (found.names != Names::TheLesson, !found.says_it_replaces))
 }
 
 pub fn shared_subject_tokens(text_a: &str, text_b: &str) -> Vec<String> {

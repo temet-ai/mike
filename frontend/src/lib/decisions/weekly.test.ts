@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { AnswererWeek, DecisionPointRow } from '$lib/api/decisions';
-import { calibrationFixture } from './__fixtures__/calibration';
-import { answerersOf, checkedRows, detailLines, weekHeading, weekTip } from './weekly';
+import { calibrationFixture, splitCalibrationFixture } from './__fixtures__/calibration';
+import {
+	answerersOf,
+	detailLines,
+	hasSplitLabels,
+	pointWeeks,
+	weekHeading,
+	type WeekLabels
+} from './weekly';
 
 const { points, weeks = [], lesson_holds: holds = [] } = calibrationFixture();
 
@@ -28,9 +35,6 @@ describe('week dates', () => {
 	it('keeps the Monday in any time zone', () => {
 		const [first, second, third] = weeks.map(weekHeading);
 		expect([first, second, third]).toEqual(['2 Nov', '9 Nov', '16 Nov']);
-		expect(weekTip('2026-11-23', false)).toBe('Monday 23 November to Sunday 29 November.');
-		expect(weekTip('2026-11-30', false)).toBe('Monday 30 November to Sunday 6 December.');
-		expect(weekTip('2026-12-21', true)).toBe('The week so far, from Monday 21 December.');
 	});
 });
 
@@ -47,16 +51,19 @@ describe('answerersOf', () => {
 	});
 });
 
-describe('checkedRows', () => {
+describe('pointWeeks', () => {
+	const linesFor = (point: string, labels: WeekLabels, report = calibrationFixture()) =>
+		pointWeeks(report.points.find((p) => p.point === point)?.weekly ?? [], weeks, labels);
+
 	it('says each week in words', () => {
-		const [jev] = checkedRows(row('skill_trigger').weekly ?? [], weeks);
+		const [jev] = linesFor('skill_trigger', 'mixed');
 		expect(jev?.cells[0]).toMatchObject({ asked: false, title: 'Week of 2 November: no calls' });
 		expect(jev?.cells[3]).toMatchObject({
 			right: 300,
 			total: 378,
-			title: 'Week of 23 November: 300 of 378 right'
+			title: 'Week of 23 November: 300 of 378 matched'
 		});
-		const [prod] = checkedRows(row('prod_detect').weekly ?? [], weeks);
+		const [prod] = linesFor('prod_detect', 'mixed');
 		expect(prod?.cells[6]).toMatchObject({
 			asked: true,
 			title: 'Week of 14 December: 816 calls, no labels'
@@ -64,9 +71,31 @@ describe('checkedRows', () => {
 	});
 
 	it('gives each answerer its own line', () => {
-		const lines = checkedRows(row('session_judge').weekly ?? [], weeks);
+		const lines = linesFor('session_judge', 'mixed');
 		expect(lines.map((l) => l.answerer.name)).toEqual(['Jev', 'learned']);
 		expect(lines[1]?.cells[1]?.asked).toBe(false);
+	});
+
+	it('tells Claude from later events once the server does', () => {
+		const report = splitCalibrationFixture();
+		expect(hasSplitLabels(report.points)).toBe(true);
+		expect(hasSplitLabels(points)).toBe(false);
+		const [claude] = linesFor('change_author', 'claude', report);
+		expect(claude?.cells[1]).toMatchObject({
+			kind: 'share',
+			total: 50,
+			title: 'Week of 9 November: the same answer as Claude 50 of 50 times'
+		});
+		const clues = linesFor('session_judge', 'events', report).find(
+			(l) => l.answerer.name === 'learned'
+		);
+		expect(clues?.cells[3]).toEqual({
+			kind: 'clues',
+			for: 103,
+			against: 9,
+			asked: true,
+			title: 'Week of 23 November: 103 for, 9 against'
+		});
 	});
 });
 
@@ -75,10 +104,10 @@ describe('detailLines', () => {
 		expect(linesOf('turn_judge').map((l) => l.label)).toEqual([
 			'Calls',
 			'Median time',
-			'Right when the judge was unsure',
+			'Same answer when the judge was unsure',
 			'Labels by Claude',
-			'Right on corrections',
-			'Right on corrections, judge unsure',
+			'Same answer on corrections',
+			'Same answer on corrections, judge unsure',
 			'Answers by the local model',
 			'Median time of the local model',
 			'Turns decided by the local model'
@@ -86,12 +115,11 @@ describe('detailLines', () => {
 		expect(linesOf('lesson_supply').map((l) => l.label)).toEqual([
 			'Calls',
 			'Median time',
-			'Right, all labels',
 			'Labels by Claude',
 			"Own model's labels",
 			'Labels by several writers',
 			'Held lessons sent anyway',
-			'Holding was right'
+			'Label agreed with holding'
 		]);
 		expect(linesOf('gate_blame')).toEqual([]);
 	});
@@ -124,8 +152,19 @@ describe('detailLines', () => {
 		expect(shown('lesson_supply', 'writer-our_model')).toEqual([
 			[name, '', '', '', '', '', '', '', '3']
 		]);
-		const own = shown('lesson_supply', 'all-labels')?.find((r) => r[0] === name);
-		expect(own?.at(-1)).toBe('3/4');
+	});
+
+	it('gives the share of one kind of label only, and none where the server mixes them', () => {
+		const rates = (report: DecisionPointRow[]) =>
+			report.flatMap((point) =>
+				detailLines(point, weeks, holds)
+					.filter((l) => l.kind === 'rate' && !/^(local|held|unsure)/.test(l.key))
+					.map((l) => l.label)
+			);
+		expect(rates(points)).toEqual([]);
+		expect([...new Set(rates(splitCalibrationFixture().points))]).toEqual([
+			'Same answer as Claude'
+		]);
 	});
 
 	it('names the one answerer a line is about when the other has nothing on it', () => {
@@ -159,7 +198,7 @@ describe('detailLines', () => {
 		if (line?.kind !== 'rate') throw new Error('No line of shared turns');
 		expect(line.rows[0]?.cells.slice(5).map((cell) => cell.title)).toEqual([
 			'Week of 7 December: no turns answered by both',
-			'Week of 14 December: 55 of 68 right',
+			'Week of 14 December: 55 of 68 matched',
 			'Week of 21 December: 310 turns answered by both, no labels'
 		]);
 	});

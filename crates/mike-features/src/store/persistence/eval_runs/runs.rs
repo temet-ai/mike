@@ -8,8 +8,15 @@ const LIST_SELECT: &str =
         r.rubric_version, r.input_builder_version, r.slices, r.model, r.split, r.tiers,
         r.holdout_batch, r.labels_as_of, r.label_count, r.label_ids_hash, r.repeat_of_run_id,
         r.max_usd, r.cost_usd, r.items_judged, r.items_refused, r.items_failed, r.report, r.argv,
-        count(*) OVER () AS total
-   FROM eval.runs r";
+        reviews.unverified_reviews, count(*) OVER () AS total
+   FROM eval.runs r
+   CROSS JOIN LATERAL (
+        SELECT count(*) AS unverified_reviews
+          FROM eval.run_items i
+         WHERE i.run_id = r.id
+           AND EXISTS (SELECT 1 FROM eval.labels l
+                        WHERE l.id IN (i.reaction_label_id, i.delivery_label_id)
+                          AND eval.is_unverified_review(l.method, l.provenance))) reviews";
 
 fn list_runs_query(f: &RunsFilter) -> QueryBuilder<Postgres> {
     let mut qb = QueryBuilder::new(LIST_SELECT);
@@ -113,17 +120,13 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
 
     pub async fn get_eval_run(self, id: i64) -> Result<Option<EvalRunRow>, PersistError> {
         crate::metrics::time_db("get_eval_run", async move {
-            Ok(sqlx::query_as!(
-                EvalRunRow,
-                "SELECT id, created_at, finished_at, purpose, status, bundle_id, rubric_version,
-                        input_builder_version, slices, model, split, tiers, holdout_batch,
-                        labels_as_of, label_count, label_ids_hash, repeat_of_run_id, max_usd,
-                        cost_usd, items_judged, items_refused, items_failed, report, argv
-                   FROM eval.runs WHERE id = $1",
-                id,
-            )
-            .fetch_optional(&self.pool)
-            .await?)
+            let mut one = QueryBuilder::<Postgres>::new(LIST_SELECT);
+            one.push(" WHERE r.id = ").push_bind(id);
+            Ok(one
+                .build_query_as::<Counted>()
+                .fetch_optional(&self.pool)
+                .await?
+                .map(|found| found.row))
         })
         .await
     }

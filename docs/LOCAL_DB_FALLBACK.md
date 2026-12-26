@@ -236,6 +236,23 @@ session the remote may already have had, it sets only links that are still empty
 | **Resolve-or-insert on low-entropy key** | `projects.projects` (`project_path`), `agents.agents` (name/uuid), `rules.rules`/`overrides.overrides` (`uuid`) | Dimension rows shared across sessions; resolve by the natural key (a few rows, low-entropy — fine to `SELECT … WHERE key=$1`, NOT a content hash) then insert-if-absent. |
 | **Insert-always + remap** | `messages.messages`, `system_prompts.system_prompts` (content-addressed), and ALL fact/child tables (`requests.*`, `responses.*`, `tools.results`, `agents.dispatches/instances`, `memory.*`, `session_judges.verdicts`) | Insert with FKs remapped via id_map, capture `RETURNING id`. Idempotency from the id_map guard, not a key lookup. |
 
+**Tables without a row id (`engine/findings.rs`).** `requests.diagnostic_decisions`, `requests.response_cuts` and
+`requests.diagnostic_withdrawals` are read by `request_id` and carried whole, so a new column needs no change here.
+`request_id` and `delivered_request_id` are remapped. `record_id` becomes `NULL`: `decisions.records` is not carried, and
+the local number would name another decision on the remote. A finding that was withdrawn before the drain has no row to
+map its `diagnostic_id` to, so it gets a new number from the remote's own sequence; its text, times and `other_hits` stay,
+and `requests.restore_findings()` works on the remote. A decision the remote already has stays as it is. Rows whose
+request was never stored are counted in a warning and left out.
+
+**Labels are not written on the fallback (`api/labels_kept.rs`).** Nothing of the `decisions` and `eval` schemas is
+carried, and a label the operator gave cannot be made again. So while mike runs on the fallback, every route that writes
+one is refused with HTTP 503 and the reason, and nothing is stored: drawing, opening and answering a blind check, saving,
+withdrawing, confirming and relaying a label (`/api/eval/labels`), the verdict on a steer, and
+rejecting a lesson as "not a correction", which labels its turn. Reading them still works.
+An answer to a blind check stays in the captured session, which is carried. The `mike eval import` commands connect to
+the shared database only. `memory.directive_withdrawals` needs no such rule: the directives it is about are not carried either, and the
+remote builds and checks them again from the turns.
+
 **The content-hash decision (deliberate).** `messages`/`system_prompts` are **insert-always**, NOT
 resolved by `message_sha256`/`prompt_sha256`. Re-deriving a surrogate id from a content hash is
 banned in this codebase, and the sha columns are intentionally unindexed —
@@ -289,6 +306,10 @@ and `db_tier`, the tier this process runs on (`shared`, `local_fallback`, or `no
 - **Shared remote semantics.** If the remote Postgres has *other* writers, upsert-on-natural-key
   (above) is correct and collision-proof. If it's single-writer, the same worker still works —
   it's just never contended.
+- **Decisions about lessons are refused on the fallback** (`decisions_are_kept`, `mike-lessons/src/api/lesson_filing.rs`).
+  Of a lesson only a row made during the outage is carried, not who approved it, its changes, its relations or a topic
+  merge. So approving, rejecting and filing a lesson, deciding a relation and deciding a topic merge answer HTTP 503 with
+  the reason, and store nothing.
 - **Deletes / TTL sweeps.** Resync replays inserts/updates; it does not propagate local deletions.
   `sweep_at_startup` (destructive session-deletion sweep) stays OFF by default, which avoids the local fallback DB being swept out from under an
   unsynced row — this is a standing operational mitigation, not something the resync engine itself

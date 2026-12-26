@@ -4,6 +4,7 @@ use chrono::{Duration, Utc};
 
 use super::prompt::Answer;
 use super::{JudgeError, SupplyJudge, judge_batch};
+use crate::lesson_cache::assignment::SentBy;
 use crate::session_state::actors::calls;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::supplied_items::tests::Fixture;
@@ -59,6 +60,8 @@ async fn supply_verdict_judges_items_of_session_quiet_for_days() -> anyhow::Resu
         score: Some(0.9),
         choice: None,
         supplies: None,
+        sent_by: SentBy::NoDecision,
+        as_sent: None,
     }];
     f.handle
         .lessons()

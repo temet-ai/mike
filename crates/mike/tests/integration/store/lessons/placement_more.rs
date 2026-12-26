@@ -102,22 +102,26 @@ async fn retopic_moves_only_skill_placed_lessons_of_the_named_topic() -> anyhow:
     assert_eq!(
         fx.handle
             .lessons()
-            .retopic_skill_lessons(fx.project_id, &[])
+            .apply_topic_merges(fx.project_id, &[])
             .await?,
-        0
+        Applied::default()
     );
     let changed = fx
         .handle
         .lessons()
-        .retopic_skill_lessons(
+        .apply_topic_merges(
             fx.project_id,
-            &[TopicMove {
+            &[PlannedMerge {
                 from: "proxy-deploy-steps".to_owned(),
                 to: "deploying-the-proxy".to_owned(),
+                found_by: "shared_words",
+                probability: None,
+                attempt_id: None,
+                sure: true,
             }],
         )
         .await?;
-    assert_eq!(changed, 1);
+    assert_eq!((changed.merged, changed.moved), (1, 1));
     let topic_of = |id: i64| {
         let pool = fx.handle.pool().clone();
         async move {

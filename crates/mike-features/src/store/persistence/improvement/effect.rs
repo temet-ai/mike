@@ -48,7 +48,7 @@ ranked AS (
                               ORDER BY CASE lb.tier WHEN 'gold' THEN 1 WHEN 'relayed' THEN 2
                                                    WHEN 'seed' THEN 3 ELSE 4 END,
                                        lb.created_at DESC, lb.id DESC) AS rk
-      FROM eval.labels_as_of($2) lb
+      FROM eval.counted_labels_as_of($2) lb
      WHERE lb.split = 'dev' AND lb.subject_kind = 'turn' AND lb.axis = 'reaction'
 ),
 best AS (SELECT operator_turn_id, label FROM ranked WHERE rk = 1),

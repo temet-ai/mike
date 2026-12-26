@@ -1,12 +1,11 @@
 use std::collections::BTreeMap;
-use std::io::Write as _;
-use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use chrono::{DateTime, Duration, Utc};
 use serde_json::{Value, json};
 
-use super::jev::{Jev, Reply};
+use super::jev::{Jev, Reply, Source};
+use super::kept::{Keeps, Output};
 use super::lesson_supply_counts::{Given, Pair, Report, Verdict};
 use crate::lesson_delivery::prompt_context::PromptContext;
 use crate::lesson_situation::{has_situation, last_part};
@@ -25,14 +24,14 @@ const WRAPPER_LEAD: &str = "sent a message:";
 const FAILURES_IN_A_ROW: usize = 10;
 
 const SUPPLIES: &str = "SELECT i.id AS item_id, i.session_id, i.lesson_id, i.supplied_at, i.item_text,
-       k.code AS kind, p.project_path, COALESCE(v.hand_verdict, v.verdict) AS verdict,
+       k.code AS kind, p.project_path, v.verdict,
        EXISTS (SELECT 1 FROM memory.lesson_relations r
                  JOIN memory.lesson_relation_kinds rk ON rk.id = r.kind_id AND rk.code = 'supersedes'
                  JOIN memory.lesson_relation_statuses rs ON rs.id = r.status_id AND rs.code = 'confirmed'
                 WHERE r.from_lesson_id = l.id AND r.decided_by = 'project_review') AS by_review,
        t.user_prompt, call.id AS record_id, call.state
   FROM memory.supplied_items i
-  JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id
+  JOIN decisions.independent_supply_verdicts v ON v.supplied_item_id = i.id
   JOIN memory.lessons l ON l.id = i.lesson_id
   JOIN memory.lesson_kinds k ON k.id = l.kind_id
   JOIN projects.projects p ON p.id = l.project_id
@@ -44,10 +43,12 @@ const SUPPLIES: &str = "SELECT i.id AS item_id, i.session_id, i.lesson_id, i.sup
         WHERE r.point = 'lesson_supply' AND r.session_id = i.session_id
           AND r.created_at <= i.supplied_at + interval '1 minute'
           AND jsonb_exists(r.state -> 'lessons', i.lesson_id::text)
+          AND r.text_withdrawn_at IS NULL
         ORDER BY r.created_at DESC, r.id DESC
         LIMIT 1) call ON true
  WHERE i.item_kind = 'lesson' AND i.route <> 'standing' AND i.supplied_at >= $1
-   AND decisions.verdict_writer(v.model, v.hand_verdict IS NOT NULL) <> 'our_model'
+   AND decisions.replay_may_read_session(i.session_id)
+   AND decisions.learning_origin_now('lesson', i.lesson_id::text) IS NOT NULL
  ORDER BY i.session_id, i.lesson_id, i.supplied_at, i.id";
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -171,6 +172,7 @@ pub(super) fn pairs(supplies: Vec<Supply>) -> Vec<(Verdict, Vec<Supply>)> {
 
 struct Run<'a, J> {
     jev: &'a J,
+    keeps: Keeps,
     lines: Vec<Value>,
     failures: usize,
     stopped: Option<String>,
@@ -189,7 +191,10 @@ impl<J: Jev> Run<'_, J> {
             return Given::Failed;
         }
         let request = supply.request(&call, self.jev.model());
-        let reply = self.jev.ask(&request).await;
+        let reply = self
+            .jev
+            .ask(Source::Session(supply.session_id), &request)
+            .await;
         let (given, composed) = supply.given(reply);
         self.failures = if given == Given::Failed {
             self.failures + 1
@@ -201,7 +206,11 @@ impl<J: Jev> Run<'_, J> {
         }
         self.line(
             supply,
-            json!({ "request": request, "composed": composed, "given": given == Given::Yes }),
+            json!({
+                "request": self.keeps.request(&request),
+                "composed": composed,
+                "given": given == Given::Yes,
+            }),
         );
         given
     }
@@ -224,9 +233,14 @@ impl<J: Jev> Run<'_, J> {
     }
 }
 
-pub(super) async fn replay(supplies: Vec<Supply>, jev: &impl Jev) -> (Report, Vec<Value>) {
+pub(super) async fn replay(
+    supplies: Vec<Supply>,
+    jev: &impl Jev,
+    keeps: Keeps,
+) -> (Report, Vec<Value>) {
     let mut run = Run {
         jev,
+        keeps,
         lines: Vec::new(),
         failures: 0,
         stopped: None,
@@ -249,19 +263,15 @@ pub(super) async fn run(
     persist: &PersistHandle,
     jev: &impl Jev,
     since: Option<DateTime<Utc>>,
-    out: &Path,
+    out: &Output,
 ) -> Result<()> {
     let since = since.unwrap_or_else(|| Utc::now() - Duration::days(DAYS));
     let supplies: Vec<Supply> = sqlx::query_as(SUPPLIES)
         .bind(since)
         .fetch_all(persist.pool())
         .await?;
-    let (report, lines) = replay(supplies, jev).await;
-    let mut file =
-        std::fs::File::create(out).with_context(|| format!("creating {}", out.display()))?;
-    for line in &lines {
-        writeln!(file, "{line}")?;
-    }
+    let (report, lines) = replay(supplies, jev, out.keeps).await;
+    out.write(&lines)?;
     println!("{POINT} ({QUESTION_SET}), lessons given for a prompt since {since}");
     println!("{report}");
     Ok(())

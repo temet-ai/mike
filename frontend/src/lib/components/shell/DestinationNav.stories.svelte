@@ -41,6 +41,13 @@
 		expect(canvas.getByRole('link', { name: 'Assistants' }).getAttribute('href')).toContain(
 			'/settings/assistants'
 		);
+
+		const names = canvas.getAllByRole('link').map((el) => el.textContent?.trim());
+		await expect(names.slice(names.indexOf('Tools'), names.indexOf('Tools') + 3)).toEqual([
+			'Tools',
+			'Decisions',
+			'Code findings'
+		]);
 		await userEvent.click(canvas.getByRole('button', { name: 'Collapse navigation column' }));
 		await expect(shellState.sessionsCollapsed).toBe(true);
 		shellState.sessionsCollapsed = false;

@@ -53,12 +53,57 @@ fn another_session() -> Uuid {
 
 fn snapshot(threads: Vec<ThreadEntry>) -> KeeperSnapshot {
     let mut projects = HashMap::new();
-    projects.insert(7, Arc::new(ProjectThreads { threads }));
+    projects.insert(
+        7,
+        Arc::new(ProjectThreads {
+            threads,
+            closed: Vec::new(),
+        }),
+    );
     KeeperSnapshot {
         generation: 1,
         projects,
         loaded: true,
     }
+}
+
+#[test]
+fn supply_a_thread_the_session_wrote_in_another_project_is_offered_too() -> Result<()> {
+    let me = a_session();
+    let mut snap = snapshot(vec![entry("beta", None, "active")]);
+    snap.projects.insert(
+        8,
+        Arc::new(ProjectThreads {
+            threads: vec![
+                entry("alpha", Some(me), "implementing"),
+                entry("gamma", Some(another_session()), "implementing"),
+            ],
+            closed: Vec::new(),
+        }),
+    );
+    let Some(threads) = snap.threads_for(7, me) else {
+        bail!("expected threads")
+    };
+    let slugs: Vec<&str> = threads
+        .threads
+        .iter()
+        .map(|thread| thread.facts.slug.as_str())
+        .collect();
+    assert_eq!(slugs, vec!["beta", "alpha"]);
+    let out = supply(
+        &snap,
+        &request(me, Some("can we continue with the open epic")),
+    );
+    assert_eq!(
+        out.record.and_then(|record| record.thread_slug).as_deref(),
+        Some("alpha")
+    );
+    assert!(
+        snap.threads_for(9, another_session())
+            .is_some_and(|own| own.threads.len() == 1)
+    );
+    assert!(snap.threads_for(9, Uuid::from_u128(77)).is_none());
+    Ok(())
 }
 
 const ME: &str = "00000000-0000-0000-0000-000000000001";
@@ -154,10 +199,21 @@ fn supply_two_linked_threads_return_the_several_list_with_references() -> Result
 #[test]
 fn supply_unknown_project_returns_nothing_and_records_nothing() -> Result<()> {
     let me = a_session();
-    let snap = snapshot(vec![entry("alpha", Some(me), "implementing")]);
+    let snap = snapshot(vec![entry("alpha", None, "implementing")]);
     let mut req = request(me, Some("continue"));
     req.project_id = Some(8);
     assert_eq!(supply(&snap, &req), Supply::nothing());
+    Ok(())
+}
+
+#[test]
+fn supply_unknown_project_with_a_thread_of_the_session_gives_its_card() -> Result<()> {
+    let me = a_session();
+    let snap = snapshot(vec![entry("alpha", Some(me), "implementing")]);
+    let mut req = request(me, Some("continue"));
+    req.project_id = Some(8);
+    let out = supply(&snap, &req);
+    assert!(out.block.is_some_and(|b| b.text.contains("`alpha`")));
     Ok(())
 }
 

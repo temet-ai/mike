@@ -1,8 +1,8 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::jev::exchanges::Exchange;
 use crate::analysis::judge::truncate_chars_tail;
-use crate::store::persistence::judge::JudgeDigestRow;
 
 #[derive(Debug, Deserialize, serde::Serialize)]
 pub struct JudgeVerdict {
@@ -74,70 +74,46 @@ pub fn judge_verdict_schema() -> Value {
     })
 }
 
-pub fn build_digest(
-    turns: &[JudgeDigestRow],
-    max_turns: usize,
-    max_chars_per_turn: usize,
-) -> String {
-    if turns.is_empty() {
-        return "No operator turns found in this session.".to_string();
-    }
-
-    let mut out = String::with_capacity(turns.len() * 256);
-    out.push_str("SESSION TURN DIGEST\n");
-    out.push_str("===================\n\n");
-
-    if turns.len() <= max_turns {
-        for (i, turn) in turns.iter().enumerate() {
-            push_digest_turn(&mut out, i + 1, turn, max_chars_per_turn);
+impl JudgeVerdict {
+    pub fn not_judged(why: &str) -> Self {
+        Self {
+            outcome: "unknown".to_owned(),
+            quality_score: 0.0,
+            quality_unknown: true,
+            rationale: format!("Not judged: {why}."),
+            overview: String::new(),
+            topics: Vec::new(),
+            learnings: Vec::new(),
         }
-        return out;
     }
+}
 
-    push_digest_turn(&mut out, 1, &turns[0], max_chars_per_turn);
-
-    let keep_recent = max_turns.saturating_sub(1);
-    let recent_start = turns.len().saturating_sub(keep_recent);
-    let omitted = recent_start - 1;
-    if omitted > 0 {
-        out.push_str(&format!("--- {omitted} earlier turn(s) omitted ---\n\n"));
+pub fn whole_digest(exchanges: &[Exchange]) -> String {
+    if exchanges.is_empty() {
+        return "No operator turns found in this session.".to_owned();
     }
-
-    for (i, turn) in turns[recent_start..].iter().enumerate() {
-        push_digest_turn(&mut out, recent_start + i + 1, turn, max_chars_per_turn);
+    let mut out = "SESSION TURN DIGEST\n===================\n\n".to_owned();
+    for (at, exchange) in exchanges.iter().enumerate() {
+        push_exchange(&mut out, at + 1, exchange);
     }
-
     out
 }
 
-fn push_digest_turn(
-    out: &mut String,
-    seq: usize,
-    turn: &JudgeDigestRow,
-    max_chars_per_turn: usize,
-) {
+fn push_exchange(out: &mut String, number: usize, exchange: &Exchange) {
     out.push_str(&format!(
-        "--- Turn {seq} (request_id={}) ---\n",
-        turn.request_id
+        "--- Turn {number} (from: {}) ---\n",
+        exchange.sender()
     ));
-    out.push_str("USER PROMPT:\n");
-    out.push_str(turn.user_prompt.trim());
-    out.push('\n');
-
-    if let Some(stop) = &turn.stop_response
-        && !stop.trim().is_empty()
-    {
-        let trimmed = stop.trim();
-        let capped = if max_chars_per_turn == 0 {
-            trimmed
-        } else {
-            truncate_chars_tail(trimmed, max_chars_per_turn)
-        };
-        out.push_str("\nASSISTANT RESPONSE:\n");
-        out.push_str(capped);
-        out.push('\n');
+    if exchange.asks() {
+        out.push_str(&format!("PROMPT:\n{}\n\n", exchange.message.trim()));
     }
-    out.push('\n');
+    match &exchange.closing_reply {
+        Some(reply) => out.push_str(&format!("ASSISTANT'S CLOSING REPLY:\n{}\n\n", reply.trim())),
+        None => out.push_str(&format!(
+            "NO CLOSING REPLY: {}\n\n",
+            exchange.why_no_reply()
+        )),
+    }
 }
 
 pub struct RelatedSessionContext {

@@ -9,6 +9,7 @@ mod heard;
 pub mod maintenance;
 pub mod placement;
 pub mod placement_pass;
+pub mod placement_pick;
 pub mod prompt;
 pub mod prompts;
 pub mod proposal_order;
@@ -17,16 +18,20 @@ pub mod purpose;
 pub mod purpose_pick;
 pub mod quiet_budget;
 pub mod relate;
+pub mod relate_items;
 pub mod relate_pick;
 pub mod replay;
 pub mod select;
 pub mod shape_gate;
 pub mod shape_pass;
 pub mod shape_rewrite;
+pub mod shape_twins;
 pub mod skill_author;
 pub mod skill_eval;
 pub mod skill_findings;
 pub mod techniques;
+pub mod topic_offer;
+pub mod topic_pairs;
 pub mod topic_pick;
 pub mod topics;
 mod worker_lock;
@@ -45,16 +50,12 @@ mod people_tests;
 #[cfg(test)]
 mod tests;
 
-use chrono::Utc;
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::analysis::embeddings::EmbeddingService;
-use crate::dossier::view::types::AsOf;
 use crate::llm::{LlmError, LlmRole, OpenRouterClient};
 use crate::semantic::SemanticConfig;
-use crate::semantic::neighbours::Retriever;
-use crate::semantic::retrieve::{Audience, QuerySubject, RetrievedKind, Scope, SemanticQuery};
 use crate::store::persistence::lessons::proposals::{CorrectionCandidate, ProposalSource};
 use crate::store::persistence::{PersistError, PersistHandle};
 
@@ -65,7 +66,6 @@ pub use quiet_budget::QuietBudget;
 pub use write::WriteOutcome;
 
 pub const DEFAULT_MODEL: &str = "google/gemini-3.5-flash-lite";
-const SIMILAR_K: usize = 3;
 const CALLS_PER_TICK: usize = 40;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -443,57 +443,4 @@ async fn process_one(
     replay::apply_saved(deps, &saved)
         .await
         .map_err(CandidateError::Other)
-}
-
-async fn similar_corrections(
-    deps: &ProposerDeps<'_>,
-    candidate: &CorrectionCandidate,
-) -> Vec<SimilarCorrection> {
-    let retriever = Retriever {
-        persist: deps.persist,
-        embedding: Some(deps.embedding),
-        config: deps.semantic,
-        live_consumer: true,
-    };
-    let query = SemanticQuery {
-        subject: QuerySubject::ClosedTurn(candidate.operator_turn_id),
-        audience: Audience::Internal,
-        kinds: vec![RetrievedKind::Correction],
-        scope: Scope::Project,
-        as_of: AsOf::knowledge(Utc::now()),
-        k: SIMILAR_K,
-        offset: 0,
-    };
-    match retriever.neighbours(&query).await {
-        Ok(set) => set
-            .neighbours
-            .into_iter()
-            .map(|n| SimilarCorrection {
-                item_id: n.item_id,
-                similarity: n.similarity,
-                origin_session_id: n.row.session_id,
-                origin_turn_id: n.row.operator_turn_id,
-                text: n.row.text,
-            })
-            .collect(),
-        Err(e) => {
-            tracing::debug!(error = %e, "lesson_proposer: similar-corrections lookup failed");
-            Vec::new()
-        }
-    }
-}
-
-fn similar_to_json(similar: &[SimilarCorrection]) -> Value {
-    json!(
-        similar
-            .iter()
-            .map(|s| json!({
-                "item_id": s.item_id,
-                "similarity": s.similarity,
-                "text": s.text,
-                "origin_session_id": s.origin_session_id,
-                "origin_turn_id": s.origin_turn_id,
-            }))
-            .collect::<Vec<_>>()
-    )
 }

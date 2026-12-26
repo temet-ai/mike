@@ -2,7 +2,7 @@
 	import LessonRelationCard from './LessonRelationCard.svelte';
 	import MemorySection from './MemorySection.svelte';
 	import { RELATIONS_PER_PAGE } from './listPages';
-	import type { LessonRelation } from '$lib/api/memoryFeedback';
+	import type { LessonRelation, RightKind } from '$lib/api/memoryFeedback';
 
 	interface Props {
 		/** The relations of the page shown. */
@@ -11,8 +11,11 @@
 		page?: number;
 		onPage?: (page: number) => void | Promise<void>;
 		onConfirm?: (relation: LessonRelation) => void;
-		onReject?: (relation: LessonRelation) => void;
-		decidingId?: number | null;
+		onReject?: (relation: LessonRelation, rightKind?: RightKind) => void;
+		/** The relations whose answer is being saved. */
+		deciding?: ReadonlySet<number>;
+		/** What each answer given on this visit did. */
+		results?: ReadonlyMap<number, string>;
 		decideErrors?: Record<number, string>;
 		decisionAnnouncement?: string;
 	}
@@ -24,7 +27,8 @@
 		onPage,
 		onConfirm,
 		onReject,
-		decidingId = null,
+		deciding = new Set(),
+		results = new Map(),
 		decisionAnnouncement = '',
 		decideErrors = {}
 	}: Props = $props();
@@ -32,7 +36,7 @@
 
 <MemorySection
 	title="Relationships"
-	hint="Lessons the consolidation pass has flagged as related to one another — one superseding, refining, recurring with, or contradicting another. Confirming or rejecting a relation never deletes a lesson; it only records the judgment."
+	hint="Lessons mike found to be related. When you confirm that one adds to another, says the same or says the opposite, that is only recorded."
 	{total}
 	{page}
 	perPage={RELATIONS_PER_PAGE}
@@ -42,6 +46,10 @@
 	{#if relations.length === 0}
 		<p class="rls-empty">No lesson relationships have been proposed yet.</p>
 	{:else}
+		<p class="rls-lead">
+			Confirming that a lesson replaces another stops sessions getting the replaced one. Rejecting
+			only drops the relation, whatever reason you give, and no answer can be taken back.
+		</p>
 		<ul class="rls-list" role="list">
 			{#each relations as relation (relation.id)}
 				<li>
@@ -49,7 +57,8 @@
 						{relation}
 						{onConfirm}
 						{onReject}
-						deciding={decidingId === relation.id}
+						deciding={deciding.has(relation.id)}
+						result={results.get(relation.id) ?? null}
 						decideError={decideErrors[relation.id] ?? null}
 					/>
 				</li>
@@ -59,6 +68,11 @@
 </MemorySection>
 
 <style>
+	.rls-lead {
+		margin: 0;
+		font-size: var(--text-sm);
+		color: var(--text-2);
+	}
 	.rls-empty {
 		margin: 0;
 		font-size: var(--text-sm);

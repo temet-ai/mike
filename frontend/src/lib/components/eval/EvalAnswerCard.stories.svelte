@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
-	import { expect, userEvent, within } from 'storybook/test';
+	import { expect, userEvent, waitFor, within } from 'storybook/test';
 	import EvalAnswerCard from './EvalAnswerCard.svelte';
 	import { labellingWho, labellingWhy } from './evalReview';
 	import {
@@ -40,6 +40,15 @@
 			notGraded: null
 		}
 	});
+
+	/** The judge's card for a turn that is kept out of learning. */
+	let leftOut = $state(false);
+	const LEFT_OUT = {
+		input_text: null,
+		input_is_left_out: true,
+		rationale: null,
+		unmet_ask: null
+	};
 </script>
 
 <Story
@@ -73,5 +82,23 @@
 		await expect(canvasElement.textContent).not.toMatch(
 			/\b(gold|answer key|seed|holdout|method|tier|jc11)\b|\d\d:\d\d/i
 		);
+
+		leftOut = true;
+		await expect(
+			await c.findByText(/^The judge's reason and what the judge saw are not shown: this turn/)
+		).toBeVisible();
+		await expect(canvasElement.textContent?.match(/not shown/g)).toHaveLength(1);
+		await expect(canvasElement.textContent).not.toContain('none given');
+		await expect(c.queryByRole('button', { name: 'Show what the judge saw' })).toBeNull();
+		leftOut = false;
+		await waitFor(() => expect(c.queryByText(/not shown: this turn/)).toBeNull());
 	}}
-/>
+>
+	{#snippet template(args)}
+		{#if leftOut && args.verdict}
+			<EvalAnswerCard {...args} holders={['judge']} verdict={{ ...args.verdict, ...LEFT_OUT }} />
+		{:else}
+			<EvalAnswerCard {...args} />
+		{/if}
+	{/snippet}
+</Story>

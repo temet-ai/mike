@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"pushes!\"\n  FROM decisions.records r\n  JOIN sessions.sessions s ON s.id = r.session_id\n WHERE s.session_uuid = $1\n   AND r.point = 'fleet_stop_check'\n   AND r.mode = 'on'\n   AND r.applied = 'pushed_back'\n   AND r.created_at > COALESCE($2::timestamptz, now() - interval '1 day')\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pushes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b58f175464ba68276000c9692d7134cf066d34e1ad132493989d823563a71dc3"
+}

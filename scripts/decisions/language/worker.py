@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""Readiness and opt-in replay of the latest supported Mike training runs."""
+import argparse
+import fcntl
+import json
+import os
+import socket
+import sqlite3
+import subprocess
+import sys
+import time
+from importlib.util import find_spec
+from argparse import Namespace
+from pathlib import Path
+
+import admission
+import artifacts
+import cohort
+import replay
+import schedule
+from cohort import ROOT, Unavailable
+from reader import base_files
+
+
+class History:
+    def __init__(self, path, read_only=False):
+        if read_only:
+            if path.is_file():
+                self.db = sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True)
+                return
+            path = ":memory:"
+        self.db = sqlite3.connect(path)
+        self.db.execute("""
+            CREATE TABLE IF NOT EXISTS history (
+                id INTEGER PRIMARY KEY, seen_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                scope TEXT NOT NULL, run_id INTEGER NOT NULL, digest TEXT NOT NULL,
+                state TEXT NOT NULL, report TEXT NOT NULL
+            )
+        """)
+        self.db.execute("CREATE INDEX IF NOT EXISTS by_scope ON history (scope, state, id)")
+
+    def recover(self):
+        # Only the current writer, after taking the lock, may mark an earlier
+        # process interrupted. An interrupted attempt never counts as a fit.
+        with self.db:
+            self.db.execute("""
+                UPDATE history SET state = 'interrupted'
+                WHERE state = 'running'
+                  AND id IN (SELECT max(id) FROM history GROUP BY scope)
+            """)
+
+    def list(self):
+        rows = self.db.execute("""SELECT seen_at, scope, run_id, digest, state, report
+                                  FROM history ORDER BY id DESC LIMIT 50""")
+        return [{"time": t, "scope": s, "run": i, "digest": d, "state": status,
+                 "report": json.loads(report)} for t, s, i, d, status, report in rows]
+
+    def completed(self):
+        rows = self.db.execute("""
+            SELECT scope, run_id, report FROM history
+            WHERE id IN (SELECT max(id) FROM history WHERE state = 'compared' GROUP BY scope)
+        """)
+        return {scope: (run_id, json.loads(report)) for scope, run_id, report in rows}
+
+    def cached(self, job):
+        return self.db.execute("""
+            SELECT state FROM history WHERE scope = ? AND digest = ?
+                AND state IN ('compared', 'insufficient')
+            ORDER BY id DESC LIMIT 1""", (scope(job), job["manifest_digest"])).fetchone()
+
+    def record(self, job, state, report):
+        digest = job["manifest_digest"]
+        data = json.dumps(report, sort_keys=True, allow_nan=False)
+        row = self.db.execute("""SELECT digest, state, report FROM history
+            WHERE scope = ? ORDER BY id DESC LIMIT 1""", (scope(job),)).fetchone()
+        if row != (digest, state, data):
+            with self.db:
+                self.db.execute("""
+                    INSERT INTO history(scope, run_id, digest, state, report)
+                    VALUES (?,?,?,?,?)
+                """, (scope(job), job["id"], digest, state, data))
+
+
+def scope(job):
+    return "/".join(job[k] for k in ("point", "variant", "axis"))
+
+
+def pending(history):
+    prior = history.completed()
+    ids = "{" + ",".join(str(old[0]) for old in prior.values()) + "}"
+    rows = cohort.query((ROOT / "pending.sql").read_text(), completed=ids)
+    seen = dict(history.db.execute("SELECT scope, max(id) FROM history GROUP BY scope"))
+    for job in sorted(rows, key=lambda row: seen.get(scope(row), 0)):
+        if not cohort.source_for(job["point"], job["variant"], job["axis"]):
+            continue
+        previous = prior.get(scope(job), (None, None))[1]
+        yield job, previous
+
+
+def assess(args, job, history, previous):
+    summary = {key: job[key] for key in ("id", "manifest_digest", "fresh", "train", "calibration", "test")}
+    summary["scope"] = scope(job)
+    summary["prior_invalid"] = job.get("prior_invalid", False)
+    cached = history.cached(job)
+    if cached:
+        if summary["prior_invalid"] and cached[0] == "compared":
+            return {**summary, "state": "invalidated", "reason": "Awaiting a refit on corrected evidence"}
+        return {**summary, "state": "cached", "outcome": cached[0]}
+    reason = admission.fit_reason(job, previous)
+    if reason:
+        return {**summary, "state": "insufficient", "reason": reason}
+    if not args.run_on:
+        return {**summary, "state": "eligible_by_counts"}
+    return {**summary, "state": "queued"}
+
+
+def attempt(args, job, history):
+    options = Namespace(**vars(args), run_id=job["id"])
+    guard = admission.Guard(job)
+    report = {}
+    try:
+        if args.pause_file is not None and args.pause_file.exists():
+            raise Unavailable("The local worker is paused")
+        guard()
+        history.record(job, "running", {})
+        replay.replay(options, report, guard)
+        if (report.get("status") != "compared" or not report.get("artifact_digest")
+                or report.get("manifest_digest") != job["manifest_digest"]):
+            raise Unavailable("The comparison did not produce an artifact for the queued manifest")
+        return "compared", report
+    except replay.Insufficient as exc:
+        return "insufficient", {**report, "reason": str(exc)}
+    except Unavailable as exc:
+        return "retry", {**report, "reason": str(exc)}
+    except (OSError, subprocess.SubprocessError, ImportError, RuntimeError,
+            ValueError, TypeError, KeyError, ArithmeticError) as exc:
+        return "retry", {"reason": "Local replay failed (" + type(exc).__name__ + ")"}
+
+
+def cycle(args, history):
+    queue = []
+    done = False
+    for job, previous in pending(history):
+        result = assess(args, job, history, previous)
+        if result["state"] == "queued" and not done:
+            state, report = attempt(args, job, history)
+            history.record(job, state, report)
+            result.update(state=state, report=report)
+            done = True
+        elif args.run_on and result["state"] in {"insufficient", "invalidated"}:
+            history.record(job, result["state"], result)
+        queue.append(result)
+    return queue
+
+
+def main(args):
+    if args.run_on and args.run_on != socket.gethostname():
+        raise Unavailable("The selected worker is a different host")
+    if args.run_on:
+        schedule.runtime()
+    os.umask(0o077)
+    root = artifacts.private_root(create=bool(args.run_on))
+    recipe = cohort.digest([artifacts.code_digest(), args.embedding_model, args.max_tokens, args.reconstruct_vectors])
+    path = root / f"history-{recipe}.sqlite3"
+    if not args.run_on:
+        history = History(path, read_only=True)
+    if args.history:
+        print(json.dumps(history.list(), indent=2))
+        return
+    if not args.run_on:
+        missing = [name for name in ("torch", "transformers", "safetensors") if find_spec(name) is None]
+        checks = {"missing_packages": missing, "base": "supply --base to check local files"}
+        if args.base:
+            try:
+                base_files(args.base)
+                checks["base"] = "files present, weights verified before fitting"
+            except Unavailable as exc:
+                checks["base"] = str(exc)
+        for name, check in (("capacity", lambda: admission.capacity(True)), ("services", admission.check_services),
+                            ("idle", admission.check_idle)):
+            try:
+                check()
+                checks[name] = "ok"
+            except Unavailable as exc:
+                checks[name] = str(exc)
+        try:
+            checks["latest"] = cycle(args, history)
+        except Unavailable as exc:
+            checks["latest"] = str(exc)
+        print(json.dumps(checks, indent=2))
+        return
+    os.nice(10)
+    # One writer per local state directory, and no simultaneous manual replay.
+    with (root / "worker.lock").open("a") as lock, Path(replay.__file__).open("rb") as manual:
+        for file in (lock, manual):
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        history = History(path)
+        history.recover()
+        while True:
+            try:
+                result = cycle(args, history)
+            except (Unavailable, OSError, subprocess.SubprocessError) as exc:
+                result = {"state": "retry", "reason": str(exc) if isinstance(exc, Unavailable) else type(exc).__name__}
+            print(json.dumps(result, allow_nan=False), flush=True)
+            if args.interval == 0:
+                break
+            time.sleep(args.interval)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--run-on", help="Only fit on this exact hostname")
+    mode.add_argument("--history", action="store_true", help="Latest local transitions and reports")
+    parser.add_argument("--base", type=Path, help="Pinned clean local model directory")
+    parser.add_argument("--interval", type=int, default=0, help="Seconds between sweeps, zero for one sweep")
+    parser.add_argument("--pause-file", type=Path)
+    parser.add_argument("--seconds", type=int, default=14400)
+    parser.add_argument("--max-tokens", type=int, default=3500)
+    parser.add_argument("--embedding-model", default="embeddinggemma")
+    parser.add_argument("--reconstruct-vectors", action="store_true")
+    args = parser.parse_args()
+    if args.run_on and not args.base:
+        parser.error("--run-on requires --base")
+    if args.interval != 0 and (args.interval < 60 or not args.run_on):
+        parser.error("--interval requires --run-on and at least 60 seconds")
+    if args.seconds <= 0 or not 1 <= args.max_tokens <= 3500:
+        parser.error("Use a positive duration and a token limit from 1 to 3500")
+    try:
+        main(args)
+    except BlockingIOError:
+        sys.exit("Another fit holds the local worker lock")
+    except Unavailable as exc:
+        sys.exit(str(exc))

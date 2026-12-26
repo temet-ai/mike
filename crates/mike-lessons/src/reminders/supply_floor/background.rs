@@ -1,9 +1,9 @@
 use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
-use super::decided::{self, Decided};
-use super::let_through::Share;
-use super::{Asking, Candidate, Context, POLICY, ask, session_db_id, sort_decided};
+use super::decided;
+use super::{Asking, Candidate, Context, POLICY, ask, known_session, sort_decided};
+use crate::llm::decisions::asked_for;
 use crate::llm::decisions::point::Decider;
 use crate::session_state::actors;
 
@@ -86,22 +86,14 @@ pub(super) fn schedule(
     }
     let pending = Pending(key);
     let decider = decider.clone();
-    let request_id = context.request_id;
+    let asked_for = asked_for::now();
     let text = context.text.to_owned();
     let earlier = context.earlier.clone();
+    let let_through = context.let_through;
     let lessons: Vec<_> = lessons.iter().map(OwnedLesson::from).collect();
     tokio::spawn(async move {
         let session = &pending.0.0;
-        let id = match session_db_id(&decider, session) {
-            Some(id) => Some(id),
-            None => decider
-                .persist()
-                .resolve_session_db_id(session)
-                .await
-                .ok()
-                .flatten(),
-        };
-        let Some(id) = id else {
+        let Some(id) = known_session(&decider, session).await else {
             return;
         };
         if !actors::calls::decide_current(decider.persist(), &POLICY, id)
@@ -114,12 +106,11 @@ pub(super) fn schedule(
         let candidates: Vec<_> = lessons.iter().map(OwnedLesson::candidate).collect();
         let context = Context {
             session,
-            request_id,
             text: &text,
             earlier,
             defer: false,
             situations: true,
-            let_through: Share::default(),
+            let_through,
         };
         let fresh = sort_decided(&context, context_id, &candidates).fresh;
         if fresh.is_empty() {
@@ -129,9 +120,9 @@ pub(super) fn schedule(
             session_id: Some(id),
             context_id,
             lessons: &fresh,
+            no_room: &[],
         };
-        let kept = ask(&decider, &context, &asking).await.kept;
-        asking.remember(&context, Decided::Sent, &kept);
+        asked_for::within(asked_for, ask(&decider, &context, &asking)).await;
     });
 }
 

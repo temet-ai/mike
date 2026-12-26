@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use chrono::{Duration, Utc};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -63,6 +65,17 @@ async fn seed(pool: &PgPool, project: i64, said: &Said<'_>) -> anyhow::Result<()
     Ok(())
 }
 
+async fn closing_answers(pool: &PgPool, answers: &[i64]) -> anyhow::Result<HashMap<i64, String>> {
+    Ok(sqlx::query_as::<_, (i64, String)>(
+        "SELECT id, final_assistant_text FROM memory.operator_turns WHERE id = ANY($1)",
+    )
+    .bind(answers)
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .collect())
+}
+
 #[tokio::test]
 async fn sieved_prompts_are_the_four_kinds_the_operator_typed_and_no_other() -> anyhow::Result<()> {
     let Some(db) = acquire_ephemeral_db().await? else {
@@ -101,10 +114,21 @@ async fn sieved_prompts_are_the_four_kinds_the_operator_typed_and_no_other() -> 
     }
 
     let since = Utc::now() - Duration::days(1);
-    let mut found: Vec<(String, Option<AskKind>, Option<String>)> = persist
-        .eval()
-        .list_sieved_prompts(since)
-        .await?
+    let sieved = persist.eval().list_sieved_prompts(since).await?;
+    let answers: Vec<i64> = sieved.iter().filter_map(|p| p.answers_turn).collect();
+    let ended = closing_answers(persist.pool(), &answers).await?;
+    for prompt in &sieved {
+        let of_that_turn = prompt.answers_turn.and_then(|id| ended.get(&id));
+        let is_its_end = |shown: &str| {
+            of_that_turn.is_some_and(|said| said.ends_with(shown.trim_start_matches('…')))
+        };
+        assert_eq!(
+            prompt.answers_turn.is_some(),
+            prompt.kind == Some(AskKind::Go)
+        );
+        assert!(prompt.said_before.as_deref().is_none_or(is_its_end));
+    }
+    let mut found: Vec<(String, Option<AskKind>, Option<String>)> = sieved
         .into_iter()
         .map(|p| (p.text, p.kind, p.said_before))
         .collect();
@@ -150,6 +174,70 @@ async fn sieved_prompts_are_the_four_kinds_the_operator_typed_and_no_other() -> 
             Some(kind),
             before.map(str::to_owned)
         ))
+    );
+    Ok(())
+}
+
+async fn leave_out(pool: &PgPool, words: &str, scope: &str) -> anyhow::Result<()> {
+    let left_out = sqlx::query(
+        "WITH batch AS (
+             INSERT INTO eval.import_batches (source_key, manifest, counts, imported_by)
+             VALUES ('left out ' || gen_random_uuid(), '{}', '{}', 'test') RETURNING id),
+         said AS (
+             SELECT t.id, t.session_id,
+                    (SELECT max(b.id) FROM memory.operator_turns b
+                      WHERE b.session_id = t.session_id AND b.id < t.id) AS before
+               FROM memory.operator_turns t WHERE t.user_prompt = $1)
+         INSERT INTO eval.population_exclusions (session_id, operator_turn_id, reason, import_batch_id)
+         SELECT said.session_id,
+                CASE $2 WHEN 'turn' THEN said.id WHEN 'turn before' THEN said.before END,
+                'scratch_project', batch.id
+           FROM said CROSS JOIN batch",
+    )
+    .bind(words)
+    .bind(scope)
+    .execute(pool)
+    .await?;
+    anyhow::ensure!(left_out.rows_affected() == 1, "{words}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn what_was_left_out_is_not_sieved_nor_shown_as_what_a_go_ahead_answers() -> anyhow::Result<()>
+{
+    let Some(db) = acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let persist = db.persist().await?;
+    let project = seed_project(persist.pool(), "/srv/repeats-left-out").await?;
+    let asked = "The map is drawn. Shall I publish it?";
+    let all = [
+        typed("so, where are we?", "Done."),
+        typed("where do we stand with the tide table", "Done."),
+        typed("my disk is full", "Done."),
+        typed("ok, do it", asked),
+        typed("yes please", asked),
+    ];
+    for said in &all {
+        seed(persist.pool(), project, said).await?;
+    }
+    leave_out(persist.pool(), "so, where are we?", "turn").await?;
+    leave_out(persist.pool(), "my disk is full", "session").await?;
+    leave_out(persist.pool(), "ok, do it", "turn before").await?;
+
+    let since = Utc::now() - Duration::days(1);
+    let mut left: Vec<String> = persist
+        .eval()
+        .list_sieved_prompts(since)
+        .await?
+        .into_iter()
+        .map(|p| p.text)
+        .collect();
+    left.sort();
+    db.cleanup().await?;
+    assert_eq!(
+        left,
+        ["where do we stand with the tide table", "yes please"]
     );
     Ok(())
 }

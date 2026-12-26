@@ -31,3 +31,13 @@ fn clauses_of_a_research_answer_split_its_parts_and_stop_at_the_sentence() {
 fn clauses_of_a_single_statement_are_none() {
     assert!(clauses("the report is typed").is_empty());
 }
+
+#[test]
+fn clauses_past_the_eighth_are_kept() {
+    let parts: Vec<String> = (1..=11).map(|n| format!("part {n}")).collect();
+    let text = format!(
+        "the page shows its parts ({})",
+        ["label: ".to_owned() + &parts.join("; ")][0]
+    );
+    assert_eq!(clauses(&text), parts);
+}

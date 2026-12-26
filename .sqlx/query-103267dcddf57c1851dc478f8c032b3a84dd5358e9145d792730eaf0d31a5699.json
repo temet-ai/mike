@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT p.place AS \"place!\", t.path\n  FROM unnest($1::text[], $2::timestamptz[], $3::timestamptz[])\n       WITH ORDINALITY AS p(run_id, from_at, to_at, place)\n  JOIN launch.tree_changes t\n    ON t.run_id = p.run_id\n   AND t.seen_at > p.from_at\n   AND t.seen_at <= p.to_at\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "place!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.tree_changes",
+            "name": "path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TimestamptzArray",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": [
+      null,
+      false
+    ]
+  },
+  "hash": "103267dcddf57c1851dc478f8c032b3a84dd5358e9145d792730eaf0d31a5699"
+}

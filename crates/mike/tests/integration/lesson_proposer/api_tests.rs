@@ -16,6 +16,8 @@ use mike::store::persistence::lessons::proposals::{
     EvidenceWrite, NewCandidateLesson, ProposalSource,
 };
 
+type Review = (String, String, String);
+
 async fn router_on(database_url: &str) -> anyhow::Result<Router> {
     let config = ProxyConfig::try_parse_from([
         "mike",
@@ -148,29 +150,70 @@ async fn lesson_stage(handle: &PersistHandle, lesson_id: i64) -> anyhow::Result<
     .await?)
 }
 
+async fn reviews_of(handle: &PersistHandle, lesson_id: i64) -> anyhow::Result<Vec<Review>> {
+    Ok(sqlx::query_as(
+        "SELECT e.value, e.writer, s.role
+           FROM decisions.evidence e
+           JOIN decisions.learning_sources s
+             ON s.point = e.point AND s.axis = e.axis AND s.source = e.source
+          WHERE e.point = 'lesson_shape' AND e.item_key LIKE 'lesson:' || $1 || '/%'
+          ORDER BY e.id",
+    )
+    .bind(lesson_id)
+    .fetch_all(handle.pool())
+    .await?)
+}
+
+async fn decide(
+    router: &Router,
+    (lesson, decision): (i64, &str),
+    body: Value,
+    in_the_web_app: bool,
+) -> anyhow::Result<StatusCode> {
+    let path = format!("/api/improvement/lessons/{lesson}/{decision}");
+    let (status, said) = post(router, &path, body, in_the_web_app).await?;
+    if status == StatusCode::OK {
+        let stage = if decision == "approve" {
+            "daily"
+        } else {
+            "archived"
+        };
+        assert_eq!(said["stage"], stage, "body: {said}");
+    }
+    Ok(status)
+}
+
+fn review(value: &str) -> Review {
+    (value.to_owned(), "operator".to_owned(), "review".to_owned())
+}
+
 #[tokio::test]
-async fn approve_sets_stage_daily_and_the_lesson_says_so() -> anyhow::Result<()> {
+async fn approve_sets_stage_daily_and_says_whether_it_came_from_the_web_app() -> anyhow::Result<()>
+{
     let Some(f) = fixture().await? else {
         return Ok(());
     };
     let router = router_on(&f.db.database_url).await?;
     let (lesson_id, turn) = seed_pending_lesson(&f, 50_100).await?;
 
-    let (status, body) = post(
-        &router,
-        &format!("/api/improvement/lessons/{lesson_id}/approve"),
-        json!({}),
-        false,
-    )
-    .await?;
-    assert_eq!(status, StatusCode::OK, "body: {body}");
-    assert_eq!(body["stage"], "daily");
+    let status = decide(&router, (lesson_id, "approve"), json!({}), false).await?;
+    assert_eq!(status, StatusCode::OK);
     assert_eq!(lesson_stage(&f.handle, lesson_id).await?, "daily");
 
     insert_request(&f, &Req::primary(50_101, 40, "and the docs")).await?;
     send_twice(&f, lesson_id, [50_100, 50_101]).await?;
+    let filed = f.handle.lessons();
+    filed
+        .file_lesson_by_hand(lesson_id, Some("tests"), Some("any"))
+        .await?;
     let lesson = shown(&router, lesson_id).await?;
-    assert_eq!(lesson["approved_by"], "operator");
+    assert_eq!(
+        (&lesson["topic"], &lesson["audience"]),
+        (&json!("tests"), &json!("any"))
+    );
+    assert_eq!(lesson.get("audience_role"), Some(&Value::Null));
+    assert_eq!(lesson["approved_by"], "api");
+    assert!(reviews_of(&f.handle, lesson_id).await?.is_empty());
     assert!(lesson["went_live_at"].is_string(), "{lesson}");
     assert_eq!(lesson["archived_at"], Value::Null);
     assert_eq!(lesson["measured_from"], 20);
@@ -183,91 +226,70 @@ async fn approve_sets_stage_daily_and_the_lesson_says_so() -> anyhow::Result<()>
     assert_eq!(cases, 1);
     assert_eq!(lesson["cases"][0]["kind"], "correction");
     assert_eq!(lesson["cases"][0]["turn_id"], turn);
-    f.db.cleanup().await?;
-    Ok(())
-}
 
-#[tokio::test]
-async fn reject_with_wrong_archives_without_a_gold_label() -> anyhow::Result<()> {
-    let Some(f) = fixture().await? else {
-        return Ok(());
-    };
-    let router = router_on(&f.db.database_url).await?;
-    let (lesson_id, _turn) = seed_pending_lesson(&f, 50_200).await?;
-
-    let (status, body) = post(
-        &router,
-        &format!("/api/improvement/lessons/{lesson_id}/reject"),
-        json!({"reason": "wrong"}),
-        false,
-    )
-    .await?;
-    assert_eq!(status, StatusCode::OK, "body: {body}");
-    assert_eq!(body["stage"], "archived");
-    assert_eq!(lesson_stage(&f.handle, lesson_id).await?, "archived");
-
-    let label_count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM eval.labels WHERE tier = 'gold'")
-            .fetch_one(f.handle.pool())
-            .await?;
-    assert_eq!(label_count, 0);
-    let lesson = shown(&router, lesson_id).await?;
-    assert_eq!(lesson["archived_reason"], "rejected_by_operator");
-    assert!(lesson["archived_at"].is_string(), "{lesson}");
-    assert_eq!(lesson["went_live_at"], Value::Null);
-    f.db.cleanup().await?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn reject_as_not_a_correction_writes_a_gold_accepted_label() -> anyhow::Result<()> {
-    let Some(f) = fixture().await? else {
-        return Ok(());
-    };
-    let router = router_on(&f.db.database_url).await?;
-    let (lesson_id, turn) = seed_pending_lesson(&f, 50_300).await?;
-
-    let (status, body) = post(
-        &router,
-        &format!("/api/improvement/lessons/{lesson_id}/reject"),
-        json!({"reason": "not_a_correction"}),
-        true,
-    )
-    .await?;
-    assert_eq!(status, StatusCode::OK, "body: {body}");
-    assert_eq!(body["stage"], "archived");
-
-    let (axis, label, tier): (String, String, String) = sqlx::query_as(
-        "SELECT axis, label, tier FROM eval.labels WHERE subject_kind = 'turn' AND subject_id = $1",
-    )
-    .bind(turn)
-    .fetch_one(f.handle.pool())
-    .await?;
+    let (in_the_web_app, _) = seed_pending_lesson(&f, 50_500).await?;
+    let status = decide(&router, (in_the_web_app, "approve"), json!({}), true).await?;
+    assert_eq!(status, StatusCode::OK);
     assert_eq!(
-        (axis.as_str(), label.as_str(), tier.as_str()),
-        ("reaction", "accepted", "gold")
+        shown(&router, in_the_web_app).await?["approved_by"],
+        "operator"
+    );
+    assert_eq!(
+        reviews_of(&f.handle, in_the_web_app).await?,
+        [review("true")],
+        "kept for review, never for a fit"
     );
     f.db.cleanup().await?;
     Ok(())
 }
 
+async fn gold_labels(handle: &PersistHandle) -> anyhow::Result<Vec<(i64, String, String)>> {
+    Ok(sqlx::query_as(
+        "SELECT subject_id, axis, label FROM eval.labels
+          WHERE subject_kind = 'turn' AND tier = 'gold'",
+    )
+    .fetch_all(handle.pool())
+    .await?)
+}
+
 #[tokio::test]
-async fn reject_as_not_a_correction_without_an_allowed_origin_is_forbidden() -> anyhow::Result<()> {
+async fn reject_archives_and_writes_a_gold_label_or_a_review_only_from_the_web_app()
+-> anyhow::Result<()> {
     let Some(f) = fixture().await? else {
         return Ok(());
     };
     let router = router_on(&f.db.database_url).await?;
-    let (lesson_id, _turn) = seed_pending_lesson(&f, 50_400).await?;
-
-    let (status, _body) = post(
+    let (wrong, _) = seed_pending_lesson(&f, 50_200).await?;
+    let status = decide(
         &router,
-        &format!("/api/improvement/lessons/{lesson_id}/reject"),
-        json!({"reason": "not_a_correction"}),
+        (wrong, "reject"),
+        json!({"reason": "wrong"}),
         false,
     )
     .await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(lesson_stage(&f.handle, wrong).await?, "archived");
+    let lesson = shown(&router, wrong).await?;
+    assert_eq!(lesson["archived_reason"], "rejected_by_operator");
+    assert!(lesson["archived_at"].is_string(), "{lesson}");
+    assert_eq!(lesson["went_live_at"], Value::Null);
+
+    let (uncorrected, turn) = seed_pending_lesson(&f, 50_300).await?;
+    let reason = json!({"reason": "not_a_correction"});
+    let status = decide(&router, (uncorrected, "reject"), reason.clone(), false).await?;
     assert_eq!(status, StatusCode::FORBIDDEN);
-    assert_eq!(lesson_stage(&f.handle, lesson_id).await?, "raw");
+    assert_eq!(lesson_stage(&f.handle, uncorrected).await?, "raw");
+    assert_eq!(gold_labels(&f.handle).await?.len(), 0);
+    let status = decide(&router, (uncorrected, "reject"), reason, true).await?;
+    assert_eq!(status, StatusCode::OK);
+    let label = (turn, "reaction".to_owned(), "accepted".to_owned());
+    assert_eq!(gold_labels(&f.handle).await?, [label]);
+
+    let (status_only, _) = seed_pending_lesson(&f, 50_600).await?;
+    let reason = json!({"reason": "only_a_status"});
+    let status = decide(&router, (status_only, "reject"), reason, true).await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(reviews_of(&f.handle, status_only).await?, [review("false")]);
     f.db.cleanup().await?;
     Ok(())
 }

@@ -2,8 +2,9 @@ use chrono::{Duration, Utc};
 
 use super::tests::{Fixture, any_session};
 use super::{PendingVerdict, SuppliedLesson, TOOL_LINE_BYTES, cut_bytes, tool_line};
+use crate::lesson_cache::assignment::SentBy;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
-use crate::store::persistence::test_support::{NARRATED_ANSWER, narrate_turn};
+use crate::store::persistence::test_support::{NARRATED_ANSWER, narrate_turn, seed_final_answers};
 
 impl Fixture {
     async fn turns(&self) -> anyhow::Result<Vec<i64>> {
@@ -22,6 +23,8 @@ impl Fixture {
             score: Some(0.75),
             choice: None,
             supplies: None,
+            sent_by: SentBy::NoDecision,
+            as_sent: None,
         };
         self.handle
             .lessons()
@@ -95,6 +98,7 @@ async fn pending_verdict_carries_machine_turns_up_to_next_genuine_message() -> a
     .bind(&turns)
     .execute(pool)
     .await?;
+    seed_final_answers(pool, &turns).await?;
     f.window(turns[0], &[turns[2], turns[1]]).await?;
     f.supply_first_turn().await?;
     f.tool_use(

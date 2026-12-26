@@ -1,7 +1,7 @@
 use super::session_class::{
     LaneSummary, LaunchFacts, SessionClassInput, kind_evidence, probe_candidate,
 };
-use crate::dossier::probe_point::Reason;
+use crate::dossier::probe_point::{ObservedWork, Reason};
 use crate::session_state::kind::{KindRule, SessionKind, classify};
 
 fn launch(seat: Option<&str>, run: Option<&str>) -> LaunchFacts {
@@ -123,4 +123,75 @@ fn probe_candidate_skips_seat_and_takes_regex_match() {
         ..prompt
     };
     assert_eq!(probe_candidate(&seat), None);
+}
+
+fn committed() -> Option<ObservedWork> {
+    Some(ObservedWork {
+        commits: 2,
+        ..ObservedWork::default()
+    })
+}
+
+#[test]
+fn kind_evidence_real_work_takes_back_a_probe_verdict() {
+    let held = SessionClassInput {
+        first_prompt: Some("continue".to_string()),
+        probe_verdict: Some(true),
+        flow: true,
+        ..base()
+    };
+    assert_eq!(kind_of(&held), (SessionKind::Print, KindRule::JevProbe));
+    for stored_rule in [KindRule::JevProbe, KindRule::Probe] {
+        let worked = SessionClassInput {
+            work: committed(),
+            stored_rule: Some(stored_rule),
+            ..held.clone()
+        };
+        assert_eq!(
+            kind_of(&worked),
+            (SessionKind::Interactive, KindRule::ProbeRejected)
+        );
+        assert!(KindRule::ProbeRejected.supersedes(Some(stored_rule)));
+    }
+}
+
+#[test]
+fn kind_evidence_real_work_without_a_probe_leaves_the_kind_alone() {
+    let input = SessionClassInput {
+        first_prompt: Some("continue".to_string()),
+        flow: true,
+        work: committed(),
+        ..base()
+    };
+    assert_eq!(kind_of(&input), (SessionKind::Interactive, KindRule::Flow));
+}
+
+#[test]
+fn kind_evidence_declared_test_is_a_probe_without_the_model() {
+    let input = SessionClassInput {
+        first_prompt: Some("Which folder is this?".to_string()),
+        work: Some(ObservedWork {
+            declared: Some("let-through-check".to_string()),
+            ..ObservedWork::default()
+        }),
+        ..base()
+    };
+    assert_eq!(kind_of(&input), (SessionKind::Print, KindRule::JevProbe));
+}
+
+#[test]
+fn probe_candidate_a_folder_that_names_the_program_is_not_asked_about() {
+    let in_folder = |cwd: &str| SessionClassInput {
+        first_prompt: Some("Reply with exactly OK".to_string()),
+        cwd: Some(cwd.to_string()),
+        ..base()
+    };
+    assert_eq!(
+        probe_candidate(&in_folder("/home/a/.local/state/ask-kit/warm/cwd")),
+        None
+    );
+    assert_eq!(
+        probe_candidate(&in_folder("/work/app")),
+        Some(Reason::RegexMatch)
+    );
 }

@@ -4,15 +4,14 @@ WITH q AS (
 qual AS (
     SELECT l.subject_id AS turn_id, 'eval.labels:' || l.id AS ref, l.tier AS qualification,
            1 AS rank, l.id AS ord
-      FROM eval.labels_as_of(CASE WHEN $5 THEN 'infinity'::timestamptz ELSE $4 END) l
+      FROM eval.counted_labels_as_of(CASE WHEN $5 THEN 'infinity'::timestamptz ELSE $4 END) l
      WHERE l.subject_kind = 'turn' AND l.axis = 'reaction' AND l.label = 'corrected'
        AND l.split = 'dev'
        AND (l.tier IN ('gold', 'relayed') OR ($11 = 'internal' AND l.tier = 'seed'))
     UNION ALL
     SELECT v.operator_turn_id, 'memory.turn_verdicts:' || v.id, 'live_verdict', 2, v.id
-      FROM memory.turn_verdicts v
-     WHERE $11 IN ('steerer', 'internal') AND v.mode = 'live' AND v.projected
-       AND v.reaction = 'corrected' AND v.created_at <= $4
+      FROM memory.live_corrections_v v
+     WHERE $11 IN ('steerer', 'internal') AND v.projected AND v.created_at <= $4
 ),
 best_qual AS (
     SELECT DISTINCT ON (turn_id) turn_id, ref, qualification

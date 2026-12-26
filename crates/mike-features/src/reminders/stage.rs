@@ -229,6 +229,7 @@ impl RequestStage for RemindersStage {
             reminder_text_len = reminder_text.len(),
             "reminders appended <system-reminder> block"
         );
+        reminders::note_findings_delivered(ctx.state, source_request_id, Some(ctx.request_id));
         body.rewrite(
             new_bytes.clone(),
             AppliedStage {

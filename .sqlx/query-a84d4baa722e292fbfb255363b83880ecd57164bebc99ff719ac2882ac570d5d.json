@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO eval.repeat_pair_answers\n                     (turn_a_id, turn_b_id, question_set, question, digest_a, digest_b, same, record_id)\n                 SELECT a.id, b.id, $7, $5, decisions.learning_text_digest(new.text_a),\n                        decisions.learning_text_digest(new.text_b), new.same, $8\n                   FROM unnest($1::bigint[], $2::bigint[], $3::text[], $4::text[], $6::float8[])\n                        AS new(turn_a, turn_b, text_a, text_b, same)\n                   JOIN memory.operator_turns a ON a.id = new.turn_a\n                   JOIN memory.operator_turns b ON b.id = new.turn_b\n                 ON CONFLICT (turn_a_id, turn_b_id, question_set) DO UPDATE\n                    SET digest_a = EXCLUDED.digest_a, digest_b = EXCLUDED.digest_b,\n                        text_a = NULL, text_b = NULL,\n                        question = EXCLUDED.question, same = EXCLUDED.same,\n                        record_id = EXCLUDED.record_id, answered_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "TextArray",
+        "TextArray",
+        "Jsonb",
+        "Float8Array",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a84d4baa722e292fbfb255363b83880ecd57164bebc99ff719ac2882ac570d5d"
+}

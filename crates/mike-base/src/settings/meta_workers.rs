@@ -240,45 +240,6 @@ fn session_judge_schedule_entries() -> Vec<SettingMeta> {
 fn session_judge_content_entries() -> Vec<SettingMeta> {
     vec![
         SettingMeta {
-            key: "session_judge.max_turns_in_prompt",
-            group: "Session judge",
-            kind: SettingKind::Int,
-            scope: SettingScope::Global,
-            applies: SettingApplies::NextCycle,
-            default: serde_json::Value::Number(serde_json::Number::from(40u64)),
-            label: "Turns in the digest",
-            description: "How many of the session's operator turns go into the digest \
-                the model reads. The most recent ones are kept; anything older is left \
-                out, so a long session is judged on its later turns.",
-            min_i64: Some(1),
-            max_i64: Some(500),
-            min_f64: None,
-            max_f64: None,
-            max_len: None,
-            enum_variants: None,
-        },
-        SettingMeta {
-            key: "session_judge.max_chars_per_turn",
-            group: "Session judge",
-            kind: SettingKind::Int,
-            scope: SettingScope::Global,
-            applies: SettingApplies::NextCycle,
-            default: serde_json::Value::Number(serde_json::Number::from(3_000i64)),
-            label: "Max chars per turn",
-            description: "Cap on how many characters of each turn's assistant response \
-                text go into the session digest, kept from the end since that is where a \
-                turn states what it delivered. A session with many long turns can \
-                otherwise push hundreds of thousands of characters into one call \
-                regardless of how few turns that is. The practical working range is \
-                500 to 100,000; 0 disables the cap entirely.",
-            min_i64: Some(0),
-            max_i64: Some(100_000),
-            min_f64: None,
-            max_f64: None,
-            max_len: None,
-            enum_variants: None,
-        },
-        SettingMeta {
             key: "session_judge.poll_interval_secs",
             group: "Session judge",
             kind: SettingKind::Int,

@@ -54,16 +54,23 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
                 Some(mode) => vec![mode.as_str()],
                 None => ALL_MODES.to_vec(),
             };
-            let rows = sqlx::query_file_as!(
-                TurnVerdictRow,
-                "src/store/persistence/turn_verdicts/verdicts_for_turn.sql",
-                turn_id,
-                &modes as &[&str],
-                limit,
-                offset,
-            )
-            .fetch_all(&self.pool)
-            .await?;
+            let mut query = QueryBuilder::<Postgres>::new("SELECT ");
+            query
+                .push(VERDICT_COLUMNS)
+                .push(" ")
+                .push(VERDICT_FROM)
+                .push(" WHERE v.operator_turn_id = ")
+                .push_bind(turn_id)
+                .push(" AND v.mode = ANY(")
+                .push_bind(modes.clone())
+                .push(") ORDER BY v.created_at DESC, v.id DESC LIMIT ")
+                .push_bind(limit)
+                .push(" OFFSET ")
+                .push_bind(offset);
+            let rows = query
+                .build_query_as::<TurnVerdictRow>()
+                .fetch_all(&self.pool)
+                .await?;
             if rows.is_empty() {
                 return Ok((rows, 0));
             }

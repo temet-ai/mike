@@ -5,6 +5,7 @@ use crate::lesson_shape::{Assessment, assess};
 use crate::llm::decisions::env::DecisionEnv;
 use crate::store::persistence::PersistError;
 use crate::store::persistence::PersistHandle;
+use crate::store::persistence::lessons::kept_proposals::CoveredProposal;
 use crate::store::persistence::lessons::placement::PlacementWrite;
 use crate::store::persistence::lessons::proposals::{
     CorrectionCandidate, EvidenceWrite, NewCandidateLesson, ProposalError,
@@ -26,6 +27,15 @@ pub enum WriteOutcome {
     AwaitingAnswer,
     Created { lesson_id: i64, promoted: bool },
     Reinforced { lesson_id: i64, promoted: bool },
+}
+
+impl WriteOutcome {
+    pub fn is_stored(&self) -> bool {
+        matches!(
+            self,
+            Self::EvidenceOnly | Self::Created { .. } | Self::Reinforced { .. }
+        )
+    }
 }
 
 pub struct Decision<'a> {
@@ -125,7 +135,7 @@ pub async fn decide(
     }
 
     if let Some(WriteAction::Discard { covered_by }) = decision.verdict.map(|v| &v.action) {
-        return discard(persist, decision, covered_by).await;
+        return keep_as_covered(persist, decision, rule, covered_by).await;
     }
 
     let Some(embedded) = decision.embedding else {
@@ -135,9 +145,10 @@ pub async fn decide(
     create(persist, settings, decisions, decision, (rule, embedded)).await
 }
 
-async fn discard(
+async fn keep_as_covered(
     persist: &PersistHandle,
     decision: &Decision<'_>,
+    rule: &str,
     covered_by: &str,
 ) -> Result<WriteOutcome, PersistError> {
     let reason = format!(
@@ -146,7 +157,25 @@ async fn discard(
     );
     let mut evidence = decision.evidence(None);
     evidence.reason = &reason;
-    record_only(persist, evidence).await
+    let covered = CoveredProposal {
+        kind: &decision.proposed.kind,
+        text: rule,
+        session_db_id: decision.candidate.session_id,
+        embedding: decision
+            .embedding
+            .map(|e| (e.vector.as_slice(), e.model.as_str())),
+        covered_by,
+        reason: decision
+            .verdict
+            .map_or(reason.as_str(), |v| v.placement.reason.as_str()),
+    };
+    let kept = persist
+        .lessons()
+        .keep_covered_proposal(covered, evidence)
+        .await?;
+    Ok(kept.map_or(WriteOutcome::SessionHasNoProject, |_| {
+        WriteOutcome::EvidenceOnly
+    }))
 }
 
 async fn skip(

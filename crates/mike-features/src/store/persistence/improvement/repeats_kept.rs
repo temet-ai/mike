@@ -52,13 +52,18 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
         crate::metrics::time_db("repeat_pair_answers", async move {
             Ok(sqlx::query_as!(
                 PairAnswer,
-                "SELECT text_a, text_b, same
-                   FROM eval.repeat_pair_answers
-                  WHERE question_set = $1
-                    AND question = $2
-                    AND text_a = ANY($3)
-                    AND text_b = ANY($3)
-                  ORDER BY answered_at, turn_a_id, turn_b_id",
+                r#"WITH said AS MATERIALIZED (
+                       SELECT DISTINCT t.words, decisions.learning_text_digest(t.words) AS digest
+                         FROM unnest($3::text[]) AS t (words)
+                   )
+                   SELECT a.words AS "text_a!", b.words AS "text_b!", p.same
+                     FROM eval.repeat_pair_answers p
+                     JOIN said a
+                       ON a.digest = coalesce(p.digest_a, decisions.learning_text_digest(p.text_a))
+                     JOIN said b
+                       ON b.digest = coalesce(p.digest_b, decisions.learning_text_digest(p.text_b))
+                    WHERE p.question_set = $1 AND p.question = $2
+                    ORDER BY p.answered_at, p.turn_a_id, p.turn_b_id"#,
                 question.set,
                 question.wording,
                 texts,
@@ -84,14 +89,16 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
         crate::metrics::time_db("keep_repeat_pair_answers", async move {
             sqlx::query!(
                 "INSERT INTO eval.repeat_pair_answers
-                     (turn_a_id, turn_b_id, question_set, question, text_a, text_b, same, record_id)
-                 SELECT a.id, b.id, $7, $5, new.text_a, new.text_b, new.same, $8
+                     (turn_a_id, turn_b_id, question_set, question, digest_a, digest_b, same, record_id)
+                 SELECT a.id, b.id, $7, $5, decisions.learning_text_digest(new.text_a),
+                        decisions.learning_text_digest(new.text_b), new.same, $8
                    FROM unnest($1::bigint[], $2::bigint[], $3::text[], $4::text[], $6::float8[])
                         AS new(turn_a, turn_b, text_a, text_b, same)
                    JOIN memory.operator_turns a ON a.id = new.turn_a
                    JOIN memory.operator_turns b ON b.id = new.turn_b
                  ON CONFLICT (turn_a_id, turn_b_id, question_set) DO UPDATE
-                    SET text_a = EXCLUDED.text_a, text_b = EXCLUDED.text_b,
+                    SET digest_a = EXCLUDED.digest_a, digest_b = EXCLUDED.digest_b,
+                        text_a = NULL, text_b = NULL,
                         question = EXCLUDED.question, same = EXCLUDED.same,
                         record_id = EXCLUDED.record_id, answered_at = now()",
                 &turns_a,
@@ -113,10 +120,14 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
     pub async fn repeat_result(self, weeks: i64) -> Result<Option<KeptResult>, PersistError> {
         crate::metrics::time_db("repeat_result", async move {
             let row = sqlx::query!(
-                r#"SELECT result AS "result!",
-                          GREATEST(EXTRACT(EPOCH FROM now() - computed_at), 0)::float8 AS "age_secs!"
-                     FROM eval.repeat_results
-                    WHERE weeks = $1 AND result IS NOT NULL"#,
+                r#"SELECT kept.result AS "result!",
+                          GREATEST(EXTRACT(EPOCH FROM now() - kept.computed_at), 0)::float8 AS "age_secs!"
+                     FROM eval.repeat_results kept
+                    WHERE kept.weeks = $1 AND kept.result IS NOT NULL
+                      AND NOT EXISTS (
+                          SELECT 1 FROM eval.population_exclusions x
+                           WHERE x.withdrawn_at IS NULL
+                             AND x.created_at >= coalesce(kept.read_at, '-infinity'))"#,
                 weeks,
             )
             .fetch_optional(&self.pool)
@@ -138,14 +149,18 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
         let machine = self.host_machine();
         crate::metrics::time_db("claim_repeat_renewal", async move {
             Ok(sqlx::query_scalar!(
-                "INSERT INTO eval.repeat_results AS kept (weeks, claim, claimed_until, machine_uuid)
-                 VALUES ($1, 1, now() + make_interval(secs => $3::float8), $4)
+                "INSERT INTO eval.repeat_results AS kept (weeks, claim, claimed_at, claimed_until, machine_uuid)
+                 VALUES ($1, 1, now(), now() + make_interval(secs => $3::float8), $4)
                  ON CONFLICT (weeks) DO UPDATE
-                    SET claim = kept.claim + 1, claimed_until = EXCLUDED.claimed_until,
+                    SET claim = kept.claim + 1, claimed_at = EXCLUDED.claimed_at,
+                        claimed_until = EXCLUDED.claimed_until,
                         machine_uuid = EXCLUDED.machine_uuid
                   WHERE (kept.claimed_until IS NULL OR kept.claimed_until <= now())
                     AND (kept.computed_at IS NULL
-                         OR kept.computed_at <= now() - make_interval(secs => $2::float8))
+                         OR kept.computed_at <= now() - make_interval(secs => $2::float8)
+                         OR EXISTS (SELECT 1 FROM eval.population_exclusions x
+                                     WHERE x.withdrawn_at IS NULL
+                                       AND x.created_at >= coalesce(kept.read_at, '-infinity')))
                  RETURNING claim",
                 weeks,
                 due_after.as_secs_f64(),
@@ -167,7 +182,7 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
         crate::metrics::time_db("store_repeat_result", async move {
             let stored = sqlx::query!(
                 "UPDATE eval.repeat_results
-                    SET result = $3, computed_at = now(), claimed_until = NULL
+                    SET result = $3, computed_at = now(), read_at = claimed_at, claimed_until = NULL
                   WHERE weeks = $1 AND claim = $2",
                 weeks,
                 claim,

@@ -16,18 +16,23 @@ pub mod ended_on_tests;
 pub mod resolve_tests;
 #[cfg(test)]
 pub mod session_class_tests;
+#[cfg(test)]
+mod typed_in_loop_db_tests;
 
 use std::collections::HashMap;
 
 use chrono::{DateTime, Duration, Utc};
 
 use crate::dossier::asking::Asking;
+use crate::dossier::probe_point::Verdicts;
 use crate::session_state::kind::{KindRule, SessionKind};
 use crate::store::persistence::turn_facts::{OpenedByRow, TurnFactsRow};
 use crate::store::persistence::{PersistError, PersistHandle};
 use crate::wire::genuine::CLASSIFIER_VERSION;
 
 pub const BUILDER_VERSION: &str = "turn-facts-v1";
+pub const LINKS_LOOK_BACK: chrono::Duration = chrono::Duration::days(45);
+pub const MOST_LINKED: i64 = 2_000;
 
 const UPSERT_CHUNK: usize = 500;
 
@@ -96,6 +101,9 @@ pub async fn plan_sessions(
         return Ok(plan);
     }
     let mut loaded = load_step::load_batch(persist, session_ids, now).await?;
+    loaded.probe_verdicts = Verdicts::in_force(cfg.decisions.as_ref());
+    let in_question = session_step::probe_questions(&loaded, session_ids, now);
+    loaded.work = load_step::load_work(persist, &in_question, now).await?;
     if let Some(env) = &cfg.decisions {
         plan.asking = crate::dossier::probe_point::fill(
             env,
@@ -190,7 +198,12 @@ pub async fn build_sessions(
     if session_ids.is_empty() {
         return Ok(report);
     }
-    report.classified = classify_step::ensure_classifications(persist, session_ids).await?;
+    report.classified =
+        classify_step::classify_operator_prompts_typed_in_loops(persist, session_ids).await?;
+    persist
+        .dossier()
+        .link_new_messages(Some(session_ids), (now - LINKS_LOOK_BACK, MOST_LINKED), now)
+        .await?;
     let plan = plan_sessions(persist, session_ids, now, cfg).await?;
     report.opened_by_filled = persist
         .dossier()

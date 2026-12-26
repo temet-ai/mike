@@ -1,20 +1,14 @@
 use super::{NextMessageState, TextState, assistant_state, next_message_state, prompt_state};
 
 #[test]
-fn assistant_text_that_was_never_written_is_an_empty_turn() {
-    assert_eq!(assistant_state(None, Some(0)), TextState::EmptyTurn);
-    assert_eq!(assistant_state(Some(""), Some(0)), TextState::EmptyTurn);
-}
-
-#[test]
-fn assistant_text_that_the_facts_say_existed_but_is_gone_is_missing() {
-    assert_eq!(assistant_state(None, Some(120)), TextState::Missing);
-    assert_eq!(assistant_state(Some("  "), None), TextState::Missing);
-}
-
-#[test]
-fn assistant_text_present_wins_over_the_fact_count() {
-    assert_eq!(assistant_state(Some("done"), Some(0)), TextState::Present);
+fn a_turn_shows_its_final_answer_or_that_there_is_none() {
+    let present = assistant_state(Some("done"), None);
+    assert_eq!(present, TextState::Present);
+    let silent = assistant_state(None, Some("said_nothing"));
+    assert_eq!(silent, TextState::EmptyTurn);
+    for missing in ["still_working", "cut_off", "no_request"] {
+        assert_eq!(assistant_state(None, Some(missing)), TextState::Missing);
+    }
 }
 
 #[test]

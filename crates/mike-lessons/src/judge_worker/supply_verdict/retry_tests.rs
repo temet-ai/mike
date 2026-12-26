@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use chrono::{Duration, SubsecRound, Utc};
 
 use super::{JudgeError, Judgment, Purpose, SupplyJudge, judge_batch};
+use crate::lesson_cache::assignment::SentBy;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::supplied_items::tests::Fixture;
 use crate::store::persistence::supplied_items::{
@@ -55,6 +56,8 @@ pub(super) async fn supplied(f: &Fixture) -> anyhow::Result<()> {
                 score: None,
                 choice: None,
                 supplies: None,
+                sent_by: SentBy::NoDecision,
+                as_sent: None,
             }],
             Default::default(),
         )
@@ -89,7 +92,8 @@ async fn unsure_identical_inputs_after_restart_waits_for_new_evidence() -> anyho
     );
     assert_eq!(judge.calls.load(Ordering::SeqCst), 1);
     sqlx::query(
-        "UPDATE memory.operator_turns SET reaction = 'corrected' WHERE start_request_id = $1",
+        "UPDATE memory.operator_turns SET reaction = 'corrected', user_prompt = 'And the other one'
+          WHERE start_request_id = $1",
     )
     .bind(f.requests[0])
     .execute(f.handle.pool())
@@ -274,7 +278,8 @@ async fn changed_evidence_during_call_retains_pending_work() -> anyhow::Result<(
         .await?
         .ok_or_else(|| anyhow::anyhow!("no claim"))?;
     sqlx::query(
-        "UPDATE memory.operator_turns SET reaction = 'corrected' WHERE start_request_id = $1",
+        "UPDATE memory.operator_turns SET reaction = 'corrected', user_prompt = 'And the other one'
+          WHERE start_request_id = $1",
     )
     .bind(f.requests[0])
     .execute(f.handle.pool())
@@ -316,6 +321,8 @@ async fn unsure_full_batch_does_not_hide_later_eligible_items() -> anyhow::Resul
             score: None,
             choice: None,
             supplies: None,
+            sent_by: SentBy::NoDecision,
+            as_sent: None,
         })
         .collect();
     f.handle

@@ -181,7 +181,7 @@ impl Lesson {
             return false;
         };
         last.revision == self.revision
-            && self.counts.judged < 2 * last.counts.judged.max(1)
+            && (last.counts.judged..2 * last.counts.judged.max(1)).contains(&self.counts.judged)
             && !verdicts
                 .iter()
                 .any(|v| v.of_current_text && REOPENS.contains(&v.label.as_str()))

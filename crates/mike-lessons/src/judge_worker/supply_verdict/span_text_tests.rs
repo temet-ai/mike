@@ -10,8 +10,10 @@ fn item(span: Vec<SpanTurn>) -> PendingVerdict {
         item_id: 1,
         item_kind: "lesson".to_owned(),
         route: "proxy".to_owned(),
-        chance: 1.0,
+        chance: Some(1.0),
         item_text: "Finish the whole job: merge, pull, clean up the worktree.".to_owned(),
+        lesson_id: Some(3),
+        thread_id: None,
         session_id: 5,
         session_uuid: uuid::Uuid::nil(),
         turn_id: 9,
@@ -20,12 +22,13 @@ fn item(span: Vec<SpanTurn>) -> PendingVerdict {
         final_reply: Some("Taken over; an agent is building SideNav.".to_owned()),
         tools_used: vec!["Agent".to_owned()],
         files_touched: Vec::new(),
-        reaction: None,
+        next_request_id: Some(41),
         next_message: Some("thanks".to_owned()),
         topic: None,
         supplied_tool_calls: vec!["Agent build SideNav".to_owned()],
         span,
         thread_call: None,
+        receipt: None,
     }
 }
 

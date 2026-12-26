@@ -1,4 +1,5 @@
-/** How many items each list of the memory page shows at a time: fewer of the two whose items are tall. */
+/** How many items each list of the memory page shows at a time: fewer of those whose items are tall. */
+export const TOPIC_MERGES_PER_PAGE = 5;
 export const RELATIONS_PER_PAGE = 5;
 export const DIRECTIVES_PER_PAGE = 5;
 export const OUTCOMES_PER_PAGE = 10;

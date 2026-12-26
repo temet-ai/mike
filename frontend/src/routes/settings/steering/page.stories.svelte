@@ -7,7 +7,6 @@
 	import type { SteererDto, ModelEntry } from '$lib/types';
 	import type { SteeringPageData } from './+page';
 	import { buildProviders } from '$lib/components/settings/setup/setupFixtures';
-	import { calibrationFixture } from '$lib/decisions/__fixtures__/calibration';
 
 	const FEATURES: FeatureDto[] = [
 		{ key: 'steerer', enabled: true, scope: 'global', applies: 'live_disable' },
@@ -294,7 +293,6 @@
 					headers: { 'content-type': 'application/json' }
 				})
 			);
-		if (url.includes('/api/decisions/calibration')) return json(calibrationFixture());
 		if (url.includes('/api/settings/features/')) {
 			const key = url.split('/').pop() ?? 'x';
 			let enabled = true;
@@ -538,11 +536,10 @@
 		await expect(canvasElement.textContent).toContain('Confidence threshold');
 		await expect(canvasElement.textContent).toContain('Debounce turns');
 		await expect(canvasElement.textContent).not.toContain('Refocus: ');
-		// The decision points name one of their own; the settings of the page have none.
-		const settingLabels = Array.from(
-			canvasElement.querySelectorAll('.cfg-sec:not(#decision-points)')
-		).map((section) => section.textContent ?? '');
-		await expect(settingLabels.join(' ')).not.toContain('Correction classifier');
+		await expect(canvasElement.textContent).not.toContain('Correction classifier');
+		await expect(
+			canvasElement.querySelector('#decision-points a[href="/decisions"]')
+		).toBeVisible();
 		await expect(canvasElement.textContent).toContain('OpenRouter API key env var');
 		const keyEnvInput = canvasElement.querySelector(
 			'input[aria-label="OpenRouter API key env var"]'

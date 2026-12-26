@@ -154,7 +154,7 @@ impl KindRule {
     pub fn supersedes(self, stored: Option<KindRule>) -> bool {
         match stored {
             None => true,
-            Some(KindRule::Probe) if self == KindRule::ProbeRejected => true,
+            Some(KindRule::Probe | KindRule::JevProbe) if self == KindRule::ProbeRejected => true,
             Some(old) => self.rank() > old.rank(),
         }
     }

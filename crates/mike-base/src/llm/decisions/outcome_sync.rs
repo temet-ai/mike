@@ -8,25 +8,19 @@ pub(super) fn owned(points: &[&str]) -> Vec<String> {
 
 impl super::DecisionStore<'_> {
     pub async fn sync_outcomes(&self) -> Result<u64, PersistError> {
-        let mut synced = self.sync_operator_label_outcomes().await?;
-        synced += self.sync_session_and_supply_outcomes().await?;
+        let mut synced = self.sync_supply_outcomes().await?;
         synced += self.sync_lesson_outcomes().await?;
         synced += self.sync_fleet_and_project_outcomes().await?;
         synced += self.sync_event_outcomes().await?;
-        synced += self.sync_operator_and_usage_outcomes().await?;
+        synced += self.sync_usage_outcomes().await?;
         synced += self.sync_anchored_outcomes().await?;
         Ok(synced)
     }
 
-    async fn sync_operator_and_usage_outcomes(&self) -> Result<u64, PersistError> {
-        crate::metrics::time_db("sync_operator_and_usage_outcomes", async move {
+    async fn sync_usage_outcomes(&self) -> Result<u64, PersistError> {
+        crate::metrics::time_db("sync_usage_outcomes", async move {
             let searches =
                 sqlx::query_file!("src/llm/decisions/sql/outcomes/search_result_used.sql")
-                    .execute(self.0.pool())
-                    .await?
-                    .rows_affected();
-            let prelabels =
-                sqlx::query_file!("src/llm/decisions/sql/outcomes/operator_eval_label.sql")
                     .execute(self.0.pool())
                     .await?
                     .rows_affected();
@@ -39,22 +33,13 @@ impl super::DecisionStore<'_> {
                 .execute(self.0.pool())
                 .await?
                 .rows_affected();
-            Ok(searches + prelabels + proposals + askers)
+            Ok(searches + proposals + askers)
         })
         .await
     }
 
-    async fn sync_session_and_supply_outcomes(&self) -> Result<u64, PersistError> {
+    async fn sync_supply_outcomes(&self) -> Result<u64, PersistError> {
         crate::metrics::time_db("sync_supply_outcomes", async move {
-            let session = sqlx::query_file!("src/llm/decisions/sql/outcomes/session_turn_mix.sql")
-                .execute(self.0.pool())
-                .await?
-                .rows_affected();
-            let lessons =
-                sqlx::query_file!("src/llm/decisions/sql/outcomes/lesson_supply_verdicts.sql")
-                    .execute(self.0.pool())
-                    .await?
-                    .rows_affected();
             let cards =
                 sqlx::query_file!("src/llm/decisions/sql/outcomes/thread_pick_card_verdicts.sql")
                     .execute(self.0.pool())
@@ -64,7 +49,7 @@ impl super::DecisionStore<'_> {
                 .execute(self.0.pool())
                 .await?
                 .rows_affected();
-            Ok(session + lessons + cards + hand)
+            Ok(cards + hand)
         })
         .await
     }

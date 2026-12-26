@@ -34,13 +34,14 @@ SELECT i.id, v.judged_at,
 SELECT i.id AS "id!", i.supplied_at AS "supplied_at!",
        rev.source_revision AS "source_revision!",
        i.item_kind AS "item_kind!", i.route AS "route!",
-       i.item_text AS "item_text!", i.session_id AS "session_id!",
+       i.item_text AS "item_text!", i.lesson_id AS "lesson_id?", i.thread_id AS "thread_id?",
+       i.session_id AS "session_id!",
        s.session_uuid AS "session_uuid!", ot.id AS "turn_id!",
        f.prompt_kind AS "prompt_kind!", ot.user_prompt AS "user_prompt?", said.answer AS "final_reply?",
        ot.tools_used AS "tools_used?", ot.files_touched AS "files_touched?",
-       ot.reaction AS "reaction?", nxt.human_prompt AS "next_message?",
+       nxt.id AS "next_request_id?", nxt.human_prompt AS "next_message?",
        f.reply_window_segment_ids AS "span_turn_ids!",
-       coalesce(i.chance, 1) AS "chance!"
+       CASE WHEN i.decision_known IS FALSE THEN i.chance ELSE coalesce(i.chance, 1) END AS "chance?"
   FROM chosen c
   JOIN memory.supplied_items i ON i.id = c.id
   JOIN memory.supply_judgment_inputs rev ON rev.supplied_item_id = i.id

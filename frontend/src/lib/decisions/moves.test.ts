@@ -18,12 +18,14 @@ describe('moveLines', () => {
 				what: 'Whether a turn was corrected: decided by the local model (small-judge-1) since 22 December 2026, before that by Jev.',
 				facts: [
 					{ label: 'Labelled turns', value: '1,200' },
-					{ label: 'Local model right', value: '82.7%' },
-					{ label: 'Jev right', value: '78.8%' },
+					{ label: 'Local model matched', value: '82.7%' },
+					{ label: 'Jev matched', value: '78.8%' },
 					{ label: 'Difference', value: '+3.8 points' },
 					{ label: '95% interval', value: '+1.2 to +6.4' }
 				],
-				source: { text: 'The comparison', href: 'https://example.com/comparison' }
+				source: { text: 'The comparison', href: 'https://example.com/comparison' },
+				at: '2026-12-22T08:15:00Z',
+				reverses: false
 			}
 		]);
 	});
@@ -47,7 +49,7 @@ describe('moveLines', () => {
 	it('names Claude where Claude decided before', () => {
 		const [line] = moveLines([{ ...MADE_UP_MOVE, from_answerer: 'claude/sonnet' }]);
 		expect(line?.what).toContain('before that by Claude sonnet.');
-		expect(line?.facts.map((fact) => fact.label)).toContain('Claude sonnet right');
+		expect(line?.facts.map((fact) => fact.label)).toContain('Claude sonnet matched');
 	});
 
 	it('does not say a model decides once the setting was switched back', () => {
@@ -73,5 +75,26 @@ describe('moveLines', () => {
 		expect(what({ decided_by: 'local/small-judge-1' })).toBe(
 			'Whether a turn was corrected: decided by the local model (small-judge-1).'
 		);
+	});
+
+	it('says of a move that a later one replaced only what happened then', () => {
+		const back = {
+			...MADE_UP_MOVE,
+			from_answerer: 'made-up/small-judge-1',
+			to_answerer: 'jev',
+			moved_at: '2026-12-24T08:15:00Z',
+			reverses: true
+		};
+		const lines = moveLines([{ ...MADE_UP_MOVE, in_force: false, decided_by: 'jev' }, back]);
+		expect(lines.map((line) => [line.reverses, line.what])).toEqual([
+			[
+				true,
+				'Whether a turn was corrected: decided by Jev since 24 December 2026, before that by the local model (small-judge-1).'
+			],
+			[
+				false,
+				'Whether a turn was corrected: the local model (small-judge-1) took over from Jev on 22 December 2026.'
+			]
+		]);
 	});
 });

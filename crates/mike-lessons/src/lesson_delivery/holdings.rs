@@ -29,7 +29,7 @@ pub fn spawn_record_holdings(
     });
 }
 
-pub fn spawn_record_call(state: &AppState, session: &str, lessons: i32, bytes: i64) {
+pub fn spawn_record_call(state: &AppState, session: &str) {
     let Some(persist) = state.persist.clone() else {
         return;
     };
@@ -37,10 +37,10 @@ pub fn spawn_record_call(state: &AppState, session: &str, lessons: i32, bytes: i
     crate::observability::spans::spawn_tracked(&state.tracker, async move {
         if let Err(error) = persist
             .lessons()
-            .record_lesson_delivery(&session, lessons, bytes)
+            .record_lesson_delivery(&session, 0, 0)
             .await
         {
-            tracing::warn!(session_id = %session, %error, "lesson delivery write failed");
+            tracing::warn!(session_id = %session, %error, "lesson call write failed");
         }
     });
 }

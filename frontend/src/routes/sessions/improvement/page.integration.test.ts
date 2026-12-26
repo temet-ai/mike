@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	ACTION_EFFECTS,
 	DIRECTIVE_PROPOSALS,
 	IMPROVEMENT_SUMMARY,
 	LESSON_CANDIDATES,
+	LESSON_DETAIL_RAW,
 	TREND_RESPONSE
 } from '$lib/test-support/improvementFixtures';
 import { REPEATS } from '$lib/test-support/repeatedAsksFixtures';
@@ -18,6 +19,7 @@ const api = vi.hoisted(() => ({
 	getCorrectionTrend: vi.fn(),
 	getRepeats: vi.fn(),
 	getFinishChecks: vi.fn(),
+	getLessonDetail: vi.fn(),
 	listProposals: vi.fn()
 }));
 const navigation = vi.hoisted(() => ({
@@ -79,7 +81,12 @@ async function open(): Promise<void> {
 	render(Page, { data });
 }
 
-const loadingWords = () => screen.getAllByRole('status').map((e) => e.textContent);
+/** A status region that has nothing to say yet is left out. */
+const loadingWords = () =>
+	screen
+		.getAllByRole('status')
+		.map((e) => e.textContent)
+		.filter((words) => words !== '');
 const openTab = () => screen.getByRole('tab', { selected: true }).textContent;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -170,6 +177,57 @@ describe('What the judge did, while it loads', () => {
 		expect(screen.getByRole('button', { name: 'Lessons: 4. Show them' })).toBeTruthy();
 		expect(screen.getByText(/of 283 judged turns/)).toBeTruthy();
 		expect(screen.getByText('Not loaded')).toBeTruthy();
+	});
+});
+
+describe('a lesson whose reply got lost', () => {
+	/** The stub of `fetch` answers like a server in front of a mike that is gone. */
+	async function press(button: 'Approve' | 'Reject', stage: 'raw' | 'daily' | 'archived') {
+		api.getLessonDetail.mockReset().mockResolvedValue({ ...LESSON_DETAIL_RAW, stage });
+		await open();
+		answer.candidates(ANSWERS.candidates);
+		await screen.findByText('Leave the code better than you found it.');
+		const row = screen.getAllByRole('article')[0]!;
+		await fireEvent.click(within(row).getByRole('button', { name: button }));
+		if (button === 'Reject')
+			await fireEvent.click(await within(row).findByRole('button', { name: 'Just wrong' }));
+		return within(row);
+	}
+
+	it.each([
+		['Approve', 'daily', 'Approved'],
+		['Reject', 'archived', 'Rejected'],
+		['Reject', 'daily', 'Approved']
+	] as const)('is shown as it was stored: %s, then %s', async (button, stage, shown) => {
+		const row = await press(button, stage);
+
+		expect(await row.findByText(shown)).toBeTruthy();
+		expect(row.queryByRole('alert')).toBeNull();
+		expect(screen.getByRole('button', { name: /^Lessons: 3\./ })).toBeTruthy();
+		expect(
+			await screen.findByText(new RegExp(`^Lesson \\d+ ${shown.toLowerCase()}\\.$`))
+		).toBeTruthy();
+		await waitFor(() =>
+			expect(row.queryAllByRole('button', { name: /chosen/ })).toHaveLength(
+				shown === 'Rejected' ? 1 : 0
+			)
+		);
+		await waitFor(() =>
+			expect(document.activeElement).toBe(
+				row.getAllByRole('button', { expanded: button === 'Reject' })[0]
+			)
+		);
+	});
+
+	it('keeps the sentence while it still waits', async () => {
+		const row = await press('Approve', 'raw');
+
+		expect((await row.findByRole('alert')).textContent).toBe(
+			'mike did not answer, so this may not have been saved.'
+		);
+		expect(row.getByRole('button', { name: 'Approve' }).getAttribute('aria-disabled')).toBe(
+			'false'
+		);
 	});
 });
 

@@ -1,3 +1,4 @@
+pub mod blinding;
 pub mod bundles;
 pub mod embedding_drift;
 pub mod labels;

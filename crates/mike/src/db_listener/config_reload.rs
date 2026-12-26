@@ -8,8 +8,12 @@ use tokio_util::sync::CancellationToken;
 use crate::analysis::AnalyzerRegistry;
 use crate::compose_prompt::ComposerService;
 use crate::config::live::LiveConfig;
+use crate::decision_labels::LabelSettings;
 use crate::filter::service::FilterService;
 use crate::in_flight::InFlightRegistry;
+use crate::lesson_worker::relevance::{check_history, reload_selection};
+use crate::llm::decisions::learning::served;
+use crate::parts::PartSettings as _;
 use crate::state::AppState;
 use crate::steerer::service::SteeringService;
 use crate::store::RequestStore;
@@ -42,6 +46,7 @@ struct ReloadTargets {
     persist: Option<PersistHandle>,
     steerers: Option<Arc<SteeringService>>,
     filters: Option<Arc<FilterService>>,
+    lesson_cache: crate::lesson_cache::LessonCache,
 }
 
 pub fn spawn_config_reloader(state: &AppState) -> ConfigReloader {
@@ -56,6 +61,7 @@ pub fn spawn_config_reloader(state: &AppState) -> ConfigReloader {
         persist: state.persist.clone(),
         steerers: state.steerer_service().cloned(),
         filters: state.filter_service().cloned(),
+        lesson_cache: state.lesson_cache.clone(),
     };
     let signal = reloader.signal.clone();
     let shutdown = state.shutdown.clone();
@@ -64,8 +70,9 @@ pub fn spawn_config_reloader(state: &AppState) -> ConfigReloader {
 }
 
 async fn reload_loop(signal: Arc<Notify>, targets: ReloadTargets, shutdown: CancellationToken) {
+    let mut is_done = true;
     loop {
-        if !next_reload(&signal, &shutdown).await {
+        if !next_reload(&signal, &shutdown, is_done).await {
             return;
         }
         tokio::select! {
@@ -73,16 +80,18 @@ async fn reload_loop(signal: Arc<Notify>, targets: ReloadTargets, shutdown: Canc
             _ = shutdown.cancelled() => return,
             _ = tokio::time::sleep(COALESCE_WINDOW) => {}
         }
-        reload_once(&targets).await;
+        is_done = reload_once(&targets).await;
     }
 }
 
-async fn reload_once(targets: &ReloadTargets) {
+async fn reload_once(targets: &ReloadTargets) -> bool {
     reload_in_force(targets).await;
     reload_steerers(targets.steerers.as_deref()).await;
     reload_filters(targets.filters.as_deref()).await;
     apply_live_config(targets).await;
+    let models_are_checked = reload_fitted_models(targets).await;
     log_reloaded();
+    models_are_checked
 }
 
 async fn reload_steerers(steerers: Option<&SteeringService>) {
@@ -116,14 +125,33 @@ async fn reload_in_force(targets: &ReloadTargets) {
     }
 }
 
-async fn next_reload(signal: &Notify, shutdown: &CancellationToken) -> bool {
+async fn reload_fitted_models(targets: &ReloadTargets) -> bool {
+    let Some(persist) = &targets.persist else {
+        return true;
+    };
+    let fits = LabelSettings::in_force(&targets.in_force).fitted_models;
+    let relevance = targets.lesson_cache.load().relevance.clone();
+    check_history(&relevance, persist).await;
+    reload_selection(&relevance, persist, fits).await;
+    let done = if fits {
+        served::reload(persist).await.map(|_| ())
+    } else {
+        served::stop(persist).await
+    };
+    done.inspect_err(|error| {
+        tracing::warn!(%error, "db_listener: the fitted decision models are out until they can be checked again");
+    })
+    .is_ok()
+}
+
+async fn next_reload(signal: &Notify, shutdown: &CancellationToken, is_done: bool) -> bool {
     loop {
         tokio::select! {
             biased;
             _ = shutdown.cancelled() => return false,
             _ = signal.notified() => return true,
             _ = tokio::time::sleep(BACKSTOP_WHILE_DISCONNECTED) => {
-                if !crate::mike_state::listener::is_connected() {
+                if !is_done || !crate::mike_state::listener::is_connected() {
                     return true;
                 }
             }

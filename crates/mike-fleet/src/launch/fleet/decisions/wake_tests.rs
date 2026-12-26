@@ -65,6 +65,8 @@ fn state_carries_the_task_files_and_the_message_tail() {
         task: "T1".into(),
         mode: Mode::On,
         fleet_id: 1,
+        run: "run".into(),
+        sender_task: Some("T2".into()),
     };
     let mail = Mail {
         to: Uuid::new_v4(),
@@ -74,8 +76,24 @@ fn state_carries_the_task_files_and_the_message_tail() {
         sender_label: Some("worker-T2"),
         message_uuid: None,
     };
-    let value = state(&seat, &mail);
+    let dependency = Dependency {
+        is_working: Some(true),
+        ..Dependency::default()
+    };
+    let value = state(&seat, &mail, &dependency);
+    assert_eq!(value["seat_is_working"], true);
+    assert_eq!(value["sender_task_waits_for_the_seats_task"], false);
     assert_eq!(value["seat_task"], "Parser");
     assert_eq!(value["seat_owned_files"][0], "src/parser.rs");
     assert_eq!(value["message"], "heads up");
+}
+
+#[test]
+fn a_message_that_was_not_held_was_treated_as_one_that_wakes() {
+    let doubtful = picked("not_yet", 0.4);
+    let (held, _) = compose(&doubtful);
+    assert_eq!(acted_on(&doubtful, held).as_deref(), Some("wake"));
+    let sure = picked("unrelated", 0.8);
+    let (held, _) = compose(&sure);
+    assert_eq!(acted_on(&sure, held).as_deref(), Some("unrelated"));
 }

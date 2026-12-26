@@ -185,6 +185,7 @@ impl Env {
             message: "please look at the mail path".to_owned(),
             thread_id: None,
             in_reply_to: None,
+            reply_origin: None,
             subject: subject.map(str::to_owned),
             tags: None,
             context: Vec::new(),

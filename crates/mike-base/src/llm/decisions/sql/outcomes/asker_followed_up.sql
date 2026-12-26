@@ -18,7 +18,7 @@ replies AS (
         ON x.in_reply_to_id = l.message_id
        AND x.from_session_id = l.replier_id
        AND x.to_session_id = l.asker_id
-       AND x.queued_at >= l.created_at
+       AND x.queued_at >= l.created_at - interval '2 minutes'
        AND x.queued_at < l.created_at + interval '5 minutes'
      ORDER BY l.record_id, x.queued_at, x.id
 ),

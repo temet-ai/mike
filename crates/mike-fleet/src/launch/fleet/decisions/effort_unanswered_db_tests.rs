@@ -10,8 +10,9 @@ use super::super::config::Mode;
 use super::super::effort_queue::{self, MAX_TRIES, Queue};
 use super::super::test_support::DecisionsFixture;
 use super::db_tests::decisions;
+use super::pass::LAST_PASS;
 use super::*;
-use crate::llm::decisions::typed_stub;
+use crate::llm::decisions::{trace, typed_stub};
 use crate::store::persistence::fleet::tests::seed::{seed_request, seed_response, usage};
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 
@@ -80,9 +81,17 @@ async fn failing(
 
 impl Steps {
     async fn seeded(fails: Fails, failure: ResponseTemplate) -> anyhow::Result<Option<Self>> {
-        let Some(fx) = DecisionsFixture::boot(json!({})).await? else {
-            return Ok(None);
-        };
+        match DecisionsFixture::boot(json!({})).await? {
+            Some(fx) => Self::added_to(fx, fails, failure).await.map(Some),
+            None => Ok(None),
+        }
+    }
+
+    async fn added_to(
+        fx: DecisionsFixture,
+        fails: Fails,
+        failure: ResponseTemplate,
+    ) -> anyhow::Result<Self> {
         let Some((session, project)) = fx.handle.launch().resolve_session_core(fx.worker).await?
         else {
             anyhow::bail!("the worker session was not seeded");
@@ -109,12 +118,12 @@ impl Steps {
         };
         let healed = Arc::new(AtomicBool::new(false));
         let jev = failing(bad, failure, healed.clone()).await;
-        Ok(Some(Self {
+        Ok(Self {
             fx,
             jev,
             oldest,
             healed,
-        }))
+        })
     }
 
     fn heal(&self) {
@@ -129,6 +138,12 @@ impl Steps {
             .iter()
             .filter(|call| steps_of(&call.body_json().unwrap_or_default()).contains(&self.oldest))
             .count()
+    }
+
+    async fn until_the_oldest_is_asked(&self) {
+        while self.calls_with_the_oldest().await == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
     }
 
     async fn fleet_ends(&self) -> anyhow::Result<usize> {
@@ -168,10 +183,11 @@ fn failures() -> [ResponseTemplate; 2] {
 #[tokio::test]
 async fn label_pass_a_step_that_always_fails_holds_up_no_other_and_is_labelled_at_the_end()
 -> anyhow::Result<()> {
+    let Some(mut fx) = DecisionsFixture::boot(json!({})).await? else {
+        return Ok(());
+    };
     for failure in failures() {
-        let Some(steps) = Steps::seeded(Fails::TheOldest, failure).await? else {
-            return Ok(());
-        };
+        let steps = Steps::added_to(fx, Fails::TheOldest, failure).await?;
         steps.ticks(2 * STEPS).await?;
         assert_eq!(steps.unlabelled().await?, [steps.oldest]);
         assert_eq!(steps.calls_with_the_oldest().await, MAX_TRIES as usize);
@@ -179,9 +195,10 @@ async fn label_pass_a_step_that_always_fails_holds_up_no_other_and_is_labelled_a
         steps.heal();
         assert_eq!(steps.fleet_ends().await?, 1);
         assert!(steps.unlabelled().await?.is_empty());
-        steps.fx.finish().await?;
+        effort_queue::forget(&steps.fx.run);
+        fx = steps.fx;
     }
-    Ok(())
+    fx.finish().await
 }
 
 #[tokio::test]
@@ -210,6 +227,7 @@ async fn label_rest_stops_at_the_first_call_nobody_answers() -> anyhow::Result<(
 #[tokio::test]
 async fn label_rest_ends_on_time_though_a_call_is_not_answered() -> anyhow::Result<()> {
     use std::time::Duration;
+    const ANSWERED_WITHIN: Duration = Duration::from_secs(30);
     let slow = ResponseTemplate::new(500).set_delay(Duration::from_secs(60));
     let Some(steps) = Steps::seeded(Fails::Every, slow).await? else {
         return Ok(());
@@ -217,14 +235,22 @@ async fn label_rest_ends_on_time_though_a_call_is_not_answered() -> anyhow::Resu
     let layer = decisions(&steps.jev, &steps.fx)?;
     layer
         .in_force
-        .update_settings(|settings| typed_stub::answer_within(settings, Duration::from_secs(30)));
-    let time = Duration::from_secs(1);
+        .update_settings(|settings| typed_stub::answer_within(settings, ANSWERED_WITHIN));
     let run = (steps.fx.run.as_str(), steps.fx.fleet_id);
-    let pass = label_rest_within(time, Some(&layer), (Mode::On, &steps.fx.handle), run);
-    assert_eq!(
-        tokio::time::timeout(Duration::from_secs(10), pass).await?,
-        0
-    );
+    let started = tokio::time::Instant::now();
+    let time_passes = async {
+        tokio::time::timeout(ANSWERED_WITHIN, steps.until_the_oldest_is_asked()).await?;
+        trace::settled(&steps.fx.handle).await;
+        tokio::time::pause();
+        tokio::time::advance(LAST_PASS).await;
+        tokio::time::resume();
+        anyhow::Ok(())
+    };
+    let pass = label_rest(Some(&layer), Mode::On, &steps.fx.handle, run);
+    let (labelled, passed) = tokio::join!(pass, time_passes);
+    passed?;
+    assert_eq!(labelled, 0);
+    assert!(started.elapsed() < ANSWERED_WITHIN);
     assert_eq!(steps.calls_with_the_oldest().await, 1);
     assert_eq!(steps.unlabelled().await?.len(), STEPS);
     steps.fx.finish().await

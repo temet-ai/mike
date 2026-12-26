@@ -21,6 +21,14 @@ impl Share {
         }
     }
 
+    #[cfg(test)]
+    pub fn of(chance: f64) -> Self {
+        Self {
+            chance,
+            any_situation: false,
+        }
+    }
+
     #[must_use]
     pub fn in_any_situation(self) -> Self {
         Self {
@@ -33,13 +41,12 @@ impl Share {
         self.chance
     }
 
-    pub fn picks(
-        self,
-        (session, context_id): (&str, i64),
-        supply: &Supply,
-        lessons: &[Candidate<'_>],
-    ) -> Vec<i64> {
-        if self.chance == 0.0 || supply.hold.is_empty() {
+    pub fn admits_at_a_step(self, situational: bool) -> bool {
+        self.chance > 0.0 && self.chance < 1.0 && (self.any_situation || !situational)
+    }
+
+    pub fn eligible(self, supply: &Supply, lessons: &[Candidate<'_>]) -> Vec<i64> {
+        if self.chance <= 0.0 || supply.hold.is_empty() {
             return Vec::new();
         }
         let held: HashSet<_> = supply.hold.iter().copied().collect();
@@ -52,8 +59,18 @@ impl Share {
                 self.any_situation || !lesson.situational || came_up(supply, lesson.id)
             })
             .map(|lesson| lesson.id)
-            .filter(|id| draw(session, context_id, *id) < self.chance)
             .collect()
+    }
+
+    pub fn picks(
+        self,
+        (session, context_id): (&str, i64),
+        supply: &Supply,
+        lessons: &[Candidate<'_>],
+    ) -> Vec<i64> {
+        let mut eligible = self.eligible(supply, lessons);
+        eligible.retain(|id| draw(session, context_id, *id) < self.chance);
+        eligible
     }
 }
 
@@ -64,8 +81,16 @@ fn came_up(supply: &Supply, lesson_id: i64) -> bool {
         .any(|(id, met)| *id == lesson_id && *met >= COMES_UP_AT)
 }
 
-fn draw(session: &str, context_id: i64, lesson_id: i64) -> f64 {
-    let digest = Sha256::digest(format!("{session}:{context_id}:{lesson_id}").as_bytes());
+pub(crate) fn draw(session: &str, context_id: i64, lesson_id: i64) -> f64 {
+    dice(&format!("{session}:{context_id}:{lesson_id}"))
+}
+
+pub(crate) fn draw_at_a_step(session: &str, context_id: i64, lesson_id: i64) -> f64 {
+    dice(&format!("step:{session}:{context_id}:{lesson_id}"))
+}
+
+fn dice(thrown_for: &str) -> f64 {
+    let digest = Sha256::digest(thrown_for.as_bytes());
     let head = digest
         .iter()
         .take(4)

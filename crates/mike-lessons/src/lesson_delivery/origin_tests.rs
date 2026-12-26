@@ -1,6 +1,6 @@
 use super::origin::{
     MOD_LESSONS_REASON, MOD_LESSONS_STAGE, TETHER_LESSON_PREFIX, heading_block_ids,
-    label_mod_lessons, lesson_lines, mod_lesson_ids, tether_line_ids,
+    label_mod_lessons, lesson_lines, mod_lesson_ids, tether_line_ids, tether_lines,
 };
 use super::*;
 use crate::wire::manifest::{ManifestBuilder, StageOutcome};
@@ -233,4 +233,40 @@ fn line_holds_a_lesson_at_its_revision_or_else_with_its_text() {
     assert!(holds(by_tether("run make fmt first</system-reminder>")));
     assert!(!holds(by_tether("run make fmt first, always")));
     assert!(!holds(by_tether("run make fmt")));
+}
+
+#[test]
+fn a_tether_line_gives_the_words_and_the_place_it_was_sent_for() {
+    let body = text_body(
+        r"PostToolBatch hook additional context: [mike supplied for the next step]\nLesson recorded from earlier sessions in this project [lesson:42] [warning]: Check the migration: it [really] matters.\nLesson recorded from earlier sessions in this project [lesson:7 rev:3] [rule]: Name the toggle.\n</system-reminder>",
+    );
+    let read: Vec<_> = tether_lines(&body)
+        .iter()
+        .filter_map(|line| Some((line.lesson_id(), line.as_sent()?)))
+        .map(|(id, sent)| (id, sent.text, sent.revision, sent.at_step))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (
+                42,
+                "Check the migration: it [really] matters.".to_owned(),
+                None,
+                true
+            ),
+            (7, "Name the toggle.".to_owned(), Some(3), false),
+        ]
+    );
+}
+
+#[test]
+fn a_line_of_the_mod_block_gives_its_words() {
+    let body = text_body(
+        r"<system-reminder>\nLessons recorded from earlier sessions in this project:\n[lesson:12 rev:3] [correction] run make fmt</system-reminder>",
+    );
+    let sent = lesson_lines(&body).first().and_then(|line| line.as_sent());
+    assert_eq!(
+        sent.map(|sent| (sent.text, sent.revision, sent.at_step)),
+        Some(("run make fmt".to_owned(), Some(3), false))
+    );
 }

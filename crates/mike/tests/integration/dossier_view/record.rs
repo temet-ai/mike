@@ -219,7 +219,6 @@ async fn fetch_session_record_loads_every_turn_with_its_stop_text_and_work() -> 
         one.stop_text.as_deref(),
         Some("First half.\n\nSecond half.")
     );
-    assert_eq!(one.last_text, None);
     assert_eq!(one.stop_reason.as_deref(), Some("end_turn"));
     assert_eq!(one.files_touched, 2);
     assert_eq!(
@@ -238,8 +237,7 @@ async fn fetch_session_record_loads_every_turn_with_its_stop_text_and_work() -> 
 }
 
 #[tokio::test]
-async fn fetch_session_record_empty_stop_request_falls_back_to_the_last_text() -> anyhow::Result<()>
-{
+async fn fetch_session_record_words_from_a_tool_loop_are_no_stop_text() -> anyhow::Result<()> {
     let Some(f) = fixture().await? else {
         return Ok(());
     };
@@ -259,7 +257,6 @@ async fn fetch_session_record_empty_stop_request_falls_back_to_the_last_text() -
     assert_eq!(peer.prompt_kind.as_deref(), Some("peer-message"));
     assert_eq!(peer.opened_by.as_deref(), Some("machine"));
     assert_eq!(peer.stop_text, None);
-    assert_eq!(peer.last_text.as_deref(), Some("Looking into it."));
     f.db.cleanup().await?;
     Ok(())
 }
@@ -284,18 +281,10 @@ async fn fetch_session_record_recap_that_stopped_a_turn_is_not_its_stop_text() -
     .await?;
     let third = &inputs.record.turns[2];
     assert_eq!(third.stop_text.as_deref(), Some("Docs written."));
-    assert_eq!(third.last_text, None);
     let open = &inputs.record.turns[3];
     assert_eq!(open.prompt_kind, None);
     assert_eq!(open.stop_text, None);
     assert_eq!(open.checks_count, None);
-    let recaps: Vec<&str> = inputs
-        .record
-        .recaps
-        .iter()
-        .map(|r| r.text.as_str())
-        .collect();
-    assert_eq!(recaps, vec!["Added a retry; docs next."]);
     f.db.cleanup().await?;
     Ok(())
 }
@@ -338,8 +327,7 @@ async fn fetch_session_record_lessons_are_distinct_newest_twenty_oldest_first() 
 }
 
 #[tokio::test]
-async fn fetch_session_record_as_of_hides_later_turns_facts_work_and_recaps() -> anyhow::Result<()>
-{
+async fn fetch_session_record_as_of_hides_later_turns_facts_and_work() -> anyhow::Result<()> {
     let Some(f) = fixture().await? else {
         return Ok(());
     };
@@ -359,7 +347,6 @@ async fn fetch_session_record_as_of_hides_later_turns_facts_work_and_recaps() ->
     assert_eq!(record.turns[0].commit_count, 4);
     assert_eq!(record.turns[1].prompt_kind, None);
     assert_eq!(record.turns[1].stop_text, None);
-    assert!(record.recaps.is_empty());
     assert!(
         record
             .lessons
@@ -388,11 +375,13 @@ async fn session_judge_render_reads_the_loaded_record() -> anyhow::Result<()> {
     let rendered = render_inputs(&inputs, &audience, Budget::Chars(60_000))?;
     assert!(rendered.text.contains("#2 "));
     assert!(rendered.text.contains(" peer message\nPROMPT:\n"));
-    assert!(rendered.text.contains(
-        "STOPPED WITH:\n(the last request wrote no text; last text in the turn:)\nLooking into it."
-    ));
-    assert!(rendered.text.contains("- 2026-"));
-    assert!(rendered.text.contains("Added a retry; docs next."));
+    assert!(
+        rendered
+            .text
+            .contains("STOPPED WITH:\n(no closing reply: stop_reason=")
+    );
+    assert!(!rendered.text.contains("Looking into it."));
+    assert!(!rendered.text.contains("Added a retry; docs next."));
     assert!(rendered.text.contains("LESSONS SUPPLIED"));
     assert!(!rendered.text.contains("An agent's recap."));
     f.db.cleanup().await?;

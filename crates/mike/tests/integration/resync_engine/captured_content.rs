@@ -6,16 +6,16 @@ use serde_json::Value;
 
 use crate::test_db::TestDb;
 
-const FIRST: [&str; 2] = [
+pub(super) const FIRST: [&str; 2] = [
     r#"{"model":"m","max_tokens":16,"system":[{"type":"text","text":"You help."}],"messages":[{"role":"user","content":"hello"}],"metadata":{"user_id":"u"}}"#,
     r#"{"model":"m","max_tokens":16,"system":[{"type":"text","text":"You help."}],"messages":[{"role":"user","content":[{"type":"text","text":"hello"},{"type":"text","text":"a reminder"}]}],"metadata":{"user_id":"u"}}"#,
 ];
-const SECOND: [&str; 2] = [
+pub(super) const SECOND: [&str; 2] = [
     r#"{"model":"m","max_tokens":16,"system":[{"type":"text","text":"You help."}],"messages":[{"role":"user","content":"hello"},{"role":"assistant","content":"hi"},{"role":"user","content":[{"type":"text","text":"go on","cache_control":{"type":"ephemeral"}}]}],"metadata":{"user_id":"u"}}"#,
     r#"{"model":"m","max_tokens":32,"system":[{"type":"text","text":"You help."}],"messages":[{"role":"user","content":"hello"},{"role":"assistant","content":"hi"},{"role":"user","content":[{"type":"text","text":"go on","cache_control":{"type":"ephemeral"}},{"type":"text","text":"a note"}]}],"metadata":{"user_id":"u"}}"#,
 ];
 
-async fn capture(
+pub(super) async fn capture(
     handle: &PersistHandle,
     session: &str,
     [original, sent]: [&'static str; 2],
@@ -32,7 +32,7 @@ async fn capture(
     Ok(())
 }
 
-async fn request_ids(handle: &PersistHandle) -> anyhow::Result<Vec<i64>> {
+pub(super) async fn request_ids(handle: &PersistHandle) -> anyhow::Result<Vec<i64>> {
     Ok(
         sqlx::query_scalar("SELECT id FROM requests.requests ORDER BY id")
             .fetch_all(handle.pool())

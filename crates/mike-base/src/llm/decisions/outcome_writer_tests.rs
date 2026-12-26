@@ -9,11 +9,11 @@ const OUR_MODEL: &str =
 
 #[tokio::test]
 async fn a_label_without_a_writer_gets_the_writer_of_its_source() -> anyhow::Result<()> {
-    let Some(env) = Env::boot(0).await? else {
+    let Some(env) = Env::boot_shared().await? else {
         return Ok(());
     };
     for (source, expected) in [
-        ("operator_gold_axes", "operator"),
+        ("operator_gold_axes", "unknown"),
         ("sonnet_rejudge", "claude"),
         ("message_anchor", "code"),
         ("sent_lesson_verdict", "mixed"),
@@ -30,14 +30,14 @@ async fn a_label_without_a_writer_gets_the_writer_of_its_source() -> anyhow::Res
 
 #[tokio::test]
 async fn a_label_nobody_gave_has_the_writer_silence() -> anyhow::Result<()> {
-    let Some(env) = Env::boot(0).await? else {
+    let Some(env) = Env::boot_shared().await? else {
         return Ok(());
     };
     for (source, label, expected) in [
         ("lesson_operator_verdict", "right", "silence"),
-        ("lesson_operator_verdict", "wrong", "operator"),
+        ("lesson_operator_verdict", "wrong", "unknown"),
         ("operator_merge", "wrong", "silence"),
-        ("operator_merge", "right", "operator"),
+        ("operator_merge", "right", "unknown"),
         ("operator_status_change", "wrong", "silence"),
         ("operator_status_change", "right", "session"),
         ("later_operator_turns", "right", "session"),
@@ -134,32 +134,25 @@ async fn labels_our_model_wrote_before_it_had_a_writer_get_it_from_the_migration
             ("supplied_card_verdict", "right", "our_model"),
         ]
     );
-    let exported = super::store(&env.handle)
-        .export_decisions(chrono::DateTime::UNIX_EPOCH, Some("lesson_supply"), true)
-        .await?;
-    let named = exported[0]["outcomes"].as_array().map_or(0, |all| {
-        all.iter().filter(|o| o["writer"].is_string()).count()
-    });
-    assert_eq!(named, 5, "{exported:?}");
     env.finish().await
 }
 
 #[tokio::test]
 async fn one_query_selects_a_points_labels_without_the_ones_a_decision_model_wrote()
 -> anyhow::Result<()> {
-    let Some(env) = Env::boot(0).await? else {
+    let Some(env) = Env::boot_shared().await? else {
         return Ok(());
     };
     let mut records = Vec::new();
     for _ in 0..5 {
-        records.push(env.record(NewRecord::new("lesson_supply", "sent")).await?);
+        records.push(env.record(NewRecord::new("thread_pick", "chosen")).await?);
     }
     sqlx::query(
         "INSERT INTO decisions.outcomes (record_id, label, label_source, writer)
          SELECT record, 'right', source, writer
            FROM unnest($1::bigint[],
-                       ARRAY['sent_lesson_verdict', 'sent_lesson_verdict', 'held_lesson_verdict',
-                             'hand_verdict', 'sent_lesson_verdict'],
+                       ARRAY['sent_card_verdict', 'sent_card_verdict', 'sent_card_verdict',
+                             'hand_verdict', 'sent_card_verdict'],
                        ARRAY['jev', 'claude', 'mixed', 'operator', 'our_model']) AS l(record, source, writer)",
     )
     .bind(&records)
@@ -167,8 +160,9 @@ async fn one_query_selects_a_points_labels_without_the_ones_a_decision_model_wro
     .await?;
     let writers: Vec<String> = sqlx::query_scalar(
         "SELECT writer FROM decisions.labels
-          WHERE point = 'lesson_supply' AND not_by_jev ORDER BY writer",
+          WHERE point = 'thread_pick' AND record_id = ANY($1) AND not_by_jev ORDER BY writer",
     )
+    .bind(&records)
     .fetch_all(env.handle.pool())
     .await?;
     assert_eq!(writers, ["claude", "operator"]);
@@ -178,7 +172,7 @@ async fn one_query_selects_a_points_labels_without_the_ones_a_decision_model_wro
 #[tokio::test]
 async fn a_label_drawn_from_several_verdicts_is_a_decision_models_when_one_of_them_is()
 -> anyhow::Result<()> {
-    let Some(env) = Env::boot(0).await? else {
+    let Some(env) = Env::boot_shared().await? else {
         return Ok(());
     };
     for (verdicts, expected) in [
@@ -187,10 +181,10 @@ async fn a_label_drawn_from_several_verdicts_is_a_decision_models_when_one_of_th
             vec![("claude/sonnet", false), ("typesafe/jev-1.14", false)],
             "jev",
         ),
-        (vec![("typesafe/jev-1.14", true)], "operator"),
+        (vec![("typesafe/jev-1.14", true)], "unknown"),
         (vec![("recall_tag", false)], "code"),
         (vec![("local/small-judge-1", false)], "our_model"),
-        (vec![("local/small-judge-1", true)], "operator"),
+        (vec![("local/small-judge-1", true)], "unknown"),
         (
             vec![
                 ("claude/sonnet", false),

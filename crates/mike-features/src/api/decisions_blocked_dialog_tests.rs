@@ -11,11 +11,16 @@ fn parse(args: &[&str]) -> anyhow::Result<ProxyConfig> {
 
 #[test]
 fn answer_without_applying_reports_the_layer_off() {
-    let off = answer(Some("folder_trust"), false);
-    assert_eq!(off.layer, "off");
-    let on = answer(Some("folder_trust"), true);
+    let attempt = uuid::Uuid::new_v4();
+    let named = Some(Named {
+        key: "folder_trust",
+        attempt_id: Some(attempt),
+    });
+    assert_eq!(answer(named, false).layer, "off");
+    let on = answer(named, true);
     assert_eq!(on.layer, "on");
     assert_eq!(on.dialog.as_deref(), Some("folder_trust"));
+    assert_eq!(on.attempt_id, Some(attempt));
 }
 
 #[test]
@@ -38,5 +43,27 @@ async fn post_blocked_dialog_with_the_layer_off_answers_off_and_no_dialog() -> a
     let Json(reply) = post_blocked_dialog(State(state), Json(request)).await;
     assert_eq!(reply.layer, "off");
     assert_eq!(reply.dialog, None);
+    Ok(())
+}
+
+#[tokio::test]
+async fn post_blocked_dialog_shown_refuses_what_is_no_digest_and_says_when_it_cannot_store()
+-> anyhow::Result<()> {
+    let config = parse(&["mike", "--persist-enabled", "0"])?;
+    let state = AppState::new(config).await?;
+    let attempt = uuid::Uuid::new_v4();
+    let post = async |shown| {
+        post_blocked_dialog_shown(State(state.clone()), Json(shown))
+            .await
+            .map_err(|(status, _)| status)
+            .map(|_| ())
+    };
+    let malformed = Shown {
+        attempt_id: attempt,
+        status_digest: "blocked by the login dialog".to_owned(),
+    };
+    assert_eq!(post(malformed).await, Err(StatusCode::BAD_REQUEST));
+    let good = Shown::of(attempt, "blocked by the login dialog");
+    assert_eq!(post(good).await, Err(StatusCode::SERVICE_UNAVAILABLE));
     Ok(())
 }

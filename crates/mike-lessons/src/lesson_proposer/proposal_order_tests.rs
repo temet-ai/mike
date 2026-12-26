@@ -1,7 +1,6 @@
 use chrono::{TimeZone, Utc};
 
 use super::*;
-use crate::api::proposals::order_by_suggestion;
 use crate::llm::decisions::Answer;
 
 fn row(id: i64, decision: Option<&str>) -> PlacementProposalRow {
@@ -65,7 +64,7 @@ fn compose_failed_answer_leaves_the_arrival_order() {
 }
 
 #[test]
-fn order_by_suggestion_puts_likely_accepts_first_and_decided_rows_last() {
+fn arrange_puts_likely_accepts_first_and_decided_rows_last() {
     let mut rows = vec![
         row(1, None),
         row(2, Some("accepted")),
@@ -73,7 +72,8 @@ fn order_by_suggestion_puts_likely_accepts_first_and_decided_rows_last() {
         row(4, None),
     ];
     let suggested = BTreeMap::from([(3, 0.9), (1, 0.2)]);
-    order_by_suggestion(&mut rows, &suggested);
+    let now = rows[0].created_at;
+    arrange(&mut rows, &suggested, now);
     assert_eq!(
         rows.iter().map(|r| r.lesson_id).collect::<Vec<_>>(),
         vec![3, 1, 4, 2]

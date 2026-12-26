@@ -10,6 +10,7 @@ pub mod parser;
 #[cfg(test)]
 pub mod push_delivery_tests;
 pub mod recall_topics;
+mod retry;
 pub mod stage;
 #[cfg(test)]
 mod tests;
@@ -19,6 +20,7 @@ pub mod topic;
 mod topic_background;
 mod topic_cache;
 pub mod topic_line;
+mod topic_names;
 mod unknown_topic;
 
 pub use answer::{NearMissLearning, RecallAnswer, Recalled, answer_recall, recall};
@@ -109,8 +111,7 @@ pub async fn apply_recall_injection_with(
         return RecallOutcome::Declined("recall_no_project");
     };
 
-    let asking = i64::try_from(request_id.as_u64()).ok();
-    let near = decisions.map(|env| (env, session_id, assistant_text.as_str(), asking));
+    let near = decisions.map(|env| (env, session_id, assistant_text.as_str()));
     let Some(Gathered {
         rows: found,
         topics,
@@ -119,6 +120,9 @@ pub async fn apply_recall_injection_with(
     else {
         return RecallOutcome::Declined("recall_no_lessons");
     };
+    if unknown.is_empty() && !found.is_empty() {
+        retry::keep(persist, project_id, session_id, &topics);
+    }
     let nothing_to_give = if found.is_empty() {
         "recall_no_lessons"
     } else {
@@ -127,7 +131,6 @@ pub async fn apply_recall_injection_with(
     let floor = SupplyFloor {
         decisions,
         session_id,
-        request_id,
         text: &assistant_text,
     };
     let rows = floor.keep(found).await;
@@ -193,7 +196,6 @@ struct RecallTarget<'a> {
 struct SupplyFloor<'a> {
     decisions: Option<&'a DecisionEnv>,
     session_id: &'a str,
-    request_id: RequestId,
     text: &'a str,
 }
 
@@ -213,7 +215,7 @@ impl SupplyFloor<'_> {
             .decisions
             .and_then(|env| env.decider(supply_floor::POINT))
             .map(Decider::inline);
-        let context = Context::for_request(self.session_id, self.request_id, self.text);
+        let context = Context::for_request(self.session_id, self.text);
         keep_rows(decider.as_ref(), &context, rows, row_candidate).await
     }
 }
@@ -252,13 +254,13 @@ async fn gather_lessons_for_topics(
     project_id: i64,
     topics: &[String],
     cfg: &RecallInjectorConfig,
-    near: Option<(&DecisionEnv, &str, &str, Option<i64>)>,
+    near: Option<(&DecisionEnv, &str, &str)>,
 ) -> Option<Gathered> {
     let per_topic_limit = i64::try_from(cfg.max_lessons_per_topic).unwrap_or(i64::MAX);
     let mut rows = list_rows(persist, project_id, topics, per_topic_limit).await?;
     let mut requested = topics.to_vec();
     let mut missing = without_rows(topics, &rows);
-    if let Some((env, session, context, request)) = near {
+    if let Some((env, session, context)) = near {
         let mappings = topic_background::lookup(
             env,
             persist,
@@ -267,7 +269,6 @@ async fn gather_lessons_for_topics(
             topic_background::Request {
                 session,
                 text: context,
-                request_id: request,
             },
         );
         let mapped = mappings

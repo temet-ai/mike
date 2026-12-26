@@ -2,9 +2,15 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { expect, userEvent, waitFor, within } from 'storybook/test';
 	import SteerVerdictControl from './SteerVerdictControl.svelte';
-	import { stubFetchJsonRouter, typed, type TypedBody } from '$lib/test-support/storyFetchStubs';
+	import {
+		stubFetchError,
+		stubFetchJsonRouter,
+		typed,
+		type TypedBody
+	} from '$lib/test-support/storyFetchStubs';
 	import type { SteerEvaluationLabelDto } from '$lib/types';
 
+	const NOT_KEPT = 'mike runs on its local fallback database. So nothing was stored.';
 	let posted: string | null = null;
 
 	function router(method: string, url: string): TypedBody {
@@ -27,12 +33,22 @@
 	loaders={[
 		async () => {
 			posted = null;
-			stubFetchJsonRouter(router);
+			stubFetchError(NOT_KEPT);
 			return {};
 		}
 	]}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
+		const note = canvas.getByRole('textbox', { name: 'Note on this steer' });
+		await userEvent.type(note, 'came too late');
+		await userEvent.click(canvas.getByRole('button', { name: 'Wrong' }));
+		await expect(await canvas.findByRole('alert')).toHaveTextContent(`Not saved: ${NOT_KEPT}`);
+		await expect(note).toHaveValue('came too late');
+		await expect(canvas.getByRole('button', { name: 'Wrong' })).toHaveAttribute(
+			'aria-pressed',
+			'false'
+		);
+		stubFetchJsonRouter(router);
 		await userEvent.click(canvas.getByRole('button', { name: 'Wrong' }));
 		await waitFor(() =>
 			expect(canvasElement.querySelector('[data-steer-verdict="wrong"]')).not.toBeNull()

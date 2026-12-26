@@ -16,7 +16,18 @@ pub struct LiveJudgeShared {
     queue_reconciled_at_unix: Arc<AtomicI64>,
     claim_gate: Arc<Mutex<ClaimGate>>,
     bundles: BundleMemo<LiveBundle>,
+    held_back: Arc<DashMap<i64, HeldBack>>,
+    looked_for_history_at_unix: Arc<AtomicI64>,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct HeldBack {
+    until: DateTime<Utc>,
+    for_good: bool,
+}
+
+pub const TRIED_AGAIN_AFTER: Duration = Duration::minutes(10);
+pub const LEFT_ALONE_FOR: Duration = Duration::days(1);
 
 pub struct InFlightGuard {
     in_flight: Arc<DashMap<i64, ()>>,
@@ -75,6 +86,40 @@ impl LiveJudgeShared {
         }
     }
 
+    pub fn try_later(&self, turn_id: i64, now: DateTime<Utc>) {
+        let held = HeldBack {
+            until: now + TRIED_AGAIN_AFTER,
+            for_good: false,
+        };
+        self.held_back.insert(turn_id, held);
+    }
+
+    pub fn leave_alone(&self, turn_id: i64, now: DateTime<Utc>) {
+        let held = HeldBack {
+            until: now + LEFT_ALONE_FOR,
+            for_good: true,
+        };
+        self.held_back.insert(turn_id, held);
+    }
+
+    pub fn held_back(&self, now: DateTime<Utc>) -> Vec<i64> {
+        self.held_back.retain(|_, held| held.until > now);
+        self.held_back.iter().map(|held| *held.key()).collect()
+    }
+
+    pub fn left_alone(&self) -> i64 {
+        let count = self.held_back.iter().filter(|held| held.for_good).count();
+        i64::try_from(count).unwrap_or(i64::MAX)
+    }
+
+    pub fn may_look_for_history(&self, now_unix: i64, every_secs: i64) -> bool {
+        self.looked_for_history_at_unix
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |last| {
+                (now_unix - last >= every_secs).then_some(now_unix)
+            })
+            .is_ok()
+    }
+
     pub fn note_queue_reconciled(&self, bundle_id: i64, now_unix: i64) {
         self.queue_reconciled_bundle
             .store(bundle_id, Ordering::Release);
@@ -85,7 +130,9 @@ impl LiveJudgeShared {
 
 #[cfg(test)]
 mod tests {
-    use super::LiveJudgeShared;
+    use chrono::Utc;
+
+    use super::{LEFT_ALONE_FOR, LiveJudgeShared, TRIED_AGAIN_AFTER};
 
     #[test]
     fn in_flight_guard_removes_on_drop() {
@@ -110,6 +157,28 @@ mod tests {
         assert!(!shared.queue_reconcile_due(4, 1_100, 3_600));
         assert!(shared.queue_reconcile_due(5, 1_100, 3_600));
         assert!(shared.queue_reconcile_due(4, 4_600, 3_600));
+    }
+
+    #[test]
+    fn a_turn_held_back_returns_and_one_left_alone_counts_as_done_for_the_day() {
+        let shared = LiveJudgeShared::default();
+        let now = Utc::now();
+        shared.try_later(1, now);
+        shared.leave_alone(2, now);
+        let mut held = shared.held_back(now);
+        held.sort_unstable();
+        assert_eq!((held, shared.left_alone()), (vec![1, 2], 1));
+        assert_eq!(shared.held_back(now + TRIED_AGAIN_AFTER), vec![2]);
+        assert!(shared.held_back(now + LEFT_ALONE_FOR).is_empty());
+        assert_eq!(shared.left_alone(), 0);
+    }
+
+    #[test]
+    fn history_is_looked_for_once_an_hour() {
+        let shared = LiveJudgeShared::default();
+        assert!(shared.may_look_for_history(10_000, 3_600));
+        assert!(!shared.may_look_for_history(13_599, 3_600));
+        assert!(shared.may_look_for_history(13_600, 3_600));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { EvalRateDto, EvalRollupDto } from '$lib/api/evalMetrics';
 	import { formatShare } from '$lib/api/evalMetrics';
+	import { tierWord } from '$lib/components/eval/labelControl';
 
 	let {
 		role,
@@ -93,8 +94,8 @@
 		<p class="error" role="alert">Could not load accuracy: {error}</p>
 	{:else if rows.length === 0}
 		<p class="empty">
-			No labelled turns for this judge yet. Labels come from the gold control on turns (operator),
-			relayed corrections, and imported seed sets.
+			No labelled turns for this judge yet. Labels come from unverified reviews on turns,
+			corrections that a session passed on, and imported sets that AI models labelled.
 		</p>
 	{:else}
 		<table>
@@ -114,7 +115,7 @@
 					<tr>
 						<td>{row.group}</td>
 						<td>{row.klass}</td>
-						<td>{row.tier}</td>
+						<td>{tierWord(row.tier)}</td>
 						<td>{row.split}</td>
 						<td>{row.source}</td>
 						<td>{cell(row.precision)}</td>

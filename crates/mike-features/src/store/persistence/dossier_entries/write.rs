@@ -65,12 +65,10 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
         }
         let payload = serde_json::to_value(directives)?;
         crate::metrics::time_db("settle_directives", async move {
-            let done = sqlx::query_file!(
-                "src/store/persistence/dossier_entries/settle_directives.sql",
-                payload,
-            )
-            .execute(&self.pool)
-            .await?;
+            let done = sqlx::query(include_str!("settle_directives.sql"))
+                .bind(payload)
+                .execute(&self.pool)
+                .await?;
             Ok(done.rows_affected())
         })
         .await
@@ -81,12 +79,41 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
             return Ok(0);
         }
         crate::metrics::time_db("supersede_directives", async move {
-            let done = sqlx::query_file!(
-                "src/store/persistence/dossier_entries/supersede_directives.sql",
-                session_ids,
+            let done = sqlx::query(include_str!("supersede_directives.sql"))
+                .bind(session_ids)
+                .execute(&self.pool)
+                .await?;
+            Ok(done.rows_affected())
+        })
+        .await
+    }
+
+    pub async fn follow_the_author_of_directives(
+        self,
+        session_ids: Option<&[i64]>,
+        limit: i64,
+    ) -> Result<Vec<i64>, PersistError> {
+        crate::metrics::time_db("follow_the_author_of_directives", async move {
+            Ok(
+                sqlx::query_scalar::<_, i64>(include_str!("directives_by_author.sql"))
+                    .bind(session_ids)
+                    .bind(limit)
+                    .fetch_all(&self.pool)
+                    .await?,
             )
-            .execute(&self.pool)
-            .await?;
+        })
+        .await
+    }
+
+    pub async fn expire_unsupported_directive_proposals(
+        self,
+        min_sessions: i64,
+    ) -> Result<u64, PersistError> {
+        crate::metrics::time_db("expire_unsupported_directive_proposals", async move {
+            let done = sqlx::query(include_str!("expire_unsupported_proposals.sql"))
+                .bind(min_sessions)
+                .execute(&self.pool)
+                .await?;
             Ok(done.rows_affected())
         })
         .await

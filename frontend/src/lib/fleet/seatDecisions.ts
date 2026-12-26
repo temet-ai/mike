@@ -4,6 +4,7 @@ export interface SeatEffort {
 	work: number;
 	machinery: number;
 	waiting: number;
+	unassigned: number;
 }
 
 export interface SeatDecisionEntry {
@@ -51,7 +52,8 @@ const STOP_WORDS: Record<string, string> = {
 };
 
 const COMMIT_WORDS: Record<string, string> = {
-	warned: 'warned'
+	warned: 'warned',
+	too_little_shown: 'too little shown'
 };
 
 function resultWord(
@@ -97,7 +99,8 @@ export function seatDecisionFigures(
 		effort: {
 			work: labels['work']?.tokens ?? 0,
 			machinery: labels['machinery']?.tokens ?? 0,
-			waiting: labels['waiting']?.tokens ?? 0
+			waiting: labels['waiting']?.tokens ?? 0,
+			unassigned: (labels['unsure']?.tokens ?? 0) + (labels['unlabelled']?.tokens ?? 0)
 		},
 		mail: { held: mail['held'] ?? 0, woken: mail['sent'] ?? 0 },
 		stopChecks: (points['fleet_stop_check'] ?? [])

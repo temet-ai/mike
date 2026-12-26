@@ -4,14 +4,17 @@ pub mod cross_session;
 pub mod cross_session_approve;
 pub mod cross_session_order;
 pub mod decisions_ask;
+pub mod decisions_blind_checks;
 pub mod decisions_blocked_dialog;
 pub mod decisions_calibration;
 pub mod decisions_moves;
 pub mod decisions_outcome;
+pub mod decisions_points;
 pub mod dossier;
 pub mod eval;
 pub mod finish_checks;
 pub mod handlers;
+pub mod labels_kept;
 #[cfg(test)]
 pub mod launch_cross_crate_tests;
 pub mod liveness;

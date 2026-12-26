@@ -7,10 +7,11 @@ use uuid::Uuid;
 use super::copied_history;
 use super::held::find;
 use super::new_messages::new_messages;
-use super::origin::{heading_block_ids, mod_lesson_ids, tether_line_ids};
+use super::origin::{LessonLine, heading_block_lines, mod_lesson_ids, tether_lines};
 use super::standing_file::standing_file_ids;
-use crate::lesson_cache::Choice;
+use crate::lesson_cache::assignment::{SentBy, take};
 use crate::lesson_cache::supply_hold::{self, Supplies, supplies};
+use crate::lesson_cache::{Choice, LessonSnapshot};
 use crate::memory_keeper::block::KEEPER_MARKER_OPEN;
 use crate::recall_injector::client_topics::{SINGULAR_LINE, topics_of};
 use crate::recall_injector::topic_line::topic_of;
@@ -18,7 +19,7 @@ use crate::state::AppState;
 use crate::store::models::RequestId;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::supplied_items::{
-    CarriedCard, Placement, SuppliedLesson, SuppliedTopic,
+    AsSent, CarriedCard, Inserted, Placement, SuppliedLesson, SuppliedTopic,
 };
 
 const CARD_HASH_CHARS: usize = 12;
@@ -41,13 +42,21 @@ pub fn read_evidence(
     let known = supplies(session);
     let new = new_messages(original);
     let mut lessons = Vec::new();
+    let from_client = |lines: Vec<LessonLine>| -> Vec<(i64, Option<AsSent>)> {
+        lines
+            .iter()
+            .map(|line| (line.lesson_id(), line.as_sent()))
+            .collect()
+    };
+    let by_the_proxy: Vec<(i64, Option<AsSent>)> =
+        proxy_lessons.iter().map(|id| (*id, None)).collect();
     let routes = [
-        ("proxy", proxy_lessons.to_vec()),
-        ("mod", heading_block_ids(&new)),
-        ("tether", tether_line_ids(&new)),
+        ("proxy", by_the_proxy),
+        ("mod", from_client(heading_block_lines(&new))),
+        ("tether", from_client(tether_lines(&new))),
     ];
-    for (route, ids) in routes {
-        for lesson_id in ids {
+    for (route, found) in routes {
+        for (lesson_id, as_sent) in found {
             if lessons
                 .iter()
                 .any(|l: &SuppliedLesson| l.lesson_id == lesson_id)
@@ -60,6 +69,8 @@ pub fn read_evidence(
                 score: chosen_score(session, lesson_id),
                 choice: chosen_choice(session, lesson_id),
                 supplies: known.lesson_supplies(lesson_id),
+                sent_by: SentBy::NoDecision,
+                as_sent,
             });
         }
     }
@@ -152,6 +163,7 @@ pub fn spawn_supply_records(state: &AppState, capture: SupplyCapture<'_>) {
         capture.original,
         (capture.proxy_lessons, capture.proxy_cards),
     );
+    say_what_the_proxy_sent(&snapshot, capture.project_id, &mut evidence);
     evidence.topics = read_topics(
         &new_messages(capture.original),
         &known,
@@ -181,15 +193,21 @@ pub fn spawn_supply_records(state: &AppState, capture: SupplyCapture<'_>) {
     let persist = persist.clone();
     let key = capture.request_id;
     let session_id = capture.session_id.to_owned();
+    let own_lane = capture.own_lane;
     crate::observability::spans::spawn_tracked(&state.tracker, async move {
-        let evidence = scored_after_prime(&session_id, evidence).await;
+        let mut evidence = scored_after_prime(&session_id, evidence).await;
+        take_assignments(&session_id, own_lane, &mut evidence);
         persist
             .when_request_row(
                 key,
                 Box::new(move |persist, request_id| {
                     Box::pin(async move {
-                        record_evidence(&persist, (request_id, session), &evidence, placement)
-                            .await;
+                        let inserted =
+                            record_evidence(&persist, (request_id, session), &evidence, placement)
+                                .await;
+                        if own_lane {
+                            confirm_delivery(&persist, session, inserted).await;
+                        }
                     })
                 }),
             )
@@ -253,7 +271,7 @@ async fn scored_after_prime(session: &str, mut evidence: SupplyEvidence) -> Supp
             lesson.choice = lesson
                 .choice
                 .or_else(|| chosen_choice(session, lesson.lesson_id))
-                .or(Some(Choice::TEXT));
+                .or_else(|| (!came_at_a_step(lesson)).then_some(Choice::TEXT));
             lesson.supplies = lesson
                 .supplies
                 .or_else(|| known.lesson_supplies(lesson.lesson_id));
@@ -263,6 +281,29 @@ async fn scored_after_prime(session: &str, mut evidence: SupplyEvidence) -> Supp
         });
     }
     evidence
+}
+
+fn came_at_a_step(lesson: &SuppliedLesson) -> bool {
+    lesson.as_sent.as_ref().is_some_and(|sent| sent.at_step)
+}
+
+fn say_what_the_proxy_sent(
+    snapshot: &LessonSnapshot,
+    project_id: Option<i64>,
+    evidence: &mut SupplyEvidence,
+) {
+    let lessons = evidence.lessons.iter_mut();
+    for supplied in lessons.filter(|lesson| lesson.route == "proxy") {
+        supplied.as_sent = snapshot
+            .for_project(project_id)
+            .iter()
+            .find(|lesson| lesson.id == supplied.lesson_id)
+            .map(|lesson| AsSent {
+                text: lesson.text.clone(),
+                revision: Some(lesson.revision),
+                at_step: false,
+            });
+    }
 }
 
 fn is_a_copied_line(known: &Supplies<'_>, lesson: &SuppliedLesson) -> bool {
@@ -278,8 +319,9 @@ pub async fn record_evidence(
     (request_id, session): (i64, Uuid),
     evidence: &SupplyEvidence,
     placement: Placement,
-) {
-    record_lessons(persist, (request_id, session), &evidence.lessons, placement).await;
+) -> Inserted {
+    let inserted =
+        record_lessons(persist, (request_id, session), &evidence.lessons, placement).await;
     record_topics(persist, (request_id, session), &evidence.topics, placement).await;
     let (proxy, client): (Vec<CarriedCard>, Vec<CarriedCard>) = evidence
         .cards
@@ -289,6 +331,27 @@ pub async fn record_evidence(
     let at = (request_id, session);
     retry_cards(persist, at, &client, placement).await;
     record_proxy_cards(persist, at, &proxy, placement).await;
+    inserted
+}
+
+fn take_assignments(session: &str, own_lane: bool, evidence: &mut SupplyEvidence) {
+    for lesson in &mut evidence.lessons {
+        lesson.sent_by = if own_lane {
+            take(session, lesson.lesson_id)
+        } else {
+            SentBy::Unclear
+        };
+    }
+}
+
+async fn confirm_delivery(persist: &PersistHandle, session: Uuid, inserted: Inserted) {
+    let confirmed = persist
+        .lessons()
+        .confirm_lesson_delivery(session, inserted)
+        .await;
+    if let Err(error) = confirmed {
+        tracing::warn!(session_id = %session, %error, "lesson delivery not counted");
+    }
 }
 
 async fn record_lessons(
@@ -296,14 +359,15 @@ async fn record_lessons(
     (request_id, session): (i64, Uuid),
     lessons: &[SuppliedLesson],
     placement: Placement,
-) {
-    let written = persist
+) -> Inserted {
+    persist
         .lessons()
-        .record_supplied_lessons(request_id, session, lessons, placement)
-        .await;
-    if let Err(error) = written {
-        tracing::warn!(request_id, %error, "supplied lessons not recorded");
-    }
+        .insert_supplied_lessons(request_id, session, lessons, placement)
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(request_id, %error, "supplied lessons not recorded");
+            Inserted::default()
+        })
 }
 
 async fn record_topics(

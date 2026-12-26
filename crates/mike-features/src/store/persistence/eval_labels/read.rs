@@ -36,7 +36,8 @@ const LIST_SELECT: &str = "SELECT l.id, l.subject_kind, l.subject_id, l.operator
         l.severity, l.confidence, l.evidence, l.note, l.source, l.provenance, l.inclusion_prob,
         l.verdict_snapshot, l.verdict_bundle_id, l.import_batch_id, l.supersedes_id, l.created_at,
         ts.split_reason, (cur.id IS NOT NULL) AS is_current,
-        EXISTS (SELECT 1 FROM memory.operator_turns t WHERE t.id = l.operator_turn_id) AS subject_present
+        EXISTS (SELECT 1 FROM memory.operator_turns t WHERE t.id = l.operator_turn_id) AS subject_present,
+        EXISTS (SELECT 1 FROM eval.left_out_labels_v x WHERE x.id = l.id) AS words_are_left_out
    FROM eval.labels l
    LEFT JOIN eval.turn_splits ts ON ts.operator_turn_id = l.operator_turn_id
    LEFT JOIN eval.labels_current_v cur ON cur.id = l.id
@@ -92,7 +93,10 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
                 .build_query_as::<EvalLabelListRow>()
                 .fetch_all(&self.pool)
                 .await?;
-            Ok(rows)
+            Ok(rows
+                .into_iter()
+                .map(EvalLabelListRow::into_visible_fields)
+                .collect())
         })
         .await
     }

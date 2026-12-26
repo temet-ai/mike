@@ -32,15 +32,15 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
     ) -> Result<Vec<i64>, PersistError> {
         let kinds: Vec<String> = kinds.iter().map(|kind| kind.as_str().to_owned()).collect();
         crate::metrics::time_db("sessions_with_an_undecided_directive", async move {
-            Ok(sqlx::query_file_scalar!(
-                "src/store/persistence/dossier_entries/undecided_directive_sessions.sql",
-                seen_since,
-                &kinds,
-                limit,
-                crate::dossier::directive_point::POINT,
+            Ok(
+                sqlx::query_scalar::<_, i64>(include_str!("undecided_directive_sessions.sql"))
+                    .bind(seen_since)
+                    .bind(&kinds)
+                    .bind(limit)
+                    .bind(crate::dossier::directive_point::POINT)
+                    .fetch_all(&self.pool)
+                    .await?,
             )
-            .fetch_all(&self.pool)
-            .await?)
         })
         .await
     }

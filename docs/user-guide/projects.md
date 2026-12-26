@@ -56,6 +56,12 @@ and choose the other project. mike suggests likely matches and marks them **Sugg
 split one off, choose **Create a new project** and name it. To undo a merge, edit the
 project again and choose **Its own project**.
 
+**Possible duplicates** above the list names projects that mike takes for one. Choose **Merge** or
+**Different projects**. The card can also say that pairs of projects are kept back for a
+[blind check](decisions.md), in which you judge a pair without seeing what mike makes of it. **Show them
+anyway** lists what mike suggests about them. After that, none of the pairs kept back at that moment can
+be used for a blind check, in any project and on any machine, and this cannot be undone.
+
 The search is only about project names and paths. To search what was said inside sessions,
 use the search on [Sessions](reading-sessions.md).
 

@@ -1,9 +1,12 @@
+use std::borrow::Cow;
+
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::block::{Block, render};
-use super::pick::decide;
+use super::pick::{Decided, decide};
+use super::pick_outcome::Supplied;
 use super::repeat::{Gated, delivered, gate};
 use super::resolve::{Resolution, ResolveInput, SessionFacts, ThreadFacts, resolve};
 use super::snapshot::{KeeperSnapshot, ProjectThreads};
@@ -62,9 +65,24 @@ pub struct Supply {
     pub delivered: Vec<(Item, Mark)>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Decision {
+    record_id: Option<i64>,
+    attempt_id: Option<Uuid>,
+}
+
 impl Supply {
     fn nothing() -> Self {
         Self::default()
+    }
+
+    fn as_supplied(&self) -> Supplied<'_> {
+        let record = self.record.as_ref();
+        Supplied {
+            resolution: record.map_or("none", |record| record.resolution),
+            slug: record.and_then(|record| record.thread_slug.as_deref()),
+            sent_a_card: self.block.is_some(),
+        }
     }
 
     pub fn session_current(&self) -> bool {
@@ -79,8 +97,8 @@ pub const SESSION_CURRENT: &str = "session_current";
 fn plan<'a>(
     snapshot: &'a KeeperSnapshot,
     request: &SupplyRequest<'_>,
-) -> Option<(&'a ProjectThreads, Vec<ThreadFacts>)> {
-    let project = snapshot.projects.get(&request.project_id?)?.as_ref();
+) -> Option<(Cow<'a, ProjectThreads>, Vec<ThreadFacts>)> {
+    let project = snapshot.threads_for(request.project_id?, request.session)?;
     let threads = project.facts();
     (!threads.is_empty()).then_some((project, threads))
 }
@@ -107,7 +125,7 @@ pub fn supply(snapshot: &KeeperSnapshot, request: &SupplyRequest<'_>) -> Supply 
         return Supply::nothing();
     };
     let resolution = resolve(&resolve_input(request, &threads));
-    finish(project, request, resolution, None)
+    finish(&project, request, resolution, None)
 }
 
 pub async fn supply_decided(
@@ -119,15 +137,27 @@ pub async fn supply_decided(
         return Supply::nothing();
     };
     let input = resolve_input(request, &threads);
-    let decided = decide(env, &input, resolve(&input)).await;
-    finish(project, request, decided.resolution, decided.record_id)
+    let Decided {
+        resolution,
+        outcome,
+    } = decide(env, &input, &project).await;
+    let decision = outcome.as_ref().map(|outcome| Decision {
+        record_id: outcome.asked.record_id,
+        attempt_id: outcome.attempt_id(),
+    });
+    let resolution = resolution.unwrap_or_else(|| resolve(&input));
+    let supply = finish(&project, request, resolution, decision);
+    if let Some(outcome) = outcome {
+        outcome.came_to(supply.as_supplied()).await;
+    }
+    supply
 }
 
 fn finish(
     project: &ProjectThreads,
     request: &SupplyRequest<'_>,
     resolution: Resolution,
-    decision_record_id: Option<i64>,
+    decision: Option<Decision>,
 ) -> Supply {
     let Gated {
         resolution,
@@ -152,7 +182,7 @@ fn finish(
         } else {
             resolution_name(&resolution)
         },
-        signals: signals_json(&resolution, decision_record_id),
+        signals: signals_json(&resolution, decision),
         block_hash: block.as_ref().map(|b| b.hash.clone()),
         card_text: block.as_ref().map(|b| b.text.clone()),
         score: best_score(&resolution),
@@ -192,7 +222,7 @@ fn resolution_name(resolution: &Resolution) -> &'static str {
     }
 }
 
-fn signals_json(resolution: &Resolution, decision_record_id: Option<i64>) -> Value {
+fn signals_json(resolution: &Resolution, decision: Option<Decision>) -> Value {
     let picks = match resolution {
         Resolution::One(pick) => std::slice::from_ref(pick),
         Resolution::Several(picks) => picks.as_slice(),
@@ -207,8 +237,13 @@ fn signals_json(resolution: &Resolution, decision_record_id: Option<i64>) -> Val
                     "score": pick.score,
                     "signals": pick.signals.iter().map(|s| format!("{s:?}")).collect::<Vec<_>>(),
                 });
-                if let (Some(id), Some(map)) = (decision_record_id, row.as_object_mut()) {
-                    map.insert("decision_record_id".to_owned(), json!(id));
+                if let (Some(decision), Some(map)) = (decision, row.as_object_mut()) {
+                    if let Some(id) = decision.record_id {
+                        map.insert("decision_record_id".to_owned(), json!(id));
+                    }
+                    if let Some(id) = decision.attempt_id {
+                        map.insert("decision_attempt_id".to_owned(), json!(id));
+                    }
                 }
                 row
             })

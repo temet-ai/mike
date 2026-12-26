@@ -1,19 +1,20 @@
 use serde_json::{Value, json};
 
-use crate::llm::decisions::text::{head_chars, tail_chars};
+use crate::analysis::exchange::{Exchange, Reply, reply_state};
+use crate::wire::genuine::PromptAuthor;
 
-const MESSAGE_CHARS: usize = 2_000;
-const PRIOR_END_CHARS: usize = 2_500;
-
-pub fn state(operator_text: &str, prior_turn: &str) -> Value {
-    json!({
-        "operator_message": head_chars(operator_text, MESSAGE_CHARS),
-        "prior_turn_end": tail_chars(prior_turn, PRIOR_END_CHARS),
-    })
+pub fn state(typed: &str, exchange: &Exchange) -> Value {
+    reply_state(
+        &exchange.turn(),
+        &Reply {
+            text: typed,
+            by: PromptAuthor::Person,
+        },
+    )
 }
 
-pub fn interjection_state(operator_text: &str, prior_turn: &str, stage: &str) -> Value {
-    let mut asked = state(operator_text, prior_turn);
+pub fn interjection_state(typed: &str, exchange: &Exchange, stage: &str) -> Value {
+    let mut asked = state(typed, exchange);
     asked["stage"] = json!(stage);
     asked
 }

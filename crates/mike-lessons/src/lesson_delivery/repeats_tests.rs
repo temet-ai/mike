@@ -174,6 +174,8 @@ fn a_held_topic_lesson_makes_way_for_the_next_and_stays_free_for_a_recall() {
         lesson_id: decided::of_topic(2),
         decision: decided::Decided::Held,
         asked: None,
+        assignment: None,
+        near: None,
     };
     decided::remember(&session, decided::context_of(&session), [hold]);
     let after = topics(&snapshot, asked, operator);

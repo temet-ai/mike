@@ -1,9 +1,11 @@
 pub mod attribution;
 pub mod audience;
 pub mod candidates;
+pub mod considered;
 pub mod copied_history;
 #[cfg(test)]
 mod earlier_tests;
+pub mod early_draw;
 pub mod held;
 pub mod holdings;
 pub mod hooks;
@@ -18,6 +20,7 @@ pub mod select;
 #[cfg(test)]
 mod shared_withheld_tests;
 pub mod standing_file;
+pub mod step;
 pub mod supplied;
 pub mod supply_tally;
 pub mod worked_example;

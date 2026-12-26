@@ -1,4 +1,4 @@
-import { ApiError } from '$lib/api';
+import { sendJson } from './sendJson';
 import type { AcceptChances, ListOrder } from '$lib/suggestedOrder';
 
 /**
@@ -46,27 +46,8 @@ export interface ProposalsResponse {
 	suggested_accept?: AcceptChances;
 }
 
-async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
-	const res = await fetch(path, {
-		method,
-		headers: { accept: 'application/json', 'content-type': 'application/json' },
-		body: body === undefined ? undefined : JSON.stringify(body)
-	});
-	if (!res.ok) {
-		let message = `${method} ${path} failed: ${res.status} ${res.statusText}`;
-		try {
-			const parsed = (await res.json()) as { error?: string };
-			if (parsed.error) message = parsed.error;
-		} catch {
-			message = `${method} ${path} failed: ${res.status}`;
-		}
-		throw new ApiError(message, res.status, path);
-	}
-	return (await res.json()) as T;
-}
-
 export function getProposalProjects(): Promise<ProposalProjectsResponse> {
-	return send('GET', '/api/proposals/projects');
+	return sendJson('GET', '/api/proposals/projects');
 }
 
 export function getProposals(
@@ -74,12 +55,17 @@ export function getProposals(
 	order: ListOrder = 'default'
 ): Promise<ProposalsResponse> {
 	const sort = order === 'suggested' ? '&sort=suggested' : '';
-	return send('GET', `/api/proposals?project=${encodeURIComponent(projectUuid)}${sort}`);
+	return sendJson('GET', `/api/proposals?project=${encodeURIComponent(projectUuid)}${sort}`);
 }
 
+export type DeclineReason = 'duplicate' | 'wrong_home' | 'wording' | 'not_useful';
+
+/** Only a declined proposal can carry a reason. The API does not give it back later. */
 export function decideProposal(
 	lessonId: number,
-	decision: 'accept' | 'decline' | 'clear'
+	decision: 'accept' | 'decline' | 'clear',
+	reason?: DeclineReason
 ): Promise<unknown> {
-	return send('POST', `/api/proposals/${lessonId}/decision`, { decision });
+	const said = decision === 'decline' && reason !== undefined ? { decision, reason } : { decision };
+	return sendJson('POST', `/api/proposals/${lessonId}/decision`, said);
 }

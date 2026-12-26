@@ -1,8 +1,5 @@
 use std::collections::{BTreeMap, HashSet};
 
-use axum::Json;
-use axum::extract::State;
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -11,18 +8,19 @@ use crate::lesson_cache::SessionAudience;
 use crate::lesson_cache::supply_hold::{self, AskedBy, LessonNews};
 use crate::lesson_delivery::audience;
 use crate::lesson_delivery::copied_history;
-use crate::lesson_delivery::holdings::{spawn_record_call, spawn_record_holdings};
+use crate::lesson_delivery::holdings::spawn_record_holdings;
 use crate::lesson_delivery::prompt_context::PromptContext;
-use crate::lesson_delivery::supply_tally::{Outcome, SupplyReason, spawn_record_supply};
+use crate::lesson_delivery::step::ToolContext;
+use crate::lesson_delivery::supply_tally::{Outcome, SupplyReason};
 use crate::lesson_delivery::worked_example::Now;
 use crate::lesson_delivery::{
     self, CLIENT_ROUTE, DeliveredLesson, MOST_TOPICS, PromptLessons, PromptTopics, TopicLine,
 };
 use crate::lesson_worker::LessonSnapshot;
 use crate::lesson_worker::relevance::{PromptNow, earlier_turns, embed_now};
-use crate::memory_keeper::block::Block;
-use crate::memory_keeper::deliver::{CardAsk, card_for, serves_cards};
-use crate::memory_keeper::supply::Carrier;
+use crate::llm::decisions::asked_for;
+use crate::memory_keeper::deliver::{CardAsk, prepare_card, serves_cards};
+use crate::memory_keeper::supply::{Carrier, Supply};
 use crate::parts::PartSettings as _;
 use crate::recall_injector::{formatter, topic_line};
 use crate::reminders::supply_floor::let_through::Share;
@@ -32,6 +30,16 @@ use crate::state::AppState;
 use crate::state::lesson_hooks::PromptAsk;
 use crate::state_store;
 use mike_base::session_state::{ContextRow, current};
+
+mod apply;
+mod at_step;
+mod deadline;
+mod part;
+mod timing;
+
+pub(crate) use deadline::for_prompt;
+pub use deadline::{post_for_prompt, prompt_trace};
+pub use part::part;
 
 #[derive(Debug, Deserialize)]
 pub struct ForPromptRequest {
@@ -48,6 +56,8 @@ pub struct ForPromptRequest {
     cwd: Option<String>,
     #[serde(default = "wants_card")]
     card: bool,
+    #[serde(default)]
+    tool_context: Option<ToolContext>,
     #[serde(skip)]
     project_id: Option<i64>,
 }
@@ -67,6 +77,7 @@ impl ForPromptRequest {
             _refresh: false,
             cwd: Some(ask.cwd.to_owned()),
             card: true,
+            tool_context: None,
             project_id: None,
         }
     }
@@ -90,21 +101,21 @@ struct Lessons {
     outcome: Outcome,
 }
 
-pub async fn post_for_prompt(
-    State(state): State<AppState>,
-    Json(request): Json<ForPromptRequest>,
-) -> Result<Json<ForPromptResponse>, StatusCode> {
-    let Ok(session) = Uuid::parse_str(&request.session) else {
-        return Err(StatusCode::BAD_REQUEST);
-    };
-    Ok(Json(for_prompt(&state, session, request).await))
+struct Prepared {
+    response: ForPromptResponse,
+    outcome: Outcome,
+    card: Option<Supply>,
+    primed: bool,
+    at_step: Option<Vec<at_step::Given>>,
 }
 
-pub(crate) async fn for_prompt(
+async fn prepare(
     state: &AppState,
     session: Uuid,
-    mut request: ForPromptRequest,
-) -> ForPromptResponse {
+    request: &mut ForPromptRequest,
+    trace: &mut timing::Trace<'_>,
+) -> Prepared {
+    trace.phase("context");
     let cwd = request.cwd.as_deref().unwrap_or(&request.project);
     let lookup = delivers(state)
         .then(|| copied_history::look_up(state, session))
@@ -119,38 +130,28 @@ pub(crate) async fn for_prompt(
     );
     request.project_id = place.map(|place| place.project_id);
     supply_hold::asked(&request.session, AskedBy::ForPrompt, &request.prompt);
+    asked_for::opened(&request.session, &request.prompt);
     let lessons = if primed.known() {
-        let query = match_text(state, &context, &request, earlier.as_deref()).await;
-        chosen(state, &request, (&query, context), audience).await
+        trace.phase("retrieval");
+        let query = match_text(state, &context, request, earlier.as_deref()).await;
+        trace.phase("selection");
+        chosen(state, request, (&query, context), audience).await
     } else {
         withheld(&request.session)
     };
-    spawn_record_supply(
-        state,
-        &request.session,
-        CLIENT_ROUTE,
-        lessons.outcome.clone(),
-    );
-    if primed.known() && lessons.arm == CLIENT_ROUTE {
-        let snapshot = state.lesson_cache.load();
-        let confirms = request.held_versions.is_some();
-        record_given(
-            state,
-            &snapshot,
-            (&request.session, confirms),
-            &lessons.lessons,
-        );
-    }
+    trace.phase("card");
     let card = if request.card {
-        card(state, session, &request).await
+        card(state, session, request).await
     } else {
         None
     };
+    trace.phase("compose");
+    let block = card.as_ref().and_then(|supply| supply.block.as_ref());
     let topics = lessons.memory_topics.map(|lines| {
         let entries: BTreeMap<_, _> = lines.into_iter().map(|l| (l.topic, l.entry)).collect();
         entries.into_values().collect::<Vec<_>>()
     });
-    ForPromptResponse {
+    let response = ForPromptResponse {
         arm: lessons.arm,
         lessons: lessons.lessons,
         topic_catalog: topics
@@ -158,8 +159,15 @@ pub(crate) async fn for_prompt(
             .and_then(|entries| formatter::memory_note(&topic_line::names_of(entries), true)),
         memory_grammar: topics.is_some().then_some(formatter::MEMORY_TAG_GRAMMAR),
         memory_topics: topics.unwrap_or_default(),
-        memory_keeper_hash: card.as_ref().map(|block| block.hash.clone()),
-        memory_keeper: card.map(|block| block.text),
+        memory_keeper_hash: block.map(|block| block.hash.clone()),
+        memory_keeper: block.map(|block| block.text.clone()),
+    };
+    Prepared {
+        response,
+        card,
+        outcome: lessons.outcome,
+        primed: primed.known(),
+        at_step: None,
     }
 }
 
@@ -254,7 +262,6 @@ async fn above_floor(
         .map(crate::llm::decisions::point::Decider::inline);
     let context = Context {
         session: request.session.as_str(),
-        request_id: 0,
         text: &request.prompt,
         earlier,
         let_through,
@@ -295,6 +302,7 @@ impl Offered {
             rows,
             not_yet: kept.not_yet,
             no_answer: kept.no_answer,
+            no_room: kept.no_room,
         };
         (lessons, topics)
     }
@@ -319,11 +327,11 @@ impl Offered {
     }
 }
 
-async fn card(state: &AppState, session: Uuid, request: &ForPromptRequest) -> Option<Block> {
+async fn card(state: &AppState, session: Uuid, request: &ForPromptRequest) -> Option<Supply> {
     if !serves_cards(state) {
         return None;
     }
-    card_for(
+    prepare_card(
         state,
         &CardAsk {
             session,
@@ -389,7 +397,7 @@ fn lessons(
         memory_topics,
         outcome: Outcome {
             tally: selection.tally,
-            early: None,
+            ..Outcome::default()
         },
     }
 }
@@ -429,35 +437,6 @@ fn track_client_holdings(state: &AppState, snapshot: &LessonSnapshot, request: &
     supply_hold::note_lessons(session, &held, LessonNews::Seen);
     let fresh = snapshot.relevance.holdings().hold(session, &held);
     spawn_record_holdings(state, session, CLIENT_ROUTE, fresh, None);
-}
-
-fn record_given(
-    state: &AppState,
-    snapshot: &LessonSnapshot,
-    (session, client_confirms): (&str, bool),
-    lessons: &[DeliveredLesson],
-) {
-    let given: Vec<(i64, i32)> = lessons
-        .iter()
-        .map(|lesson| (lesson.id, lesson.rev))
-        .collect();
-    let news = if client_confirms {
-        LessonNews::Offered
-    } else {
-        LessonNews::Supplied(None)
-    };
-    supply_hold::note_lessons(session, &given, news);
-    if !client_confirms {
-        let fresh = snapshot.relevance.holdings().hold(session, &given);
-        spawn_record_holdings(state, session, CLIENT_ROUTE, fresh, None);
-    }
-    let bytes: usize = lessons.iter().map(|lesson| lesson.text.len()).sum();
-    spawn_record_call(
-        state,
-        session,
-        i32::try_from(lessons.len()).unwrap_or(i32::MAX),
-        i64::try_from(bytes).unwrap_or(i64::MAX),
-    );
 }
 
 #[cfg(test)]

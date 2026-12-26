@@ -265,7 +265,7 @@ export function alarmWords(alarm: EvalAlarmDto, home: AlarmHome | null = null): 
 					: typeof d['session_id'] === 'string'
 						? d['session_id']
 						: null;
-			return plain('An AI agent wrote a label that should come from you.', session);
+			return plain('An AI agent wrote a label that only a person should choose.', session);
 		}
 		case 'judge_call_loop': {
 			const count = num(d['calls']) ?? num(d['count']);
@@ -485,8 +485,6 @@ export const TURN_JUDGE_SETTING_KEYS = [
 export const SESSION_JUDGE_SETTING_KEYS = [
 	'session_judge.batch_size',
 	'session_judge.min_session_age_secs',
-	'session_judge.max_turns_in_prompt',
-	'session_judge.max_chars_per_turn',
 	'session_judge.poll_interval_secs',
 	'session_judge.request_timeout_secs',
 	'session_judge.max_attempts_per_day',

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
 
@@ -7,8 +7,10 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use uuid::Uuid;
 
-use super::logs_jev::{Groups, POINT, merge};
-use crate::llm::decisions::point::Decider;
+use super::logs_identity::{Groups, grouped};
+use super::logs_pairs;
+use super::logs_template::{POINT, TEMPLATE_VERSION};
+use crate::llm::decisions::trace;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::web_repo::WebPersist as _;
 use crate::store::persistence::wright::LogLineRow;
@@ -86,23 +88,6 @@ impl From<LogLineRow> for LogLine {
     }
 }
 
-pub(crate) fn shape(message: &str) -> String {
-    let mut out = String::with_capacity(message.len());
-    let mut digits = false;
-    for ch in message.lines().next().unwrap_or("").chars() {
-        if ch.is_ascii_digit() {
-            if !digits {
-                out.push('N');
-            }
-            digits = true;
-        } else {
-            digits = false;
-            out.push(ch);
-        }
-    }
-    out.chars().take(160).collect()
-}
-
 pub(crate) fn parse_line(raw: &str) -> Option<LogLine> {
     let value: Value = serde_json::from_str(raw).ok()?;
     let at = value.get("timestamp")?.as_str()?.parse().ok()?;
@@ -138,38 +123,6 @@ fn is_slow_statement(line: &LogLine) -> bool {
     line.target == "sqlx::query" && line.message.starts_with("slow statement:")
 }
 
-fn route_of(path: &str) -> String {
-    path.split('/')
-        .map(|part| {
-            if part.contains(|c: char| c.is_ascii_digit()) {
-                ":id"
-            } else {
-                part
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("/")
-}
-
-fn failed_response(line: &LogLine) -> Option<String> {
-    if line.target != "tower_http::trace::on_failure" {
-        return None;
-    }
-    let value: Value = serde_json::from_str(&line.raw).ok()?;
-    let text = |pointer: &str| value.pointer(pointer).and_then(Value::as_str);
-    Some(format!(
-        "{}: {} {} {}",
-        line.message,
-        text("/span/method").unwrap_or(""),
-        route_of(text("/span/path")?),
-        text("/fields/classification").unwrap_or("")
-    ))
-}
-
-fn group_message(line: &LogLine) -> String {
-    failed_response(line).unwrap_or_else(|| shape(&line.message))
-}
-
 fn minutes_seen(hits: &[&LogLine]) -> usize {
     hits.iter()
         .map(|l| l.at.timestamp().div_euclid(60))
@@ -177,36 +130,22 @@ fn minutes_seen(hits: &[&LogLine]) -> usize {
         .len()
 }
 
-pub(crate) fn group_lines<'a>(
-    lines: &'a [LogLine],
-    now: DateTime<Utc>,
-    params: &LogParams,
-) -> Groups<'a> {
+fn group_lines<'a>(lines: &'a [LogLine], now: DateTime<Utc>, params: &LogParams) -> Groups<'a> {
     let since = now - Duration::minutes(params.window_minutes);
-    let mut grouped: Groups<'a> = BTreeMap::new();
-    for line in lines
-        .iter()
-        .filter(|l| l.level == params.level && l.at >= since && !is_slow_statement(l))
-    {
-        grouped
-            .entry((line.target.clone(), group_message(line)))
-            .or_default()
-            .push(line);
-    }
-    grouped
+    grouped(
+        lines
+            .iter()
+            .filter(|l| l.level == params.level && l.at >= since && !is_slow_statement(l)),
+    )
 }
 
-pub(crate) async fn findings_with(
-    decider: Option<&Decider>,
+#[cfg(test)]
+pub(crate) fn findings_in(
     lines: &[LogLine],
     now: DateTime<Utc>,
     params: &LogParams,
 ) -> Vec<Finding> {
-    let grouped = group_lines(lines, now, params);
-    match decider {
-        Some(decider) => findings_of(merge(decider, grouped, params.repeats).await, params),
-        None => findings_of(grouped, params),
-    }
+    findings_of(group_lines(lines, now, params), params)
 }
 
 fn origins(hits: &[&LogLine]) -> (BTreeSet<String>, BTreeSet<Uuid>) {
@@ -306,6 +245,7 @@ pub(crate) async fn check(
     persist: &PersistHandle,
     now: DateTime<Utc>,
     params: &Value,
+    log_check: Uuid,
 ) -> Result<Vec<Finding>, String> {
     let params = LogParams::from_value(params)?;
     let since = now - Duration::minutes(params.window_minutes);
@@ -315,6 +255,13 @@ pub(crate) async fn check(
         .await
         .map_err(|e| format!("cannot read wright.log_lines: {e}"))?;
     let lines: Vec<LogLine> = rows.into_iter().map(LogLine::from).collect();
-    let decider = crate::llm::decisions::ambient::decider(POINT);
-    Ok(findings_with(decider.as_ref(), &lines, now, &params).await)
+    let by_rule = group_lines(&lines, now, &params);
+    let groups = match crate::llm::decisions::ambient::decider(POINT) {
+        Some(decider) => {
+            trace::passed_over(persist, POINT, TEMPLATE_VERSION, by_rule.len());
+            logs_pairs::joined(&decider, by_rule, log_check).await
+        }
+        None => by_rule,
+    };
+    Ok(findings_of(groups, &params))
 }

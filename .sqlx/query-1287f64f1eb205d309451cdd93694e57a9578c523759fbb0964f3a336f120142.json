@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE memory.ask_ledger_entries\n    SET kind = $2, kind_source = 'judge', kind_updated_at = now(),\n        judged_kind = $2, judged_at = now()\n  WHERE request_id = $1 AND kind_source = 'keyword' AND kind <> 'initial'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1287f64f1eb205d309451cdd93694e57a9578c523759fbb0964f3a336f120142"
+}

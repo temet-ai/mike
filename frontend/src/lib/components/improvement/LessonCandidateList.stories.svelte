@@ -1,6 +1,6 @@
 <!--
 The Lessons panel: the lead line, then one group per project (alphabetical, "No project" last),
-newest first inside each. A decided lesson stays in its place.
+newest first inside each. A decided lesson stays in its place, and one that is being saved locks no other.
 -->
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
@@ -8,6 +8,9 @@ newest first inside each. A decided lesson stays in its place.
 	import { SvelteMap } from 'svelte/reactivity';
 	import LessonCandidateList from './LessonCandidateList.svelte';
 	import { LESSON_CANDIDATES } from '$lib/test-support/improvementFixtures';
+
+	/** While set, the first lesson approved waits for it. */
+	let held: Promise<void> | null = null;
 
 	const { Story } = defineMeta({
 		title: 'Improvement/LessonCandidateList',
@@ -20,6 +23,9 @@ newest first inside each. A decided lesson stays in its place.
 	const decided = new SvelteMap<number, 'approved' | 'rejected'>();
 
 	async function onApprove(id: number): Promise<void> {
+		const wait = held;
+		held = null;
+		await wait;
 		await new Promise((resolve) => setTimeout(resolve, 10));
 		decided.set(id, 'approved');
 	}
@@ -57,8 +63,28 @@ newest first inside each. A decided lesson stays in its place.
 		).toBeInTheDocument();
 		await expect(canvas.getByText('· from a directive you approved')).toBeInTheDocument();
 
-		await userEvent.click(within(cards[1]!).getByRole('button', { name: 'Approve' }));
-		await waitFor(() => expect(within(cards[1]!).getByText('Approved')).toBeInTheDocument());
+		// The second is answered while the first is still being saved.
+		let release = (): void => {};
+		held = new Promise((resolve) => (release = resolve));
+		const first = within(cards[0]!);
+		const second = within(cards[1]!);
+		await userEvent.click(first.getByRole('button', { name: 'Approve' }));
+		await expect(first.getByRole('button', { name: 'Approve' })).toHaveAttribute(
+			'aria-busy',
+			'true'
+		);
+		await expect(second.getByRole('button', { name: 'Approve' })).toHaveAttribute(
+			'aria-disabled',
+			'false'
+		);
+		await userEvent.click(second.getByRole('button', { name: 'Approve' }));
+		await waitFor(() => expect(second.getByText('Approved')).toBeInTheDocument());
+		await expect(first.queryByText('Approved')).not.toBeInTheDocument();
+		const announced = canvas.getByRole('status').textContent;
+		await expect(announced).toMatch(/^Lesson \d+ approved\.$/);
+		release();
+		await waitFor(() => expect(first.getByText('Approved')).toBeInTheDocument());
+		await waitFor(() => expect(canvas.getByRole('status')).not.toHaveTextContent(announced!));
 		await expect(canvas.getAllByRole('article')).toEqual(cards);
 	}}
 >

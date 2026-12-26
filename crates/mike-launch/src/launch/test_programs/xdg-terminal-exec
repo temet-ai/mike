@@ -1,0 +1,22 @@
+#!/bin/sh
+# A fake xdg-terminal-exec for tests. Each test links it into a folder of its own, which holds the answers it prepared.
+# It is a file here and not written by the test: macOS checks a new program for 0.1 to 0.7 s on its first run.
+DIR=${0%/*}
+{ for a in "$@"; do printf '%s\037' "$a"; done; printf '\n'; } >> "$DIR/argv.log"
+app_id=""
+for a in "$@"; do
+  case "$a" in
+    --print-id)
+      if [ -f "$DIR/print_id.fail" ]; then cat "$DIR/print_id.fail" >&2; exit 1; fi
+      if [ -f "$DIR/print_id.out" ]; then cat "$DIR/print_id.out"; exit 0; fi
+      printf 'foot.desktop\n'
+      exit 0
+      ;;
+    --app-id=*) app_id="${a#--app-id=}" ;;
+  esac
+done
+while [ "$1" != "--" ] && [ $# -gt 0 ]; do shift; done
+shift
+echo "$$ $app_id" >> "$DIR/windows.log"
+"$@" &
+wait

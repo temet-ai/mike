@@ -1,4 +1,4 @@
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 
 use super::*;
@@ -24,10 +24,12 @@ fn request<'a>(schema: &'a Value, effort: &'a str, timeout: Duration) -> ClaudeR
     }
 }
 
-fn fake_claude(dir: &Path, body: &str) -> anyhow::Result<PathBuf> {
+fn fake_claude(dir: &Path, mode: &str, reply: &str) -> anyhow::Result<PathBuf> {
     let path = dir.join("claude");
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n"))?;
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
+    let program = crate::test_paths::crate_dir().join("src/llm/claude/fake-claude");
+    std::fs::write(dir.join("mode"), format!("{mode}\n"))?;
+    std::fs::write(dir.join("reply"), format!("{reply}\n"))?;
+    symlink(program.canonicalize()?, &path)?;
     Ok(path)
 }
 
@@ -217,12 +219,7 @@ async fn run_with_missing_binary_is_a_transport_error() {
 #[tokio::test]
 async fn run_reads_the_prompt_from_stdin_and_returns_the_payload() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    let bin = fake_claude(
-        dir.path(),
-        &format!(
-            "input=$(cat)\ncase \"$input\" in *'say hi'*) ;; *) exit 9;; esac\ncat <<'EOF'\n{SUCCESS}\nEOF"
-        ),
-    )?;
+    let bin = fake_claude(dir.path(), "prompt", SUCCESS)?;
     let schema = schema();
     let payload = run(
         &bin.display().to_string(),
@@ -241,10 +238,7 @@ async fn run_reads_the_prompt_from_stdin_and_returns_the_payload() -> anyhow::Re
 #[tokio::test]
 async fn run_logged_out_cli_is_a_transport_error_naming_the_login() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    let bin = fake_claude(
-        dir.path(),
-        &format!("cat <<'EOF'\n{LOGGED_OUT}\nEOF\nexit 1"),
-    )?;
+    let bin = fake_claude(dir.path(), "logged-out", LOGGED_OUT)?;
     let schema = schema();
     let outcome = run(
         &bin.display().to_string(),
@@ -263,11 +257,7 @@ async fn run_logged_out_cli_is_a_transport_error_naming_the_login() -> anyhow::R
 #[tokio::test]
 async fn run_effort_rejection_is_retried_once_without_the_flag() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    let rejected = r#"{"is_error":true,"subtype":"success","result":"model does not support effort","type":"result"}"#;
-    let body = format!(
-        "case \"$*\" in *--effort*) printf '%s' '{rejected}'; exit 1;; esac\ncat <<'EOF'\n{SUCCESS}\nEOF"
-    );
-    let bin = fake_claude(dir.path(), &body)?;
+    let bin = fake_claude(dir.path(), "effort", SUCCESS)?;
     let schema = schema();
     let payload = run(
         &bin.display().to_string(),
@@ -275,13 +265,17 @@ async fn run_effort_rejection_is_retried_once_without_the_flag() -> anyhow::Resu
     )
     .await?;
     assert!(payload.pointer("/choices/0/message/content").is_some());
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("calls"))?,
+        "rejected\naccepted\n"
+    );
     Ok(())
 }
 
 #[tokio::test]
 async fn run_exceeding_the_timeout_is_a_timeout_error() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    let bin = fake_claude(dir.path(), "sleep 30")?;
+    let bin = fake_claude(dir.path(), "timeout", "")?;
     let schema = schema();
     let outcome = run(
         &bin.display().to_string(),
@@ -300,12 +294,7 @@ async fn run_scrubs_the_environment_the_cli_sees() -> anyhow::Result<()> {
         ("HTTPS_PROXY", "http://127.0.0.1:9987"),
     ]);
     let dir = tempfile::tempdir()?;
-    let bin = fake_claude(
-        dir.path(),
-        &format!(
-            "if [ -n \"$ANTHROPIC_BASE_URL\" ] || [ -n \"$HTTPS_PROXY\" ]; then exit 7; fi\ncat <<'EOF'\n{SUCCESS}\nEOF"
-        ),
-    )?;
+    let bin = fake_claude(dir.path(), "environment", SUCCESS)?;
     let schema = schema();
     let payload = run_in(
         &bin.display().to_string(),
@@ -334,7 +323,7 @@ async fn run_missing_binary_names_the_resolved_path() {
 #[tokio::test]
 async fn run_silent_cli_reports_its_path_and_that_it_produced_no_output() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    let bin = fake_claude(dir.path(), "cat >/dev/null\nexit 0")?;
+    let bin = fake_claude(dir.path(), "silent", "")?;
     let schema = schema();
     let outcome = run(
         &bin.display().to_string(),
@@ -355,11 +344,8 @@ async fn run_gated_usage_limit_refuses_later_calls_without_running_claude() -> a
     let calls = dir.path().join("calls");
     let bin = fake_claude(
         dir.path(),
-        &format!(
-            "cat >/dev/null\necho x >> {}\necho '{}'\nexit 1",
-            calls.display(),
-            r#"{"type":"result","is_error":true,"api_error_status":429,"result":"You have hit your weekly limit"}"#
-        ),
+        "limited",
+        r#"{"type":"result","is_error":true,"api_error_status":429,"result":"You have hit your weekly limit"}"#,
     )?;
     let schema = schema();
     let gate = LimitGate::new();

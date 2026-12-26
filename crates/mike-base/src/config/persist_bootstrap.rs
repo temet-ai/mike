@@ -270,6 +270,8 @@ mod persist_bootstrap_db_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::persistence::ActiveDbTarget;
+    use crate::store::persistence::test_support::TestDb;
 
     #[tokio::test]
     async fn build_persist_handle_no_local_url_propagates_connect() -> anyhow::Result<()> {
@@ -317,6 +319,25 @@ mod tests {
             }
             Ok(_) => anyhow::bail!("expected primary connect error, fallback disabled"),
         }
+    }
+
+    #[tokio::test]
+    async fn build_persist_handle_on_the_local_database_says_it_is_the_fallback()
+    -> anyhow::Result<()> {
+        let Some(server) = TestDb::bootstrap().await? else {
+            return Ok(());
+        };
+        let config = ProxyConfig {
+            persist_enabled: true,
+            database_url: Some("postgres://nobody:nobody@127.0.0.1:1/primary_down".to_string()),
+            db_fallback_enabled: true,
+            local_database_url: Some(server.acquire_shared().await?.database_url.clone()),
+            ..ProxyConfig::default()
+        };
+        let handle = build_persist_handle(&config, SchemaPolicy::RequireCurrent).await?;
+        let target = handle.map(|handle| handle.active_target());
+        assert_eq!(target, Some(ActiveDbTarget::LocalFallback));
+        Ok(())
     }
 
     #[tokio::test]

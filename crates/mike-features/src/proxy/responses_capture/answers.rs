@@ -41,15 +41,20 @@ async fn without_excused(
     let Some(decider) = decider else {
         return found;
     };
+    let row_id = i64::try_from(request.id.as_u64()).ok();
     let subject = DecisionSubject {
-        request_id: i64::try_from(request.id.as_u64()).ok(),
+        request_id: row_id,
         ..DecisionSubject::default()
     };
-    let asked = phrase_point::refine(&decider, text, &found, subject);
-    match tokio::time::timeout(REFINE_WAIT, asked).await {
-        Ok(Some(excuses)) => phrase_point::keep(found, &excuses),
-        Ok(None) | Err(_) => found,
-    }
+    let refined = phrase_point::refine(&decider, text, &found, subject, REFINE_WAIT).await;
+    let Some(refined) = refined else {
+        return found;
+    };
+    let refined = match row_id {
+        Some(row_id) => phrase_point::remember(decider.persist(), row_id, &found, refined).await,
+        None => refined,
+    };
+    refined.kept(found)
 }
 
 pub(super) async fn harvest(host: &AppState, request: &InterceptedRequest, cwd: Option<&str>) {

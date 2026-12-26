@@ -1,0 +1,215 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH stops AS MATERIALIZED (\n    SELECT r.id, NULL::text AS item, r.created_at, r.session_id, r.question_set, r.state, r.answers, r.applied,\n           s.session_uuid, f.run_id\n      FROM decisions.records r\n      JOIN launch.fleets f     ON f.id = r.fleet_run_id\n      JOIN sessions.sessions s ON s.id = r.session_id\n     WHERE r.point = 'fleet_stop_check'\n       AND r.mode = 'on'\n       AND r.created_at >= $1\n       AND r.state <> '{}'::jsonb\n       AND f.run_id IS NOT NULL\n     UNION ALL\n    SELECT NULL, o.subject_key, o.first_asked_at, o.session_id, o.variant, n.state, NULL, 'let_through',\n           s.session_uuid, f.run_id\n      FROM decisions.opportunities o\n      JOIN decisions.snapshots n ON n.opportunity_id = o.id\n      JOIN launch.fleets f       ON f.id = o.fleet_run_id\n      JOIN sessions.sessions s   ON s.id = o.session_id\n     WHERE o.point = 'fleet_stop_check'\n       AND o.mode = 'on'\n       AND o.eligibility = 'settled_by_rule'\n       AND o.reason = 'own_agent_running'\n       AND o.first_asked_at >= $1\n       AND n.state <> '{}'::jsonb\n       AND f.run_id IS NOT NULL\n)\nSELECT st.id AS \"id?\",\n       st.item AS \"item_of_the_rule?\",\n       st.created_at AS \"stopped_at!\",\n       st.session_id AS \"session_id!\",\n       st.run_id AS \"run_id!\",\n       st.question_set AS \"variant!\",\n       st.state AS \"state!\",\n       st.answers,\n       (st.applied = 'pushed_back') IS TRUE AS \"pushed_back!\",\n       asked.uuids AS \"asked: Vec<uuid::Uuid>\",\n       waiting.question_uuid AS \"open_question?\",\n       waiting.settled_at AS \"answered_at?\",\n       reply.id AS \"reply_id?\",\n       reply.queued_at AS \"replied_at?\",\n       unread.sent AS \"open_mail!\",\n       act.id AS \"act_id?\",\n       act.occurred_at AS \"acted_at?\",\n       heard.at AS \"heard_at?\",\n       own.id AS \"own_work_id?\",\n       own.kind AS \"own_work_kind?\",\n       own.finished_at AS \"own_work_ended_at?\",\n       EXISTS (SELECT 1\n                 FROM agents.work_items w\n                WHERE w.session_id = st.session_id\n                  AND w.launched_at < st.created_at\n                  AND (w.finished_at IS NULL OR w.finished_at > st.created_at)) AS \"own_work_open!\"\n  FROM stops st\n  LEFT JOIN LATERAL (\n        SELECT array_agg(q.question_uuid ORDER BY q.settled_at) AS uuids\n          FROM workspace.questions q\n         WHERE q.asker_session_id = st.session_id\n           AND q.settled_at <= st.created_at\n       ) asked ON true\n  LEFT JOIN LATERAL (\n        SELECT q.question_uuid, q.settled_at\n          FROM workspace.questions q\n         WHERE q.asker_session_id = st.session_id\n           AND q.blocked\n           AND q.created_at < st.created_at\n           AND q.settled_at > st.created_at\n           AND q.settled_by_session_id <> q.asker_session_id\n         ORDER BY q.settled_at\n         LIMIT 1\n       ) waiting ON true\n  LEFT JOIN LATERAL (\n        SELECT a.message_uuid AS id, a.queued_at\n          FROM mailbox.messages m\n          JOIN mailbox.messages a ON a.in_reply_to_id = m.id\n                                 AND a.to_session_id = m.from_session_id\n         WHERE m.from_session_id = st.session_id\n           AND m.queued_at < st.created_at\n           AND a.queued_at > st.created_at\n         ORDER BY a.queued_at\n         LIMIT 1\n       ) reply ON true\n  LEFT JOIN LATERAL (\n        SELECT (SELECT count(*)\n                  FROM workspace.questions q\n                 WHERE q.asker_session_id = st.session_id\n                   AND q.created_at < st.created_at\n                   AND (q.settled_at IS NULL OR q.settled_at > st.created_at))\n             + (SELECT count(*)\n                  FROM mailbox.messages m\n                 WHERE m.from_session_id = st.session_id\n                   AND m.queued_at < st.created_at\n                   AND NOT EXISTS (\n                         SELECT 1 FROM mailbox.messages a\n                          WHERE a.from_session_id = m.to_session_id\n                            AND a.to_session_id = m.from_session_id\n                            AND a.queued_at > m.queued_at\n                            AND a.queued_at <= st.created_at)) AS sent\n       ) unread ON true\n  LEFT JOIN LATERAL (\n        SELECT e.id, e.occurred_at\n          FROM launch.fleet_events e\n         WHERE e.session_uuid = st.session_uuid\n           AND e.run_id = st.run_id\n           AND e.kind IN ('report_filed', 'commit_landed', 'question_asked')\n           AND e.occurred_at > st.created_at\n         ORDER BY e.occurred_at\n         LIMIT 1\n       ) act ON true\n  LEFT JOIN LATERAL (\n        SELECT min(m.queued_at) AS at\n          FROM mailbox.messages m\n         WHERE m.to_session_id = st.session_id\n           AND m.queued_at > st.created_at\n       ) heard ON true\n  LEFT JOIN LATERAL (\n        SELECT q.id\n          FROM requests.requests q\n         WHERE q.session_id = st.session_id\n           AND q.claude_code_agent_id IS NULL\n           AND q.turn_origin_id IN (1, 6)\n           AND q.created_at > st.created_at\n         ORDER BY q.created_at, q.id\n         LIMIT 1\n       ) next ON true\n  LEFT JOIN LATERAL (\n        SELECT w.id, w.kind, w.finished_at\n          FROM agents.work_items w\n         WHERE w.session_id = st.session_id\n           AND w.owner_agent_id IS NULL\n           AND w.launched_at < st.created_at\n           AND w.finished_at > st.created_at\n           AND w.finished_request_id = next.id\n         ORDER BY w.kind = 'agent' DESC, w.finished_at, w.id\n         LIMIT 1\n       ) own ON true\n ORDER BY st.created_at, st.id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "item_of_the_rule?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "stopped_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "session_id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "run_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "variant!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "state!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "answers",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "pushed_back!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "asked: Vec<uuid::Uuid>",
+        "type_info": "UuidArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "open_question?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "workspace.questions",
+            "name": "question_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "answered_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "workspace.questions",
+            "name": "settled_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "reply_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mailbox.messages",
+            "name": "message_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "replied_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mailbox.messages",
+            "name": "queued_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "open_mail!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 15,
+        "name": "act_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "launch.fleet_events",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "acted_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "launch.fleet_events",
+            "name": "occurred_at"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "heard_at?",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 18,
+        "name": "own_work_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "agents.work_items",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "own_work_kind?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "agents.work_items",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "own_work_ended_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "agents.work_items",
+            "name": "finished_at"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "own_work_open!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      false,
+      true,
+      false,
+      false,
+      null,
+      false,
+      false,
+      null,
+      false,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "d2d4d5a081465fe59cf582bbe63e842058aeabc7eccdb5b4e6796e427eb0c978"
+}

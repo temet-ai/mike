@@ -27,7 +27,8 @@ import {
 	Sparkles,
 	Hammer,
 	DatabaseZap,
-	Server
+	Server,
+	Signpost
 } from '@lucide/svelte';
 import { BookOpen, FilePen, ListTodo } from '@lucide/svelte';
 import type { Component } from 'svelte';
@@ -55,6 +56,7 @@ export type NavHref =
 	| '/comms'
 	| '/threads'
 	| '/tools'
+	| '/decisions'
 	| '/code-findings'
 	| '/diagnostics/agent-dispatches'
 	| '/diagnostics/prompt-cache'
@@ -200,6 +202,12 @@ export const NAV: NavGroup[] = [
 				hint: 'Every call made, by project and name; errors marked'
 			},
 			{
+				label: 'Decisions',
+				href: '/decisions',
+				icon: Signpost,
+				hint: 'What answers each small question, how fast, and the proof'
+			},
+			{
 				label: 'Code findings',
 				href: '/code-findings',
 				icon: ScanSearch,
@@ -271,7 +279,7 @@ export const NAV: NavGroup[] = [
 				label: 'Steering',
 				href: '/settings/steering',
 				icon: Radar,
-				hint: 'Models, thresholds, sub-judges and decision points',
+				hint: 'Models, thresholds and sub-judges',
 				indent: true
 			},
 			{

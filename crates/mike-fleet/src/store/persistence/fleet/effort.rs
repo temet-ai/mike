@@ -21,7 +21,7 @@ pub struct EffortRow {
     pub decided_by: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Unlabelled {
     pub request_id: i64,
     pub seat: String,
@@ -29,6 +29,8 @@ pub struct Unlabelled {
     pub text: String,
     pub tools: String,
     pub response: String,
+    pub seconds: Option<i64>,
+    pub own_check_running: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -144,15 +146,24 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
             let rows = sqlx::query!(
                 r#"SELECT e.request_id AS "request_id!", e.seat AS "seat!", e.trigger AS "trigger!",
                           left(q.human_prompt, 800) AS "text!",
-                          COALESCE(t.tools, '') AS "tools!"
+                          COALESCE(t.tools, '') AS "tools!",
+                          t.seconds AS "seconds?",
+                          EXISTS (SELECT 1 FROM launch.tree_checks c
+                                   WHERE split_part(c.run_id, '#', 1) = e.run_id
+                                     AND e.seat = ANY (c.askers)
+                                     AND c.started_at <= q.created_at
+                                     AND (c.finished_at IS NULL OR c.finished_at > q.created_at)
+                          ) AS "own_check_running!"
                      FROM launch.request_efforts e
                      JOIN requests.requests q ON q.id = e.request_id
                      JOIN responses.responses p ON p.request_id = e.request_id
                      LEFT JOIN LATERAL (
                           SELECT string_agg(
                                      u.tool_name || ': ' || left(COALESCE(u.input->>'command', u.input->>'file_path', u.input->>'pattern', ''), 120),
-                                     E'\n' ORDER BY u.id) AS tools
+                                     E'\n' ORDER BY u.id) AS tools,
+                                 extract(epoch FROM max(r.created_at) - min(u.created_at))::bigint AS seconds
                             FROM tools.uses u
+                            LEFT JOIN tools.results r ON r.tool_use_id = u.id
                            WHERE u.request_id = e.request_id
                      ) t ON true
                     WHERE e.run_id = $1 AND e.label IS NULL
@@ -172,6 +183,8 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
                     text: r.text,
                     tools: r.tools,
                     response: String::new(),
+                    seconds: r.seconds,
+                    own_check_running: r.own_check_running,
                 })
                 .collect();
             let silent: Vec<i64> = steps
@@ -241,13 +254,15 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
     pub async fn effort_shares(self, run_id: &str) -> Result<Vec<EffortShare>, PersistError> {
         crate::metrics::time_db("launch_effort_shares", async move {
             let rows = sqlx::query!(
-                r#"SELECT e.seat AS "seat!", COALESCE(e.label, 'unlabelled') AS "label!",
+                r#"SELECT e.seat AS "seat!",
+                          CASE WHEN e.decided_by LIKE '%unsure' THEN 'unsure'
+                               ELSE COALESCE(e.label, 'unlabelled') END AS "label!",
                           count(*) AS "requests!",
                           COALESCE(sum(p.input_tokens + p.output_tokens), 0)::bigint AS "tokens!"
                      FROM launch.request_efforts e
                      LEFT JOIN responses.responses p ON p.request_id = e.request_id
                     WHERE e.run_id = $1
-                    GROUP BY e.seat, COALESCE(e.label, 'unlabelled')
+                    GROUP BY 1, 2
                     ORDER BY e.seat, 2"#,
                 run_id,
             )

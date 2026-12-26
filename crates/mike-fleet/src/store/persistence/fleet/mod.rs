@@ -5,6 +5,8 @@ pub mod effort;
 pub mod events;
 pub mod folder;
 pub mod introductions;
+pub mod judged_reports;
+pub mod learned;
 pub mod lifecycle;
 pub mod lifecycle_completion;
 pub mod lifecycle_launch;
@@ -12,6 +14,7 @@ pub mod lifecycle_rows;
 pub mod lifecycle_start;
 pub mod read;
 pub mod retrospective;
+pub mod revision_checks;
 pub mod run_record;
 pub mod scope;
 pub mod seat_commands;
@@ -33,6 +36,7 @@ pub use checks::{SeatCheckRow, TreeCheckRow};
 pub use folder::FleetFolderError;
 pub use introductions::SlowCommandRow;
 pub use retrospective::FleetCheckoutUser;
+pub use revision_checks::RevisionCheckRow;
 pub use run_record::{
     ForkMeasure, InterventionMeasure, MailPair, OperationMeasure, QuestionMeasure, ReportMeasure,
     RunMeasures, RunPatterns, SeatMeasure, TimingMeasure, TokenMeasure,

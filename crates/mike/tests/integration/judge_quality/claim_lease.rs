@@ -1,4 +1,3 @@
-use mike::store::persistence::eval_repo::EvalPersist as _;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -7,6 +6,7 @@ use mike::store::persistence::eval_rejudge::RejudgeWindow;
 use mike::store::persistence::operator_turns::{LiveClaim, LiveFailure};
 use tokio::sync::Barrier;
 
+use super::fixtures::history_claim;
 use super::promotion_support::{bundle, closed_turn, facts};
 use crate::turn_facts::Fixture;
 
@@ -68,7 +68,7 @@ async fn concurrent_claims_across_all_three_paths_never_return_the_same_turn() -
                         .claim_live_candidates_for_session(session_id, b, 10)
                         .await
                 }
-                _ => handle.eval().claim_rejudge_candidates(&window, 10).await,
+                _ => handle.claim_history_turns(history_claim(window, 10)).await,
             }
         }));
     }
@@ -124,8 +124,7 @@ async fn a_claimed_turn_stays_out_of_every_claim_until_released_or_expired() -> 
     );
     assert!(
         f.handle
-            .eval()
-            .claim_rejudge_candidates(&window, 5)
+            .claim_history_turns(history_claim(window, 5))
             .await?
             .is_empty()
     );
@@ -147,7 +146,9 @@ async fn a_claimed_turn_stays_out_of_every_claim_until_released_or_expired() -> 
     .execute(f.handle.pool())
     .await?;
     assert_eq!(
-        f.handle.eval().claim_rejudge_candidates(&window, 5).await?,
+        f.handle
+            .claim_history_turns(history_claim(window, 5))
+            .await?,
         vec![turn],
         "a lease whose worker died expires on its own"
     );

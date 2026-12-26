@@ -2,7 +2,11 @@ use chrono::{TimeZone, Utc};
 use serde_json::json;
 
 use super::*;
+use crate::lesson_proposer::placement::Home;
+use crate::lesson_proposer::placement_pick::{COVERED_KEY, PERSONA_KEY};
 use crate::llm::decisions::Answer;
+
+const RULE: &str = "a new rule";
 
 fn neighbour(id: i64) -> NeighbourLesson {
     NeighbourLesson {
@@ -52,8 +56,13 @@ fn answered(relation: &str, p: f64, home: &str) -> Asked {
 
 #[test]
 fn compose_update_relation_asks_for_replacement_text() -> anyhow::Result<()> {
-    let answer = compose(&answered("update", 0.9, "memory"), &[neighbour(1)], &[])
-        .ok_or_else(|| anyhow::anyhow!("expected an answer"))?;
+    let answer = compose(
+        &answered("update", 0.9, "memory"),
+        RULE,
+        &[neighbour(1)],
+        &[],
+    )
+    .ok_or_else(|| anyhow::anyhow!("expected an answer"))?;
     assert_eq!(answer.decisions[0].decision, Relation::Update);
     assert!(needs_replacement(&answer));
     assert_eq!(answer.placement.map(|p| p.home), Some(Home::Memory));
@@ -61,8 +70,9 @@ fn compose_update_relation_asks_for_replacement_text() -> anyhow::Result<()> {
 }
 
 #[test]
-fn compose_unsure_skip_becomes_update() -> anyhow::Result<()> {
-    let answer = compose(&answered("skip", 0.4, "memory"), &[neighbour(1)], &[])
+fn compose_unsure_skip_becomes_update_when_the_new_text_holds_all_of_the_stored_one()
+-> anyhow::Result<()> {
+    let answer = compose(&answered("skip", 0.4, "memory"), RULE, &[neighbour(1)], &[])
         .ok_or_else(|| anyhow::anyhow!("expected an answer"))?;
     assert_eq!(answer.decisions[0].decision, Relation::Update);
     Ok(())
@@ -70,7 +80,7 @@ fn compose_unsure_skip_becomes_update() -> anyhow::Result<()> {
 
 #[test]
 fn compose_confident_skip_stays_skip_without_replacement() -> anyhow::Result<()> {
-    let answer = compose(&answered("skip", 0.9, "memory"), &[neighbour(1)], &[])
+    let answer = compose(&answered("skip", 0.9, "memory"), RULE, &[neighbour(1)], &[])
         .ok_or_else(|| anyhow::anyhow!("expected an answer"))?;
     assert_eq!(answer.decisions[0].decision, Relation::Skip);
     assert!(!needs_replacement(&answer));
@@ -79,9 +89,9 @@ fn compose_confident_skip_stays_skip_without_replacement() -> anyhow::Result<()>
 
 #[test]
 fn compose_failed_or_missing_answers_give_the_model_path() {
-    assert!(compose(&Asked::failed_with("timeout"), &[neighbour(1)], &[]).is_none());
+    assert!(compose(&Asked::failed_with("timeout"), RULE, &[neighbour(1)], &[]).is_none());
     let partial = Asked::answered(BTreeMap::from([(HOME_KEY.to_owned(), pick("memory", 0.9))]));
-    assert!(compose(&partial, &[neighbour(1)], &[]).is_none());
+    assert!(compose(&partial, RULE, &[neighbour(1)], &[]).is_none());
 }
 
 #[test]
@@ -148,4 +158,59 @@ fn document_cards_fall_back_to_the_first_300_chars_after_the_frontmatter() {
         value["shown_documents"][0]["summary"],
         "no frontmatter here"
     );
+}
+
+#[test]
+fn sure_enough_keeps_a_lesson_whose_command_the_stored_one_lacks() {
+    let stored = "Deploy with the script.";
+    let rule = "Deploy with `scripts/deploy-everywhere <sha>`.";
+    assert_eq!(
+        sure_enough(Relation::Skip, 0.95, rule, stored),
+        Relation::Update
+    );
+    let both = "Deploy with `scripts/deploy-proxy.sh`.";
+    assert_eq!(
+        sure_enough(Relation::Skip, 0.95, rule, both),
+        Relation::Store
+    );
+    assert_eq!(
+        sure_enough(Relation::Skip, 0.95, stored, stored),
+        Relation::Skip
+    );
+}
+
+#[test]
+fn sure_enough_stores_beside_the_old_lesson_when_a_replacement_is_a_guess() {
+    assert_eq!(
+        sure_enough(Relation::Update, 0.55, "a", "b"),
+        Relation::Store
+    );
+    assert_eq!(
+        sure_enough(Relation::Merge, 0.59, "a", "b"),
+        Relation::Store
+    );
+    assert_eq!(
+        sure_enough(Relation::Update, 0.6, "a", "b"),
+        Relation::Update
+    );
+    assert_eq!(
+        sure_enough(Relation::Contradicts, 0.4, "a", "b"),
+        Relation::Contradicts
+    );
+}
+
+#[test]
+fn repeated_word_for_word_is_skipped_without_a_question() {
+    let stored = [neighbour(1), neighbour(2)];
+    let decisions = repeated_lesson("Stored lesson 2.", &stored)
+        .map(|(answer, _)| answer.decisions)
+        .unwrap_or_default();
+    assert_eq!(
+        decisions
+            .iter()
+            .map(|d| (d.lesson_id, d.decision))
+            .collect::<Vec<_>>(),
+        [(2, Relation::Skip)]
+    );
+    assert!(repeated_lesson("another rule", &[neighbour(1)]).is_none());
 }

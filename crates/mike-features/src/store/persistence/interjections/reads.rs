@@ -17,7 +17,7 @@ pub struct InterjectionFilter {
     pub kind: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow)]
 pub struct InterjectionRow {
     pub id: i64,
     pub session_id: Uuid,
@@ -27,11 +27,12 @@ pub struct InterjectionRow {
     pub launcher: Option<String>,
     pub launched_for: Option<Value>,
     pub kind: Option<String>,
+    pub first_kind: Option<String>,
     pub probability: Option<f32>,
     pub text: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, sqlx::FromRow)]
 pub struct WeeklyInterjections {
     pub week: NaiveDate,
     pub launcher: String,
@@ -49,11 +50,11 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
         offset: i64,
     ) -> Result<Vec<InterjectionRow>, PersistError> {
         crate::metrics::time_db("list_interjections", async move {
-            Ok(sqlx::query_as!(
-                InterjectionRow,
+            Ok(sqlx::query_as(
                 r#"SELECT i.id, s.session_uuid AS session_id, i.request_id, r.operator_turn_id,
-                          i.created_at AS at, s.launcher, s.launched_for, i.kind, i.probability, i.text
-                     FROM memory.interjections i
+                          i.created_at AS at, s.launcher, s.launched_for, i.kind, i.first_kind,
+                          i.probability, i.text
+                     FROM memory.interjection_kinds_v i
                      JOIN sessions.sessions s ON s.id = i.session_id
                      JOIN requests.requests r ON r.id = i.request_id
                     WHERE ($1::timestamptz IS NULL OR i.created_at >= $1)
@@ -66,16 +67,16 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
                       AND ($7::text IS NULL OR COALESCE(i.kind, 'unclassified') = $7)
                     ORDER BY i.created_at DESC, i.id DESC
                     LIMIT $8 OFFSET $9"#,
-                filter.since,
-                filter.until,
-                filter.launcher.as_deref(),
-                filter.issue.as_deref(),
-                filter.stage.as_deref(),
-                filter.role.as_deref(),
-                filter.kind.as_deref(),
-                limit,
-                offset,
             )
+            .bind(filter.since)
+            .bind(filter.until)
+            .bind(filter.launcher.as_deref())
+            .bind(filter.issue.as_deref())
+            .bind(filter.stage.as_deref())
+            .bind(filter.role.as_deref())
+            .bind(filter.kind.as_deref())
+            .bind(limit)
+            .bind(offset)
             .fetch_all(&self.pool)
             .await?)
         })
@@ -89,8 +90,7 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
         launcher: Option<&str>,
     ) -> Result<Vec<WeeklyInterjections>, PersistError> {
         crate::metrics::time_db("weekly_interjections", async move {
-            Ok(sqlx::query_as!(
-                WeeklyInterjections,
+            Ok(sqlx::query_as(
                 r#"WITH programs AS (
                        SELECT s.id, s.launcher, s.first_seen,
                               COALESCE(NULLIF(btrim(s.launched_for ->> 'role'), ''),
@@ -102,7 +102,7 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
                        SELECT date_trunc('week', i.created_at AT TIME ZONE 'UTC')::date AS week,
                               p.launcher, p.stage, COALESCE(i.kind, 'unclassified') AS kind,
                               count(*) AS n
-                         FROM memory.interjections i
+                         FROM memory.interjection_kinds_v i
                          JOIN programs p ON p.id = i.session_id
                         WHERE ($1::timestamptz IS NULL OR i.created_at >= $1)
                           AND ($2::timestamptz IS NULL OR i.created_at < $2)
@@ -112,18 +112,18 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
                               p.launcher, p.stage, count(*) AS n
                          FROM programs p
                         GROUP BY 1, 2, 3)
-                   SELECT said.week AS "week!", said.launcher AS "launcher!", said.stage,
-                          said.kind AS "kind!", said.n AS "count!", COALESCE(started.n, 0) AS "sessions!"
+                   SELECT said.week, said.launcher, said.stage, said.kind, said.n AS count,
+                          COALESCE(started.n, 0) AS sessions
                      FROM said
                      LEFT JOIN started ON started.week = said.week
                                       AND started.launcher = said.launcher
                                       AND started.stage IS NOT DISTINCT FROM said.stage
                     ORDER BY said.week DESC, said.launcher, said.stage NULLS LAST, said.kind"#,
-                since,
-                until,
-                launcher,
-                &program_codes(),
             )
+            .bind(since)
+            .bind(until)
+            .bind(launcher)
+            .bind(program_codes())
             .fetch_all(&self.pool)
             .await?)
         })

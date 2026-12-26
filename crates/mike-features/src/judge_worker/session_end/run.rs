@@ -131,6 +131,20 @@ fn log_provider_unavailable(e: &crate::llm::LlmError) {
     }
 }
 
+pub const TOO_LONG: &str = "the whole session is longer than the model reads";
+
+pub fn is_longer_than_the_model_reads(error: &crate::llm::LlmError) -> bool {
+    let said = error.to_string().to_lowercase();
+    [
+        "prompt is too long",
+        "input is too long",
+        "context length",
+        "context window",
+    ]
+    .iter()
+    .any(|words| said.contains(words))
+}
+
 pub async fn judge_session_v3(
     persist: &PersistHandle,
     llm: &OpenRouterClient,
@@ -147,17 +161,28 @@ pub async fn judge_session_v3(
     let (input_text, digest_version) = digest(persist, cfg, subject).await?;
     let system = system_prompt(cfg.rubric_id).ok_or(SessionJudgeFailure::Rubric)?;
     let llm = configured(llm, cfg)?;
-    let (verdict, usage) = llm
+    let answered = llm
         .verdict_with_usage::<SessionVerdictV3>(system, &input_text, session_verdict_v3_schema())
-        .await
-        .map_err(|e| {
-            if e.is_refusal() {
-                log_provider_unavailable(&e);
-                SessionJudgeFailure::Refused
-            } else {
-                SessionJudgeFailure::Transport(e.to_string())
-            }
-        })?;
+        .await;
+    let (verdict, usage, quality_unknown) = match answered {
+        Ok((verdict, usage)) => (verdict, usage, false),
+        Err(e) if is_longer_than_the_model_reads(&e) => {
+            tracing::warn!(
+                session_id = subject.session_db_id,
+                "session judge: {TOO_LONG}"
+            );
+            (
+                SessionVerdictV3::not_judged(TOO_LONG),
+                Default::default(),
+                true,
+            )
+        }
+        Err(e) if e.is_refusal() => {
+            log_provider_unavailable(&e);
+            return Err(SessionJudgeFailure::Refused);
+        }
+        Err(e) => return Err(SessionJudgeFailure::Transport(e.to_string())),
+    };
     let (rule_fired, end) = effective_end(facts.as_ref(), &verdict, &cfg.default_rules);
     Ok(SessionJudgementV3 {
         verdict,
@@ -168,6 +193,6 @@ pub async fn judge_session_v3(
         digest_version,
         as_of: subject.as_of.at,
         usage,
-        quality_unknown: false,
+        quality_unknown,
     })
 }

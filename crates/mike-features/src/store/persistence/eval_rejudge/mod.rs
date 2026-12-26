@@ -4,12 +4,13 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use crate::store::persistence::PersistError;
-use crate::store::persistence::operator_turns::judge_claim::ClaimScope;
 use crate::store::persistence::operator_turns::projection::OUTCOME_PROJECTION_VERSION;
 
 pub use progress::{RejudgeProgress, RejudgeWindow};
 
 use crate::store::models::RowChangedTable;
+
+pub const CATCH_UP: &str = "catch_up";
 
 const NO_ACTIVE_RUN: &str = "eval.no_active_rejudge_run";
 const REJUDGE_RUNS: &[RowChangedTable] = &[RowChangedTable::RejudgeRuns];
@@ -32,6 +33,10 @@ pub struct RejudgeRunRow {
 }
 
 impl RejudgeRunRow {
+    pub fn is_a_catch_up(&self) -> bool {
+        self.created_by == CATCH_UP
+    }
+
     pub fn window(&self) -> RejudgeWindow {
         RejudgeWindow {
             bundle_id: self.bundle_id,
@@ -98,7 +103,7 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
                 }
                 Err(e) => return Err(e.into()),
             };
-            if run.role == "turn_judge" {
+            if run.role == "turn_judge" && run.created_by != CATCH_UP {
                 sqlx::query_file!(
                     "src/store/persistence/eval_rejudge/clear_failures.sql",
                     run.window.since,
@@ -201,21 +206,6 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
             )
             .fetch_all(&self.pool)
             .await?)
-        })
-        .await
-    }
-
-    pub async fn claim_rejudge_candidates(
-        self,
-        window: &RejudgeWindow,
-        limit: i64,
-    ) -> Result<Vec<i64>, PersistError> {
-        crate::metrics::time_db("claim_rejudge_candidates", async move {
-            let scope = ClaimScope::ClosedBetween {
-                since: window.since,
-                until: window.until,
-            };
-            self.claim_judge_turns(window.bundle_id, scope, limit).await
         })
         .await
     }

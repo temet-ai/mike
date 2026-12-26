@@ -62,6 +62,18 @@ impl Env {
             return Ok(None);
         };
         let db = factory.acquire_isolated().await?;
+        Self::seeded(db, turns).await.map(Some)
+    }
+
+    pub async fn boot_shared() -> anyhow::Result<Option<Self>> {
+        let Some(factory) = TestDb::bootstrap().await? else {
+            return Ok(None);
+        };
+        let db = factory.acquire().await?;
+        Self::seeded(db, 0).await.map(Some)
+    }
+
+    async fn seeded(db: TestDbHandle, turns: i64) -> anyhow::Result<Self> {
         let handle = db.persist().await?;
         let project = seed_project(handle.pool(), &format!("/outcomes/{}", Uuid::new_v4())).await?;
         let session_uuid = Uuid::new_v4();
@@ -81,13 +93,13 @@ impl Env {
         )
         .fetch_one(handle.pool())
         .await?;
-        Ok(Some(Self {
+        Ok(Self {
             db,
             handle,
             project,
             session_uuid,
             session_id,
-        }))
+        })
     }
 
     pub async fn finish(self) -> anyhow::Result<()> {

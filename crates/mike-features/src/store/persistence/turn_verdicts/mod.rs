@@ -6,6 +6,8 @@ pub mod reads;
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
+use serde_json::Value;
+use uuid::Uuid;
 
 pub use contexts::JudgeTurnContextRow;
 
@@ -80,6 +82,8 @@ pub struct TurnVerdictInsert<'a> {
     pub next_genuine_request_id: Option<i64>,
     pub as_of: DateTime<Utc>,
     pub input_text: &'a str,
+    pub facts: Option<Value>,
+    pub attempts: Vec<Uuid>,
     pub usage: VerdictCallUsage,
 }
 
@@ -106,13 +110,14 @@ pub struct TurnVerdictRow {
     pub delivery: Option<String>,
     pub legacy_label: Option<String>,
     pub confidence: f32,
-    pub rationale: String,
-    pub unmet_ask: String,
+    pub rationale: Option<String>,
+    pub unmet_ask: Option<String>,
     pub evidence_quality: String,
     pub projected: bool,
     pub next_genuine_request_id: Option<i64>,
     pub as_of: DateTime<Utc>,
-    pub input_text: String,
+    pub input_text: Option<String>,
+    pub input_is_left_out: bool,
     pub generation_id: Option<String>,
     pub cost_usd: Option<f64>,
     pub failure_tags: Option<Vec<String>>,
@@ -121,6 +126,8 @@ pub struct TurnVerdictRow {
     pub completion_tokens: Option<i32>,
     pub latency_ms: Option<i32>,
     pub corrected_by: Option<String>,
+    pub facts: Option<Value>,
+    pub attempts: Vec<Uuid>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -139,14 +146,20 @@ pub struct TurnVerdictFilter {
 pub const VERDICT_COLUMNS: &str = "v.id, v.operator_turn_id, v.session_id, s.session_uuid, \
      o.code AS turn_outcome, v.mode, v.bundle_id, v.rubric_version, v.input_builder_version, \
      v.slices, v.model, v.source, v.reaction, v.delivery, v.legacy_label, v.confidence, \
-     v.rationale, v.unmet_ask, v.evidence_quality, v.projected, v.next_genuine_request_id, \
-     v.as_of, v.input_text, v.generation_id, v.cost_usd, v.failure_tags, v.severity, \
-     v.prompt_tokens, v.completion_tokens, v.latency_ms, v.corrected_by, v.created_at";
+     CASE WHEN NOT held.is_left_out THEN v.rationale END AS rationale, \
+     CASE WHEN NOT held.is_left_out THEN v.unmet_ask END AS unmet_ask, \
+     v.evidence_quality, v.projected, v.next_genuine_request_id, \
+     v.as_of, CASE WHEN NOT held.is_left_out THEN v.input_text END AS input_text, \
+     held.is_left_out AS input_is_left_out, v.generation_id, v.cost_usd, v.failure_tags, v.severity, \
+     v.prompt_tokens, v.completion_tokens, v.latency_ms, v.corrected_by, v.facts, \
+     v.attempts, v.created_at";
 
 pub const VERDICT_FROM: &str = "FROM memory.turn_verdicts v \
      JOIN sessions.sessions s ON s.id = v.session_id \
      JOIN memory.operator_turns t ON t.id = v.operator_turn_id \
-     LEFT JOIN memory.turn_outcomes o ON o.id = t.outcome_id";
+     LEFT JOIN memory.turn_outcomes o ON o.id = t.outcome_id \
+     CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM memory.left_out_verdicts_v x \
+                                         WHERE x.id = v.id) AS is_left_out) held";
 
 #[cfg(test)]
 mod tests {

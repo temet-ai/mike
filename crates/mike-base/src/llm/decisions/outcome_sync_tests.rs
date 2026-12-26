@@ -1,6 +1,4 @@
-use serde_json::json;
-
-use super::outcome_sync_support_tests::{Env, NewRecord, pair};
+use super::outcome_sync_support_tests::{Env, NewRecord};
 
 #[tokio::test]
 async fn request_linked_points_get_no_turn_reaction_label() -> anyhow::Result<()> {
@@ -47,50 +45,5 @@ async fn directive_with_nothing_applied_or_no_real_turn_label_gets_no_label() ->
     for id in ids {
         assert!(env.labels(id).await?.is_empty());
     }
-    env.finish().await
-}
-
-#[tokio::test]
-async fn session_judge_outcome_is_scored_against_the_operators_turn_mix() -> anyhow::Result<()> {
-    let Some(env) = Env::boot(3).await? else {
-        return Ok(());
-    };
-    let turns = env.turns().await?;
-    env.set_outcome(turns[0].id, "accepted", "operator").await?;
-    env.set_outcome(turns[1].id, "accepted", "operator").await?;
-    env.set_outcome(turns[2].id, "corrected", "operator")
-        .await?;
-    let mut ids = Vec::new();
-    for outcome in ["success", "failure", "partial", "unknown"] {
-        let mut record = NewRecord::new("session_judge", "sent")
-            .verdict(json!({"score": 0.8, "outcome": outcome}));
-        record.session_id = Some(env.session_id);
-        ids.push(env.record(record).await?);
-    }
-    assert_eq!(env.sync().await?, 3);
-    let source = "operator_turn_mix";
-    assert_eq!(env.labels(ids[0]).await?, vec![pair("right", source)]);
-    assert_eq!(env.labels(ids[1]).await?, vec![pair("wrong", source)]);
-    assert_eq!(env.labels(ids[2]).await?, vec![pair("right", source)]);
-    assert!(env.labels(ids[3]).await?.is_empty());
-    assert_eq!(env.sync().await?, 0);
-    env.finish().await
-}
-
-#[tokio::test]
-async fn session_judge_with_fewer_than_two_operator_labelled_turns_gets_no_label()
--> anyhow::Result<()> {
-    let Some(env) = Env::boot(2).await? else {
-        return Ok(());
-    };
-    let turns = env.turns().await?;
-    env.set_outcome(turns[0].id, "accepted", "operator").await?;
-    env.set_outcome(turns[1].id, "corrected", "judge").await?;
-    let mut record = NewRecord::new("session_judge", "sent")
-        .verdict(json!({"score": 0.8, "outcome": "success"}));
-    record.session_id = Some(env.session_id);
-    let id = env.record(record).await?;
-    assert_eq!(env.sync().await?, 0);
-    assert!(env.labels(id).await?.is_empty());
     env.finish().await
 }

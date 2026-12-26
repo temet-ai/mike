@@ -201,7 +201,7 @@ async fn a_week_counts_jev_and_the_local_model_on_the_same_turns() -> anyhow::Re
     };
     assert_eq!(
         found,
-        [row("jev", 500.0, 3, (2, 0)), row(MODEL, 90.0, 1, (1, 1))]
+        [row("jev", 500.0, 3, (3, 0)), row(MODEL, 90.0, 1, (0, 1))]
     );
     env.finish().await
 }

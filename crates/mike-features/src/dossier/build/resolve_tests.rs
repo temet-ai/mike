@@ -1,6 +1,9 @@
+use std::sync::LazyLock;
+
 use anyhow::{Context, Result};
 use chrono::{DateTime, Duration, Utc};
 
+use crate::store::persistence::reply_links::{Answers, InForce, Links};
 use crate::wire::genuine::repeat::repeat_key;
 use crate::wire::genuine::stream::{StreamMessage, resolve_turns};
 use crate::wire::genuine::{PromptInput, SessionPromptFacts, classify_prompt};
@@ -38,13 +41,79 @@ fn turn(id: i64, start: i64, created: i64, closed: Option<i64>) -> TurnRow {
     }
 }
 
+static NO_LINKS: LazyLock<Links> = LazyLock::new(Links::new);
+
 fn ctx(stream: &[StreamMessage], last_seen: i64, now: i64) -> ResolveContext<'_> {
     ResolveContext {
         stream,
         last_seen: t(last_seen),
         now: t(now),
         settle: Duration::minutes(30),
+        links: &NO_LINKS,
     }
+}
+
+fn replies_with(links: &Links) -> Vec<Option<i64>> {
+    let stream = vec![
+        message(1, 0, "please split the importer in chunks", Some(10)),
+        message(2, 5, "now build the page for it", Some(11)),
+        message(3, 9, "the chunks are far too small", Some(12)),
+    ];
+    let turns = vec![turn(10, 1, 0, Some(4)), turn(11, 2, 5, Some(8))];
+    let linked = ResolveContext {
+        links,
+        ..ctx(&stream, 10, 11)
+    };
+    resolve_turns_for_facts(&linked, &turns)
+        .iter()
+        .map(|turn| turn.now.next_genuine_request_id)
+        .collect()
+}
+
+fn links(all: &[(i64, Answers, i64)]) -> Links {
+    all.iter()
+        .map(|(message, answers, changed)| {
+            let link = InForce {
+                answers: *answers,
+                is_open: false,
+                changed_at: Some(t(*changed)),
+            };
+            (*message, link)
+        })
+        .collect()
+}
+
+#[test]
+fn a_message_linked_to_an_older_turn_is_its_reply_and_no_longer_the_last_turns() {
+    assert_eq!(replies_with(&NO_LINKS), [Some(2), Some(3)]);
+    let quoted = links(&[(3, Answers::Turn(10), 9)]);
+    assert_eq!(replies_with(&quoted), [Some(3), None]);
+}
+
+#[test]
+fn a_message_about_neither_turn_or_about_nobody_knows_which_is_no_reply() {
+    for answers in [Answers::Neither, Answers::NobodyKnows] {
+        let gone = links(&[(3, answers, 9)]);
+        assert_eq!(replies_with(&gone), [Some(2), None], "{answers:?}");
+    }
+}
+
+#[test]
+fn a_link_that_says_what_the_order_says_changes_nothing() {
+    let same = links(&[(2, Answers::Turn(10), 5), (3, Answers::Turn(11), 9)]);
+    assert_eq!(replies_with(&same), replies_with(&NO_LINKS));
+}
+
+#[test]
+fn of_two_messages_linked_to_one_turn_the_newest_link_is_judged_next() {
+    let both = |second: i64, third: i64| {
+        links(&[
+            (2, Answers::Turn(10), second),
+            (3, Answers::Turn(10), third),
+        ])
+    };
+    assert_eq!(replies_with(&both(5, 9)), [Some(3), None]);
+    assert_eq!(replies_with(&both(20, 9)), [Some(2), None]);
 }
 
 const LOOP_TEXT: &str = "Autonomous loop check number 7 for the coordinator seat, keep polling";

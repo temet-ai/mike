@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use chrono::Utc;
 
-use super::compose::{compose, keep, mean_confidence};
+use super::compose::{compose, mean_confidence};
 use super::questions::{key, questions};
 use super::state::{sentence_around, state};
 use crate::llm::decisions::Answer;
@@ -74,14 +74,11 @@ fn state_and_questions_are_keyed_by_the_same_match_names() {
 fn compose_keeps_the_excuse_and_drops_the_ordinary_use() {
     let excuses = compose(&answered(&[0.9, 0.1]), 2);
     assert_eq!(excuses, Some(vec![true, false]));
-    let kept = keep(vec!["excuse", "ordinary"], &[true, false]);
-    assert_eq!(kept, vec!["excuse"]);
 }
 
 #[test]
-fn compose_failed_call_keeps_every_finding() {
+fn compose_failed_call_decides_nothing() {
     assert_eq!(compose(&Asked::failed_with("timeout"), 2), None);
-    assert_eq!(keep(vec![1, 2], &[]), vec![1, 2]);
 }
 
 #[test]

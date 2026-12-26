@@ -58,7 +58,7 @@ test('a reply to a mike sender goes through mike as a reply to its newest messag
   expect(toasts).toEqual([`✉ Reply to ${ADDRESS} sent through mike's mailbox`])
   const post = asked.find(a => a.method === 'POST' && a.url.endsWith('/message'))
   expect(post?.url).toBe(`http://127.0.0.1:9989/api/sessions/${SENDER}/message`)
-  expect(JSON.parse(post?.body ?? '{}')).toEqual({ message: 'Thanks, rebasing now', from_session_id: SELF, in_reply_to: 'm-1' })
+  expect(JSON.parse(post?.body ?? '{}')).toEqual({ message: 'Thanks, rebasing now', from_session_id: SELF, in_reply_to: 'm-1', reply_origin: 'newest' })
 })
 
 test('a send to a session that never wrote through mike goes out natively', async ($, on) => {
@@ -135,7 +135,7 @@ test('a plain session answers a mike channel message through mike, by name or se
   expect(reachedNative).toBe(false)
   const post = asked.find(a => a.method === 'POST' && a.url.endsWith('/message'))
   expect(post?.url).toBe(`http://127.0.0.1:9989/api/sessions/${SENDER}/message`)
-  expect(JSON.parse(post?.body ?? '{}')).toEqual({ message: 'Rebased', from_session_id: SELF, in_reply_to: 'm-1' })
+  expect(JSON.parse(post?.body ?? '{}')).toEqual({ message: 'Rebased', from_session_id: SELF, in_reply_to: 'm-1', reply_origin: 'newest' })
 })
 
 test('a roster name resolves to a session other than this one', () => {
@@ -173,7 +173,7 @@ test('a reply to the from_name of mail that was never parsed still goes through 
   expect(reachedNative).toBe(false)
   const post = asked.find(a => a.method === 'POST' && a.url.endsWith('/message'))
   expect(post?.url).toBe(`http://127.0.0.1:9989/api/sessions/${SENDER}/message`)
-  expect(JSON.parse(post?.body ?? '{}')).toEqual({ message: 'Got it', from_session_id: SELF, in_reply_to: 'unthreaded-1' })
+  expect(JSON.parse(post?.body ?? '{}')).toEqual({ message: 'Got it', from_session_id: SELF, in_reply_to: 'unthreaded-1', reply_origin: 'newest' })
 })
 
 test('a session id or its eight-character prefix is a recipient even for a session with no name', () => {
@@ -219,7 +219,7 @@ test('a reply by name works when the sender is in another project: the name come
   expect(reachedNative).toBe(false)
   const post = asked.find(a => a.method === 'POST' && a.url.endsWith('/message'))
   expect(post?.url).toBe(`http://127.0.0.1:9989/api/sessions/${SENDER}/message`)
-  expect(JSON.parse(post?.body ?? '{}')).toEqual({ message: 'on it', from_session_id: SELF, in_reply_to: 'mail-1' })
+  expect(JSON.parse(post?.body ?? '{}')).toEqual({ message: 'on it', from_session_id: SELF, in_reply_to: 'mail-1', reply_origin: 'newest' })
 })
 
 test('counterparts are the other sessions in the inbox and outbox, newest first, never this one', () => {
@@ -241,9 +241,9 @@ function linkAnswers(on: On, asked: Asked[], link: string, status = 200) {
   })
 }
 
-test('when Jev links the reply to an older message, mike gets that message as in_reply_to', async ($, on) => {
+test('when mike links the reply to an older message, mike gets that message as in_reply_to', async ($, on) => {
   const asked: Asked[] = []
-  linkAnswers(on, asked, JSON.stringify({ in_reply_to: 'older', decided_by: 'jev', probability: 0.9 }))
+  linkAnswers(on, asked, JSON.stringify({ in_reply_to: 'older', decided_by: 'model', probability: 0.9 }))
   on('session.receive', async ($, e) => ({ text: e.text }))
   await $.session.receive({ origin: { kind: 'peer' }, text: MAIL })
   const sent = await $.session.send({ to: ADDRESS, text: 'About the schema question', origin: MODEL })
@@ -252,17 +252,17 @@ test('when Jev links the reply to an older message, mike gets that message as in
   expect(link?.url).toBe(`http://127.0.0.1:9989/api/sessions/${SELF}/mail/reply-link`)
   expect(JSON.parse(link?.body ?? '{}')).toEqual({ sender: SENDER, reply: 'About the schema question', candidates: ['older', 'm-1'] })
   const post = asked.find(a => a.method === 'POST' && a.url.endsWith('/message'))
-  expect(JSON.parse(post?.body ?? '{}')).toEqual({ message: 'About the schema question', from_session_id: SELF, in_reply_to: 'older' })
+  expect(JSON.parse(post?.body ?? '{}')).toEqual({ message: 'About the schema question', from_session_id: SELF, in_reply_to: 'older', reply_origin: 'inferred' })
 })
 
-test('when Jev says the reply answers none of them, the message goes without in_reply_to', async ($, on) => {
+test('when mike says the reply answers none of them, the message goes without a parent and says so', async ($, on) => {
   const asked: Asked[] = []
-  linkAnswers(on, asked, JSON.stringify({ in_reply_to: null, decided_by: 'jev', probability: 0.8 }))
+  linkAnswers(on, asked, JSON.stringify({ in_reply_to: null, decided_by: 'model', probability: 0.8 }))
   on('session.receive', async ($, e) => ({ text: e.text }))
   await $.session.receive({ origin: { kind: 'peer' }, text: MAIL })
   await $.session.send({ to: ADDRESS, text: 'New subject', origin: MODEL })
   const post = asked.find(a => a.method === 'POST' && a.url.endsWith('/message'))
-  expect(JSON.parse(post?.body ?? '{}')).toEqual({ message: 'New subject', from_session_id: SELF })
+  expect(JSON.parse(post?.body ?? '{}')).toEqual({ message: 'New subject', from_session_id: SELF, reply_origin: 'none' })
 })
 
 test('when the decisions layer is off, the reply links to the newest message as before', async ($, on) => {
@@ -272,7 +272,7 @@ test('when the decisions layer is off, the reply links to the newest message as 
   await $.session.receive({ origin: { kind: 'peer' }, text: MAIL })
   await $.session.send({ to: ADDRESS, text: 'ok', origin: MODEL })
   const post = asked.find(a => a.method === 'POST' && a.url.endsWith('/message'))
-  expect(JSON.parse(post?.body ?? '{}')).toEqual({ message: 'ok', from_session_id: SELF, in_reply_to: 'm-1' })
+  expect(JSON.parse(post?.body ?? '{}')).toEqual({ message: 'ok', from_session_id: SELF, in_reply_to: 'm-1', reply_origin: 'newest' })
 })
 
 const NO_ANSWER: [string, string, number][] = [

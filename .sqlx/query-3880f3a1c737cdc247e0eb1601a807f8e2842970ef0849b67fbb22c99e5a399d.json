@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.run_id AS \"run_id!\", s.id AS \"session_id!\", min(l.created_at) AS \"started_at!\"\n  FROM launch.launches l\n  JOIN sessions.sessions s ON s.session_uuid = l.session_uuid\n WHERE l.run_id = ANY ($1)\n GROUP BY l.run_id, s.id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "run_id!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.launches",
+            "name": "run_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "session_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "started_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "3880f3a1c737cdc247e0eb1601a807f8e2842970ef0849b67fbb22c99e5a399d"
+}

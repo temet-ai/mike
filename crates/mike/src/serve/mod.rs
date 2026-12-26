@@ -69,6 +69,7 @@ async fn serve_joined(
 
     let service_token = state.service_token().clone();
     let persist = state.persist().cloned();
+    let captured_on = persist.clone();
     let targets =
         machine_join::bind_when_joined(persist.as_ref(), || listeners::bind_and_log(state)).await?;
     announce_ownership(control.as_ref(), &service_token, &targets, &owner)?;
@@ -85,6 +86,7 @@ async fn serve_joined(
     let drained = drain::finish_captures(&request_store, task_tracker, TRACKER_DRAIN_TIMEOUT).await;
 
     let lost = capture_retry::retries_lost_at_stop(drain::RETRIES_TIMEOUT).await;
+    drain::finish_decisions(captured_on.as_ref()).await;
 
     tracing_init::flush_otel(tracing_guards.otel_provider);
 

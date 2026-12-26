@@ -28,6 +28,8 @@ fn legacy(turn_id: i64, label: &'static str) -> TurnVerdictInsert<'static> {
         next_genuine_request_id: None,
         as_of: Utc::now(),
         input_text: "OPERATOR REQUEST",
+        facts: None,
+        attempts: Vec::new(),
         usage: VerdictCallUsage::default(),
     }
 }
@@ -215,6 +217,22 @@ async fn live_legacy_insert_and_stamp_keeps_verdict_when_turn_already_labelled()
     Ok(())
 }
 
+pub async fn leave_out(f: &Fixture, turn: i64) -> anyhow::Result<()> {
+    sqlx::query(
+        "WITH batch AS (
+             INSERT INTO eval.import_batches (source_key, manifest, counts, imported_by)
+             VALUES ('left out ' || gen_random_uuid(), '{}', '{}', 'test') RETURNING id)
+         INSERT INTO eval.population_exclusions
+                (session_id, operator_turn_id, reason, import_batch_id)
+         SELECT t.session_id, t.id, 'scratch_project', b.id
+           FROM batch b CROSS JOIN memory.operator_turns t WHERE t.id = $1",
+    )
+    .bind(turn)
+    .execute(f.handle.pool())
+    .await?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn list_turn_verdicts_for_turn_pages_whole_rows_newest_first_with_total() -> anyhow::Result<()>
 {
@@ -238,7 +256,17 @@ async fn list_turn_verdicts_for_turn_pages_whole_rows_newest_first_with_total() 
     assert_eq!(total, 3);
     assert_eq!(page.len(), 2);
     assert!(page[0].id > page[1].id);
-    assert_eq!(page[0].input_text, long);
+    assert_eq!(page[0].input_text.as_deref(), Some(long.as_str()));
+    assert!(!page[0].input_is_left_out);
+    leave_out(&f, turn).await?;
+    let (page, total) = f
+        .handle
+        .eval()
+        .list_turn_verdicts_for_turn(turn, Some(VerdictMode::Live), 2, 1)
+        .await?;
+    assert_eq!((page.len(), total), (2, 3), "the verdicts stay");
+    assert_eq!(page[0].input_text, None);
+    assert!(page[0].input_is_left_out);
     let (none, zero) = f
         .handle
         .eval()

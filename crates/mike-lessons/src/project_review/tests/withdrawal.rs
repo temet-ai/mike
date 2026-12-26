@@ -40,17 +40,15 @@ async fn a_disputed_lesson_is_retired_and_its_copies_are_named() -> anyhow::Resu
     let w = World::new().await?;
     let project = w.project("/review/withdrawal").await?;
     let disputed = w.lesson(project, DISPUTED).await?;
-    let without_a_quote = w
+    let guessed = w
         .lesson(project, "Clear the cache before each build.")
         .await?;
     stands_in_a_file(&w, project, "AGENTS.md", DISPUTED).await?;
     w.judged((project, disputed), "used", 18, 900).await?;
     let mut cited = w.judged((project, disputed), "came_back", 1, 800).await?;
-    w.quoted_by_claude(&cited).await?;
-    cited.extend(
-        w.judged((project, without_a_quote), "came_back", 1, 800)
-            .await?,
-    );
+    let followed = w.judged((project, guessed), "used", 1, 800).await?;
+    w.disputed_by_a_model(&followed).await?;
+    cited.extend(followed);
     w.local.next(move |user| {
         let mut answer = decide_all(user, Decision::Withdraw);
         for lesson in &mut answer.lessons {
@@ -71,7 +69,7 @@ async fn a_disputed_lesson_is_retired_and_its_copies_are_named() -> anyhow::Resu
         request.contains("judged 19, used 19, corrected 1,"),
         "a followed and corrected session counts as both: {request}"
     );
-    assert!(request.contains("Quote: No, leave that alone."));
+    assert!(request.contains("Quote: No, not like that.") && !request.contains("a guess"));
     let retired: Vec<(i64, String)> = sqlx::query_as(
         "SELECT id, retired_kind FROM memory.lessons
           WHERE retired_at IS NOT NULL AND archived_at IS NULL",
@@ -92,6 +90,6 @@ async fn a_disputed_lesson_is_retired_and_its_copies_are_named() -> anyhow::Resu
         "{:?}",
         saved.findings
     );
-    assert!(finding(format!("L{without_a_quote} should be withdrawn")).is_some());
+    assert!(finding(format!("L{guessed} should be withdrawn")).is_some());
     w.finish().await
 }

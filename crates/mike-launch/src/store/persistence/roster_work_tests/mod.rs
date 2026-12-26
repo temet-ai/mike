@@ -13,8 +13,8 @@ use crate::session_state::actors::PEOPLE_SEATS_AND_CODEX;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::state::boots::BootRow;
 use crate::store::persistence::test_support::{
-    NARRATED_ANSWER, TestDb, TestDbHandle, narrate_turn, seed_machine, seed_project,
-    seed_session_turns,
+    NARRATED_ANSWER, TestDb, TestDbHandle, narrate_turn, seed_final_answers, seed_machine,
+    seed_project, seed_session_turns,
 };
 
 use super::launch_repo::LaunchPersist;
@@ -119,7 +119,19 @@ impl Fixture {
         )
         .execute(self.persist.pool())
         .await?;
-        Ok(())
+        let turns: Vec<i64> =
+            sqlx::query_scalar("SELECT id FROM memory.operator_turns WHERE session_id = $1")
+                .bind(session_id)
+                .fetch_all(self.persist.pool())
+                .await?;
+        sqlx::query(
+            "DELETE FROM responses.stream_blocks b USING memory.operator_turns t
+              WHERE t.id = ANY($1) AND b.request_id = t.start_request_id",
+        )
+        .bind(&turns)
+        .execute(self.persist.pool())
+        .await?;
+        seed_final_answers(self.persist.pool(), &turns).await
     }
 
     async fn complete(&self, job: &RosterJob, goal: &str) -> anyhow::Result<bool> {

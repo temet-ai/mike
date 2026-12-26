@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 use crate::api::lesson_delivery::{ForPromptRequest, for_prompt};
 use crate::conversation::NO_REPLY;
 use crate::lessons_settings::RecallOverlay;
+use crate::llm::decisions::asked_for::{self, AskedFor};
 use crate::recall_injector::{
     RecallInjectionRequest, RecallInjectorConfig, RecallOutcome, apply_recall_injection_with,
 };
@@ -12,8 +13,9 @@ use crate::state::lesson_hooks::{PromptAsk, PromptContext};
 
 pub async fn context(state: &AppState, ask: PromptAsk<'_>) -> Option<PromptContext> {
     let request = ForPromptRequest::of_proxied_session(&ask);
-    let answer = for_prompt(state, ask.session, request).await;
-    let recalled = recalled(state, &ask).await;
+    let asked_for = AskedFor::Request(ask.request_id);
+    let answer = asked_for::within(asked_for, for_prompt(state, ask.session, request)).await;
+    let recalled = asked_for::within(asked_for, recalled(state, &ask)).await;
     let told: Vec<(String, String)> = answer
         .lessons
         .iter()

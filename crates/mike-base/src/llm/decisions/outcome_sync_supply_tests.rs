@@ -63,120 +63,101 @@ async fn thread(env: &Env, slug: &str) -> anyhow::Result<i64> {
 }
 
 #[tokio::test]
-async fn lesson_supply_kept_lessons_are_scored_by_their_supplied_item_verdicts()
+async fn lesson_supply_gets_no_label_for_the_whole_call_from_a_verdict_in_the_same_session()
 -> anyhow::Result<()> {
-    let Some(env) = Env::boot(2).await? else {
+    let Some(env) = Env::boot(1).await? else {
         return Ok(());
     };
     let turns = env.turns().await?;
-    let (used, ignored) = (env.lesson().await?, env.lesson().await?);
-    let mut kept_used = NewRecord::new("lesson_supply", "sent")
-        .verdict(json!({"score": 0.9, "keep": [used], "hold": []}));
-    kept_used.session_id = Some(env.session_id);
-    let mut kept_ignored = NewRecord::new("lesson_supply", "sent")
-        .verdict(json!({"score": 0.9, "keep": [ignored], "hold": []}));
-    kept_ignored.session_id = Some(env.session_id);
-    let (a, b) = (
-        env.record(kept_used).await?,
-        env.record(kept_ignored).await?,
-    );
-    let item = supplied(&env, turns[0].start_request_id, Item::Lesson(used), 0).await?;
-    verdict(&env, item, "used", None).await?;
-    let item = supplied(&env, turns[1].start_request_id, Item::Lesson(ignored), 0).await?;
-    verdict(&env, item, "ignored", None).await?;
-    assert_eq!(env.sync().await?, 2);
-    assert_eq!(
-        env.labels(a).await?,
-        vec![pair("right", "sent_lesson_verdict")]
-    );
-    assert_eq!(
-        env.labels(b).await?,
-        vec![pair("wrong", "sent_lesson_verdict")]
-    );
-    assert_eq!(env.sync().await?, 0);
-    env.finish().await
-}
-
-#[tokio::test]
-async fn lesson_supply_held_lesson_that_later_proved_useful_was_a_wrong_hold() -> anyhow::Result<()>
-{
-    let Some(env) = Env::boot(2).await? else {
-        return Ok(());
-    };
-    let turns = env.turns().await?;
-    let (useful, useless) = (env.lesson().await?, env.lesson().await?);
-    let mut wrong_hold = NewRecord::new("lesson_supply", "held")
-        .verdict(json!({"score": 0.7, "keep": [], "hold": [useful]}));
-    wrong_hold.session_id = Some(env.session_id);
-    let mut right_hold = NewRecord::new("lesson_supply", "held")
-        .verdict(json!({"score": 0.7, "keep": [], "hold": [useless]}));
-    right_hold.session_id = Some(env.session_id);
-    let (a, b) = (env.record(wrong_hold).await?, env.record(right_hold).await?);
-    let item = supplied(&env, turns[1].start_request_id, Item::Lesson(useful), 5).await?;
-    verdict(&env, item, "used", None).await?;
-    let item = supplied(&env, turns[1].start_request_id, Item::Lesson(useless), 5).await?;
-    verdict(&env, item, "used", Some("ignored")).await?;
-    assert_eq!(env.sync().await?, 2);
-    assert_eq!(
-        env.labels(a).await?,
-        vec![pair("wrong", "held_lesson_verdict")]
-    );
-    assert_eq!(
-        env.labels(b).await?,
-        vec![pair("right", "held_lesson_verdict")]
-    );
-    assert_eq!(env.sync().await?, 0);
-    env.finish().await
-}
-
-#[tokio::test]
-async fn thread_pick_is_scored_by_the_verdict_on_the_card_it_supplied() -> anyhow::Result<()> {
-    let Some(env) = Env::boot(2).await? else {
-        return Ok(());
-    };
-    let turns = env.turns().await?;
-    let (good, bad) = (thread(&env, "good").await?, thread(&env, "bad").await?);
-    let mut ids = Vec::new();
-    for (turn, thread_id, hash, said) in [
-        (&turns[0], good, "aaa", "used"),
-        (&turns[1], bad, "bbb", "ignored"),
-    ] {
-        let mut record = NewRecord::new("thread_pick", "chosen");
+    let lesson = env.lesson().await?;
+    let mut records = Vec::new();
+    for (applied, list) in [("sent", "keep"), ("held", "hold")] {
+        let mut record = NewRecord::new("lesson_supply", applied)
+            .verdict(json!({ "score": 0.9, list: [lesson] }));
         record.session_id = Some(env.session_id);
-        let record_id = env.record(record).await?;
-        let signals = json!([{"slug": "x", "decision_record_id": record_id}]);
-        sqlx::query!(
-            "INSERT INTO memory.keeper_supplies
-                 (session_uuid, thread_id, carrier, arm, resolution, signals)
-             VALUES ($1, $2, 'proxy', 'keeper', 'one', $3)",
-            env.session_uuid,
-            thread_id,
-            signals
-        )
-        .execute(env.handle.pool())
-        .await?;
-        let item = supplied(
-            &env,
-            turn.start_request_id,
-            Item::Card {
-                thread: thread_id,
-                hash,
-            },
-            0,
-        )
-        .await?;
-        verdict(&env, item, said, None).await?;
-        ids.push(record_id);
+        records.push(env.record(record).await?);
     }
-    assert_eq!(env.sync().await?, 2);
-    assert_eq!(
-        env.labels(ids[0]).await?,
-        vec![pair("right", "supplied_card_verdict")]
-    );
-    assert_eq!(
-        env.labels(ids[1]).await?,
-        vec![pair("wrong", "supplied_card_verdict")]
-    );
+    let item = supplied(&env, turns[0].start_request_id, Item::Lesson(lesson), 0).await?;
+    verdict(&env, item, "used", None).await?;
+    assert_eq!(env.sync().await?, 0);
+    for record in records {
+        assert!(env.labels(record).await?.is_empty());
+    }
+    env.finish().await
+}
+
+async fn picks(env: &Env, thread_id: i64, hash: &str) -> anyhow::Result<i64> {
+    let mut record = NewRecord::new("thread_pick", "chosen");
+    record.session_id = Some(env.session_id);
+    let record_id = env.record(record).await?;
+    sqlx::query(
+        "INSERT INTO memory.keeper_supplies
+             (session_uuid, thread_id, carrier, arm, resolution, signals, block_hash)
+         VALUES ($1, $2, 'proxy', 'keeper', 'one', $3, $4)",
+    )
+    .bind(env.session_uuid)
+    .bind(thread_id)
+    .bind(json!([{"slug": "x", "decision_record_id": record_id}]))
+    .bind(hash)
+    .execute(env.handle.pool())
+    .await?;
+    Ok(record_id)
+}
+
+async fn card_arrives(env: &Env, thread: i64, hash: &'static str) -> anyhow::Result<i64> {
+    let turns = env.turns().await?;
+    let card = Item::Card { thread, hash };
+    supplied(env, turns[0].start_request_id, card, 0).await
+}
+
+async fn judged_by(env: &Env, item: i64, verdict: &str, model: &str) -> anyhow::Result<()> {
+    sqlx::query(
+        "INSERT INTO memory.supplied_item_verdicts
+             (supplied_item_id, verdict, rationale, model, input_text)
+         VALUES ($1, $2, 'r', $3, 'i')
+         ON CONFLICT (supplied_item_id) DO UPDATE
+            SET verdict = EXCLUDED.verdict, model = EXCLUDED.model",
+    )
+    .bind(item)
+    .bind(verdict)
+    .bind(model)
+    .execute(env.handle.pool())
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn thread_pick_is_scored_once_by_the_final_verdict_on_a_card_only_it_can_have_sent()
+-> anyhow::Result<()> {
+    let Some(env) = Env::boot(1).await? else {
+        return Ok(());
+    };
+    let (good, bad) = (thread(&env, "good").await?, thread(&env, "bad").await?);
+    let right = picks(&env, good, "aaa").await?;
+    let used = card_arrives(&env, good, "aaa").await?;
+    let again = picks(&env, good, "aaa").await?;
+    let used_again = card_arrives(&env, good, "aaa").await?;
+    let wrong = picks(&env, bad, "bbb").await?;
+    let ignored = card_arrives(&env, bad, "bbb").await?;
+    let one = picks(&env, bad, "ccc").await?;
+    let other = picks(&env, bad, "ccc").await?;
+    let whose = card_arrives(&env, bad, "ccc").await?;
+    for item in [used, used_again, whose] {
+        judged_by(&env, item, "used", "claude/sonnet").await?;
+    }
+    judged_by(&env, ignored, "used", "local/small-1").await?;
+    let label = |said| vec![pair(said, "sent_card_verdict")];
+
+    assert_eq!(env.sync().await?, 1);
+    assert_eq!(env.labels(right).await?, label("right"));
+    assert_eq!(env.labels(wrong).await?, Vec::new(), "not final yet");
+    for unproven in [again, one, other] {
+        assert_eq!(env.labels(unproven).await?, Vec::new());
+    }
+
+    judged_by(&env, ignored, "ignored", "claude/sonnet").await?;
+    assert_eq!(env.sync().await?, 1);
+    assert_eq!(env.labels(wrong).await?, label("wrong"));
     assert_eq!(env.sync().await?, 0);
     env.finish().await
 }
@@ -297,7 +278,7 @@ async fn lesson_decisions_are_wrong_when_the_operator_rejected_the_lesson_and_ri
     assert_eq!(env.labels(ids[0]).await?, vec![pair("wrong", source)]);
     assert_eq!(env.labels(ids[1]).await?, vec![pair("right", source)]);
     assert!(env.labels(ids[2]).await?.is_empty());
-    assert_eq!(env.writer(ids[0]).await?, "operator");
+    assert_eq!(env.writer(ids[0]).await?, "unknown");
     assert_eq!(env.writer(ids[1]).await?, "silence");
     assert_eq!(env.labels(ids[3]).await?, vec![pair("wrong", source)]);
     assert_eq!(env.writer(ids[3]).await?, "mixed");

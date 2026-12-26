@@ -1,8 +1,8 @@
 use chrono::{Duration, Utc};
 
 use super::{
-    Fixture, PROJECT, SESSION, create_test_lesson, fixture, general_search, no_evidence,
-    unit_embedding,
+    Fixture, OTHER_SESSION, PROJECT, SESSION, create_test_lesson, fixture, general_search,
+    no_evidence, seed_verdict, unit_embedding,
 };
 use crate::lesson_cache::{LessonAudience, SessionAudience};
 use crate::lesson_proposer::prompt::ProposedLesson;
@@ -12,6 +12,9 @@ use crate::store::persistence::lessons::proposals::{
 };
 use crate::store::persistence::lessons::write_time::NeighbourSearch;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
+
+#[path = "proposals_withdrawn_tests.rs"]
+mod withdrawn;
 
 const REVIEWER: &str = "temet_work:reviewer";
 const WORDS: &str = "why are you as a reviewer rerunning tests";
@@ -313,6 +316,147 @@ async fn a_stage_role_lesson_is_kept_apart_from_general_lessons() -> anyhow::Res
     );
     assert!(!SessionAudience::Operator.admits(lesson));
     assert!(!SessionAudience::Unattended.admits(lesson));
+    fx.db.cleanup().await?;
+    Ok(())
+}
+
+async fn operator_says(
+    fx: &Fixture,
+    interjection: i64,
+    (axis, answer): (&str, &str),
+    typed_in: i64,
+) -> anyhow::Result<()> {
+    let check: i64 = sqlx::query_scalar(
+        "WITH due AS (
+             INSERT INTO decisions.opportunities
+                    (id, point, variant, subject_key, group_key, eligibility, session_id,
+                     request_id, first_asked_at, known_until)
+             SELECT gen_random_uuid(), 'correction_classifier',
+                    'correction_classifier_interjection_v3', 'request:' || i.request_id,
+                    'session:' || i.session_id, 'eligible', i.session_id, i.request_id, now(), now()
+               FROM memory.interjections i WHERE i.id = $1
+             RETURNING id
+         ), facts AS (
+             INSERT INTO decisions.snapshots (opportunity_id, state_hash) SELECT id, 'x' FROM due
+         ), item AS (
+             INSERT INTO decisions.items
+                    (opportunity_id, question_key, axis, item_key, position, target_type)
+             SELECT id, $2, $2, 'interjection', 0, 'choice' FROM due
+             RETURNING id
+         )
+         INSERT INTO decisions.blind_checks
+                (item_id, session_id, offered, stratum, chance, drawn_at, opened_at)
+         SELECT item.id, t.session_id,
+                decisions.blind_offer(
+                    jsonb_build_object('type', 'choice', 'criteria', jsonb_build_object($3::text, '')), NULL),
+                'confident', 1, t.created_at - interval '2 minutes', t.created_at - interval '1 minute'
+           FROM item CROSS JOIN memory.operator_turns t
+          WHERE t.id = $4
+         RETURNING id",
+    )
+    .bind(interjection)
+    .bind(axis)
+    .bind(answer)
+    .bind(typed_in)
+    .fetch_one(fx.handle.pool())
+    .await?;
+    sqlx::query(
+        "WITH typed AS (
+             UPDATE memory.operator_turns SET user_prompt = 'blind check ' || $1::bigint || ': ' || $2::text
+              WHERE id = $3
+             RETURNING id, created_at
+         )
+         UPDATE decisions.blind_checks b
+            SET answered_at = now(), said_at = t.created_at, answer = $2,
+                proof = 'check:' || b.id || '/turn:' || t.id
+           FROM typed t
+          WHERE b.id = $1",
+    )
+    .bind(check)
+    .bind(answer)
+    .bind(typed_in)
+    .execute(fx.handle.pool())
+    .await?;
+    Ok(())
+}
+
+async fn the_words_are(fx: &Fixture, opened_by: &str) -> anyhow::Result<()> {
+    words_of(fx, fx.turn_id, opened_by).await
+}
+
+async fn words_of(fx: &Fixture, turn: i64, opened_by: &str) -> anyhow::Result<()> {
+    sqlx::query("UPDATE memory.operator_turns SET opened_by = $2 WHERE id = $1")
+        .bind(turn)
+        .bind(opened_by)
+        .execute(fx.handle.pool())
+        .await?;
+    sqlx::query(
+        "UPDATE sessions.sessions SET launcher = NULL, launched_for = NULL, kind = 'interactive'
+          WHERE id = (SELECT session_id FROM memory.operator_turns WHERE id = $1)",
+    )
+    .bind(turn)
+    .execute(fx.handle.pool())
+    .await?;
+    Ok(())
+}
+
+async fn state_of(fx: &Fixture, lesson: i64) -> anyhow::Result<(String, Option<String>)> {
+    Ok(sqlx::query_as(
+        "SELECT s.code, r.code
+           FROM memory.lessons l
+           JOIN memory.lesson_stages s ON s.id = l.stage_id
+           LEFT JOIN memory.lesson_archived_reasons r ON r.id = l.archived_reason_id
+          WHERE l.id = $1",
+    )
+    .bind(lesson)
+    .fetch_one(fx.handle.pool())
+    .await?)
+}
+
+#[tokio::test]
+async fn a_pending_suggestion_waits_while_the_operator_refutes_it_and_comes_back_after()
+-> anyhow::Result<()> {
+    let Some(fx) = fixture(0.9, "resolved", true).await? else {
+        return Ok(());
+    };
+    let interjection = interject(&fx, stage_correction()).await?;
+    let candidate = candidates(&fx).await?.remove(0);
+    let lessons = fx.handle.lessons();
+    lessons.save_lesson_proposal(&saved(candidate)).await?;
+    the_words_are(&fx, "operator").await?;
+    let refuted = ("interjection_kind", "instruction");
+    operator_says(&fx, interjection, refuted, fx.turn_id).await?;
+    assert!(lessons.pending_lesson_proposals(10).await?.is_empty());
+    the_words_are(&fx, "launcher").await?;
+    assert_eq!(
+        lessons.pending_lesson_proposals(10).await?.len(),
+        1,
+        "words a program typed refute nothing"
+    );
+    fx.db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_message_the_operator_calls_a_stage_correction_becomes_a_candidate() -> anyhow::Result<()>
+{
+    let Some(fx) = fixture(0.9, "resolved", true).await? else {
+        return Ok(());
+    };
+    let missed = Said {
+        kind: "progress",
+        ..stage_correction()
+    };
+    let interjection = interject(&fx, missed).await?;
+    assert_eq!(candidates(&fx).await?, vec![]);
+    let picked = ("interjection_kind", "stage_correction");
+    let project = fx.project_id;
+    let typed = seed_verdict(&fx.handle, OTHER_SESSION, project, 0.9, "resolved", true).await?;
+    operator_says(&fx, interjection, picked, typed.turn_id).await?;
+    words_of(&fx, typed.turn_id, "launcher").await?;
+    assert_eq!(candidates(&fx).await?, vec![], "no person typed that");
+    words_of(&fx, typed.turn_id, "operator").await?;
+    assert_eq!(candidates(&fx).await?.len(), 1);
     fx.db.cleanup().await?;
     Ok(())
 }

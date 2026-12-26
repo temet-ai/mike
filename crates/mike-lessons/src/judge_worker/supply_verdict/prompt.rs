@@ -80,11 +80,6 @@ pub fn user_message(item: &PendingVerdict) -> String {
     machine_turns(&mut out, &item.span);
     block(
         &mut out,
-        "turn reaction recorded by the turn judge",
-        item.reaction.as_deref().unwrap_or("none"),
-    );
-    block(
-        &mut out,
         &next_message_name(item.asker, &item.span),
         &head(item.next_message.as_deref().unwrap_or("(none)"), NEXT_CHARS),
     );

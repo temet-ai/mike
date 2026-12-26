@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n           SELECT 1\n             FROM workspace.questions q\n             JOIN sessions.sessions a      ON a.id = q.asker_session_id\n             LEFT JOIN sessions.sessions t ON t.id = q.to_session_id\n            WHERE a.session_uuid = $2\n              AND q.state = 'open'\n              AND q.blocked\n              AND (t.session_uuid = $1 OR (q.run_id = $3 AND q.to_task = $4))\n       ) AS \"sender_waits!\",\n       (SELECT count(*)\n          FROM mailbox.messages m\n          JOIN sessions.sessions t ON t.id = m.to_session_id\n          JOIN sessions.sessions f ON f.id = m.from_session_id\n         WHERE t.session_uuid = $1\n           AND f.session_uuid = $2\n           AND m.queued_at > now() - interval '1 day'\n           AND m.message_uuid IS DISTINCT FROM $6\n           AND m.body = $5) AS \"sent_before!\",\n       (SELECT count(*)\n          FROM mailbox.messages m\n          JOIN sessions.sessions t ON t.id = m.to_session_id\n         WHERE t.session_uuid = $1\n           AND m.queued_at > now() - interval '1 day'\n           AND m.message_uuid IS DISTINCT FROM $6\n           AND m.consumed_at IS NULL\n           AND m.sent_at IS NULL\n           AND m.dead_lettered_at IS NULL) AS \"unread!\"\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sender_waits!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "sent_before!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "unread!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "ee86cda48cdc24bf99876b1d7930208afe174202c721b39d4537c77f862ddccf"
+}

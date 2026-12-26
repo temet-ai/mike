@@ -18,6 +18,7 @@ pub struct Supply {
     pub situations: Vec<(i64, f64)>,
     pub let_through: Vec<i64>,
     pub let_through_chance: f64,
+    pub no_room: Vec<i64>,
 }
 
 impl Supply {
@@ -36,6 +37,9 @@ impl Supply {
         if !self.let_through.is_empty() {
             recorded["let_through"] = json!(self.let_through);
             recorded["let_through_chance"] = json!(self.let_through_chance);
+        }
+        if !self.no_room.is_empty() {
+            recorded["no_room"] = json!(self.no_room);
         }
         recorded
     }

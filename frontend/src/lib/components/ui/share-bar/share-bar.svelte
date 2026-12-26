@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	export type ShareBarTone = 'live' | 'info' | 'active' | 'warn';
+	export type ShareBarTone = 'live' | 'info' | 'active' | 'warn' | 'quiet';
 
 	export interface ShareBarSegment {
 		value: number;
@@ -13,7 +13,7 @@
 	interface Props {
 		segments: ShareBarSegment[];
 		max?: number;
-		size?: 'row' | 'split';
+		size?: 'thin' | 'row' | 'split';
 		class?: string;
 	}
 
@@ -45,6 +45,9 @@
 		height: 8px;
 		background: var(--surface-2);
 	}
+	.sbar[data-size='thin'] {
+		height: 6px;
+	}
 	.sbar[data-size='split'] {
 		height: 12px;
 	}
@@ -64,5 +67,8 @@
 	}
 	.sbar__seg[data-tone='warn'] {
 		background: var(--signal-warn);
+	}
+	.sbar__seg[data-tone='quiet'] {
+		background: var(--border-strong);
 	}
 </style>

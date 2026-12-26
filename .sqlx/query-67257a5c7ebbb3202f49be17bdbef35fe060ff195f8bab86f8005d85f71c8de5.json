@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Whether the thread card that a decision sent was used. memory.sent_cards proves whose card it is. Labels\n-- are never overwritten and a small model's verdict can be given again by a stronger one, so a card is\n-- labelled once, by the first verdict that is final: Claude's or code's.\nINSERT INTO decisions.outcomes (record_id, label, label_source, evidence, writer)\nSELECT DISTINCT ON (r.id) r.id,\n       CASE WHEN v.verdict = 'used' THEN 'right' ELSE 'wrong' END,\n       'sent_card_verdict',\n       jsonb_build_object('supplied_item', c.supplied_item_id, 'verdict', v.verdict),\n       decisions.verdict_writer(v.model, false)\n  FROM memory.sent_cards c\n  CROSS JOIN LATERAL jsonb_array_elements(\n           CASE WHEN jsonb_typeof(c.signals) = 'array' THEN c.signals ELSE '[]'::jsonb END\n       ) said(sig)\n  JOIN decisions.records r\n    ON r.id = (said.sig ->> 'decision_record_id')::bigint AND r.point = 'thread_pick'\n  JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = c.supplied_item_id\n WHERE c.sent_at >= now() - interval '30 days'\n   AND v.hand_verdict IS NULL\n   AND decisions.verdict_writer(v.model, false) IN ('claude', 'code', 'session')\n   AND NOT EXISTS (SELECT 1 FROM decisions.outcomes o\n                    WHERE o.record_id = r.id AND o.label_source = 'sent_card_verdict')\n ORDER BY r.id, c.sent_at, c.keeper_supply_id\nON CONFLICT (record_id, label_source, label) DO NOTHING\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "67257a5c7ebbb3202f49be17bdbef35fe060ff195f8bab86f8005d85f71c8de5"
+}

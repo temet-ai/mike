@@ -133,6 +133,7 @@ fn step(id: i64) -> Unlabelled {
         text: "ran cargo test".into(),
         tools: "Bash: cargo test".into(),
         response: String::new(),
+        ..Unlabelled::default()
     }
 }
 
@@ -201,24 +202,41 @@ fn mail_body_without_an_envelope_is_the_text_itself() {
 }
 
 #[test]
-fn machinery_tools_only_a_fleet_ask_and_mail_step_is_machinery() {
+fn label_by_tools_a_fleet_ask_and_mail_step_is_machinery() {
     let tools = "mcp__mike__fleet_check: \nmcp__mike__fleet_commit: \nAskUserQuestion: \nmcp__mike__send_session_message: ";
-    assert!(machinery_tools_only(tools));
+    assert_eq!(label_by_tools(tools), Some(Label::Machinery));
 }
 
 #[test]
-fn machinery_tools_only_one_project_tool_keeps_the_step_for_jev() {
-    assert!(!machinery_tools_only(
-        "mcp__mike__fleet_report: \nBash: cargo test"
-    ));
-    assert!(!machinery_tools_only(
-        "mcp__mike__search_project_knowledge: x"
-    ));
+fn label_by_tools_a_step_on_project_files_only_is_work() {
+    let tools = "Read: /srv/app/src/a.rs\nEdit: /srv/app/src/a.rs\nGrep: parser";
+    assert_eq!(label_by_tools(tools), Some(Label::Work));
 }
 
 #[test]
-fn machinery_tools_only_a_step_without_tool_calls_is_not_settled() {
-    assert!(!machinery_tools_only(""));
+fn label_by_tools_a_plain_sleep_is_waiting() {
+    assert_eq!(label_by_tools("Bash: sleep 60"), Some(Label::Waiting));
+    assert_eq!(label_by_tools("Monitor: "), Some(Label::Waiting));
+}
+
+#[test]
+fn label_by_tools_mixed_or_unclear_steps_are_left_to_the_model() {
+    for tools in [
+        "mcp__mike__fleet_report: \nBash: cargo test",
+        "mcp__mike__search_project_knowledge: x",
+        "Read: /srv/app/.claude/fleet/rules.md",
+        "Read: /tmp/tasks/b12.output",
+        "Bash: sleep 60 && cat log",
+        "",
+    ] {
+        assert_eq!(label_by_tools(tools), None, "{tools}");
+    }
+}
+
+#[test]
+fn shares_document_keeps_what_the_model_was_unsure_of_apart() {
+    let doc = shares_document(&[share("a", "work", 300), share("a", "unsure", 100)]);
+    assert_eq!(doc["all_seats"]["labels"]["unsure"]["share_percent"], 25.0);
 }
 
 #[test]

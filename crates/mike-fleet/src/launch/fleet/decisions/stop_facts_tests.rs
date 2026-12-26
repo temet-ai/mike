@@ -16,12 +16,14 @@ fn base_facts() -> StopFacts {
         check_running: false,
         own_check_running: false,
         own_command_running: None,
+        own_agent_running: None,
         done_when: None,
         last_commit_sha: None,
         last_commit_at: None,
         last_report_at: None,
         report_filed_awaiting_verdict: false,
         last_report_refusal: None,
+        ..StopFacts::default()
     }
 }
 
@@ -67,12 +69,14 @@ fn unchecked_changes_needs_uncommitted_files_and_no_passing_check() {
         check_running: false,
         own_check_running: false,
         own_command_running: None,
+        own_agent_running: None,
         done_when: None,
         last_commit_sha: None,
         last_commit_at: None,
         last_report_at: None,
         report_filed_awaiting_verdict: false,
         last_report_refusal: None,
+        ..StopFacts::default()
     };
     assert!(facts.unchecked_changes());
     facts.check_passed_after_change = true;
@@ -266,18 +270,6 @@ fn state_carries_the_report_and_commit_facts_for_the_model() {
     assert_eq!(state["last_commit_sha"], "abc123");
     assert_eq!(state["a_report_is_filed_and_awaits_its_verdict"], true);
     assert_eq!(state["last_report_refusal"], "refused");
-}
-
-#[test]
-fn worked_since_needs_an_event_after_the_given_time() {
-    let since = Utc::now();
-    let quiet = base_facts();
-    assert!(!quiet.worked_since(since));
-    let committed = StopFacts {
-        last_commit_at: Some(since + Duration::seconds(1)),
-        ..base_facts()
-    };
-    assert!(committed.worked_since(since));
 }
 
 fn asked(ledger: &str, minutes_ago: i64, exit: Option<i32>) -> SeatCheckRow {

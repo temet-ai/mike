@@ -1,7 +1,7 @@
 use uuid::Uuid;
 
-use super::fetch_judge_digest;
-use crate::steerer::correction_classifier::prior_turn_end;
+use crate::judge_worker::session_poll::jev::whole_session_now;
+use crate::steerer::correction_classifier::{Said, turn_the_message_answers};
 use crate::store::persistence::test_support::{
     NARRATED_ANSWER, TestDb, narrate_turn, seed_project, seed_session_turns,
 };
@@ -40,12 +40,24 @@ async fn session_digest_and_correction_classifier_read_the_closing_answer() -> a
         .execute(persist.pool())
         .await?;
 
-    let digest = fetch_judge_digest(persist.pool(), session).await?;
-    let said: Vec<Option<&str>> = digest.iter().map(|t| t.stop_response.as_deref()).collect();
+    let whole = whole_session_now(&persist, session).await;
+    let whole = whole.ok_or_else(|| anyhow::anyhow!("the session was not read"))?;
+    let said: Vec<Option<&str>> = whole
+        .exchanges
+        .iter()
+        .map(|e| e.closing_reply.as_deref())
+        .collect();
     assert_eq!(said, vec![Some(NARRATED_ANSWER), None]);
+    let message = Said {
+        session_id: session,
+        message_id: next_request,
+        text: "Why did it stop?",
+    };
     assert_eq!(
-        prior_turn_end(&persist, session, next_request)
+        turn_the_message_answers(&persist, message)
             .await
+            .exchange()
+            .and_then(|exchange| exchange.answer)
             .as_deref(),
         Some(NARRATED_ANSWER)
     );

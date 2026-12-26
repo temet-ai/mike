@@ -2,7 +2,8 @@
 @component
 One lesson mike placed as a rule or an agent statement: the lesson and the prompt it came from, why
 it was placed there, the file it belongs in and the text it would add, and the user's decision.
-Every button is always present and is disabled when it does not apply, so the row never moves.
+Every button is always present and is disabled when it does not apply. Under them one block of a
+fixed height holds the reasons to decline while it waits, and what came of the decision after.
 -->
 <script lang="ts">
 	import Badge from '$lib/components/shared/Badge.svelte';
@@ -11,8 +12,13 @@ Every button is always present and is disabled when it does not apply, so the ro
 	import { Button } from '$lib/components/ui/button';
 	import { formatDay } from '$lib/components/eval/evalReview';
 	import { scrollsItsText } from '$lib/scroll-utils';
-	import type { Proposal } from '$lib/api/proposals';
+	import ReasonChoices from '$lib/components/improvement/ReasonChoices.svelte';
+	import { focusAfterAnswer } from '$lib/components/improvement/focusAfterAnswer';
+	import type { DeclineReason, Proposal } from '$lib/api/proposals';
+	import { DECLINE_LABEL, DECLINE_REASONS } from './declineReasons';
 	import { proposalOutcome, proposalTarget } from './proposalTarget';
+
+	type Decision = 'accept' | 'decline' | 'clear';
 
 	let {
 		proposal,
@@ -20,6 +26,7 @@ Every button is always present and is disabled when it does not apply, so the ro
 		error = null,
 		chance = null,
 		showChance = false,
+		declinedFor = null,
 		onDecide
 	}: {
 		chance?: number | null;
@@ -27,7 +34,9 @@ Every button is always present and is disabled when it does not apply, so the ro
 		proposal: Proposal;
 		busy?: boolean;
 		error?: string | null;
-		onDecide: (decision: 'accept' | 'decline' | 'clear') => void;
+		/** The reason given on this visit; the API does not give it back. */
+		declinedFor?: DeclineReason | null;
+		onDecide: (decision: Decision, reason?: DeclineReason) => void;
 	} = $props();
 
 	const target = $derived(proposalTarget(proposal));
@@ -46,10 +55,41 @@ Every button is always present and is disabled when it does not apply, so the ro
 				? 'chip-muted'
 				: 'chip-warning'
 	);
+	const decision = $derived(proposal.decision);
+	const outcome = $derived(proposalOutcome(proposal, target, declinedFor));
+
+	let pressed = $state<Decision | null>(null);
+	let reason = $state<DeclineReason | null>(null);
+	let answerArea = $state<HTMLElement | null>(null);
+	const buttons = $state<Record<Decision, HTMLElement | null>>({
+		accept: null,
+		decline: null,
+		clear: null
+	});
+
+	const cannot = $derived<Record<Decision, boolean>>({
+		accept: busy || decision === 'accepted',
+		decline: busy || decision === 'declined',
+		clear: busy || decision === null
+	});
+
+	function decide(next: Decision, because?: DeclineReason): void {
+		if (cannot[next]) return;
+		pressed = next;
+		reason = because ?? null;
+		if (because === undefined) onDecide(next);
+		else onDecide(next, because);
+	}
+
+	// The reasons go once the proposal is decided, and the focus with them.
+	$effect(() => {
+		if (decision !== null && reason !== null) focusAfterAnswer([answerArea], buttons.decline);
+	});
+
 	const learned = $derived(formatDay(proposal.created_at) ?? proposal.created_at);
 </script>
 
-<article class="pr" data-slot="proposal-row" data-decision={proposal.decision ?? 'none'}>
+<article class="pr" data-slot="proposal-row" data-decision={decision ?? 'none'} data-answer-row>
 	<header class="pr-head">
 		<Badge variant="tag-default">{kindWord}</Badge>
 		<h3 class="pr-title">
@@ -86,39 +126,51 @@ Every button is always present and is disabled when it does not apply, so the ro
 		{/if}
 	</dl>
 
-	<section class="pr-change" aria-label={`Proposed change to ${target.path}`}>
+	<section
+		class="pr-change"
+		aria-label={`Change to ${target.path} from lesson ${proposal.lesson_id}`}
+	>
 		<p class="pr-target">
 			{target.creates ? 'Creates' : 'Adds to'} <code>{target.path}</code>
 		</p>
 		<pre class="pr-diff">{target.change}</pre>
 	</section>
 
+	{#snippet answer(value: Decision, text: string, variant: 'default' | 'outline' | 'ghost')}
+		{@const saving = busy && pressed === value && reason === null}
+		<Button
+			bind:ref={buttons[value]}
+			{variant}
+			class={saving ? 'aria-disabled:opacity-100' : undefined}
+			aria-disabled={cannot[value]}
+			aria-busy={saving}
+			onclick={() => decide(value)}
+		>
+			{text}
+		</Button>
+	{/snippet}
 	<div class="pr-buttons" role="group" aria-label={`Your decision on lesson ${proposal.lesson_id}`}>
-		<Button
-			variant="default"
-			disabled={busy || proposal.decision === 'accepted'}
-			onclick={() => onDecide('accept')}
-		>
-			Accept
-		</Button>
-		<Button
-			variant="outline"
-			disabled={busy || proposal.decision === 'declined'}
-			onclick={() => onDecide('decline')}
-		>
-			Decline
-		</Button>
-		<Button
-			variant="ghost"
-			disabled={busy || proposal.decision === null}
-			onclick={() => onDecide('clear')}
-		>
-			Undo decision
-		</Button>
+		{@render answer('accept', 'Accept', 'default')}
+		{@render answer('decline', 'Decline', 'outline')}
+		{@render answer('clear', 'Undo decision', 'ghost')}
 	</div>
-	<p class="pr-outcome" aria-live="polite" data-error={error !== null}>
-		{error ?? proposalOutcome(proposal, target)}
-	</p>
+	<div class="pr-answer" bind:this={answerArea}>
+		{#if outcome === null}
+			<ReasonChoices
+				label={DECLINE_LABEL}
+				choices={DECLINE_REASONS}
+				chosen={reason}
+				locked={busy}
+				saving={busy}
+				{error}
+				onPick={(because) => decide('decline', because)}
+			/>
+		{:else if error !== null}
+			<p class="pr-outcome" data-error="true" role="alert">{error}</p>
+		{:else}
+			<p class="pr-outcome">{outcome}</p>
+		{/if}
+	</div>
 </article>
 
 <style>
@@ -212,11 +264,15 @@ Every button is always present and is disabled when it does not apply, so the ro
 		flex-wrap: wrap;
 		gap: var(--space-2);
 	}
+	/* The height of the reasons with their line for a refusal, whatever stands here. */
+	.pr-answer {
+		min-block-size: calc(1.75rem + var(--space-1) + 1.4 * var(--text-xs));
+	}
 	.pr-outcome {
 		margin: 0;
-		min-height: 2lh;
 		font-size: var(--text-sm);
 		color: var(--text-2);
+		overflow-wrap: anywhere;
 	}
 	.pr-outcome[data-error='true'] {
 		color: var(--status-danger-fg);

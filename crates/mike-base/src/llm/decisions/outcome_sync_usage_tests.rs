@@ -2,8 +2,7 @@ use serde_json::{Value, json};
 
 use super::outcome_sync_support_tests::{Env, NewRecord, pair};
 
-const SEARCH_SOURCE: &str = "search_result_used";
-const PRELABEL_SOURCE: &str = "operator_gold_label";
+const SEARCH_SOURCE: &str = "search_result_opened";
 
 fn noul(p: f64) -> Value {
     json!({"type": "noul", "noul": p})
@@ -86,12 +85,12 @@ async fn search_grade_without_an_event_id_finds_the_event_by_its_query() -> anyh
     let Some(env) = Env::boot(0).await? else {
         return Ok(());
     };
-    let query = format!("unused query {}", uuid::Uuid::new_v4());
-    search_event(&env, &query, &["x1", "x2"], &[], true).await?;
+    let query = format!("a query {}", uuid::Uuid::new_v4());
+    search_event(&env, &query, &["x1", "x2"], &["x1"], true).await?;
     let record = env
         .record(grade_record(
             None,
-            json!({"result_1": noul(0.1), "result_2": noul(0.2)}),
+            json!({"result_1": noul(0.9), "result_2": noul(0.2)}),
         ))
         .await?;
     sqlx::query("UPDATE decisions.records SET state = $2 WHERE id = $1")
@@ -108,86 +107,46 @@ async fn search_grade_without_an_event_id_finds_the_event_by_its_query() -> anyh
     env.finish().await
 }
 
-async fn human_reactions(env: &Env, reactions: &[(i64, &str)]) -> anyhow::Result<()> {
-    for (turn_id, label) in reactions {
-        sqlx::query(
-            "INSERT INTO eval.turn_splits (operator_turn_id, split, split_reason)
-             VALUES ($1, 'dev', 'hash') ON CONFLICT DO NOTHING",
-        )
-        .bind(*turn_id)
-        .execute(env.handle.pool())
+#[tokio::test]
+async fn search_grade_says_nothing_when_no_result_was_used() -> anyhow::Result<()> {
+    let Some(env) = Env::boot(0).await? else {
+        return Ok(());
+    };
+    let query = format!("unused {}", uuid::Uuid::new_v4());
+    let unused = search_event(&env, &query, &["x1", "x2"], &[], true).await?;
+    let all_irrelevant = env
+        .record(grade_record(
+            Some(unused),
+            json!({"result_1": noul(0.1), "result_2": noul(0.2)}),
+        ))
         .await?;
-        sqlx::query(
-            "INSERT INTO eval.labels (subject_kind, subject_id, operator_turn_id, session_id,
-                                      session_uuid, axis, label, tier, method, split, source)
-             VALUES ('turn', $1, $1, $2, $3, 'reaction', $4, 'gold', 'operator_click', 'dev',
-                     'spa')",
-        )
-        .bind(*turn_id)
-        .bind(env.session_id)
-        .bind(env.session_uuid)
-        .bind(*label)
-        .execute(env.handle.pool())
-        .await?;
-    }
-    Ok(())
-}
-
-async fn prelabel_record(env: &Env, turn_id: i64, choice: &str) -> anyhow::Result<i64> {
-    let mut record = NewRecord::new("label_prelabel", "labelled");
-    record.composed = json!({
-        "answers": {
-            format!("turn_{turn_id}"): {
-                "type": "choice", "choice": choice, "confidence": 0.7,
-                "probabilities": {choice: 0.7}
-            }
-        },
-        "verdict": {"score": 0.7}
-    });
-    env.record(record).await
+    assert_eq!(env.sync().await?, 0);
+    assert!(env.labels(all_irrelevant).await?.is_empty());
+    env.finish().await
 }
 
 #[tokio::test]
-async fn label_prelabel_is_scored_against_the_operators_newest_reaction_label() -> anyhow::Result<()>
-{
-    let Some(env) = Env::boot(3).await? else {
+async fn labels_of_the_old_search_source_stay_stored_and_are_not_read() -> anyhow::Result<()> {
+    let Some(env) = Env::boot(0).await? else {
         return Ok(());
     };
-    let turns = env.turns().await?;
-    human_reactions(
-        &env,
-        &[
-            (turns[0].id, "accepted"),
-            (turns[1].id, "accepted"),
-            (turns[1].id, "corrected"),
-            (turns[2].id, "redirected"),
-        ],
-    )
-    .await?;
-    let right = prelabel_record(&env, turns[0].id, "accepted").await?;
-    let wrong = prelabel_record(&env, turns[1].id, "accepted").await?;
-    let written_at_call_time = prelabel_record(&env, turns[2].id, "redirected").await?;
+    let record = env
+        .record(grade_record(None, json!({"result_1": noul(0.1)})))
+        .await?;
     sqlx::query(
-        "INSERT INTO decisions.outcomes (record_id, label, label_source, evidence)
-         VALUES ($1, 'right', $2, '{}'::jsonb)",
+        "INSERT INTO decisions.outcomes (record_id, label, label_source, evidence, writer)
+         VALUES ($1, 'right', 'search_result_used', '{}'::jsonb, 'session')",
     )
-    .bind(written_at_call_time)
-    .bind(PRELABEL_SOURCE)
+    .bind(record)
     .execute(env.handle.pool())
     .await?;
-    assert_eq!(env.sync().await?, 2);
-    assert_eq!(
-        env.labels(right).await?,
-        vec![pair("right", PRELABEL_SOURCE)]
-    );
-    assert_eq!(
-        env.labels(wrong).await?,
-        vec![pair("wrong", PRELABEL_SOURCE)]
-    );
-    assert_eq!(
-        env.labels(written_at_call_time).await?,
-        vec![pair("right", PRELABEL_SOURCE)]
-    );
-    assert_eq!(env.sync().await?, 0);
+    let (stored, read): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM decisions.outcomes WHERE record_id = $1 AND writer = 'session'),
+                (SELECT count(*) FROM decisions.labels WHERE record_id = $1)",
+    )
+    .bind(record)
+    .fetch_one(env.handle.pool())
+    .await?;
+    assert_eq!((stored, read), (1, 0));
     env.finish().await
 }

@@ -33,6 +33,7 @@ async fn weasel_after_skips_print_session() -> anyhow::Result<()> {
         session_id: Some(session),
         word: "robust".to_owned(),
         text: "it is robust".to_owned(),
+        word_start: 6,
     };
 
     assert_eq!(ask(&env, &cut).await, None);

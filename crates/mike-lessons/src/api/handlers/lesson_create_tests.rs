@@ -92,11 +92,17 @@ async fn near_lessons_model_changes_during_embedding_uses_the_vectors_model() ->
     db.cleanup().await
 }
 
-async fn post_lesson(state: &AppState, session: Option<&str>) -> anyhow::Result<StatusCode> {
+const RULE: &str = "Run the narrow suite before committing";
+
+async fn post_lesson(
+    state: &AppState,
+    session: Option<&str>,
+    text: &str,
+) -> anyhow::Result<StatusCode> {
     let body = serde_json::from_value(json!({
         "project_path": "(no project)",
         "kind": "correction",
-        "text": "Run the narrow suite before committing",
+        "text": text,
         "session_id": session,
     }))?;
     Ok(
@@ -126,14 +132,40 @@ async fn create_lesson_without_a_project_writes_nothing_on_the_sentinel() -> any
     let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     state.persist = Some(handle.clone());
 
-    assert_eq!(post_lesson(&state, None).await?, StatusCode::NOT_FOUND);
     assert_eq!(
-        post_lesson(&state, Some(&unplaced)).await?,
+        post_lesson(&state, None, RULE).await?,
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        post_lesson(&state, Some(&placed.to_string())).await?,
+        post_lesson(&state, Some(&unplaced), RULE).await?,
+        StatusCode::NOT_FOUND
+    );
+    let placed = placed.to_string();
+    assert_eq!(
+        post_lesson(&state, Some(&placed), &format!("{RULE}\naudience: all")).await?,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        post_lesson(&state, Some(&placed), &format!("{RULE}\naudience: any")).await?,
         StatusCode::CREATED
+    );
+    let kept: (String, String, String, String) = sqlx::query_as(
+        "SELECT l.text, l.audience, e.value, e.writer FROM memory.lessons l
+           JOIN decisions.evidence e ON e.point = 'lesson_audience'
+            AND e.source = 'authored_audience' AND e.item_key = 'lesson:' || l.id || '/rev:1'",
+    )
+    .fetch_one(handle.pool())
+    .await?;
+    let expected = (RULE, "any", "any", "session");
+    assert_eq!(
+        (
+            kept.0.as_str(),
+            kept.1.as_str(),
+            kept.2.as_str(),
+            kept.3.as_str()
+        ),
+        expected,
+        "the line is no part of the rule"
     );
     let projects: Vec<i64> = sqlx::query_scalar("SELECT project_id FROM memory.lessons")
         .fetch_all(handle.pool())

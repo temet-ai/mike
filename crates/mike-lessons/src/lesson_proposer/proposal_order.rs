@@ -1,11 +1,14 @@
 use std::collections::BTreeMap;
 
+use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
 use crate::llm::decisions::Question;
 use crate::llm::decisions::env::{DecisionEnv, head_chars};
 use crate::llm::decisions::point::Asked;
-use crate::llm::decisions::proposal_queue::{self, Candidate};
+use crate::llm::decisions::proposal_queue::{
+    self, Candidate, Decided, Place, Shown, Suggested, Verdict,
+};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::lessons::placement_proposals::PlacementProposalRow;
 
@@ -14,9 +17,10 @@ pub use crate::llm::decisions::proposal_queue::{POINT, QUESTION_SET, label_for};
 const TEXT_CHARS: usize = 600;
 const LABEL: &str = "proposal";
 const SOURCE: &str = "operator_proposal_decision";
+pub const KIND: &str = "lesson";
 
 pub fn key_for(lesson_id: i64) -> String {
-    format!("lesson:{lesson_id}")
+    format!("{KIND}:{lesson_id}")
 }
 
 fn question_key(lesson_id: i64) -> String {
@@ -70,12 +74,13 @@ pub fn compose(asked: &Asked, group: &[&PlacementProposalRow]) -> Vec<(i64, f64,
         .collect()
 }
 
-pub fn cached(rows: &[PlacementProposalRow]) -> BTreeMap<i64, f64> {
-    let keys: Vec<String> = rows.iter().map(|r| key_for(r.lesson_id)).collect();
-    let found = proposal_queue::cached(keys.iter().map(String::as_str));
-    rows.iter()
-        .filter_map(|r| found.get(&key_for(r.lesson_id)).map(|a| (r.lesson_id, *a)))
-        .collect()
+pub fn cached(env: Option<&DecisionEnv>, rows: &[PlacementProposalRow]) -> Suggested {
+    let open: Vec<Candidate> = rows
+        .iter()
+        .filter(|r| r.decision.is_none())
+        .map(candidate)
+        .collect();
+    proposal_queue::cached(env, &open)
 }
 
 pub fn spawn_fill(env: Option<DecisionEnv>, rows: &[PlacementProposalRow]) {
@@ -87,15 +92,27 @@ pub fn spawn_fill(env: Option<DecisionEnv>, rows: &[PlacementProposalRow]) {
     proposal_queue::spawn_fill(env, undecided);
 }
 
-pub async fn record_operator_decision(persist: &PersistHandle, lesson_id: i64, accepted: bool) {
-    proposal_queue::record_operator_decision(
-        persist,
-        &key_for(lesson_id),
-        SOURCE,
-        json!({ "lesson_id": lesson_id }),
-        accepted,
-    )
-    .await;
+pub fn arrange(
+    rows: &mut [PlacementProposalRow],
+    suggested: &BTreeMap<i64, f64>,
+    now: DateTime<Utc>,
+) -> Vec<Shown> {
+    proposal_queue::arrange(rows, suggested, now, |row| Place {
+        decided: row.decision.is_some(),
+        id: row.lesson_id,
+        since: Some(row.placed_at.unwrap_or(row.created_at)),
+    })
+}
+
+pub async fn record_operator_decision(persist: &PersistHandle, lesson_id: i64, verdict: Verdict) {
+    let decided = Decided {
+        kind: KIND,
+        id: lesson_id,
+        question_key: &question_key(lesson_id),
+        verdict,
+        label_source: SOURCE,
+    };
+    proposal_queue::record_operator_decision(persist, decided).await;
 }
 
 #[cfg(test)]

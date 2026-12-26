@@ -12,6 +12,7 @@ UPDATE memory.dossier_entries d
            AND n.status <> 'withdrawn'
            AND n.data->>'class' = d.data->>'class'
            AND n.data->>'polarity' <> d.data->>'polarity'
+           AND NOT (n.data->>'polarity' = 'allow' AND n.data ? 'condition')
            AND n.effective_at > d.effective_at
          WHERE d.kind = 'directive'
            AND d.status IN ('open', 'superseded')

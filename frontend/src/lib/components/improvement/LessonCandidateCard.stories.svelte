@@ -1,7 +1,7 @@
 <!--
 Two lesson bands in one frame, as the Lessons panel stacks them: approving the first while it is
-collapsed must not move the second; expanding the second shows the ask and the full correction,
-and rejecting it with a reason leaves the band in place showing "Rejected".
+collapsed must not move the second; expanding the second shows the ask and the full correction.
+A refused reason stays marked, and a saved one leaves the band open and as high as it was.
 -->
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
@@ -19,6 +19,7 @@ and rejecting it with a reason leaves the band in place showing "Rejected".
 
 	const FIRST = LESSON_CANDIDATES[2]!;
 	const SECOND = LESSON_CANDIDATES[1]!;
+	const REFUSED = 'lesson 88 was already decided';
 	const approveSpy = fn();
 	const rejectSpy = fn();
 
@@ -39,6 +40,7 @@ and rejecting it with a reason leaves the band in place showing "Rejected".
 	async function reject(id: number, reason: RejectReason, note?: string): Promise<void> {
 		rejectSpy(id, reason, note);
 		await pause(20);
+		if (reason === 'wrong') throw new Error(REFUSED);
 		states[id] = 'rejected';
 	}
 </script>
@@ -61,7 +63,7 @@ and rejecting it with a reason leaves the band in place showing "Rejected".
 		await userEvent.click(approveBtn);
 		await expect(approveBtn).toHaveAttribute('aria-busy', 'true');
 		await expect(approveBtn).toHaveTextContent('Approve');
-		await expect(approveBtn).toBeDisabled();
+		await expect(approveBtn).toHaveAttribute('aria-disabled', 'true');
 		await waitFor(() => expect(first.getByText('Approved')).toBeInTheDocument());
 		await expect(approveSpy).toHaveBeenCalledWith(FIRST.id);
 		await expect(firstCard).toHaveAttribute('data-state', 'approved');
@@ -84,12 +86,30 @@ and rejecting it with a reason leaves the band in place showing "Rejected".
 
 		await userEvent.click(second.getByRole('button', { name: 'Reject' }));
 		await expect(second.getByRole('group', { name: 'Why reject it?' })).toBeInTheDocument();
+		await expect(second.getByRole('textbox', { name: /^Something else/ })).toBeInTheDocument();
+
 		await userEvent.click(second.getByRole('button', { name: 'Just wrong' }));
+		await expect(await second.findByRole('alert')).toHaveTextContent(REFUSED);
+		await expect(second.getByRole('button', { name: /^Just wrong\s?, chosen$/ })).toHaveFocus();
+
+		await userEvent.keyboard('{Escape}');
+		await expect(second.queryByRole('group', { name: 'Why reject it?' })).not.toBeInTheDocument();
+		await expect(second.getByRole('button', { name: 'Reject' })).toHaveFocus();
+		await userEvent.click(second.getByRole('button', { name: 'Reject' }));
+
+		// The rows above have finished opening, so the height is the one he sees.
+		await pause(400);
+		const height = secondCard!.getBoundingClientRect().height;
+		await userEvent.click(second.getByRole('button', { name: 'Another lesson already says it' }));
 		await waitFor(() => expect(second.getByText('Rejected')).toBeInTheDocument());
-		await expect(rejectSpy).toHaveBeenCalledWith(SECOND.id, 'wrong', undefined);
+		await expect(rejectSpy).toHaveBeenLastCalledWith(SECOND.id, 'duplicate', undefined);
+		await expect(secondCard!.getBoundingClientRect().height).toBe(height);
+		await waitFor(() => expect(toggle).toHaveFocus());
 		await expect(canvas.getAllByRole('article')).toHaveLength(2);
 		await expect(secondCard).toBeInTheDocument();
-		await expect(second.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
+		await userEvent.click(toggle);
+		await userEvent.click(toggle);
+		await expect(second.queryByRole('group', { name: 'Why reject it?' })).not.toBeInTheDocument();
 	}}
 >
 	{#snippet template()}

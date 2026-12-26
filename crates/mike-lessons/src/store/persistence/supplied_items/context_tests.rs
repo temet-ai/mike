@@ -1,3 +1,4 @@
+use crate::lesson_cache::assignment::SentBy;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use chrono::{Duration, Utc};
 
@@ -24,6 +25,8 @@ pub(super) fn tether(lesson_id: i64) -> [SuppliedLesson; 1] {
         score: None,
         choice: None,
         supplies: None,
+        sent_by: SentBy::NoDecision,
+        as_sent: None,
     }]
 }
 
@@ -136,6 +139,8 @@ async fn supplied_write_is_idempotent_per_request() -> anyhow::Result<()> {
         score: None,
         choice: None,
         supplies: None,
+        sent_by: SentBy::NoDecision,
+        as_sent: None,
     }];
     let lessons = f.handle.lessons();
     assert_eq!(
@@ -188,8 +193,9 @@ async fn outcome_counts_one_per_session_across_two_contexts() -> anyhow::Result<
         .await?;
     assert_eq!(items.len(), 2);
     let judged = sqlx::query(
-        "INSERT INTO memory.supplied_item_verdicts (supplied_item_id, verdict, rationale, model, input_text)
-         SELECT i.id, 'ignored', 'test', 'fake', 'input'
+        "INSERT INTO decisions.lesson_receipts
+                (supplied_item_id, revision, verdict, available_at, writer, source, source_key, exposed_at)
+         SELECT i.id, 1, 'ignored', now(), 'session', 'lesson_action_v1', 'tool:' || i.id, now()
            FROM memory.supplied_items i JOIN sessions.sessions s ON s.id = i.session_id
           WHERE s.session_uuid = $1 AND i.item_kind = 'lesson'",
     )

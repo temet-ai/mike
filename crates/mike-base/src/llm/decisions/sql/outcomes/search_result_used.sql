@@ -44,9 +44,7 @@ graded AS (
 per_record AS (
     SELECT g.record_id, min(g.event_id) AS event_id, count(*) AS graded,
            bool_or(g.noul >= 0.5 AND g.reference = ANY (g.used_references)) AS relevant_cited,
-           bool_or(g.noul < 0.5 AND g.reference = ANY (g.used_references)) AS irrelevant_cited,
-           bool_and(g.noul < 0.5) AS all_irrelevant,
-           bool_or(g.reference = ANY (g.used_references)) AS any_cited
+           bool_or(g.noul < 0.5 AND g.reference = ANY (g.used_references)) AS irrelevant_cited
       FROM graded g
      WHERE g.reference IS NOT NULL
      GROUP BY g.record_id
@@ -56,17 +54,16 @@ labelled AS (
            CASE
                WHEN p.relevant_cited THEN 'right'
                WHEN p.irrelevant_cited THEN 'wrong'
-               WHEN p.all_irrelevant AND NOT p.any_cited THEN 'right'
            END AS label
       FROM per_record p
 )
 INSERT INTO decisions.outcomes (record_id, label, label_source, evidence)
-SELECT l.record_id, l.label, 'search_result_used',
+SELECT l.record_id, l.label, 'search_result_opened',
        jsonb_build_object('search_event_id', l.event_id, 'graded_results', l.graded,
                           'relevant_cited', l.relevant_cited,
                           'irrelevant_cited', l.irrelevant_cited)
   FROM labelled l
  WHERE l.label IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM decisions.outcomes o
-                    WHERE o.record_id = l.record_id AND o.label_source = 'search_result_used')
+                    WHERE o.record_id = l.record_id AND o.label_source = 'search_result_opened')
 ON CONFLICT (record_id, label_source, label) DO NOTHING

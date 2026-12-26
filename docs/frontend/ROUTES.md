@@ -2,7 +2,7 @@
 title: Frontend Architecture — Routes, Components, Stores, API
 status: active
 created: 2026-06-21
-updated: 2026-12-25
+updated: 2026-12-26
 summary: Route-by-route audit of the SvelteKit SPA — route map, layout hierarchy, component inventory, stores, WebSocket integration, and the typed API client.
 ---
 
@@ -48,6 +48,9 @@ Every file under `frontend/src/routes/`. Dynamic segments use `[name]` syntax; t
 | `/agents/[agentId]` | `routes/agents/[agentId]/+page.svelte` | Inline detail panels over `AgentDetail` + composition timeline; `LoadErrorBanner` on failure | One agent + every linked composition (newest-first). |
 | `/fleet` | `routes/fleet/+page.svelte` | Inline fleet canvas; `EmptyStateOnboarding`, `LoadErrorBanner` | Session fleet canvas — captured sessions and the messages linking them. |
 | `/tools` | `routes/tools/+page.svelte` | `tools/ToolProjectGroup`; `FilterScopeStatus`, `FilteredEmptyState` | Cross-session tool-call feed: every tool use captured, filterable by name and project, errors marked inline (`#errors`). |
+| `/decisions` | `routes/decisions/+page.svelte` | `DecisionPointsTable`, `DecisionWeeks`, `RetiredPointsTable`, `DecisionsOffStrip` (`decisions/`); `OverviewBand`, `SearchField` | Every decision point: what it did in the window, its last eight weeks, and the retired names (`?view=weeks`, `?view=retired`). |
+| `/decisions/[point]` | `routes/decisions/[point]/+page.svelte` | `PointOverview`, `PointEvidence`, `PointLearning`, `PointQuestions`, `PointRecords` (`decisions/`) | One decision point: its state and why, mode, volume, times, evidence, learning, questions and decisions (`?tab=`). |
+| `/decisions/[point]/[record]` | `routes/decisions/[point]/[record]/+page.svelte` | `RecordFacts`, `RecordAnswers`, `RecordUse`, `RecordEvidence`, `MistakeForm` (`decisions/`) | One decision: the facts given, the answers offered, what mike used, later evidence, and the review of a mistake. |
 | `/code-findings` | `routes/code-findings/+page.svelte` | `code-findings/RuleOutcomeTable`, `RuleCatalogueTable`, `CheckoutRulesTable`; `OverviewBand`, `SectionCard`, `ui/data-table` | Which code rules fire, whether sessions are told and whether they fix what they are told; rule catalogue; watched checkouts and project rule files. Window in `?hours=`. |
 | `/diagnostics/agent-dispatches` | `routes/diagnostics/agent-dispatches/+page.svelte` | Agent-dispatch feed | Cross-session agent-dispatch drill-down. |
 | `/diagnostics/prompt-cache` | `routes/diagnostics/prompt-cache/+page.svelte` | `cache-breaks/CacheBreakGroups`, `CacheBreakTable`; `SectionCard`, `ui/data-table` | Every prompt-cache break and expiry in the last 24 h or 7 d, grouped by cause, with a rescan button. Window in `?hours=`. |
@@ -59,7 +62,7 @@ Every file under `frontend/src/routes/`. Dynamic segments use `[name]` syntax; t
 | `/machines` | `routes/machines/+page.svelte` | `machines/MachinesTable`; `SectionCard`, `FilteredEmptyState`, `LoadErrorBanner` | Every machine that runs mike, from the heartbeat each one writes every minute. |
 | `/wright` | `routes/wright/+page.svelte` | `WrightBand`, `WrightTriage`, `WrightConversation`, `WrightProblemRow`, `WrightProblemDetail`, `WrightActionRow`, `WrightFixRow`, `WrightFollowupRow` (`wright/`) | What is wrong in mike now and before, what Wright did about each and what a fix changed, with the conversation on top. |
 | `/settings` | `routes/settings/+page.svelte` | `SettingsPage`, `FeatureToggleRow`, `SettingRow`, `SettingsSection`, `CapabilityPanel`, `LaunchBackendValidationCard` | Hub: feature toggles + the general settings catalogue. Subsystems with their own page below are excluded here. |
-| `/settings/steering` | `routes/settings/steering/+page.svelte` | `SettingsPage`, `DecisionsSettings`, `DecisionsCalibrationPanel`, `PageAlarms`, `ModelTable` (`settings/`) | Steerer fleet config (model, thresholds), the live steerer list from `/api/steerers`, the decisions switch and settings, every decision point with its mode and track record, and the alarms of this area. |
+| `/settings/steering` | `routes/settings/steering/+page.svelte` | `SettingsPage`, `DecisionsSettings`, `PageAlarms`, `ModelTable` (`settings/`) | Steerer fleet config (model, thresholds), the live steerer list from `/api/steerers`, the decisions switch and settings, and the alarms of this area. The decision points are on `/decisions`. |
 | `/settings/workers` | `routes/settings/workers/+page.svelte` | Settings page | Background worker fleet config (lesson worker, harvester, retention sweep, DB resync) + sync status and the alarms no other page claims; one line points to the Judge page under Sessions. |
 | `/settings/assistants` | `routes/settings/assistants/+page.svelte` | Settings page | Prompt-assistant config: model, effort, instructions, what it can read/change, capture, budget, retention. |
 | `/settings/embedding` | `routes/settings/embedding/+page.svelte` | Settings page | Embedding model + endpoint config for memory recall. |
@@ -126,7 +129,7 @@ The left rail is `DestinationNav` (`shell/DestinationNav.svelte`), a persistent 
 
 - **Overview** — Home (`/`), Projects (`/projects`), Sessions (`/sessions`), then indented What the judge did (`/sessions/improvement`), Judge (`/sessions/labelling`) and Judge accuracy (`/sessions/labelling/accuracy`; a run's Review labels page lights it), then Comms (`/comms`) and Threads (`/threads`). The static `labelling` and `improvement` segments outrank `/sessions/[sessionId]`.
 - **Levers** — Filters (`/filter/workbench`), Steering Monitor (`/steering`), Steerers (`/steerers` → redirects to `/steering?tab=fleet`)
-- **Insight** — Flagged responses (`/analysis`), Prompts (`/prompts`), Agents (`/agents`), Fleet (`/fleet`), Tools (`/tools`), Code findings (`/code-findings`), then indented Agent dispatches (`/diagnostics/agent-dispatches`) and Prompt cache (`/diagnostics/prompt-cache`)
+- **Insight** — Flagged responses (`/analysis`), Prompts (`/prompts`), Agents (`/agents`), Fleet (`/fleet`), Tools (`/tools`), Decisions (`/decisions`), Code findings (`/code-findings`), then indented Agent dispatches (`/diagnostics/agent-dispatches`) and Prompt cache (`/diagnostics/prompt-cache`)
 - **System** — Wright (`/wright`), Memory (`/memory`), Skills (`/skills`), Proposals (`/proposals`), Memory diagnostics (`/diagnostics/memory`), Machines (`/machines`), Settings (`/settings`), then seven indented sub-items — Steering (`/settings/steering`), Workers (`/settings/workers`), Assistants (`/settings/assistants`), Embedding (`/settings/embedding`), Reranker (`/settings/reranker`), Flagging (`/settings/flagging`), Integrations (`/settings/integrations`) — followed by Help (`/help`)
 
 Pages without a rail item (`/settings/history`, `/settings/knowledge`, `/settings/setup`, `/help/**`, every detail page) light their nearest ancestor. The Workers settings page links to the Judge page (Turns and Sessions).

@@ -1,7 +1,8 @@
 use chrono::Utc;
 
 use super::input_v2::{
-    INPUT_BUILDER_V2, INPUT_BUILDER_V2_SLICES, JudgeInput, JudgeTurnContext, build_judge_input_v2,
+    INPUT_BUILDER_V2_FINAL, INPUT_BUILDER_V2_SLICES, JudgeInput, JudgeTurnContext, Stopped,
+    build_judge_input_v2,
 };
 use super::slices::{
     CONTEXT_ADDENDUM, JudgeSlice, SliceTexts, UnknownSliceCode, apply_slices,
@@ -12,23 +13,22 @@ use crate::store::persistence::turn_facts::TurnFactsRow;
 use crate::wire::genuine::PromptAuthor;
 
 fn base() -> JudgeInput {
-    build_judge_input_v2(
-        &JudgeTurnContext {
-            turn_id: 7,
-            session_id: 1,
-            asker: PromptAuthor::Person,
-            user_prompt: "fix the parser".to_owned(),
-            final_assistant_text: "done".to_owned(),
-            text_cut_at: 4,
-            tool_call_count: 3,
-            tool_error_count: 1,
-            next_genuine_request_id: Some(9),
-            next_genuine_text: Some("again, I already said no globals".to_owned()),
-            next_genuine_at: None,
-            closed_at: Utc::now(),
-        },
-        INPUT_BUILDER_V2,
-    )
+    build_judge_input_v2(&JudgeTurnContext {
+        turn_id: 7,
+        session_id: 1,
+        asker: PromptAuthor::Person,
+        user_prompt: "fix the parser".to_owned(),
+        final_answer: Some("done".to_owned()),
+        missing_answer: None,
+        last_words: None,
+        tool_call_count: 3,
+        tool_error_count: 1,
+        next_genuine_request_id: Some(9),
+        next_genuine_text: Some("again, I already said no globals".to_owned()),
+        next_genuine_at: None,
+        closed_at: Utc::now(),
+        stopped: Stopped::default(),
+    })
 }
 
 fn texts() -> SliceTexts {
@@ -172,7 +172,7 @@ fn withhold_next_replaces_the_next_message_and_appends_nothing() {
     );
     assert!(!input.text.contains("no globals"));
     assert!(input.text.starts_with(&base().text[..40]));
-    assert_eq!(input.builder_version, INPUT_BUILDER_V2);
+    assert_eq!(input.builder_version, INPUT_BUILDER_V2_FINAL);
 }
 
 #[test]

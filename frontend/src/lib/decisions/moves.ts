@@ -1,5 +1,5 @@
 import type { DecisionMove } from '$lib/api/decisions';
-import { formatCount } from './calibration';
+import { capital, formatCount } from './format';
 import { isJudge, nameOf } from './weekly';
 
 export interface MoveFact {
@@ -14,6 +14,9 @@ export interface MoveLine {
 	/** The comparison the move rests on. Empty when none was given. */
 	facts: MoveFact[];
 	source: { text: string; href: string | null };
+	at: string;
+	/** Gives the part back to who answered it before. */
+	reverses: boolean;
 }
 
 /** What a part decides, in words. */
@@ -36,7 +39,7 @@ const named = (answerer: string) =>
 		: `the local model (${nameOf(answerer)})`;
 
 const rightLabel = (answerer: string) =>
-	isJudge(answerer) ? `${nameOf(answerer)} right` : 'Local model right';
+	isJudge(answerer) ? `${nameOf(answerer)} matched` : 'Local model matched';
 
 function factsOf(move: DecisionMove): MoveFact[] {
 	const { labels, from_right, to_right, difference_low, difference_high } = move;
@@ -57,10 +60,12 @@ function factsOf(move: DecisionMove): MoveFact[] {
 	];
 }
 
-function whatOf(move: DecisionMove): string {
+/** Only the newest move of a part says who decides now. An earlier one says what happened then. */
+function whatOf(move: DecisionMove, newest: boolean): string {
 	const part = PARTS[move.part] ?? move.part;
 	const day = DAY.format(new Date(move.moved_at));
 	const [to, from] = [named(move.to_answerer), named(move.from_answerer)];
+	if (!newest) return `${part}: ${to} took over from ${from} on ${day}.`;
 	if (move.in_force) return `${part}: decided by ${to} since ${day}, before that by ${from}.`;
 	const now = named(move.decided_by ?? move.from_answerer);
 	const decided = `${part}: decided by ${now}.`;
@@ -69,22 +74,26 @@ function whatOf(move: DecisionMove): string {
 		return `${decided} Handed back to ${to} on ${day}${again ? ' and switched on again in the settings' : ''}.`;
 	}
 	if (now === to) return decided;
-	const took = to.charAt(0).toUpperCase() + to.slice(1);
-	return `${decided} ${took} took over from ${from} on ${day} and was switched back in the settings.`;
+	return `${decided} ${capital(to)} took over from ${from} on ${day} and was switched back in the settings.`;
 }
 
-/** The newest move of each part of a point, in words. */
+/** Every move of a point in words, newest first. */
 export function moveLines(moves: readonly DecisionMove[]): MoveLine[] {
-	return moves.map((move) => {
+	const ordered = [...moves].sort((a, b) => Date.parse(b.moved_at) - Date.parse(a.moved_at));
+	const newestOf = new Map<string, DecisionMove>();
+	for (const move of ordered) if (!newestOf.has(move.part)) newestOf.set(move.part, move);
+	return ordered.map((move) => {
 		const linked = /^https?:/.test(move.source);
 		return {
 			key: `${move.part}:${move.moved_at}`,
-			what: whatOf(move),
+			what: whatOf(move, newestOf.get(move.part) === move),
 			facts: factsOf(move),
 			source: {
 				text: linked ? 'The comparison' : move.source,
 				href: linked ? move.source : null
-			}
+			},
+			at: move.moved_at,
+			reverses: move.reverses === true
 		};
 	});
 }

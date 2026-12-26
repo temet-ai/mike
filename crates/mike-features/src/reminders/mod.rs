@@ -45,6 +45,7 @@ pub use self_identity::{SelfIdentityRequest, apply_self_identity};
 use crate::injection::Refusal;
 use crate::store::RequestStore;
 use crate::store::models::{ReminderSource, RequestId, SystemReminder};
+use crate::store::persistence::steerer_repo::SteererPersist as _;
 
 #[derive(Debug)]
 pub enum RemindersOutcome {
@@ -179,6 +180,41 @@ pub async fn latest_findings(
         return None;
     }
     Some((prev_id.as_u64(), entry.diagnostics.clone()))
+}
+
+pub fn note_findings_delivered(
+    state: &crate::state::AppState,
+    source_request_id: u64,
+    delivered_request_id: Option<RequestId>,
+) {
+    let (Some(persist), Ok(source)) = (state.persist().cloned(), i64::try_from(source_request_id))
+    else {
+        return;
+    };
+    let delivered = delivered_request_id.and_then(|id| i64::try_from(id.as_u64()).ok());
+    crate::observability::spans::spawn_tracked(&state.tracker, async move {
+        if let Err(error) = persist
+            .steerer()
+            .mark_findings_delivered(source, delivered)
+            .await
+        {
+            tracing::warn!(%error, source, "a delivered finding could not be marked");
+        }
+        let receipt = delivered.map_or_else(
+            || format!("client_context:{source}"),
+            |request| format!("request:{request}"),
+        );
+        let arrived = crate::llm::decisions::trace::Delivery {
+            consumer: crate::analysis::phrase_point::CONSUMER,
+            destination: crate::analysis::phrase_point::destination(source),
+            receipt: Some(receipt),
+            at: chrono::Utc::now(),
+            failure: None,
+        };
+        if let Err(error) = crate::llm::decisions::trace::confirm(&persist, &[arrived]).await {
+            tracing::warn!(%error, source, "a delivered finding could not be confirmed");
+        }
+    });
 }
 
 pub async fn apply_reminders(

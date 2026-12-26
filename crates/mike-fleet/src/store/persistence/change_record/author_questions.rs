@@ -38,7 +38,6 @@ pub struct NewAuthorQuestion<'a> {
     pub edits_from: DateTime<Utc>,
     pub shells_from: DateTime<Utc>,
     pub changed_at: DateTime<Utc>,
-    pub ref_home: Option<&'a str>,
     pub ask_after: DateTime<Utc>,
 }
 
@@ -57,7 +56,7 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
                 asked.edits_from,
                 asked.shells_from,
                 asked.changed_at,
-                asked.ref_home,
+                None::<&str>,
                 asked.ask_after,
             )
             .execute(&self.pool)

@@ -6,6 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import client
 import git_util
+import obligations
 
 _SYSTEM = """You are a code change classifier for temet-proxy, a Rust reverse proxy for Claude API traffic.
 Given a git diff, decide which documentation categories need updating.
@@ -44,51 +45,73 @@ _CATEGORY_QUESTIONS = {
     ),
 }
 _YES_AT = 0.5
+_DIFF_CHARS = 6000
 
 
-def _noul_questions() -> dict:
+def _noul_questions(categories: list[str]) -> dict:
     return {
         name: {
             "type": "noul",
-            "instructions": text,
+            "instructions": _CATEGORY_QUESTIONS[name],
             "criteria": {
                 "true": "Yes, the documentation category needs updating.",
                 "false": "No, the documentation category is unaffected.",
             },
         }
-        for name, text in _CATEGORY_QUESTIONS.items()
+        for name in categories
     }
 
 
-def classify_with_jev(files: list[str], stat: str, diff_head: str) -> dict | None:
-    """Per-category Noul answers from mike's decision model, composed into the same dict the chat
-    path returns. None when the call fails or an answer is missing or malformed,
-    so the caller falls back to the chat-completions classifier."""
+def _summary(files: list[str]) -> str:
+    top = sorted({f.split("/")[0] for f in files})
+    return f"{len(files)} file(s) changed under {', '.join(top[:4]) or 'no folder'}"
+
+
+def classify(
+    files: list[str],
+    stat: str,
+    diff_head: str,
+    settled: dict[str, bool],
+    numbers: dict[str, dict[str, float]] | None = None,
+    cut: list[str] | None = None,
+) -> dict | None:
+    """What the changed files settle, and mike's answer for each category they leave open, in the
+    dict the chat path returns. None when an open category got no usable answer."""
+    open_ones = [name for name in _CATEGORY_QUESTIONS if name not in settled]
+    if not open_ones:
+        return {"summary": _summary(files), **settled}
     state = {"changed_files": files, "diff_summary": stat, "diff_head": diff_head}
-    answers = client.decide(state, _noul_questions())
+    state["_learning"] = {name: (numbers or {}).get(name, {}) for name in open_ones}
+    answers = client.decide(state, _noul_questions(open_ones), settled, git_util.head_commit(), cut)
     if answers is None:
         return None
-    affected = {}
-    for name in _CATEGORY_QUESTIONS:
+    affected = dict(settled)
+    for name in open_ones:
         answer = answers.get(name)
         value = answer.get("noul") if isinstance(answer, dict) else None
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 1:
-            print(f"  analyze: the decision model gave no usable answer for {name!r} — using the chat classifier")
+            print(f"  analyze: mike gave no usable answer for {name!r} — using the chat classifier")
             return None
         affected[name] = value >= _YES_AT
-    top = sorted({f.split("/")[0] for f in files})
-    summary = f"{len(files)} file(s) changed under {', '.join(top[:4]) or 'no folder'}"
-    return {"summary": summary, **affected}
+    client.went_on_with([name for name, needed in affected.items() if needed])
+    return {"summary": _summary(files), **affected}
 
 
 def run() -> dict:
     files = git_util.changed_files()
     stat = git_util.diff_stat()
-    diff_head = git_util.diff_full()[:6000]
+    diff = git_util.diff_full()
+    diff_head = git_util.shared_out(diff, _DIFF_CHARS)
+    cut = [f"the diff to {_DIFF_CHARS} characters, shared over its files"] if len(diff) > _DIFF_CHARS else []
+    changes = git_util.changes()
+    settled = obligations.settled(changes)
+    numbers = obligations.numbers(changes, git_util.changed_lines())
+    for name, needed in settled.items():
+        print(f"  analyze: {name} is settled by the changed files: {'yes' if needed else 'no'}")
 
-    jev = classify_with_jev(files, stat, diff_head)
-    if jev is not None:
-        return jev
+    decided = classify(files, stat, diff_head, settled, numbers, cut)
+    if decided is not None:
+        return decided
 
     user = f"""Changed files:
 {chr(10).join(files)}
@@ -96,7 +119,7 @@ def run() -> dict:
 Diff summary:
 {stat}
 
-Diff (first 6 KB):
+Diff (6 KB, shared out over the files):
 {diff_head}
 
 Return JSON with exactly this structure:
@@ -118,7 +141,7 @@ Criteria:
     raw = client.complete(_SYSTEM, user)
     parsed = _parse_classification(raw)
     if parsed is not None:
-        return parsed
+        return {**parsed, **settled}
 
     # A decorated first reply is a formatting slip, not evidence there's
     # nothing to document — retry once with the exact bad output called out
@@ -134,14 +157,14 @@ Criteria:
     raw = client.complete(_SYSTEM, retry_user)
     parsed = _parse_classification(raw)
     if parsed is not None:
-        return parsed
+        return {**parsed, **settled}
 
     print(
         f"  analyze: retry also unparseable ({raw[:200]!r}) — falling back to "
         f"'nothing to update'; this run's classification failed, doc drift may "
         f"go undetected for this commit"
     )
-    return dict(_FALLBACK_ANALYSIS)
+    return {**_FALLBACK_ANALYSIS, **settled}
 
 
 def _parse_classification(raw: str) -> dict | None:

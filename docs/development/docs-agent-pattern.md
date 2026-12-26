@@ -2,26 +2,26 @@
 title: Docs-agent pattern
 status: active
 created: 2026-06-28
-updated: 2026-11-20
-summary: How the docs-agent GitHub Actions workflow classifies a diff and updates documentation automatically via OpenRouter, and the reusable step pattern behind it.
+updated: 2026-12-26
+summary: How the docs-agent script classifies a diff and updates documentation via OpenRouter, and the reusable step pattern behind it.
 ---
 
 # Docs-agent pattern — mike
 
-A GitHub Actions workflow updates documentation when code lands on main, using OpenRouter
-(a Haiku model) as the LLM backend.
+The script updates documentation for a range of commits, using OpenRouter (a Haiku model) as the LLM
+backend. No workflow runs it: `DIFF_RANGE=base..head python scripts/docs-agent`.
 
 ## Files
 
 ```
-.github/workflows/docs-agent.yml   — triggers on push to main, skips [docs-agent] commits
 scripts/docs-agent/
   __main__.py                       — orchestrator: classify → run steps → commit → PR
   client.py                         — OpenRouter chat completions (one function: complete())
+  obligations.py                    — what the changed files alone settle per category
   git_util.py                       — git diff/read/write/commit/push/create_pr helpers
   requirements.txt                  — httpx only
   steps/
-    analyze.py                      — Step 0: classify diff → JSON flags per category
+    analyze.py                      — Step 0: ask mike about the categories still open, else a chat model
     architecture.py                 — Step 1: ARCHITECTURE.md, REQUEST_FLOW.md, STARTUP_FLOW.md
     schema.py                       — Step 2: SCHEMA.md (triggered by migrations/)
     guides.py                       — Step 3: TROUBLESHOOTING.md, dev guides
@@ -67,4 +67,4 @@ These prevented hallucination in practice — keep them:
 | `OPENROUTER_API_KEY` | Repo → Settings → Secrets → Actions | LLM calls |
 | `GITHUB_TOKEN` | Auto-provided by Actions | `gh pr create` |
 
-The workflow needs `permissions: contents: write` and `pull-requests: write`.
+The token in `GH_TOKEN` needs write access to contents and pull requests.

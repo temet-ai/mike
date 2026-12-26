@@ -5,6 +5,7 @@ use super::*;
 
 pub fn material(queries: usize) -> Material {
     Material {
+        draft_id: 7,
         name: "database-migrations".to_owned(),
         description: "Ship a migration safely.".to_owned(),
         skill_md: "---\nname: database-migrations\ndescription: \"Ship a migration safely.\"\n---\n<!-- mike-learning-generated:v1 -->\n\n# Database migrations\n\n- [references/numbering.md](references/numbering.md): read when numbering one.\n".to_owned(),
