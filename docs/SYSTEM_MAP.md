@@ -281,6 +281,7 @@ mike config path|import-env    mike import-dotenv | print-config | migrate-check
 mike backfill-* | reclassify-system-prompts | repair-session-prompts
 mike restamp-sidecar-origins | demote-duplicate-first-turns | origin-backfill
 mike interjections-backfill --from <ts> [--execute]
+mike second-answers --count <n> [--point <point>] [--from <ts>] [--execute]
 mike finish-check-lessons [--limit <n>] [--texts] [--json] [--sessions <file>]
 mike compact-request-bodies | reclaim-space | sweep-orphaned-messages
 mike forget-retracted-migrations | detect-lesson-relations

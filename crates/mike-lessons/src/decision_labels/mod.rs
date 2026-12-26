@@ -1,7 +1,11 @@
+mod claim;
+pub mod on_request;
 pub mod part;
 pub mod second_judge;
 pub mod worker;
 
+#[cfg(test)]
+mod on_request_db_tests;
 #[cfg(test)]
 mod second_judge_db_tests;
 #[cfg(test)]

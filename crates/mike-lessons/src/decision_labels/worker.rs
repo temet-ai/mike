@@ -6,14 +6,10 @@ use tokio::time::{MissedTickBehavior, interval};
 
 use super::part::LabelSettings;
 use super::second_judge::{self, SecondPass};
-use crate::lesson_proposer::ProposerSettings;
-use crate::llm::model_ref::ModelRef;
-use crate::llm::{LlmRole, OpenRouterClient};
-use crate::machine_state::Verdict;
+use crate::llm::OpenRouterClient;
 use crate::parts::PartSettings as _;
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::worker_leases::gate::model_verdict;
 use crate::worker_roles::{Need, RoleSpec};
 use crate::worker_state::{Cadence, DueReason, Ran, RunResult, WorkerSpec, find_or_open};
 
@@ -118,27 +114,15 @@ async fn second_judge(
     }
     let rows = persist.fetch_settings().await.unwrap_or_default();
     let per_day = LabelSettings::of_rows(&rows.into_iter().collect()).second_judge_per_day;
-    let model = ProposerSettings::load(persist).await.effective_model;
-    if per_day == 0 || !second_judge::is_claude(&model) {
+    if per_day == 0 {
         return None;
     }
-    let caps = persist.capabilities().await;
-    let verdict = model_verdict(&caps, ROLE.name, &ModelRef::parse(&model), now);
-    if let Verdict::No(reason) = verdict {
-        tracing::debug!(
-            reason,
-            "decision_labels: no second answers from this machine"
-        );
-        return None;
+    let sink = state.llm_usage_sink.as_ref();
+    match second_judge::client(persist, &state.config().steerer, sink, now).await {
+        Ok(client) => Some((client, per_day)),
+        Err(reason) => {
+            tracing::debug!(reason, "decision_labels: no second answers");
+            None
+        }
     }
-    let config = &state.config().steerer;
-    OpenRouterClient::new(
-        String::new(),
-        model,
-        Some(config.openrouter_base_url.clone()),
-        Some(Duration::from_secs(config.request_timeout_secs)),
-    )
-    .ok()
-    .map(|client| client.with_attribution(LlmRole::JudgeWorker, state.llm_usage_sink.as_ref()))
-    .map(|client| (client, per_day))
 }

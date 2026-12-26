@@ -150,6 +150,8 @@ mod row_changed_filters;
 mod runtime_codex;
 #[path = "integration/seat_memory/mod.rs"]
 mod seat_memory;
+#[path = "integration/second_answers.rs"]
+mod second_answers;
 #[path = "integration/semantic/mod.rs"]
 mod semantic;
 #[path = "integration/session_delivery_api/mod.rs"]

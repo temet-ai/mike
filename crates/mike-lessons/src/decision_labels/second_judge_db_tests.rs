@@ -7,12 +7,12 @@ use crate::llm::OpenRouterClient;
 use crate::store::persistence::PersistHandle;
 use crate::store::test_support::TestDb;
 
-async fn seed_authors(persist: &PersistHandle, count: i64) -> anyhow::Result<()> {
+pub(super) async fn seed_authors(persist: &PersistHandle, count: i64) -> anyhow::Result<()> {
     sqlx::query(
         "INSERT INTO decisions.records
              (point, mode, question_set, question_set_hash, model_requested, state, questions,
               request_body, outcome, answers, thresholds, applied)
-         SELECT 'change_author', 'on', 'test_v1', 'h', 'typesafe/jev-1.14', '{\"n\": 1}',
+         SELECT 'change_author', 'on', 'test_v1', 'h', 'typesafe/jev-1.14', jsonb_build_object('n', n),
                 '{\"who\": {\"type\": \"choice\", \"instructions\": \"\",
                             \"criteria\": {\"s1\": \"one\", \"unknown\": \"none\"}},
                   \"writes\": {\"type\": \"noul\", \"instructions\": \"\",
@@ -21,7 +21,7 @@ async fn seed_authors(persist: &PersistHandle, count: i64) -> anyhow::Result<()>
                 '{\"who\": {\"type\": \"choice\", \"choice\": \"s1\", \"probabilities\": {\"s1\": 0.9}},
                   \"writes\": {\"type\": \"noul\", \"noul\": 0.9}}',
                 '{\"writes_at\": 0.7, \"pick_at\": 0.6}', 'none'
-           FROM generate_series(1, $1)",
+           FROM generate_series(1, $1) AS n",
     )
     .bind(count)
     .execute(persist.pool())
@@ -29,7 +29,7 @@ async fn seed_authors(persist: &PersistHandle, count: i64) -> anyhow::Result<()>
     Ok(())
 }
 
-async fn model_answering(
+pub(super) async fn model_answering(
     content: serde_json::Value,
 ) -> anyhow::Result<(MockServer, OpenRouterClient)> {
     let server = MockServer::start().await;
