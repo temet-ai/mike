@@ -165,3 +165,49 @@ async fn kind_sweep_pass_stops_after_short_batch() -> anyhow::Result<()> {
     assert_eq!(pending, 0);
     fx.db.cleanup().await
 }
+
+#[tokio::test]
+async fn kind_sweep_gives_back_a_session_a_person_kept_typing_in() -> anyhow::Result<()> {
+    let fx = Fixture::new().await?;
+    let pool = fx.handle.pool();
+    let own = "/srv/projects/site";
+    let scratch = "/tmp/claude-1000/s/1/try";
+    let mut filed = Vec::new();
+    let mut folders = Vec::new();
+    for (rule, cwd, prompts) in [
+        ("jev_probe", own, 3),
+        ("jev_probe", own, 2),
+        ("jev_probe", scratch, 3),
+        ("path", "/home/someone", 1),
+        ("path", scratch, 1),
+    ] {
+        let id = session(pool, fx.sentinel, HOUR).await?;
+        set_kind(pool, id, "print", rule).await?;
+        for _ in 0..prompts {
+            genuine_turn_row(pool, id, fx.sentinel).await?;
+        }
+        filed.push(id);
+        folders.push(cwd);
+    }
+    sqlx::query(
+        "UPDATE sessions.sessions s SET cwd = u.cwd
+           FROM unnest($1::bigint[], $2::text[]) AS u(id, cwd)
+          WHERE s.id = u.id",
+    )
+    .bind(&filed)
+    .bind(&folders)
+    .execute(pool)
+    .await?;
+    sqlx::query("UPDATE memory.operator_turns SET opened_by = 'operator'")
+        .execute(pool)
+        .await?;
+    assert_eq!(fx.handle.give_back_typed_sessions().await?, 2);
+    let given_back = kind("interactive", "probe_rejected");
+    assert_eq!(kind_of(pool, filed[0]).await?, given_back);
+    assert_eq!(kind_of(pool, filed[1]).await?, kind("print", "jev_probe"));
+    assert_eq!(kind_of(pool, filed[2]).await?, kind("print", "jev_probe"));
+    assert_eq!(kind_of(pool, filed[3]).await?, given_back);
+    assert_eq!(kind_of(pool, filed[4]).await?, kind("print", "path"));
+    assert_eq!(fx.handle.give_back_typed_sessions().await?, 0);
+    fx.db.cleanup().await
+}

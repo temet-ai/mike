@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Files sessions as a person's again that were filed as a test and in which a person kept typing. The\n-- question whether a session is a test is asked at its first short prompt, and a \"continue\" looks like\n-- one. A session filed for its folder is given back when that folder is no temporary one any more.\nWITH typed AS (\n    SELECT t.session_id, count(*) AS prompts\n      FROM memory.operator_turns t\n      JOIN sessions.sessions p ON p.id = t.session_id\n     WHERE p.kind = 'print' AND p.kind_rule IN ('probe', 'jev_probe', 'path')\n       AND p.last_seen >= now() - interval '30 days'\n       AND t.opened_by = 'operator'\n     GROUP BY t.session_id\n)\nUPDATE sessions.sessions s\n   SET kind = CASE WHEN s.client = 'codex' THEN 'codex' ELSE 'interactive' END,\n       kind_rule = 'probe_rejected'\n  FROM typed\n WHERE s.id = typed.session_id\n   AND s.cwd IS NOT NULL\n   AND s.cwd !~ '^(/private)?/tmp/|/scratchpad|/\\.claude/\\.cache/tmp/'\n   AND NOT sessions.a_program_drives(s.id)\n   AND (typed.prompts >= 3 OR s.kind_rule = 'path')\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "2f002a2c610a278f5d50f5dcc744d35ef5c5c184f299e2722295270f09e1d791"
+}
