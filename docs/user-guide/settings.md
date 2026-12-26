@@ -241,10 +241,12 @@ curl -X PATCH http://localhost:9989/api/settings/features/wright \
   -H 'content-type: application/json' -d '{"enabled": true}'
 ```
 
-Send `false` to turn it off. One switch covers every machine that shares the database, and it
-takes effect within about 15 seconds without a restart. Turning it off stops new checks,
-investigations, repairs and filing, and ends an engineer run that is under way. A fixer session
-that has already started carries on.
+Send `false` to turn it off. One switch covers every machine that shares the database, and no
+restart is needed: work starts and stops within about 15 seconds, investigations start within a
+minute. Turning it off ends an engineer run that is under way and starts nothing new. **It is not an
+emergency stop.** A pass that has already begun finishes, so a batch that is being landed is still
+pushed and merged, and an issue being handed over still gets its fixer. A fixer session that has
+started carries on.
 
 There are distinct paths, not one universal sandbox:
 
@@ -269,10 +271,13 @@ fix host; every day starts it again from `main`. A committed internal repair can
 without being merged. After the UTC day ends, Wright waits for active editing and handed-off
 fixers, then closes the batch, pushes it, opens one pull request and merges it at once.
 
-**Nothing runs your tests before that merge.** A repair gets one compile check of the parts it
-touched, with the project's `build` command (`mike project checks`), and the pull request's own
-checks are not waited for ([#1092](https://github.com/temet-ai/mike/issues/1092)). Protect the
-branch on GitHub if a change must pass its checks first; a merge GitHub refuses holds the batch.
+**Nothing runs your tests before that merge.** A repair that changes Rust files gets one compile
+check of those crates, with the project's `build` command (`mike project checks`). Other changes, and
+a follow-up fixer's commits, get no check from Wright, and the pull request's own checks are not waited
+for ([#1092](https://github.com/temet-ai/mike/issues/1092)). Requiring checks on GitHub does not
+solve this yet: GitHub then refuses the merge, the batch ends as `failed`, it is not tried again, and
+Wright does not notice when you merge it by hand. If a fix must pass its checks before it is merged,
+leave Wright off for now.
 
 A push that is refused is tried again with corrective rounds. Inspect a failed or blocked batch
 rather than repeatedly launching the same repair. Preserve the shared worktree and its committed
@@ -368,8 +373,8 @@ and its effect rather than treating the conversation as read-only.
 
 For an internal repair, **batched** means committed for batch processing, **landed** means merged, **deployed** means the running build
 contains that merge, and **healthy** means a later run of the check passed and the problem has stayed away for
-24 hours since. If it comes back before that, more than six hours after the deployment, the repair becomes
-**ineffective** and Wright investigates the cause again, starting from what it found the first time.
+24 hours since. If it comes back before that, more than six hours after the deployment, or is still open eight
+days after it, the repair becomes **ineffective** and Wright investigates the cause again, starting from what it found the first time.
 A successful merge alone does not prove the live fault is fixed. For follow-ups, an issue closed as not planned or duplicate becomes **dropped**; other
 closed issues become **fixed**, possibly with a linked PR recorded. This path does not
 independently verify the PR's merge status. Read the resolution and check the live result
