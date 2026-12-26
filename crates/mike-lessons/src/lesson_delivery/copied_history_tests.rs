@@ -8,17 +8,24 @@ use uuid::Uuid;
 
 use super::supply_calls_tests::{PROJECT_ID, ask, interactive, route_on};
 use crate::api::test_support::BlockedModel;
+use crate::extract::request::TurnOrigin;
+use crate::filter::FilterConfig;
 use crate::lesson_cache::supply_hold::{self, K_TURNS};
 use crate::lesson_cache::{InjectableLesson, LessonAudience, LessonRoute, LessonSnapshot};
 use crate::lesson_delivery::LESSONS_HEADING;
 use crate::lesson_delivery::origin::TETHER_LESSON_PREFIX;
 use crate::lesson_delivery::supplied::{SupplyCapture, spawn_supply_records};
 use crate::llm::OpenRouterClient;
+use crate::pipeline::StageBody;
+use crate::pipeline::held::{self, BindOutcome};
 use crate::reminders::supply_floor;
 use crate::reminders::supply_floor::rows_tests::reply;
 use crate::state::AppState;
 use crate::store::models::RequestId;
 use crate::store::persistence::supplied_items::tests::Fixture;
+use mike_base::session_state::contexts::{ClientCause, ClientEvent};
+use mike_base::session_state::current;
+use mike_features::reminders::stage_test_support::{StageCtxFixture, make_ctx};
 
 const TEXTS: [&str; 3] = [
     "run make fmt before committing",
@@ -119,23 +126,55 @@ impl World {
     }
 
     fn sends(&self, own_lane: bool, messages: &[Value]) {
+        self.captures(&whole(messages), own_lane, BindOutcome::default());
+    }
+
+    async fn sends_after_a_compaction(&self, messages: &[Value]) -> anyhow::Result<()> {
+        let body = whole(messages);
         let session = self.f.session.to_string();
-        let body = json!({"thread": {"type": "create"}, "messages": messages});
+        let toggles = self.state.resolve_session_toggles(&session);
+        let (snapshot, filters) = (self.state.lesson_cache.load(), FilterConfig::default());
+        let ctx = make_ctx(StageCtxFixture {
+            state: &self.state,
+            session_toggles: &toggles,
+            filter_cfg: &filters,
+            lesson_snapshot: &snapshot,
+            turn_origin: &TurnOrigin::Primary,
+            session_id: &session,
+            cwd: "/srv/project",
+            project_id: Some(PROJECT_ID),
+            is_tool_loop: false,
+            subagent_persona: None,
+        });
+        held::begin(&ctx, &body).await;
+        let mut stage_body = StageBody::new(body.clone(), "sha".to_owned());
+        let pending = held::observe(&ctx, &mut stage_body);
+        let pending = pending.ok_or_else(|| anyhow::anyhow!("the main lane is observed"))?;
+        let bound = pending.bind(&self.state, self.first_request());
+        anyhow::ensure!(bound.starts_context, "the body opens with a new summary");
+        self.captures(&body, true, bound);
+        Ok(())
+    }
+
+    fn first_request(&self) -> RequestId {
+        RequestId::from_raw(u64::try_from(self.f.requests[0]).unwrap_or_default())
+    }
+
+    fn captures(&self, body: &Bytes, own_lane: bool, bound: BindOutcome) {
+        let session = self.f.session.to_string();
         spawn_supply_records(
             &self.state,
             SupplyCapture {
-                request_id: RequestId::from_raw(
-                    u64::try_from(self.f.requests[0]).unwrap_or_default(),
-                ),
+                request_id: self.first_request(),
                 session_id: &session,
-                original: &Bytes::from(body.to_string()),
+                original: body,
                 proxy_lessons: &[],
                 proxy_topics: &[],
                 proxy_cards: &[],
                 project_id: None,
                 own_lane,
-                starts_context: false,
-                continues: false,
+                starts_context: bound.starts_context,
+                continues: bound.continues,
             },
         );
     }
@@ -152,6 +191,11 @@ impl World {
         .fetch_all(self.f.handle.pool())
         .await?)
     }
+}
+
+fn whole(messages: &[Value]) -> Bytes {
+    let body = json!({"thread": {"type": "create"}, "messages": messages});
+    Bytes::from(body.to_string())
 }
 
 fn said(role: &str, text: &str) -> Value {
@@ -337,26 +381,52 @@ async fn parent_is_not_looked_up_while_lesson_delivery_is_off() -> anyhow::Resul
     Ok(())
 }
 
-#[tokio::test]
-async fn lessons_given_at_the_first_prompt_after_a_compaction_are_recorded() -> anyhow::Result<()> {
-    let w = World::boot().await?;
+async fn given_at_the_first_prompt_after_a_compaction(w: &World) -> anyhow::Result<()> {
     let session = w.f.session;
     assert_eq!(w.asks(session, MATCHES_TWO).await?, w.copied());
-    supply_hold::forget_lessons(&session.to_string());
-    w.sends(
-        true,
-        &[
-            said("user", "This session is being continued from a summary."),
-            said("user", MATCHES_TWO),
-            w.lines(&w.copied()),
-        ],
-    );
+    w.sends_after_a_compaction(&[
+        said(
+            "user",
+            "This session is being continued from a previous conversation.",
+        ),
+        said("user", MATCHES_TWO),
+        w.lines(&w.copied()),
+    ])
+    .await?;
+    assert_eq!(w.recorded().await?, w.copied());
+    for prompt in 1..=K_TURNS {
+        let given = w.asks(session, &format!("{MATCHES_TWO} {prompt}")).await?;
+        assert!(given.is_empty(), "{prompt} prompts later: {given:?}");
+    }
     assert_eq!(
-        w.recorded().await?,
+        w.asks(session, MATCHES_TWO).await?,
         w.copied(),
-        "the new summary cleared the hold after the route gave them"
+        "their hold has ended"
     );
     Ok(())
+}
+
+#[tokio::test]
+async fn lesson_given_right_after_an_unreported_compaction_is_recorded_and_held_ten_prompts()
+-> anyhow::Result<()> {
+    given_at_the_first_prompt_after_a_compaction(&World::boot().await?).await
+}
+
+#[tokio::test]
+async fn lesson_given_right_after_a_reported_compaction_is_recorded_and_held_ten_prompts()
+-> anyhow::Result<()> {
+    let w = World::boot().await?;
+    let event = ClientEvent {
+        event_id: Uuid::new_v4(),
+        at: Utc::now(),
+    };
+    let reported =
+        w.f.handle
+            .record_client_context(w.f.session, ClientCause::Compacted, event)
+            .await?;
+    let context = reported.ok_or_else(|| anyhow::anyhow!("the report starts a context"))?;
+    current::remember(&w.f.session.to_string(), context);
+    given_at_the_first_prompt_after_a_compaction(&w).await
 }
 
 #[tokio::test]

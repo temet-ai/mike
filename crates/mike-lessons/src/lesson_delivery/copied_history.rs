@@ -41,11 +41,11 @@ async fn fill_the_hold(persist: &PersistHandle, session: Uuid) {
     let id = session.to_string();
     let read = tokio::time::timeout(WORKER_READ_BUDGET, held_by_parent(persist, session)).await;
     let problem = match read {
-        Ok(Ok(Some(history))) => {
-            prime_session(&id, WORKER_READ_BUDGET).await;
+        Ok(Ok(Some(history))) if prime_session(&id, WORKER_READ_BUDGET).await.known() => {
             supply_hold::start_from(&id, history);
             return;
         }
+        Ok(Ok(Some(_))) => "the session's own hold did not load".to_owned(),
         Ok(Ok(None)) => "the hold of the session it was copied from did not load".to_owned(),
         Ok(Err(error)) => error.to_string(),
         Err(_) => format!("ran past its {} ms budget", WORKER_READ_BUDGET.as_millis()),

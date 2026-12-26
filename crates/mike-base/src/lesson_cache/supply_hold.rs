@@ -11,6 +11,7 @@ use crate::state_store::{MemoKind, MemoView, Read};
 use crate::wire::manifest::sha256_hex;
 
 mod copied;
+mod summary;
 #[cfg(test)]
 #[path = "supply_hold_tests.rs"]
 mod supply_hold_tests;
@@ -18,6 +19,8 @@ mod supply_hold_tests;
 pub use copied::{
     History, first_request_is_read, history_is_read, history_of, note_history, start_from,
 };
+
+pub use summary::{forget_lessons, has_forgotten_lessons, keep_lessons};
 
 pub const K_TURNS: u32 = 10;
 pub const FADE_DEPTH: f64 = 0.5;
@@ -111,6 +114,8 @@ struct Ledger {
     history_read: bool,
     #[serde(default)]
     first_request_read: bool,
+    #[serde(skip)]
+    forgotten: BTreeMap<String, Supplied>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -311,10 +316,6 @@ pub fn note_lessons(session: &str, lessons: &[(i64, i32)], news: LessonNews) {
     });
 }
 
-pub fn forget_lessons(session: &str) {
-    forget(session, |key, _| !key.starts_with(CARD));
-}
-
 pub fn abandon(session: &str, request: u64) {
     change(session, |ledger| {
         let of_request = |supplied: &Supplied| supplied.request == Some(request);
@@ -326,14 +327,6 @@ pub fn abandon(session: &str, request: u64) {
             .filter_map(|(key, supplied)| Some((key, *supplied.outside(request)?)))
             .collect();
         true
-    });
-}
-
-fn forget(session: &str, gone: impl Fn(&str, &Supplied) -> bool) {
-    change(session, |ledger| {
-        let before = ledger.items.len();
-        ledger.items.retain(|key, supplied| !gone(key, supplied));
-        ledger.items.len() != before
     });
 }
 

@@ -7,10 +7,10 @@ use uuid::Uuid;
 use super::copied_history;
 use super::held::find;
 use super::new_messages::new_messages;
-use super::origin::{heading_block_ids, tether_line_ids};
+use super::origin::{heading_block_ids, mod_lesson_ids, tether_line_ids};
 use super::standing_file::standing_file_ids;
 use crate::lesson_cache::Choice;
-use crate::lesson_cache::supply_hold::{Supplies, supplies};
+use crate::lesson_cache::supply_hold::{self, Supplies, supplies};
 use crate::memory_keeper::block::KEEPER_MARKER_OPEN;
 use crate::recall_injector::client_topics::{SINGULAR_LINE, topics_of};
 use crate::recall_injector::topic_line::topic_of;
@@ -143,6 +143,7 @@ pub fn spawn_supply_records(state: &AppState, capture: SupplyCapture<'_>) {
     };
     let snapshot = state.lesson_cache.load();
     if capture.own_lane {
+        keep_lines_of_a_new_context(capture.session_id, capture.original);
         copied_history::note_first_request(state, &snapshot, capture.session_id, capture.original);
     }
     let known = super::select::known_topics(&snapshot, capture.project_id);
@@ -194,6 +195,12 @@ pub fn spawn_supply_records(state: &AppState, capture: SupplyCapture<'_>) {
             )
             .await;
     });
+}
+
+fn keep_lines_of_a_new_context(session: &str, original: &[u8]) {
+    if supply_hold::has_forgotten_lessons(session) {
+        supply_hold::keep_lessons(session, &mod_lesson_ids(original));
+    }
 }
 
 fn spawn_standing_seen(
