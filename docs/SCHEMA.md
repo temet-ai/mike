@@ -8360,18 +8360,20 @@ every Wright fix.
 
 One row per UTC day of Wright fixes (migration `20261118100000_wright_fix_batches.sql`). Repair runs and
 issue fixers commit to `branch` (`wright/fixes`; a held batch's branches are renamed `wright/held-<id>[-n]`; rows from before 2026-12-01 carry `wright/fixes-YYYY-MM-DD`) in `worktree` on the fix host
-(`machine_uuid`); after the day ends the branch is rebased, opened as one
-pull request and squash-merged. Read at `GET /api/wright/fix-batches`.
+(`machine_uuid`); after the day ends the branch is rebased and opened as one
+pull request, which is squash-merged once its checks have passed. Read at `GET /api/wright/fix-batches`.
 
 | Column | Type | Purpose |
 |---|---|---|
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY` | |
 | `day` | `DATE NOT NULL UNIQUE` | The UTC day the batch collects |
-| `branch` / `branches` / `worktree` | `TEXT NOT NULL` / `TEXT[] NOT NULL` / `TEXT NOT NULL` | `branch` is the branch the current gate pushes; `branches` lists every one used (a rebase after main moved starts `-<n>`, so no push is forced) |
+| `branch` / `branches` / `worktree` | `TEXT NOT NULL` / `TEXT[] NOT NULL` / `TEXT NOT NULL` | `branch` is the branch the current gate pushes; `branches` lists every one used (a name taken on `origin` gets `-<n>`, so no push is forced) |
 | `machine_uuid` / `base_sha` | `UUID NULL` / `TEXT NULL` | The fix host and the main commit the current gate is based on |
 | `state` | `TEXT NOT NULL DEFAULT 'open'` | `open`, `closed`, `gating`, `refused` (held for the operator), `landed`, `failed` (CHECK) |
 | `rounds` | `INTEGER NOT NULL DEFAULT 0` | Engineer rounds spent on a refused gate |
 | `gate_exit` / `gate_output` / `gate_output_bytes` | `INTEGER NULL` / `TEXT NULL` / `INTEGER NULL` | The last gate; an output over 512 KB is not kept |
+| `pushed_sha` | `TEXT NULL` | The commit pushed for the pull request, the only one Wright merges (migration `20261231235000_wright_fix_batches_pushed_sha.sql`) |
+| `pull_ended_at` | `TIMESTAMPTZ NULL` | When the pull request of a batch that was not merged ended; it is not followed after that (migration `20261231235100_wright_fix_batches_pull_ended.sql`) |
 | `pr_url` / `merge_sha` / `reason` | `TEXT NULL` | `reason` is required for `refused` and `failed`, `merge_sha` and `landed_at` for `landed` (CHECKs) |
 | `created_at` / `closed_at` / `landed_at` / `updated_at` | `TIMESTAMPTZ` | `closed_at` is set in every state but `open` (CHECK) |
 

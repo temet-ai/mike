@@ -17,7 +17,7 @@ use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db
 use crate::store::persistence::wright::{FixBatchRow, ProblemRow, RepairRow};
 use crate::wright::{CheckOutcome, CheckRun, Finding};
 
-pub(super) use super::scratch_tests::{BUGGY, FIXED, PrState, sh};
+pub(super) use super::scratch_tests::{BUGGY, Checks, FIXED, Github, PrState, sh};
 
 type Files = Vec<(String, String)>;
 
@@ -375,26 +375,6 @@ impl Bench {
             .execute(self.ctx.persist.pool())
             .await?;
         Ok(())
-    }
-
-    pub(super) async fn repairs_in(&self, batch: i64) -> anyhow::Result<Vec<RepairRow>> {
-        let ids: Vec<i64> =
-            sqlx::query_scalar("SELECT id FROM wright.repairs WHERE batch_id = $1 ORDER BY id")
-                .bind(batch)
-                .fetch_all(self.ctx.persist.pool())
-                .await?;
-        let mut rows = Vec::new();
-        for id in ids {
-            let row = self
-                .ctx
-                .persist
-                .web()
-                .wright_repair(id)
-                .await?
-                .ok_or_else(|| anyhow::anyhow!("repair {id} vanished"))?;
-            rows.push(row);
-        }
-        Ok(rows)
     }
 
     pub(super) async fn handed_off_followup(&self, number: i32) -> anyhow::Result<i64> {

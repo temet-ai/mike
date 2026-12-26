@@ -204,7 +204,7 @@ pub(super) const ROUTES: &[RouteEntry] = &[
         "POST",
         "/api/wright/fix-batches/{id}/land",
         Coverage::Exempt {
-            reason: "Operator-only: closes one day's batch of fixes so the fix host gates and lands it now; a session must never trigger a merge, so no tool reaches it",
+            reason: "Operator-only: closes one day's batch of fixes so the fix host opens its pull request now; a session must never trigger a merge, so no tool reaches it",
         },
     ),
     route(

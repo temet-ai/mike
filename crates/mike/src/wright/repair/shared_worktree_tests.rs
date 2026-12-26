@@ -44,6 +44,7 @@ async fn next_day_batch_landed_yesterday_reuses_the_folder_and_its_build_output(
     bench.backdate(yesterday.id).await?;
     bench.defect_in("src/b.txt").await?;
 
+    tick(&bench.ctx, true, true).await?;
     let report = tick(&bench.ctx, true, true).await?;
     assert_eq!(report.batches, vec![(yesterday.id, BatchEnd::Landed)]);
     let batches = bench.batches().await?;
