@@ -147,20 +147,17 @@ fn the_prompt_gives_each_list_call_with_a_page_size_and_without_bodies_it_does_n
             .filter(|line| line.starts_with(&prefix))
             .map(|line| serde_json::from_str(&line[tool.len()..]))
             .collect::<Result<_, _>>()?;
-        assert_eq!(given.len(), calls, "{tool}: {prompt}");
+        assert_eq!(given.len(), calls, "{tool}");
         for call in given {
-            assert!(
-                call["limit"].is_i64() && call["offset"] == 0,
-                "{tool} {call}"
-            );
+            assert!(call["limit"].is_i64() && call["offset"] == 0, "{tool}");
             let select = call["select"].as_array().cloned().unwrap_or_default();
-            assert!(!select.is_empty(), "{tool} {call}");
+            assert!(!select.is_empty(), "{tool}");
             assert!(
                 call["kind"] == "finding"
                     || !select
                         .iter()
                         .any(|field| field.as_str().is_some_and(|f| f.ends_with("/body"))),
-                "{tool} {call}"
+                "{tool}"
             );
         }
     }
