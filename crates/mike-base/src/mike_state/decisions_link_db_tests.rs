@@ -81,6 +81,16 @@ async fn the_decisions_link_ignores_openrouter_and_names_our_model_when_it_stops
     let (_, fix) = ours.ok_or_else(|| anyhow::anyhow!("{:?}", stopped.notices))?;
     assert!(fix.contains("local_answers.url"), "{fix}");
     assert!(!fix.to_lowercase().contains("openrouter"), "{fix}");
+    sqlx::query("UPDATE state.llm_links SET open_until = now() - interval '1 hour'")
+        .execute(persist.pool())
+        .await?;
+    let between_probes = alerts_on(&persist, machine).await?;
+    assert!(
+        link_notices(&between_probes)
+            .iter()
+            .any(|(detail, _)| *detail == OUR_MODEL),
+        "the notice stays until the model answers"
+    );
     SHARED.succeeded();
     persist.pool().close().await;
     db.cleanup().await

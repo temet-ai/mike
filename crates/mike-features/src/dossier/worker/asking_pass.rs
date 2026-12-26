@@ -57,8 +57,13 @@ impl BuilderLoop {
             } => Asking::Answered,
             Tally {
                 nobody_answers: true,
+                found: 1,
                 ..
             } => Asking::Nobody,
+            Tally {
+                nobody_answers: true,
+                ..
+            } => Asking::Stopped,
             _ => Asking::Unheard,
         };
         if kinds.nobody_answers || !self.enabled() {
@@ -80,8 +85,8 @@ impl BuilderLoop {
             let size = if answered { self.batch_size() } else { 1 };
             let (now, later) = rest.split_at(size.min(rest.len()));
             match self.build(now).await {
-                Asking::Nobody if answered => return Asking::Answered,
-                Asking::Nobody => return Asking::Nobody,
+                Asking::Nobody | Asking::Stopped if answered => return Asking::Answered,
+                ended @ (Asking::Nobody | Asking::Stopped) => return ended,
                 Asking::Answered => answered = true,
                 Asking::Unheard => {}
             }

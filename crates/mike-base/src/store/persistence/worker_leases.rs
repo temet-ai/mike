@@ -329,7 +329,11 @@ impl PersistHandle {
     }
 
     pub async fn give_role_back_unanswered(&self, spec: &'static RoleSpec) {
-        if let Some(machine) = self.host_machine() {
+        let failing = crate::llm::link_state::get(crate::llm::link_state::DECISIONS)
+            .is_some_and(|link| link.failures > 0);
+        if let Some(machine) = self.host_machine()
+            && failing
+        {
             self.hand_back(spec.name, machine, HandBack::NoAnswers)
                 .await;
         }

@@ -114,7 +114,7 @@ migration_order_guard() {
     at_sha="$(migration_versions_at_commit "$1" "$3")" || return 1
     shared="$(migration_shared_versions "$(migration_names_at_commit "$1" "$2")" "$(migration_names_at_commit "$1" "$3")")"
     if [[ -n "${shared}" ]]; then
-        echo "migration-guard: two migrations have the version $(printf '%s' "${shared}" | tr '\n' ' '). sqlx refuses to apply either, so this would fail to deploy on every machine. Rename the newer one to a version above every other, and change the number wherever the change uses it." >&2
+        echo "migration-guard: two migrations have the version $(printf '%s' "${shared}" | tr '\n' ' '). sqlx refuses to apply either, so this would fail to deploy on every machine. If main has already renamed one of them, merge main. Otherwise rename the newer one to a version above every other, and change the number wherever the change uses it." >&2
         return 1
     fi
     newest="$(printf '%s\n' "${on_main}" | tail -n 1)"

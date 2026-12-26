@@ -47,6 +47,19 @@ fn pass_result_after_a_provider_refusal_waits_for_quota() {
 }
 
 #[test]
+fn pass_result_with_unsure_answers_and_one_refused_item_is_a_run() -> anyhow::Result<()> {
+    let mut pass = Pass {
+        unresolved: 3,
+        ..Pass::default()
+    };
+    pass.refused("claude is limited".to_owned());
+    let result = ran(&pass)?;
+    assert_eq!(result.counts["unresolved"], 3);
+    assert_eq!(result.reason.as_deref(), Some("usage_limited"));
+    Ok(())
+}
+
+#[test]
 fn pass_result_with_one_stored_verdict_shows_what_stopped_it() -> anyhow::Result<()> {
     let mut failed = Pass {
         judged: 1,

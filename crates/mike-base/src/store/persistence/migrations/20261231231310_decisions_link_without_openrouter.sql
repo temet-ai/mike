@@ -1,6 +1,7 @@
 -- #1078: mike's own model answers every decision point (#720), so the link decisions needs no OpenRouter
 -- key and no credit. Its condition comes from its own row in state.llm_links, which the breaker in
--- front of the model writes. Every other link is as 20261211100014 wrote it.
+-- front of the model writes. That breaker stays open until the model answers again, so the link reads
+-- breaker_open between its probes too. Every other link is as 20261211100014 wrote it.
 SET LOCAL lock_timeout = '5s';
 
 CREATE OR REPLACE VIEW state.machine_links AS
@@ -28,7 +29,7 @@ SELECT k.machine_uuid,
                                AND d.dependency = 'openrouter_credit'
                                AND c.condition = 'out_of_credit') THEN 'out_of_credit'
            WHEN l.hold_wait_ms IS NOT NULL AND l.hold_until > now() THEN 'usage_limited'
-           WHEN l.open_until > now() THEN 'breaker_open'
+           WHEN l.open_until > now() OR k.link = 'decisions' AND l.open_until IS NOT NULL THEN 'breaker_open'
            WHEN l.hold_until > now() OR l.timeout_streak > 0 THEN 'backing_off'
            WHEN l.failures = 0 THEN 'answering'
            ELSE 'unknown'

@@ -11,6 +11,7 @@ use crate::llm::decisions::env::{head_chars, tail_chars};
 use crate::llm::decisions::operator_text::typed_by_operator;
 use crate::llm::decisions::point::{Asked, Decider, noul};
 use crate::llm::decisions::{Question, record::DecisionSubject};
+use crate::steerer::prod_point::about_this_call_only;
 use crate::store::persistence::supplied_items::{PendingVerdict, SpanTurn};
 use crate::wire::genuine::PromptAuthor;
 use crate::wire::mail_text::MAIL_LEAD;
@@ -291,6 +292,7 @@ pub struct JevJudge<'a, J> {
     inner_refused: AtomicBool,
     last_was_jev: AtomicBool,
     answered: AtomicBool,
+    unreached: AtomicBool,
 }
 
 impl<'a, J: SupplyJudge> JevJudge<'a, J> {
@@ -303,11 +305,14 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
             inner_refused: AtomicBool::new(false),
             last_was_jev: AtomicBool::new(false),
             answered: AtomicBool::new(false),
+            unreached: AtomicBool::new(false),
         }
     }
 
     pub fn heard_nothing(&self) -> bool {
-        self.tripped.load(Ordering::Relaxed) && !self.answered.load(Ordering::Relaxed)
+        self.decider.applies()
+            && self.unreached.load(Ordering::Relaxed)
+            && !self.answered.load(Ordering::Relaxed)
     }
 
     async fn ask_the_model(
@@ -359,6 +364,9 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
             .await;
         if asked.next_would_fail() {
             self.tripped.store(true, Ordering::Relaxed);
+            if !about_this_call_only(&asked) {
+                self.unreached.store(true, Ordering::Relaxed);
+            }
         }
         if !asked.failed() {
             self.answered.store(true, Ordering::Relaxed);

@@ -231,7 +231,7 @@ impl BuilderLoop {
         if self.breaker.should_skip(Instant::now().into_std()) {
             self.record.skipped(Skip::BreakerOpen);
             tracing::debug!("dossier builder: circuit open, leaving sessions to the backstop");
-            return Asking::Nobody;
+            return Asking::Stopped;
         }
         let now = Utc::now();
         let cfg = BuildConfig {

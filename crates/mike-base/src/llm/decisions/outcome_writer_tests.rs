@@ -134,6 +134,13 @@ async fn labels_our_model_wrote_before_it_had_a_writer_get_it_from_the_migration
             ("supplied_card_verdict", "right", "our_model"),
         ]
     );
+    let exported = super::store(&env.handle)
+        .export_decisions(chrono::DateTime::UNIX_EPOCH, Some("lesson_supply"), true)
+        .await?;
+    let named = exported[0]["outcomes"].as_array().map_or(0, |all| {
+        all.iter().filter(|o| o["writer"].is_string()).count()
+    });
+    assert_eq!(named, 5, "{exported:?}");
     env.finish().await
 }
 
