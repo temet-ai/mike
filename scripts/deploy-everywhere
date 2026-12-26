@@ -56,9 +56,10 @@ done
 case "$timeout" in ''|*[!0-9]*) die "--timeout takes whole seconds, not $timeout" ;; esac
 poll="${DEPLOY_EVERYWHERE_POLL:-30}"
 
-# hand_to_omit: run this script on omit and follow it. The wait is --timeout plus 50 minutes: 10 for
-# a compile that a newer deploy ends, 25 for that deploy on omit and 15 for it on the Mac. So it ends
-# before the deploy stage's 90, and never before the run it follows; the unit goes on without us.
+# hand_to_omit: run this script on omit and follow it. The longest run there is one that newer deploys
+# overtake on omit and on the Mac: its own time until then, --timeout + 300 for omit, --timeout for
+# step 3 and 900 for the Mac. The wait here leaves it 25 minutes of its own, and by default ends
+# before the deploy stage's 90; the unit goes on without us.
 hand_to_omit() {
   local on_omit="${checkout:-/mnt/data/projects/temet/temet-proxy}" run args remote deadline rc shown=0 tmp
   case "$on_omit$want" in *[!A-Za-z0-9/._~-]*) die "unexpected characters in $on_omit or $want" ;; esac
@@ -71,7 +72,7 @@ hand_to_omit() {
   ssh "${ssh_opts[@]}" omit "mkdir -p \"\$HOME/.local/state/mike/deploys\" && systemd-run --user --quiet --collect --expand-environment=no --unit=$run --setenv=PATH=\"\$PATH\" bash -c '$on_omit/scripts/deploy-everywhere $args >~/$remote.log 2>&1; echo \$? >~/$remote.rc'" ||
     { echo "deploy-everywhere: could not start the deploy on omit; nothing was deployed" >&2; exit 1; }
   tmp="$(mktemp "${TMPDIR:-/tmp}/deploy-everywhere.XXXXXX")"
-  deadline=$(( $(date +%s) + timeout + 3000 ))
+  deadline=$(( $(date +%s) + 2 * timeout + 2700 ))
   while :; do
     # The status first, then the log: once the status is there the log is complete.
     rc="$(ssh "${ssh_opts[@]}" omit "cat ~/$remote.rc 2>/dev/null || true" 2>/dev/null)" || rc=""
@@ -82,7 +83,7 @@ hand_to_omit() {
     fi
     if [ "$(date +%s)" -ge "$deadline" ]; then
       rm -f "$tmp"
-      echo "deploy-everywhere: no result from omit after $((timeout + 3000)) s; $run may still be running there (log omit:~/$remote.log)" >&2
+      echo "deploy-everywhere: no result from omit after $((2 * timeout + 2700)) s; $run may still be running there (log omit:~/$remote.log)" >&2
       exit 1
     fi
     sleep "$poll"

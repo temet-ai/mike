@@ -9,7 +9,8 @@
 #   queued, building      a --build-only before and after it has read its commit
 #   waiting, compiling    a deploy before and after it has read its commit; it has changed nothing
 #   installing            a deploy past its build
-#   ended                 another run has claimed this one; it stops, and its file says why
+#   ended                 another run has claimed this one; it stops, and its file says why, and
+#                         then when the process started
 #
 # A state changes by renaming the file, and only one rename of a file succeeds. So a run that has
 # been claimed can never go on to install, and one that installs can never be claimed.
@@ -70,7 +71,7 @@ deploy_run_leave() {
     if [[ -f "${runs}/$$.ended" ]]; then
         # The reason is written a moment after the claim.
         for (( i = 0; i < 20; i++ )); do
-            why="$(cat "${runs}/$$.ended" 2>/dev/null || true)"
+            read -r why 2>/dev/null <"${runs}/$$.ended" || true
             [[ "${why}" == "a deploy "* ]] && break
             sleep 0.1
         done
@@ -134,9 +135,10 @@ deploy_run_alive() {
 # state in the meantime.
 # shellcheck disable=SC2046,SC2086 # one word per process
 deploy_run_end() {
-    local runs="${1:?}" pid="${2:?}" tree="" before tries began
+    local runs="${1:?}" pid="${2:?}" tree="" before tries began started
+    started="$(deploy_run_started "${pid}")"
     mv "${runs}/${pid}.$3" "${runs}/${pid}.ended" 2>/dev/null || return 1
-    deploy_run_write "${runs}" "${pid}" ended "$4"
+    deploy_run_write "${runs}" "${pid}" ended "$4" "${started}"
     for (( tries = 0; tries < 10; tries++ )); do
         before="${tree}" tree="$(deploy_run_tree "${pid}")"
         [[ "${tree}" != "${before}" ]] || break
@@ -153,10 +155,33 @@ deploy_run_end() {
     deploy_run_forget "${runs}" "${pid}"
 }
 
+# deploy_runs_finish <runs>: a run that was itself killed while it ended another leaves that one
+# halted, with the deploy lock. Whatever is still there 10 seconds after it was claimed is killed.
+deploy_runs_finish() {
+    local runs="${1:?}" file pid first second now
+    for file in "${runs}"/*.ended; do
+        [[ -f "${file}" ]] || continue
+        pid="${file##*/}" pid="${pid%%.*}" first="" second=""
+        [[ "${pid}" != "$$" && "${pid}" != *[!0-9]* ]] || continue
+        perl -e 'exit(time - (stat shift)[9] >= 10 ? 0 : 1)' "${file}" || continue
+        # Killed before it could write why: the file is still the one of the run.
+        { read -r first; read -r second; } 2>/dev/null <"${file}" || true
+        [[ "${first}" == "a deploy "* ]] || second="${first}"
+        now="$(deploy_run_started "${pid}")"
+        if [[ -n "${now}" && "${now}" == "${second}" ]]; then
+            echo "==> Killed a run that was left halted (pid ${pid})"
+            # shellcheck disable=SC2046 # one word per process
+            kill -KILL $(deploy_run_tree "${pid}") 2>/dev/null
+        fi
+        deploy_run_forget "${runs}" "${pid}"
+    done
+}
+
 # deploy_runs_go_first <runs> <state> <repo> <commit>: what a deploy (waiting) or a --build-only
 # (queued) of <commit> does to the others, all at the same time.
 deploy_runs_go_first() {
     local runs="$1" mine="$2" repo="$3" commit="$4" pid state theirs ending=()
+    deploy_runs_finish "${runs}"
     while read -r pid state theirs; do
         if [[ "${state}" == ahead ]]; then
             deploy_run_end "${runs}" "${pid}" "${state}" "a deploy goes first" \

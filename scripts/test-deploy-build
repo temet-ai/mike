@@ -225,6 +225,18 @@ runs_cases() { # <the lock in use> <seconds that only this kind's processes slee
     eq "$with: a deploy that installs is not ended" "1 alive" "$? $(alive "$comp")"
     clear_runs "$old"
 
+    # The run that was ending it was killed after it had halted it.
+    start old "$older" deploy; until_in old "has the lock" >/dev/null; comp="$(compiler_of "$old")"
+    kill -STOP $(deploy_run_tree "$old")
+    mv "$runs_dir/runs/$old.compiling" "$runs_dir/runs/$old.ended"
+    deploy_run_write "$runs_dir/runs" "$old" ended "a deploy goes first" "$(deploy_run_started "$old")"
+    WAIT=1 start late "$newer" deploy; wait "$late"
+    eq "$with: a run that was only just claimed is left to the one that claimed it" "1 alive" "$? $(alive "$comp")"
+    touch -t 202601010000 "$runs_dir/runs/$old.ended"
+    start new "$newer" deploy
+    eq "$with: a run left halted with the lock does not block the next deploy" "yes gone" "$(until_in new "has the lock") $(alive "$comp")"
+    clear_runs "$new" "$old"
+
     # Claimed as its compile ends: it is told to stop while it is already on its way out.
     start old "$older" deploy held; until_in old "has the lock" >/dev/null
     for (( i = 0; i < 100; i++ )); do [[ -e "$runs_dir/runs/$old.compiling" ]] && break; sleep 0.05; done
