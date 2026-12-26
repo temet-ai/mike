@@ -54,7 +54,7 @@
 		await expect(canvas.queryByText('scripts/deploy-proxy.sh')).not.toBeInTheDocument();
 		await userEvent.click(canvas.getByRole('button', { name: /^code findings/i }));
 
-		await waitFor(() => expect(canvas.getByText('scripts/deploy-proxy.sh')).toBeInTheDocument());
+		await waitFor(() => expect(canvas.getByText('scripts/deploy-proxy.sh')).toBeVisible());
 		for (const label of [
 			'Files scanned',
 			'Found',
