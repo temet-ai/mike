@@ -227,6 +227,7 @@ fn rewrites_the_folder(command: &str) -> bool {
             }
             Some(_) => {
                 while let Some(word) = words.next() {
+                    let word = word.trim_end_matches([')', '"', '\'', '`']);
                     if word == "-C" || word == "-c" {
                         words.next();
                     } else if !word.starts_with('-') {
