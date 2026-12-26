@@ -83,8 +83,8 @@ async fn conclude(handle: &PersistHandle) -> anyhow::Result<()> {
          SELECT session_id, id, 'initial', 'x' FROM memory.operator_turns;
          INSERT INTO memory.turn_verdicts
                 (operator_turn_id, session_id, mode, rubric_version, input_builder_version, model, reaction,
-                 confidence, rationale, unmet_ask, evidence_quality, as_of, input_text)
-         SELECT id, session_id, 'live', 'r', 'b', 'local/m', 'unclear', 0.9, '', '', 'absent', now(), ''
+                 delivery, confidence, rationale, unmet_ask, evidence_quality, as_of, input_text)
+         SELECT id, session_id, 'live', 'r', 'b', 'local/m', 'unclear', 'none', 0.9, '', '', 'absent', now(), ''
            FROM memory.operator_turns;
          WITH r AS (
              INSERT INTO decisions.records
