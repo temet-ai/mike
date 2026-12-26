@@ -107,3 +107,33 @@ describe('conversation id validation (G15)', () => {
 		expect(JSON.parse(getRes.body)).toMatchObject({ id, request_id: 421514 });
 	});
 });
+
+/** A page on another site can point its own name at 127.0.0.1, or post a form here. */
+describe('requests from other sites', () => {
+	async function status(headers: Record<string, string | undefined>): Promise<number> {
+		const res = new FakeResponse();
+		await createRequestListener(deps())(
+			fakeRequest('POST', '/api/assistant/conversations', { request_id: 'x' }, headers),
+			asResponse(res)
+		);
+		return res.statusCode;
+	}
+
+	it('refuses a name that is not this machine', async () => {
+		for (const host of ['evil.example', 'evil.example:9985', '127.0.0.1.evil.example', undefined]) {
+			expect(await status({ host }), String(host)).toBe(403);
+		}
+	});
+
+	it('refuses a body that a form can send', async () => {
+		for (const type of ['text/plain', 'application/x-www-form-urlencoded', undefined]) {
+			expect(await status({ 'content-type': type }), String(type)).toBe(415);
+		}
+	});
+
+	it('answers this machine by any of its names', async () => {
+		for (const host of ['127.0.0.1:9985', 'localhost:9985', '[::1]:9985', 'LOCALHOST']) {
+			expect([403, 415], host).not.toContain(await status({ host }));
+		}
+	});
+});

@@ -1,4 +1,4 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import type { AnthropicCredentials, FetchFn } from '../src/inspectClient.js';
 
 /** A minimal node ServerResponse stand-in that records every write for assertions. */
@@ -40,12 +40,21 @@ export class FakeResponse {
 }
 
 /** A minimal IncomingMessage stand-in: async-iterates the given body chunks. */
-export function fakeRequest(method: string, url: string, jsonBody?: unknown): IncomingMessage {
+export function fakeRequest(
+	method: string,
+	url: string,
+	jsonBody?: unknown,
+	headers: IncomingHttpHeaders = {}
+): IncomingMessage {
 	const chunks = jsonBody === undefined ? [] : [Buffer.from(JSON.stringify(jsonBody))];
 	const iterator = (async function* () {
 		for (const c of chunks) yield c;
 	})();
-	return Object.assign(iterator, { method, url }) as unknown as IncomingMessage;
+	return Object.assign(iterator, {
+		method,
+		url,
+		headers: { host: '127.0.0.1:9985', 'content-type': 'application/json', ...headers }
+	}) as unknown as IncomingMessage;
 }
 
 export function asResponse(fake: FakeResponse): ServerResponse {

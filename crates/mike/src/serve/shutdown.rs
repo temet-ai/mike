@@ -51,9 +51,7 @@ async fn race_serve_against_drain_deadline(
         });
     let inspect_serve = axum::serve(
         targets.inspect_listener,
-        targets
-            .inspect_app
-            .into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        crate::app::with_callers(targets.inspect_app),
     )
     .with_graceful_shutdown(async move {
         inspect_shutdown.cancelled().await;
@@ -61,18 +59,13 @@ async fn race_serve_against_drain_deadline(
     });
     let spa_serve = async move {
         match targets.spa_listener {
-            Some(listener) => axum::serve(
-                listener,
-                targets
-                    .spa_app
-                    .into_make_service_with_connect_info::<std::net::SocketAddr>(),
-            )
-            .with_graceful_shutdown(async move {
-                spa_shutdown.cancelled().await;
-                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-            })
-            .await
-            .context("SPA bind failed"),
+            Some(listener) => axum::serve(listener, crate::app::with_callers(targets.spa_app))
+                .with_graceful_shutdown(async move {
+                    spa_shutdown.cancelled().await;
+                    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                })
+                .await
+                .context("SPA bind failed"),
             None => {
                 spa_shutdown.cancelled().await;
                 Ok(())

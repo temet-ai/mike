@@ -7,7 +7,7 @@ import {
 	handlePostMessage,
 	type AppDeps
 } from './handlers.js';
-import { isValidConversationId, readJsonBody, sendJson } from './util.js';
+import { isJson, isThisMachine, isValidConversationId, readJsonBody, sendJson } from './util.js';
 
 const CONVERSATION_PATH = /^\/api\/assistant\/conversations\/([^/]+)$/;
 const MESSAGES_PATH = /^\/api\/assistant\/conversations\/([^/]+)\/messages$/;
@@ -29,6 +29,15 @@ export function createRequestListener(deps: AppDeps): RequestListener {
 async function route(deps: AppDeps, req: IncomingMessage, res: ServerResponse): Promise<void> {
 	const url = new URL(req.url ?? '/', 'http://internal');
 	const method = req.method ?? 'GET';
+
+	if (!isThisMachine(req.headers.host, deps.config.host)) {
+		sendJson(res, 403, { error: 'host not allowed' });
+		return;
+	}
+	if (method === 'POST' && !isJson(req.headers['content-type'])) {
+		sendJson(res, 415, { error: 'content-type must be application/json' });
+		return;
+	}
 
 	if (method === 'GET' && url.pathname === '/api/assistant/health') {
 		sendJson(res, 200, await handleHealth(deps));

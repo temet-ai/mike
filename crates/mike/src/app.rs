@@ -29,6 +29,12 @@ pub fn inspect_router_on(state: AppState, addr: std::net::SocketAddr) -> Router 
     crate::api::manifest::local_router(state, policy)
 }
 
+pub fn with_callers(
+    app: Router,
+) -> axum::extract::connect_info::IntoMakeServiceWithConnectInfo<Router, std::net::SocketAddr> {
+    app.into_make_service_with_connect_info()
+}
+
 pub fn spa_router_on(state: AppState, addr: std::net::SocketAddr) -> Router {
     let policy = crate::web_base::host_guard::LocalAccessPolicy::spa_on(&state.config, addr);
     guarded_spa_router(state, policy)
