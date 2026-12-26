@@ -4,7 +4,10 @@ use serde::{Deserialize, Serialize};
 
 pub const ROUTE: &str = "/api/decisions/blocked-dialog";
 const TIMEOUT: Duration = Duration::from_secs(4);
+#[cfg(not(test))]
 const DEFAULT_URL: &str = "http://127.0.0.1:9989";
+#[cfg(test)]
+const DEFAULT_URL: &str = "http://127.0.0.1:1";
 const URL_VAR: &str = "MIKE_INSPECT_URL";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

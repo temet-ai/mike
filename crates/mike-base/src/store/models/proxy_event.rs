@@ -55,6 +55,7 @@ pub enum RowChangedTable {
     KnowledgeItems,
     SemanticEmbedders,
     RequestErrors,
+    SessionTurnEnds,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -8,6 +8,9 @@ use crate::store::persistence::fleet_repo::FleetDb;
 pub struct WordsGate {
     pub session_id: i64,
     pub turn_landed: bool,
+    pub answer_due: bool,
+    pub ended_since_check: bool,
+    pub through: Option<DateTime<Utc>>,
 }
 
 impl FleetDb<'_> {
@@ -28,6 +31,9 @@ impl FleetDb<'_> {
         Ok(row.map(|r| WordsGate {
             session_id: r.session_id,
             turn_landed: r.landed,
+            answer_due: r.answer_due,
+            ended_since_check: r.ended_since_check,
+            through: r.through,
         }))
     }
 

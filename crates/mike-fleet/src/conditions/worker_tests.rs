@@ -2,7 +2,12 @@ use std::time::Duration;
 
 use chrono::Utc;
 
-use super::worker::until;
+use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
+
+use super::worker::{until, watch, watch_for_answer};
+use crate::change_feed::ChangeFeed;
+use crate::store::models::RowChangedTable;
 
 #[test]
 fn until_with_nothing_armed_waits_for_a_registration() {
@@ -30,4 +35,45 @@ fn until_a_past_time_looks_again_at_once() {
         until(Some(now - chrono::Duration::seconds(5)), now),
         Duration::ZERO
     );
+}
+
+fn changed(table: RowChangedTable) -> (ChangeFeed, u64) {
+    let feed = ChangeFeed::new();
+    let since = feed.generation();
+    feed.record(table, None);
+    (feed, since)
+}
+
+#[tokio::test(start_paused = true)]
+async fn watch_turn_end_reported_looks_again_at_once() {
+    let (feed, since) = changed(RowChangedTable::SessionTurnEnds);
+    let began = Instant::now();
+    assert!(watch(&feed, since, &CancellationToken::new()).await);
+    assert_eq!(began.elapsed(), Duration::ZERO);
+}
+
+#[tokio::test(start_paused = true)]
+async fn watch_other_change_keeps_ten_seconds_between_passes() {
+    let (feed, since) = changed(RowChangedTable::Requests);
+    let began = Instant::now();
+    assert!(watch(&feed, since, &CancellationToken::new()).await);
+    let waited = began.elapsed();
+    assert!(waited >= Duration::from_secs(10) && waited < Duration::from_secs(11));
+}
+
+#[tokio::test(start_paused = true)]
+async fn watch_for_answer_stored_request_looks_again_at_once() {
+    let (feed, since) = changed(RowChangedTable::Requests);
+    let began = Instant::now();
+    assert!(watch_for_answer(&feed, since, &CancellationToken::new()).await);
+    assert_eq!(began.elapsed(), Duration::ZERO);
+}
+
+#[tokio::test(start_paused = true)]
+async fn watch_for_answer_none_stored_looks_again_after_ten_seconds() {
+    let feed = ChangeFeed::new();
+    let began = Instant::now();
+    assert!(watch_for_answer(&feed, feed.generation(), &CancellationToken::new()).await);
+    let waited = began.elapsed();
+    assert!(waited >= Duration::from_secs(10) && waited < Duration::from_secs(11));
 }
