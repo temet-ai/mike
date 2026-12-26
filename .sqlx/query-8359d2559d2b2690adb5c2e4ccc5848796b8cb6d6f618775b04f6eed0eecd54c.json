@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ot.ended_at AS \"closed_at!\",\n       left(COALESCE(ot.user_prompt, ''), $3::int) AS \"user_prompt!\",\n       left(COALESCE(said.answer, ''), $3::int) AS \"final_text!\",\n       COALESCE(ot.files_touched, ARRAY[]::text[]) AS \"files_touched!\"\n  FROM (\n    SELECT t.id, t.created_at, COALESCE(t.closed_at, e.ended_at) AS ended_at, t.user_prompt, t.files_touched\n      FROM memory.operator_turns t\n      LEFT JOIN requests.requests started ON started.id = t.start_request_id\n      LEFT JOIN state.session_turn_ends e ON e.session_id = t.session_id\n     WHERE t.session_id = $1\n       AND (t.closed_at IS NOT NULL OR e.ended_at >= started.created_at)\n     ORDER BY t.created_at DESC\n     LIMIT $2\n  ) ot\n  LEFT JOIN LATERAL memory.turn_answers(ARRAY[ot.id]) said ON true\n ORDER BY ot.created_at DESC\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "closed_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "user_prompt!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "final_text!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "files_touched!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "8359d2559d2b2690adb5c2e4ccc5848796b8cb6d6f618775b04f6eed0eecd54c"
+}

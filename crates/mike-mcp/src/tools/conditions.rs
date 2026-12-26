@@ -72,8 +72,7 @@ fn wait_for_properties() -> Vec<(&'static str, Value)> {
                     SELECT, no semicolon, at most 4000 characters, run every check_every_secs \
                     (60 or more). `words`: {text, session_uuid}, a plain-words statement about \
                     the watched session such as \"PR 12 is merged\", judged by mike's cheap model \
-                    from that session's last turns each time it ends a turn, at most once per \
-                    check_every_secs; when the turns do not say, mike asks that session once."
+                    from that session's last turns each time it ends a turn; when the turns do not say, mike asks that session once."
             }),
         ),
         (

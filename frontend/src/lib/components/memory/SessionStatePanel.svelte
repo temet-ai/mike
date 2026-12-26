@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { Layers, RefreshCw, TriangleAlert } from '@lucide/svelte';
 	import { getContext } from 'svelte';
-	import { resolve } from '$app/paths';
 	import SectionCard from '$lib/components/detail/SectionCard.svelte';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';

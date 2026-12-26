@@ -16,6 +16,7 @@ pub mod handlers;
 pub mod launch_cross_crate_tests;
 pub mod liveness;
 pub mod manifest;
+pub mod prompt_assistant;
 pub mod prompt_shaping;
 pub mod session_proxy_tools;
 pub mod session_verdicts;

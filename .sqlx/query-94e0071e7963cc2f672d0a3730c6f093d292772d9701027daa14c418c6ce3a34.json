@@ -1,0 +1,58 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id AS \"session_id!\",\n       COALESCE(new.answered, false) AS \"landed!\",\n       COALESCE(new.answer_due, false) AS \"answer_due!\",\n       COALESCE(new.through > c.last_checked_at, true) AS \"ended_since_check!\",\n       new.through AS \"through?\"\n  FROM launch.conditions c\n  JOIN sessions.sessions s ON s.session_uuid = $2\n  LEFT JOIN LATERAL (\n      SELECT bool_or(e.answered) AS answered,\n             bool_or(NOT e.answered) AS answer_due,\n             max(e.known_at) AS through\n        FROM state.turn_ends e\n       WHERE e.session_id = s.id\n         AND e.known_at >= GREATEST(c.not_before, $3::timestamptz)\n         AND e.known_at > COALESCE(c.judged_through, '-infinity')\n  ) new ON true\n WHERE c.id = $1\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "session_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "landed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "answer_due!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "ended_since_check!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "through?",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "94e0071e7963cc2f672d0a3730c6f093d292772d9701027daa14c418c6ce3a34"
+}

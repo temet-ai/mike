@@ -15,15 +15,21 @@ use crate::store::persistence::launch_repo::LaunchPersist as _;
 const TURNS_READ: i64 = 3;
 const TURN_CHARS: i32 = 2000;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Judged {
+    Holds(bool),
+    AnswerDue,
+}
+
 pub async fn judge(
     state: &BaseState,
     persist: &PersistHandle,
     row: &ConditionRow,
     spec: &WordsSpec,
     now: DateTime<Utc>,
-) -> Result<bool, String> {
-    if !state.in_force.toggles().side_calls || !sql_check_due(row, now) {
-        return Ok(false);
+) -> Result<Judged, String> {
+    if !state.in_force.toggles().side_calls {
+        return Ok(Judged::Holds(false));
     }
     let since = spec.since.unwrap_or(row.not_before);
     let gate = persist
@@ -32,32 +38,37 @@ pub async fn judge(
         .await
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("watched session {} is not known to mike", spec.session_uuid))?;
-    if !gate.turn_landed {
-        return Ok(false);
+    if gate.answer_due {
+        return Ok(Judged::AnswerDue);
+    }
+    let Some(through) = gate.through.filter(|_| gate.turn_landed) else {
+        return Ok(Judged::Holds(false));
+    };
+    if !gate.ended_since_check && !sql_check_due(row, now) {
+        return Ok(Judged::Holds(false));
     }
     persist
         .fleet()
         .stamp_condition_checked(row.id)
         .await
         .map_err(|e| e.to_string())?;
-    let read_at = Utc::now();
     let turns = persist
         .launch()
         .roster_recent_turns(gate.session_id, TURNS_READ, TURN_CHARS)
         .await
         .map_err(|e| e.to_string())?;
     let Some(answer) = ask_the_chain(state, persist, row, &digest(&spec.text, &turns)).await else {
-        return Ok(false);
+        return Ok(Judged::Holds(false));
     };
     persist
         .fleet()
-        .mark_condition_judged(row.id, read_at)
+        .mark_condition_judged(row.id, through)
         .await
         .map_err(|e| e.to_string())?;
     if answer.answer == WordsVerdict::Unsure {
         ask_once(state, persist, row, spec).await;
     }
-    Ok(answer.answer == WordsVerdict::Holds)
+    Ok(Judged::Holds(answer.answer == WordsVerdict::Holds))
 }
 
 async fn ask_the_chain(
