@@ -157,7 +157,9 @@ pub(super) async fn prepare_identity(state: &ResponsesState, record: &mut Exchan
         tracing::warn!(error, capture = %record.spool.id, "Codex capture has no resolved session");
         return;
     }
-    register_session(state, persist, &record.correlation, record.launcher_pid).await;
+    if record.correlation.is_a_listed_session() {
+        register_session(state, persist, &record.correlation, record.launcher_pid).await;
+    }
     register_notification_target(
         persist,
         &super::wire_observation::source(record),

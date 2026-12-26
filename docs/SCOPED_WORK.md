@@ -241,7 +241,7 @@ another cause. Causes are compared in a run of their own after a finding is acce
 
 A conversation is bound to its cause through the accepted
 finding, to its purpose, its model and its machine. The next investigation forks a copy of it while it is
-under 55 minutes old and at most 120,000 tokens, and starts from the record in every other case. What a run
+under 55 minutes old and at most 400,000 tokens, and starts from the record in every other case. What a run
 wrote that was not accepted reaches neither the conversation nor the record.
 
 An investigation, a reply and a known fix each have one result after another machine takes over. An

@@ -40,6 +40,13 @@ address that isn't mike's, and leaves the rest of the file as it is. Codex reads
 it starts, so a session or a Codex background server that is already running keeps its old address
 until it is restarted. `mike doctor` warns when Codex is installed and the setting is missing.
 
+`--unroute` also leaves the empty file `mike/route-off` in the Codex home. Deploys and the shell
+shortcuts below pass `--unless-off`, so they leave such a home alone. `--route` without that flag
+removes the file and routes Codex again.
+
+A failed step never fails a deploy. It prints `WARNING: Codex sessions on this machine may not reach
+mike`, and the installer's own line above it gives the reason.
+
 `scripts/shell/cdx.zsh` has two shortcuts for Zsh: `cdx` is plain `codex`, and `cx` is `codex`
 without approvals or sandbox. When the setting is missing they run the installer, and if it is
 still missing they print `UNCAPTURED` and start Codex anyway. The shell function `cx` is unrelated
@@ -189,6 +196,8 @@ the shared `Decider`, so mike's own decision model (`local_answers.model`) answe
 
 The row holds what the exchange added; the complete bodies stay in the capture documents. It has no
 token usage, which is in `runtime.model_calls`.
+
+The threads Codex opens for itself (a title, a memory pass) are not listed on the workspace roster.
 
 What opens no turn:
 

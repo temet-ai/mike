@@ -30,7 +30,7 @@ _cdx_launch() {
   local name="$1"
   shift
   if ! _temet_cdx_routed; then
-    [[ -x "$_temet_cdx_installer" ]] && "$_temet_cdx_installer" --proxy-only --route \
+    [[ -x "$_temet_cdx_installer" ]] && "$_temet_cdx_installer" --proxy-only --route --unless-off \
       --codex-home "${CODEX_HOME:-$HOME/.codex}" --mike-url "${MIKE_INSPECT_URL:-http://127.0.0.1:9989}"
     _temet_cdx_routed || \
       echo "$name: Codex's config.toml does not send it through mike — starting Codex UNCAPTURED (run ./scripts/start-proxy.sh in temet-proxy first)" >&2

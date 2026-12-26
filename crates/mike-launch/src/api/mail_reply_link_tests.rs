@@ -3,7 +3,6 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
-use crate::llm::decisions::Answer;
 use crate::llm::decisions::record::DecisionMode;
 use crate::llm::decisions::typed_stub;
 use crate::store::persistence::PersistHandle;
@@ -62,30 +61,49 @@ fn decider(server: &MockServer, persist: &PersistHandle) -> Decider {
     )
 }
 
+fn shares(shares: &[(&str, f64)]) -> Asked {
+    Asked::answered(BTreeMap::from([(
+        WHICH.to_owned(),
+        Answer::Choice {
+            choice: String::new(),
+            probabilities: shares.iter().map(|(k, p)| ((*k).to_owned(), *p)).collect(),
+            confidence: None,
+        },
+    )]))
+}
+
+fn linked(asked: &Asked) -> Option<Uuid> {
+    match compose(asked, &candidates()) {
+        Linked::Message { id, .. } => Some(id),
+        _ => None,
+    }
+}
+
 #[test]
-fn compose_the_older_message_is_linked_not_the_newest() {
+fn compose_links_the_newest_message_unless_an_older_one_fits_far_better() {
+    let (older, newest) = (Some(Uuid::from_u128(1)), Some(Uuid::from_u128(2)));
     assert_eq!(
-        compose(&picked("m1", 0.9), &candidates()),
-        Linked::Message {
-            id: Uuid::from_u128(1),
-            probability: 0.9
-        }
+        linked(&shares(&[("m1", 0.7), ("m2", 0.2), ("none", 0.1)])),
+        newest
+    );
+    assert_eq!(
+        linked(&shares(&[("m1", 0.93), ("m2", 0.05), ("none", 0.02)])),
+        older
+    );
+    let weighed = compose(
+        &shares(&[("m1", 0.8), ("m2", 0.15), ("none", 0.05)]),
+        &candidates(),
+    );
+    assert!(
+        matches!(weighed, Linked::Message { probability, .. } if (probability - 1.2 / 2.05).abs() < 1e-9),
+        "{weighed:?}"
     );
 }
 
 #[test]
-fn compose_a_pick_below_the_minimum_probability_links_nothing() {
-    assert_eq!(
-        compose(&picked("m1", 0.39), &candidates()),
-        Linked::Nothing { probability: 0.39 }
-    );
-    assert_eq!(
-        compose(&picked("m2", MIN_LINK), &candidates()),
-        Linked::Message {
-            id: Uuid::from_u128(2),
-            probability: MIN_LINK
-        }
-    );
+fn compose_links_nothing_only_when_none_has_half_of_the_shares() {
+    assert_eq!(linked(&shares(&[("m2", 0.5), ("none", 0.5)])), None);
+    assert!(linked(&shares(&[("m2", 0.51), ("none", 0.49)])).is_some());
 }
 
 #[test]
@@ -172,7 +190,7 @@ async fn link_on_an_answered_choice_names_the_message() -> anyhow::Result<()> {
         linked,
         Linked::Message {
             id: Uuid::from_u128(1),
-            probability: 0.9
+            probability: 1.0
         }
     );
     persist.pool().close().await;

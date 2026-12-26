@@ -3,7 +3,7 @@ title: Where the labels of each decision point come from
 status: active
 created: 2026-12-25
 updated: 2026-12-26
-summary: One row per decision point - its label sources, how many labels a week each gives, who writes them, and whether a new decision model may train on them.
+summary: One row per decision point - its label sources, how many labels a week each gives, who writes them, and what each may be used for.
 ---
 
 # Where the labels of each decision point come from
@@ -29,12 +29,13 @@ A label says whether one decision was right. It is a row in `decisions.outcomes`
 
 A decision can have several labels. Where one is wanted, the operator's own label counts first, whenever it was written. After it come git, sessions and code, then Claude, then Jev, then silence, then mike's own model, and the newest within each (`writer_rank` in the view).
 
-A source says nothing about a point as a whole when it can only say right, can only say wrong, or labels only calls that are harder or easier than the rest. `whole_point` is false for it, and the right-rates and label counts leave it out. These are the five:
+A source says nothing about a point as a whole when it can only say right, can only say wrong, or labels only calls that are harder or easier than the rest. `whole_point` is false for it, and the right-rates and label counts leave it out. These are the six:
 
 | Source | Point | Why it is left out |
 |---|---|---|
 | `message_anchor` | `prod_detect` | It labels only the messages whose text settles the answer, which are the easy ones |
 | `thread_kept_moving` | `thread_status` | It can only say wrong |
+| `committed_soon_after` | `change_author` | It labels only the answers that named a session, and only where one of the sessions in question committed the file |
 | `lesson_operator_verdict` | `lesson_shape`, `topic_assign` | Archiving a lesson can only say wrong. Right comes from seven days of silence |
 | `operator_merge` | `project_merge` | Merging can only say right. Wrong comes from fourteen days of silence |
 | `sonnet_rejudge` | `turn_judge` | It labels only the turns the decision model was unsure about. The decisions page shows it on a line of its own |
@@ -47,7 +48,13 @@ This query selects a point's labels without the ones Jev or our own model wrote.
 SELECT * FROM decisions.labels WHERE point = 'lesson_supply' AND not_by_jev AND whole_point;
 ```
 
-A new decision model trains on these labels only. Jev's own labels are for comparison. The decisions page shows in each opened row how many labels each writer gave in a week, our own model's too.
+**Do not train a model on the answers of another model.** That rules out labels written by `claude`, `jev`, `our_model` and `mixed`.
+
+- Only labels from Dawid's messages and from events (`operator`, `git`, `session`, `code`) show whether an answer is right.
+- Labels written by Claude measure agreement with Claude, and may choose between two wordings of a question where a point has no others. A figure measured on them says so, and stands beside what always giving the commonest answer would score.
+- Jev's labels are for comparison.
+
+The decisions page shows in each opened row how many labels each writer gave in a week, our own model's too.
 
 ## Who writes them, and when
 
@@ -77,71 +84,72 @@ A lesson that was held and went out anyway is judged by the Claude model (`judge
 
 ## The points
 
-"A week" is the number of labels, from the weeks of 24 November and 1 December 2026, the last two full weeks of labelling before it stopped on 8 December. For second answers it is what the setting allows by default. "Train" says whether a replacement may train on the source.
+"A week" is the number of labels, from the weeks of 24 November and 1 December 2026, the last two full weeks of labelling before it stopped on 8 December. For second answers it is what the setting allows by default.
 
-| Point | Label source | A week | Writer | State | Train |
-|---|---|---|---|---|---|
-| `turn_judge` | `operator_gold_axes` | 0 | operator | current; needs the operator to label turns | yes |
-| | `second_answer` | 70 | claude | current; compared on the reaction and the delivery the answers add up to | yes |
-| | `sonnet_rejudge` | not known yet | claude | current (#710); only the turns the model was unsure about, so it is left out of the right-rate and label counts and shown on its own per week | no: it does not stand for the point's turns |
-| | `operator_label` | - | operator | retired: scored below chance (#305) | no |
-| `correction_classifier` | `second_answer` | 70 | claude | current; compared on the kind mike decided. A message it left undecided is not asked again | yes |
-| | `operator_kind` | 0 | operator | current; only when the operator sets an ask's kind | yes |
-| `session_judge` | `session_shipped` | 124 | git | current, but Jev has not been asked since 5 Dec | yes |
-| | `operator_turn_mix` | 0 | operator | current | yes |
-| `lesson_supply` | `sent_lesson_verdict` | 6 | the supply verdicts | current; counted only lessons sent by the proxy until 25 Dec, now every route | only the operator's, Claude's and code's |
-| | `held_lesson_verdict` | 264 | the supply verdicts | current | only the operator's, Claude's and code's |
-| `thread_pick` | `supplied_card_verdict` | 78 | the supply verdicts | current | only the operator's, Claude's and code's |
-| `recall_topic` | `recalled_lesson_verdict` | 0 | the supply verdicts | current | only the operator's, Claude's and code's |
-| `lesson_shape` | `lesson_operator_verdict` | 1 | operator or silence | current; left out of the right-rate. A lesson nobody archived counts as right after a week | no: it is almost all silence |
-| `topic_assign` | `lesson_operator_verdict` | 55 | operator or silence | current; left out of the right-rate. A lesson nobody archived counts as right after a week | no: it is almost all silence |
-| `lesson_relation` | `second_answer` | 70 | claude | current | yes |
-| | `operator_relation_decision` | 0 | operator | current | yes |
-| `lesson_relate` | `second_answer` | 70 | claude | current | yes |
-| | `placement_review` | 0 | operator | current | yes |
-| `lesson_audience` | none | - | - | about 100 calls a week; its answers are not applied yet | - |
-| `topic_merge` | none | - | - | about 145 calls a week; no table records whether a merge was right | - |
-| `semantic_tag` | `second_answer` | 70 | claude | current | yes |
-| `supply_verdict` | `second_answer` | - | claude | no longer written since 26 Dec 2026; it was 25% of the lessons mike chose | yes |
-| | `hand_verdict` | 0 | operator | current; only when the operator checks an item | yes |
-| `search_grade` | `search_result_used` | 27 | session | current | yes |
-| | `search_used_reference` | 17 | session | current | yes |
-| `repeats_group` | none | - | - | about 210 calls a week; nothing later shows whether two asks were the same | - |
-| `skill_trigger` | `expected_trigger` | 256 | claude | current; the model that drafts a skill writes the expected answer | yes |
-| `proposal_order` | `operator_proposal_decision` | 0 | operator | current | yes |
-| `label_prelabel` | `operator_gold_label` | 1 | operator | current | yes |
-| `probe_session` | `later_operator_turns` | 204 | session | current; whether the operator wrote in the session again. It seldom shows a probe | yes |
-| `directive` | none | - | - | 4 calls in the last week | - |
-| | `next_turn_reaction` | - | mixed | retired: scored below chance (#305) | no |
-| `prod_detect` | `message_anchor` | 329 | code | current; left out of the right-rate, because it labels only the messages whose text settles it | no: it does not stand for the point's messages |
-| | `second_answer` | 70 | claude | current; also covers the short messages the rule leaves open | yes |
-| | `next_turn_reaction` | - | mixed | retired: scored below chance (#305) | no |
-| `diagnostic_phrase` | `second_answer` | 70 | claude | current | yes |
-| | `next_turn_reaction` | - | mixed | retired: scored below chance (#305) | no |
-| `weasel_after` | `jev_after_stream` | - | jev | retired and no longer written: Jev labelled its own answer. Not asked since 15 Nov | no |
-| `gate_blame` | `next_gate_pass` | 0 | session | current; asked only while a fleet's gate fails | yes |
-| `code_finding_keep` | none | - | - | about 2 calls a week | - |
-| `change_author` | `second_answer` | 70 | claude | current | yes |
-| | `next_commit_author` | - | git | retired and no longer written: scored below chance (#305) | no |
-| `blocked_dialog` | none | - | - | about 20 calls a week; no later event confirms the dialog's name | - |
-| `needs_operator` | none | - | - | not asked since 27 Nov; `workspace.questions` cannot tell who answered | - |
-| `problem_solver` | `problem_after_24h` | 7 | session | current; asked only while a fleet runs | yes |
-| `leaf_judge` | `task_after_pass` | 18 | session | current; asked only while a fleet runs | yes |
-| | `acceptance_verdict` | 0 | session | current | yes |
-| `mail_reply_link` | `asker_followed_up` | 30 | session | current | yes |
-| `project_merge` | `operator_merge` | 3 | operator or silence | current; left out of the right-rate. A pair nobody merged counts as wrong after two weeks | no: it is almost all silence |
-| `thread_status` | `operator_status_change` | 3 | session or silence | current; left out of the right-rate. A thread nobody closed counts as wrong after two weeks | no: a wrong label is only silence |
-| | `thread_kept_moving` | 3 | session | current; left out of the right-rate, because it can only say wrong | no: it can only say wrong |
-| `docs_agent` | none | - | - | not asked since 14 Nov | - |
-| `log_group` | none | - | - | not asked since 8 Dec, when Wright was switched off. Add it to the second answers when Wright is on again | - |
-| `fleet_stop_check` | `next_task_state` | 13 | session | current; asked only while a fleet runs | yes |
-| | `next_stop_facts` | 1 | session | current | yes |
-| `fleet_wake_check` | `woken_seat_acted` | 0 | session | current; woken seats only | yes |
-| `fleet_triage` | `next_check_same_tree` | 0 | code | current; `retry` answers only | yes |
-| `fleet_commit_message` | none | - | - | asked only while a fleet runs; it warns and never refuses | - |
-| `fleet_effort` | none | - | - | asked only while a fleet runs; it labels requests for a report | - |
+| Point | Label source | A week | Writer | State |
+|---|---|---|---|---|
+| `turn_judge` | `operator_gold_axes` | 0 | operator | current; needs the operator to label turns |
+| | `second_answer` | 70 | claude | current; compared on the reaction and the delivery the answers add up to |
+| | `sonnet_rejudge` | not known yet | claude | current (#710); only the turns the model was unsure about, so it is left out of the right-rate and label counts and shown on its own per week |
+| | `operator_label` | - | operator | retired: scored below chance (#305) |
+| `correction_classifier` | `second_answer` | 70 | claude | current; compared on the kind mike decided. A message it left undecided is not asked again |
+| | `operator_kind` | 0 | operator | current; only when the operator sets an ask's kind |
+| `session_judge` | `session_shipped` | 124 | git | current, but Jev has not been asked since 5 Dec |
+| | `operator_turn_mix` | 0 | operator | current |
+| `lesson_supply` | `sent_lesson_verdict` | 6 | the supply verdicts | current; counted only lessons sent by the proxy until 25 Dec, now every route |
+| | `held_lesson_verdict` | 264 | the supply verdicts | current |
+| `thread_pick` | `supplied_card_verdict` | 78 | the supply verdicts | current |
+| `recall_topic` | `recalled_lesson_verdict` | 0 | the supply verdicts | current |
+| `lesson_shape` | `lesson_operator_verdict` | 1 | operator or silence | current; left out of the right-rate. A lesson nobody archived counts as right after a week |
+| `topic_assign` | `lesson_operator_verdict` | 55 | operator or silence | current; left out of the right-rate. A lesson nobody archived counts as right after a week |
+| `lesson_relation` | `second_answer` | 70 | claude | current |
+| | `operator_relation_decision` | 0 | operator | current |
+| `lesson_relate` | `second_answer` | 70 | claude | current |
+| | `placement_review` | 0 | operator | current |
+| `lesson_audience` | none | - | - | about 100 calls a week; its answers are not applied yet |
+| `topic_merge` | none | - | - | about 145 calls a week; no table records whether a merge was right |
+| `semantic_tag` | `second_answer` | 70 | claude | current |
+| `supply_verdict` | `second_answer` | - | claude | no longer written since 26 Dec 2026; it was 25% of the lessons mike chose |
+| | `hand_verdict` | 0 | operator | current; only when the operator checks an item |
+| `search_grade` | `search_result_used` | 27 | session | current |
+| | `search_used_reference` | 17 | session | current |
+| `repeats_group` | none | - | - | about 210 calls a week; nothing later shows whether two asks were the same |
+| `skill_trigger` | `expected_trigger` | 256 | claude | current; the model that drafts a skill writes the expected answer |
+| `proposal_order` | `operator_proposal_decision` | 0 | operator | current |
+| `label_prelabel` | `operator_gold_label` | 1 | operator | current |
+| `probe_session` | `later_operator_turns` | 204 | session | current; whether the operator wrote in the session again. It seldom shows a probe |
+| `directive` | none | - | - | 4 calls in the last week |
+| | `next_turn_reaction` | - | mixed | retired: scored below chance (#305) |
+| `prod_detect` | `message_anchor` | 329 | code | current; left out of the right-rate, because it labels only the messages whose text settles it |
+| | `second_answer` | 70 | claude | current; also covers the short messages the rule leaves open |
+| | `next_turn_reaction` | - | mixed | retired: scored below chance (#305) |
+| `diagnostic_phrase` | `second_answer` | 70 | claude | current |
+| | `next_turn_reaction` | - | mixed | retired: scored below chance (#305) |
+| `weasel_after` | `jev_after_stream` | - | jev | retired and no longer written: Jev labelled its own answer. Not asked since 15 Nov |
+| `gate_blame` | `next_gate_pass` | 0 | session | current; asked only while a fleet's gate fails |
+| `code_finding_keep` | none | - | - | about 2 calls a week |
+| `change_author` | `second_answer` | 70 | claude | current |
+| | `committed_soon_after` | about 90 | git | current; left out of the right-rate, because it labels only answers that named a session |
+| | `next_commit_author` | - | git | retired and no longer written: scored below chance (#305) |
+| `blocked_dialog` | none | - | - | about 20 calls a week; no later event confirms the dialog's name |
+| `needs_operator` | none | - | - | not asked since 27 Nov; `workspace.questions` cannot tell who answered |
+| `problem_solver` | `problem_after_24h` | 7 | session | current; asked only while a fleet runs |
+| `leaf_judge` | `task_after_pass` | 18 | session | current; asked only while a fleet runs |
+| | `acceptance_verdict` | 0 | session | current |
+| `mail_reply_link` | `asker_followed_up` | 30 | session | current |
+| `project_merge` | `operator_merge` | 3 | operator or silence | current; left out of the right-rate. A pair nobody merged counts as wrong after two weeks |
+| `thread_status` | `operator_status_change` | 3 | session or silence | current; left out of the right-rate. A thread nobody closed counts as wrong after two weeks |
+| | `thread_kept_moving` | 3 | session | current; left out of the right-rate, because it can only say wrong |
+| `docs_agent` | none | - | - | not asked since 14 Nov |
+| `log_group` | none | - | - | not asked since 8 Dec, when Wright was switched off. Add it to the second answers when Wright is on again |
+| `fleet_stop_check` | `next_task_state` | 13 | session | current; asked only while a fleet runs |
+| | `next_stop_facts` | 1 | session | current |
+| `fleet_wake_check` | `woken_seat_acted` | 0 | session | current; woken seats only |
+| `fleet_triage` | `next_check_same_tree` | 0 | code | current; `retry` answers only |
+| `fleet_commit_message` | none | - | - | asked only while a fleet runs; it warns and never refuses |
+| `fleet_effort` | none | - | - | asked only while a fleet runs; it labels requests for a report |
 
-Every point also has up to 50 `claude_review` labels from a one-time check on 14 to 16 November 2026. A replacement may train on them.
+Every point also has up to 50 `claude_review` labels from a one-time check on 14 to 16 November 2026. They measure agreement with Claude.
 
 ## The model on one question of the turn judge
 
@@ -197,7 +205,7 @@ SELECT a.record_id, a.model, a.yes AS local_says_corrected, a.probability,
 
 ## How our own model is asked
 
-`crates/mike-base/src/llm/decisions/ours/` sends every question of a call in one request to `POST /v1/systemone` of llama-server: the stored facts as one text, and the questions with their options (`sheet.rs`). The model reads the facts once and all questions in the same batch, and writes nothing. A server that answers 404 or 501 runs a model without that endpoint, and gets the questions one by one through `/v1/chat/completions` (`one_by_one.rs`).
+`crates/mike-base/src/llm/decisions/ours/` sends every question of a call in one request to `POST /v1/systemone` of llama-server: the stored facts as one text, and the questions with their options (`sheet.rs`). The model reads the facts once and all questions in the same batch, and writes nothing. The facts are shortened to 8,000 characters, and to 5,000 for `leaf_judge` (`fit.rs`): on 70 reports whose outcome is known, 24,000 characters ordered right above wrong no better (81 against 80, where 50 is chance) and took 506 ms instead of 319. A server that answers 404 or 501 runs a model without that endpoint, and gets the questions one by one through `/v1/chat/completions` (`one_by_one.rs`).
 
 `scripts/install-decision-model [--lan]` installs the model that has the endpoint: `d1-2b`, which is `d1-2B-Q4_K_M.gguf` of [Liquid AI](https://huggingface.co/LiquidAI/d1-2B-GGUF), in llama.cpp's Vulkan release. Both are pinned by checksum; the model file's sha256 is `cffbc50726df43a4e398253e160e3ea1f36ae9c8707082eabe1744016f97220a`. Its licence, the [LFM Open License v1.0](https://huggingface.co/LiquidAI/d1-2B-GGUF/blob/main/LICENSE), allows every use, commercial use included, to a person or company with less than 10 million US dollars of revenue a year. It listens on port 11439, beside the model of `scripts/install-local-judge` on 11437, so two settings move every machine from one to the other, and back:
 

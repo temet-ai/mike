@@ -1,5 +1,8 @@
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use super::ResponsesState;
@@ -10,6 +13,7 @@ pub(super) struct Schedule {
     running: AtomicBool,
     next_attempt: AtomicU64,
     failures: AtomicU32,
+    reported: Mutex<HashSet<PathBuf>>,
 }
 
 impl Default for Schedule {
@@ -19,7 +23,17 @@ impl Default for Schedule {
             running: AtomicBool::new(false),
             next_attempt: AtomicU64::new(0),
             failures: AtomicU32::new(0),
+            reported: Mutex::default(),
         }
+    }
+}
+
+impl Schedule {
+    fn first_report_of(&self, staging: &Path) -> bool {
+        self.reported
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(staging.to_path_buf())
     }
 }
 
@@ -116,7 +130,9 @@ async fn recover_entry(
     match recover_one(state, persist, &path).await {
         Ok(()) => true,
         Err(error) => {
-            tracing::error!(error, staging = %path.display(), "Codex capture recovery failed; files retained");
+            if state.recovery.first_report_of(&path) {
+                tracing::error!(error, staging = %path.display(), "Codex capture recovery failed; files retained");
+            }
             false
         }
     }
@@ -133,7 +149,10 @@ async fn recover_one(
     let bytes = match tokio::fs::read(path.join("manifest.json")).await {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return remove_if_only_lock(path).await;
+            match unfinished(path).await? {
+                Some(bytes) => bytes,
+                None => return Ok(()),
+            }
         }
         Err(error) => return Err(error.to_string()),
     };
@@ -160,25 +179,38 @@ async fn recover_one(
         .map_err(|error| error.to_string())
 }
 
-async fn remove_if_only_lock(path: &std::path::Path) -> Result<(), String> {
+async fn unfinished(path: &Path) -> Result<Option<Vec<u8>>, String> {
     let mut entries = tokio::fs::read_dir(path)
         .await
         .map_err(|error| error.to_string())?;
+    let mut staged = Vec::new();
     while let Some(entry) = entries
         .next_entry()
         .await
         .map_err(|error| error.to_string())?
     {
-        if entry.file_name() != "capture.lock" {
-            return Err(format!(
-                "no manifest.json, but {} is staged",
-                entry.file_name().to_string_lossy()
-            ));
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let size = entry.metadata().await.map_err(|error| error.to_string())?;
+        if name != "capture.lock" && name != "manifest.new" && size.len() > 0 {
+            staged.push(name);
         }
     }
-    tokio::fs::remove_dir_all(path)
+    if staged.is_empty() {
+        return tokio::fs::remove_dir_all(path)
+            .await
+            .map(|()| None)
+            .map_err(|error| error.to_string());
+    }
+    let written = tokio::fs::read(path.join("manifest.new"))
         .await
-        .map_err(|error| error.to_string())
+        .unwrap_or_default();
+    if serde_json::from_slice::<Manifest>(&written).is_ok() {
+        return Ok(Some(written));
+    }
+    Err(format!(
+        "no manifest.json, but {} is staged",
+        staged.join(", ")
+    ))
 }
 
 async fn recover_identity(

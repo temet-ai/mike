@@ -7,7 +7,9 @@ Unrelated hooks and settings are preserved; complete capture belongs to the prox
 
 --route sends every Codex session of this home through Mike's sidecar: it writes the
 top-level key openai_base_url in config.toml, once the sidecar answers for Codex.
-It includes --proxy-only. --unroute removes that key again and changes nothing else.
+It includes --proxy-only. --unroute removes that key again, changes no other setting, and leaves
+a note (mike/route-off in the Codex home), so that callers that route on their own, with
+--unless-off, leave Codex alone. Running --route without --unless-off routes it again.
 """
 import argparse
 import fcntl
@@ -103,6 +105,10 @@ def routed(config, sidecar):
     return config, f"Codex now goes through Mike: {ROUTE_KEY} is {wanted}.", True
 
 
+def route_off(codex_home):
+    return codex_home / "mike" / "route-off"
+
+
 def unroute(codex_home, print_only):
     path = codex_home / "config.toml"
     config = path.read_text() if path.exists() else ""
@@ -120,6 +126,10 @@ def unroute(codex_home, print_only):
             write_changed(path, config)
     if print_only:
         print(config)
+    else:
+        note = route_off(codex_home)
+        note.parent.mkdir(exist_ok=True, mode=0o700)
+        note.touch(mode=0o600)
     print(f"install: {notice}", file=sys.stderr)
 
 
@@ -202,7 +212,9 @@ def main():
     route.add_argument("--route", action="store_true",
                        help="send every Codex session through Mike's sidecar; includes --proxy-only")
     route.add_argument("--unroute", action="store_true",
-                       help="only remove the route that --route wrote")
+                       help="only remove the route that --route wrote, and keep it off")
+    parser.add_argument("--unless-off", action="store_true",
+                        help="with --route: leave Codex alone after an --unroute")
     parser.add_argument("--sidecar", default="http://127.0.0.1:9987",
                         help="address of Mike's sidecar for --route (default %(default)s)")
     output = parser.add_mutually_exclusive_group()
@@ -278,8 +290,12 @@ def install(args, codex_home):
             print("install: mike-mcp is missing; install it before receiving mail through Codex tools.",
                   file=sys.stderr)
     route_notice, route_ok = "", True
-    if args.route:
+    if args.route and args.unless_off and route_off(codex_home).exists():
+        route_notice = "Codex stays out of Mike, as --unroute asked; run --route to change that."
+    elif args.route:
         config, route_notice, route_ok = routed(config, args.sidecar)
+        if route_ok and not args.print_only:
+            route_off(codex_home).unlink(missing_ok=True)
     # Validate before writing either file. Existing user telemetry remains untouched.
     installed = tomllib.loads(config)
     rendered = json.dumps(doc, indent=2) + "\n"

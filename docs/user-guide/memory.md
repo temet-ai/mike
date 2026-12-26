@@ -119,7 +119,7 @@ right. A lesson whose situation has not come up is never sent this way. Change t
 A session forked from another one (`--fork-session`, or `mike spawn fork`) is not given lessons that are
 already in the conversation it copied.
 
-Codex sessions can get lessons too; see [Codex sessions](codex.md#lessons).
+Codex sessions can get lessons too; see [Codex sessions](codex.md#lessons-and-checks).
 
 Proxy-delivered lessons and recall ride the request as context; they do not wake an idle
 Remote Control session. Other features, such as a steerer or session mail, have different
