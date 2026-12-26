@@ -252,3 +252,20 @@ fn git_calls_a_comment_hides_nothing_after_its_line() {
         );
     }
 }
+
+#[test]
+fn git_calls_a_number_sign_in_nested_quotes_starts_no_comment() {
+    let calls = |command: &str| -> Vec<String> {
+        git_calls(command, Some("/w/a"))
+            .into_iter()
+            .map(|call| call.subcommand)
+            .collect()
+    };
+    for command in [
+        r#"git commit -m "$(echo "fix: thing #12")" && git push"#,
+        r#"git commit -m "$(printf '%s' "it's #1 (of 2)" $(date))" && git push"#,
+        r#"git commit -m "costs \$(5 #1" && git push"#,
+    ] {
+        assert_eq!(calls(command), ["commit", "push"], "{command}");
+    }
+}

@@ -65,7 +65,32 @@ impl Splitter {
                         self.push(next);
                     }
                 }
+                '$' if close == '"' && chars.as_str().starts_with('(') => {
+                    self.push(c);
+                    self.substitution(chars);
+                }
                 c => self.push(c),
+            }
+        }
+    }
+
+    fn substitution(&mut self, chars: &mut Chars<'_>) {
+        let mut depth = 0_usize;
+        while let Some(c) = chars.next() {
+            match c {
+                '\'' | '"' => self.quoted(chars, c),
+                '\\' => self.escaped(chars),
+                c => {
+                    self.push(c);
+                    match c {
+                        '(' => depth += 1,
+                        ')' => depth = depth.saturating_sub(1),
+                        _ => {}
+                    }
+                    if depth == 0 {
+                        return;
+                    }
+                }
             }
         }
     }
