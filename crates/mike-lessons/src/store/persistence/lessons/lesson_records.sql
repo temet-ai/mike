@@ -15,6 +15,7 @@ judged AS (
       JOIN memory.supplied_items i ON i.lesson_id = r.text_id AND i.item_kind = 'lesson'
       JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id
      WHERE NOT (r.prompt_only AND i.route = 'standing')
+       AND decisions.verdict_writer(v.model, v.hand_verdict IS NOT NULL) <> 'our_model'
      GROUP BY r.lesson_id, i.session_id
 )
 SELECT j.lesson_id AS "lesson_id!",

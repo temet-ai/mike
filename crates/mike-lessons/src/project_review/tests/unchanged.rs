@@ -101,3 +101,23 @@ async fn unchanged_evidence_makes_no_call() -> anyhow::Result<()> {
     server.verify().await;
     w.finish().await
 }
+
+#[tokio::test]
+async fn a_review_does_not_wait_for_verdicts_by_our_own_model() -> anyhow::Result<()> {
+    let w = World::new().await?;
+    let project = w.project("ours").await?;
+    let lesson = w
+        .lesson(project, "Drain the queue before a restart.")
+        .await?;
+    w.judged((project, lesson), "ignored", 3, 30).await?;
+    let ours = w.judged((project, lesson), "ignored", 2, 20).await?;
+    sqlx::query(
+        "UPDATE memory.supplied_item_verdicts SET model = 'local/qwen3-4b-decisions-2'
+          WHERE supplied_item_id = ANY($1)",
+    )
+    .bind(&ours)
+    .execute(w.persist.pool())
+    .await?;
+    assert_eq!(w.waiting(project).await?, 3);
+    w.finish().await
+}

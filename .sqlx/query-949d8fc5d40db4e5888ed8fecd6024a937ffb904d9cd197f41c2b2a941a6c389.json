@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- The record that lesson selection reads. A lesson in memory.prompt_only_lessons has the supplies of\n-- every text of its line, except those in the rules file ('standing'); any other lesson has its own.\nWITH record_texts AS MATERIALIZED (\n    SELECT asked.lesson_id, COALESCE(p.text_id, asked.lesson_id) AS text_id,\n           p.lesson_id IS NOT NULL AS prompt_only\n      FROM unnest($1::bigint[]) AS asked(lesson_id)\n      LEFT JOIN memory.prompt_only_lessons p ON p.lesson_id = asked.lesson_id\n),\njudged AS (\n    SELECT r.lesson_id, i.session_id,\n           bool_or(COALESCE(v.hand_verdict, v.verdict) = 'used') AS used,\n           bool_or(COALESCE(v.hand_verdict, v.verdict) IN ('corrected_anyway', 'came_back')) AS corrected,\n           bool_or(COALESCE(v.hand_verdict, v.verdict) <> 'not_applicable') AS applicable\n      FROM record_texts r\n      JOIN memory.supplied_items i ON i.lesson_id = r.text_id AND i.item_kind = 'lesson'\n      JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id\n     WHERE NOT (r.prompt_only AND i.route = 'standing')\n       AND decisions.verdict_writer(v.model, v.hand_verdict IS NOT NULL) <> 'our_model'\n     GROUP BY r.lesson_id, i.session_id\n)\nSELECT j.lesson_id AS \"lesson_id!\",\n       count(*) FILTER (WHERE j.applicable) AS \"judged!\",\n       count(*) FILTER (WHERE j.used) AS \"used!\",\n       count(*) FILTER (WHERE NOT j.used AND j.corrected) AS \"corrected_anyway!\",\n       count(*) FILTER (WHERE j.applicable AND NOT j.used AND NOT j.corrected) AS \"ignored!\",\n       count(*) FILTER (WHERE NOT j.applicable) AS \"not_applicable!\",\n       count(*) AS \"judged_all!\"\n  FROM judged j\n GROUP BY j.lesson_id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "lesson_id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "judged!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "used!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "corrected_anyway!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "ignored!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "not_applicable!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "judged_all!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "949d8fc5d40db4e5888ed8fecd6024a937ffb904d9cd197f41c2b2a941a6c389"
+}

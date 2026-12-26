@@ -979,7 +979,8 @@ the merged project had read. A row applies while the verdict keeps that `judged_
 
 Each verdict on a lesson that a project's review has still to read: `project_id`,
 `supplied_item_id`, `judged_at`, `lesson_id`, `session_id`, `verdict` (a hand verdict replaces the
-model's) and `rationale`. The claim, the review and the project state read this view. A project
+model's) and `rationale`. Verdicts by mike's own model are left out (`20261231234600`, #1126). The claim,
+the review and the project state read this view. A project
 without a review row counts as having read up to 24 hours ago.
 
 ### `state.session_resource_pause`
@@ -3905,6 +3906,13 @@ neither for nor against a lesson. `/api/supplied-items/figures` counts the last 
 | `question_set` | `TEXT NULL` | The decision model's question set that wrote the verdict (`supply_verdict_v5` now, `supply_verdict_program_v1` for a turn a launcher opened); NULL for the model judge, for `card_thread_call` and for `recall_tag`. Added by `20261230100000` (#678), which marked earlier Jev rows `supply_verdict_v4` from 2026-12-10 20:16 UTC and `supply_verdict_v3` before. The supply-verdict pass judges a Jev verdict under an older set again and replaces it, unless it has a hand verdict |
 | `hand_verdict` | `TEXT NULL` | Same CHECK set; NULL exactly when `hand_checked_at` is |
 | `hand_checked_by`, `hand_checked_at` | `TEXT`, `TIMESTAMPTZ` | Who checked and when |
+
+Verdicts by mike's own model (`model` starts with `local/`) without a hand verdict are kept and count
+nowhere (#1126): it judged 1 of 363 supplies as used, where the model before it judged 69 of 336. Retiring,
+trimming, a lesson's record and situations, the daily estimate of use, the project review and
+`mike decisions replay` leave them out with
+`decisions.verdict_writer(model, hand_verdict IS NOT NULL) <> 'our_model'`. Lists of supplied items and the
+counts of verdicts written still show them.
 
 **Indexes:** `idx_supplied_item_verdicts_judged_at` (`judged_at`).
 

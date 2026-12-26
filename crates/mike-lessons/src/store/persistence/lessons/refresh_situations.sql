@@ -4,7 +4,8 @@
 --
 -- A lesson in memory.prompt_only_lessons has the supplies of every text of its line as its record,
 -- except those in the rules file ('standing'). due counts those too: a lesson with no other supply
--- then gets a row of zeros in place of the means its rules-file supplies gave it.
+-- then gets a row of zeros in place of the means its rules-file supplies gave it. The same holds for
+-- verdicts by mike's own model, which count nowhere (mike#1126).
 WITH prompt_only AS MATERIALIZED (
     SELECT lesson_id, text_id FROM memory.prompt_only_lessons
 ),
@@ -36,6 +37,7 @@ judged AS (
       JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id
      WHERE COALESCE(v.hand_verdict, v.verdict) IN ('used', 'ignored', 'not_applicable')
        AND NOT (r.prompt_only AND i.route = 'standing')
+       AND decisions.verdict_writer(v.model, v.hand_verdict IS NOT NULL) <> 'our_model'
 ),
 supply_turns AS MATERIALIZED (
     SELECT j.lesson_id, j.used, turn.id AS turn_id
