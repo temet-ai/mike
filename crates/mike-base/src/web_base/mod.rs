@@ -7,6 +7,7 @@ pub mod detail;
 pub mod errors;
 pub mod host_guard;
 pub mod http;
+pub mod prompt_assistant;
 pub mod result_order;
 pub mod route_manifest;
 pub mod search_window;

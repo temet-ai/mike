@@ -92,6 +92,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_assistant_is_behind_the_same_checks_as_the_other_routes() -> anyhow::Result<()> {
+        let state = crate::state::AppState::new(ProxyConfig::for_tests_in_memory()).await?;
+        let app = spa_router(state);
+        for (header, value, says) in [
+            ("host", "evil.example", "host not allowed"),
+            ("origin", "http://evil.example", "origin not allowed"),
+            ("sec-fetch-site", "cross-site", "approved origin"),
+            ("accept", "*/*", "only on the machine it runs on"),
+        ] {
+            let mut request = Request::builder()
+                .uri("/api/assistant/health")
+                .header(header::HOST, "127.0.0.1:9990")
+                .body(Body::empty())?;
+            request.headers_mut().insert(header, value.parse()?);
+            let response = app.clone().oneshot(request).await?;
+            assert_eq!(
+                response.status(),
+                StatusCode::FORBIDDEN,
+                "{header}: {value}"
+            );
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX).await?;
+            let said = String::from_utf8_lossy(&body);
+            assert!(said.contains(says), "{header}: {value}: {said}");
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn spa_router_unmatched_api_path_returns_404_not_html() -> anyhow::Result<()> {
         let state = crate::state::AppState::new(ProxyConfig::for_tests_in_memory()).await?;
         let app = spa_router(state);

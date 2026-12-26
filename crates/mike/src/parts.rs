@@ -15,6 +15,7 @@ pub(crate) fn all() -> Vec<Part<AppState>> {
         crate::lesson_proposer::finish_checks::part::part(),
         crate::decision_labels::part(),
         crate::local_answers::part(),
+        crate::prompt_assistant::part(),
     ]
 }
 

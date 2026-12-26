@@ -199,8 +199,8 @@
 											<span class="mt-mono mt-ok-names">
 												{#each okList as c, i (c.key)}
 													<span title={`since ${formatClockAbsolute(c.state.since)}`}>
-														{c.name}{i < okList.length - 1 ? ',' : ''}
-													</span>{' '}
+														{c.name}{i < okList.length - 1 ? ', ' : ''}
+													</span>
 												{/each}
 											</span>
 										</div>
