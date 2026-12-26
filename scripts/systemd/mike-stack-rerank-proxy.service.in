@@ -3,7 +3,7 @@
 # the server unit is StopWhenUnneeded, so it stops with this one and frees the GPU.
 [Unit]
 Description=mike reranker on-demand forwarder (:11435 to :11436)
-Requires=mike-stack-rerank.service
+BindsTo=mike-stack-rerank.service
 After=mike-stack-rerank.service
 
 [Service]

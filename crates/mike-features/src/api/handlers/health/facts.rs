@@ -19,7 +19,10 @@ pub struct Probes {
     pub capture_gap: bool,
     pub database_load: bool,
     pub vector_models: Option<super::vector_models::VectorModelsProbe>,
+    pub rerank_failing_since: Option<DateTime<Utc>>,
 }
+
+const RERANK_MAY_FAIL_FOR: chrono::Duration = chrono::Duration::minutes(10);
 
 fn fact(id: &'static str, label: &'static str, now: DateTime<Utc>) -> Fact {
     Fact {
@@ -153,7 +156,27 @@ pub fn others(probes: &Probes, now: DateTime<Utc>) -> Vec<Fact> {
         probes.database_load,
         "Database cost is over its alarm line; see /api/db-cost",
     ));
+    found.push(rerank(probes, now));
     found
+}
+
+fn rerank(probes: &Probes, now: DateTime<Utc>) -> Fact {
+    let base = Fact {
+        affects_sessions: false,
+        ..fact("reranker", "Reranker", now)
+    };
+    match probes.rerank_failing_since {
+        Some(since) if now - since > RERANK_MAY_FAIL_FOR => problem(
+            base,
+            CapabilityState::Degraded,
+            format!(
+                "The reranker has answered no search for {} minutes; searches keep their plain order",
+                (now - since).num_minutes()
+            ),
+            "See the rerank object of /api/health for its last error; on the machine that hosts it, `mike setup rerank` writes its units again",
+        ),
+        _ => base,
+    }
 }
 
 fn flag(base: Fact, raised: bool, detail: &str) -> Fact {

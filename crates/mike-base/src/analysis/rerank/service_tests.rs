@@ -403,12 +403,15 @@ async fn health_after_the_breaker_opened_still_reaches_the_server_and_closes_it(
     for _ in 0..3 {
         let _ = service.rerank("query", &documents(2), allow_all).await;
     }
+    let since = service.status().failing_since;
+    assert!(since.is_some_and(|at| at <= chrono::Utc::now()));
     assert!(service.status().breaker_open);
 
     assert_eq!(service.health().await, ServerHealth::Ready);
 
     let status = service.status();
     assert!(!status.breaker_open);
+    assert_eq!(status.failing_since, None);
     assert_eq!(status.phase, RerankPhase::Ready);
     Ok(())
 }
