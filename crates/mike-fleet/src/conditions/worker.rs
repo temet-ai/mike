@@ -7,8 +7,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::decide::{Decision, decide};
 use super::fire::{Outcome, run_action};
-use super::words;
+use super::words::{self, Judged};
 use crate::base_state::BaseState;
+use crate::change_feed::{ChangeFeed, Generation};
 use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::conditions::{ConditionRow, Fired, Spec};
@@ -18,7 +19,10 @@ use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerSpec};
 const PASS_GAP: Duration = Duration::from_secs(10);
 const IDLE_WAIT: Duration = Duration::from_secs(60);
 const NONE_ARMED_WAIT: Duration = Duration::from_secs(600);
-const WATCHED: [RowChangedTable; 4] = [
+const TURN_ENDS: [RowChangedTable; 1] = [RowChangedTable::SessionTurnEnds];
+const ANSWERS: [RowChangedTable; 2] = [RowChangedTable::SessionTurnEnds, RowChangedTable::Requests];
+const WATCHED: [RowChangedTable; 5] = [
+    RowChangedTable::SessionTurnEnds,
     RowChangedTable::Requests,
     RowChangedTable::Sessions,
     RowChangedTable::MailboxMessages,
@@ -41,6 +45,7 @@ pub fn armed() {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wait {
     Watch,
+    Answer,
     Until(Option<DateTime<Utc>>),
 }
 
@@ -73,6 +78,7 @@ async fn run(state: BaseState, persist: PersistHandle, shutdown: CancellationTok
         };
         let carry_on = match wait {
             Wait::Watch => watch(&feed, since, &shutdown).await,
+            Wait::Answer => watch_for_answer(&feed, since, &shutdown).await,
             Wait::Until(at) => sleep_until_armed(at, &shutdown).await,
         };
         if !carry_on {
@@ -81,20 +87,28 @@ async fn run(state: BaseState, persist: PersistHandle, shutdown: CancellationTok
     }
 }
 
-async fn watch(
-    feed: &crate::change_feed::ChangeFeed,
-    since: crate::change_feed::Generation,
-    shutdown: &CancellationToken,
-) -> bool {
+pub async fn watch(feed: &ChangeFeed, since: Generation, shutdown: &CancellationToken) -> bool {
     tokio::select! {
         biased;
         () = shutdown.cancelled() => return false,
-        () = tokio::time::sleep(PASS_GAP) => {}
+        _ = feed.wait_for_change(&TURN_ENDS, since, PASS_GAP) => {}
     }
     tokio::select! {
         biased;
         () = shutdown.cancelled() => false,
         _ = feed.wait_for_change(&WATCHED, since, IDLE_WAIT) => true,
+    }
+}
+
+pub async fn watch_for_answer(
+    feed: &ChangeFeed,
+    since: Generation,
+    shutdown: &CancellationToken,
+) -> bool {
+    tokio::select! {
+        biased;
+        () = shutdown.cancelled() => false,
+        _ = feed.wait_for_change(&ANSWERS, since, PASS_GAP) => true,
     }
 }
 
@@ -127,6 +141,7 @@ async fn pass(state: &BaseState, persist: &PersistHandle) -> (Wait, usize) {
         Err(error) => warn_failed("reading armed conditions", &error.to_string(), None),
     }
     let mut settled = 0;
+    let mut wait = Wait::Watch;
     let mut after = 0;
     while !state.shutdown().is_cancelled() {
         let due = persist.fleet().due_conditions(machine, after).await;
@@ -143,13 +158,15 @@ async fn pass(state: &BaseState, persist: &PersistHandle) -> (Wait, usize) {
             if state.shutdown().is_cancelled() {
                 break;
             }
-            settle(state, persist, &row).await;
+            if settle(state, persist, &row).await == Judged::AnswerDue {
+                wait = Wait::Answer;
+            }
         }
     }
-    (Wait::Watch, settled)
+    (wait, settled)
 }
 
-async fn settle(state: &BaseState, persist: &PersistHandle, row: &ConditionRow) {
+async fn settle(state: &BaseState, persist: &PersistHandle, row: &ConditionRow) -> Judged {
     let now = Utc::now();
     let held = match Spec::parse(&row.kind, &row.spec) {
         Ok(Spec::Words(spec)) => words::judge(state, persist, row, &spec, now).await,
@@ -157,15 +174,21 @@ async fn settle(state: &BaseState, persist: &PersistHandle, row: &ConditionRow) 
             .fleet()
             .condition_holds(row, now)
             .await
+            .map(Judged::Holds)
             .map_err(|e| e.to_string()),
     };
     match held {
-        Ok(held) => {
+        Ok(judged) => {
+            let held = judged == Judged::Holds(true);
             if let Decision::Fire(fired) = decide(held, row.deadline, now) {
                 fire(state, persist, row, fired).await;
             }
+            judged
         }
-        Err(error) => record_failure(persist, row, &error).await,
+        Err(error) => {
+            record_failure(persist, row, &error).await;
+            Judged::Holds(false)
+        }
     }
 }
 

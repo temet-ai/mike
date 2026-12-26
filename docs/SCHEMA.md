@@ -1239,6 +1239,27 @@ a resent report changes nothing. tether reports for Claude Code sessions, and th
 | `reporter` | `TEXT NOT NULL` | CHECK `tether`, `proxy` (#1066, `20261231231200`: the proxy saw that a Codex history no longer holds a prompt it gave lessons with) |
 | `received_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 
+### `state.session_turn_ends`
+
+Added by `20261231232000_session_turn_ends.sql` (#1082). The newest turn end tether reported for a session,
+one row a session. Written by `PersistHandle::record_turn_end`
+(`store/persistence/session_state/turn_ends.rs`); an older or repeated report changes nothing. Its trigger
+sends `proxy.row_changed` with table `session_turn_ends`.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `session_id` | `BIGINT` | Primary key; FK → `sessions.sessions(id)` ON DELETE CASCADE |
+| `ended_at` | `TIMESTAMPTZ NOT NULL` | When the turn ended by the client's clock; compared only with the times of its requests |
+| `outcome` | `TEXT NULL` | How it ended: `answer`, `aborted`, `refusal` or `error` |
+| `duration_ms` | `BIGINT NULL` | How long the turn ran; tells its answer from the one before it |
+| `reported_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When mike learned of it, by the database's clock; what a waiting condition is compared with |
+
+**View `state.turn_ends`** (`session_id`, `known_at`, `answered`): every turn end mike knows, once each:
+`reported_at` of a reported end, and `closed_at` for a turn that was not reported or whose main thread ran on
+for more than 2 s after the last report. `answered` is false while the reported turn's answer is not stored
+yet, for at most 10 s. Read by the `session_turn_ended` and `words` conditions. Give it one session's id as a
+value or through a lateral join: a plain join reads every turn in the database.
+
 ### `state.session_contexts`
 
 Added by `20261213100007_state_session_contexts.sql` (#626). One row per context of a session: the first

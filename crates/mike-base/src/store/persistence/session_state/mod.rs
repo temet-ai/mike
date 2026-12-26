@@ -7,6 +7,7 @@ pub mod kind_write;
 pub mod launcher_sweep;
 pub mod record;
 pub mod sweep;
+pub mod turn_ends;
 
 pub use kind_write::StoredKind;
 pub use sweep::{SWEEP_BATCH, SWEEP_STATEMENTS, SweepPass};
@@ -39,3 +40,5 @@ mod release_pairs_db_tests;
 mod semantic_turn_sources_notice_db_tests;
 #[cfg(test)]
 mod test_rows;
+#[cfg(test)]
+mod turn_ends_db_tests;
