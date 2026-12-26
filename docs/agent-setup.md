@@ -152,8 +152,7 @@ mike claude-code shell
 It refuses a name that is already a command on the path; `--name <NAME>` picks another. If they say
 no, they start Claude Code with `mike claude` instead.
 
-Leave the Claude Code mods, folder trust and features alone unless the person asks. `mike claude-code
-mods --with-wiretap` records every prompt and tool call and must never be run without their say-so.
+Leave the Claude Code mods, folder trust and features alone unless the person asks.
 
 ## 6. Check that it works
 

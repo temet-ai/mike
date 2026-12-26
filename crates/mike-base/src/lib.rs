@@ -10,6 +10,7 @@ pub mod change_log;
 pub mod circuit_breaker;
 pub mod client_stages;
 pub mod client_takes;
+pub mod client_tools;
 pub mod code_notes;
 pub mod config;
 pub mod conversation;

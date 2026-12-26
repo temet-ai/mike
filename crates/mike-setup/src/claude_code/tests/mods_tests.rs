@@ -18,20 +18,23 @@ fn strings(paths: &[&PathBuf]) -> Vec<String> {
 }
 
 #[test]
-fn list_returns_every_mod_but_wiretap_unless_asked() -> anyhow::Result<()> {
+fn list_leaves_out_what_tether_does_only_where_tether_is() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    make_mod(dir.path(), "mike")?;
-    make_mod(dir.path(), "wiretap")?;
-    make_mod(dir.path(), "mods")?;
+    for name in ["fleet-comms", "mike", "mike-mail", "mods", "thread"] {
+        make_mod(dir.path(), name)?;
+    }
     std::fs::create_dir_all(dir.path().join("not-a-mod"))?;
-    let names = |with: bool| -> Vec<String> {
-        list(dir.path(), with)
+    let names = |tether: bool| -> Vec<String> {
+        list(dir.path(), tether)
             .iter()
             .filter_map(|p| p.file_name().and_then(|n| n.to_str()).map(str::to_string))
             .collect()
     };
-    assert_eq!(names(false), vec!["mike", "mods"]);
-    assert_eq!(names(true), vec!["mike", "mods", "wiretap"]);
+    assert_eq!(
+        names(false),
+        vec!["fleet-comms", "mike", "mike-mail", "mods", "thread"]
+    );
+    assert_eq!(names(true), vec!["fleet-comms", "mods"]);
     Ok(())
 }
 

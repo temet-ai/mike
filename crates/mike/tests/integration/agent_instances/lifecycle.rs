@@ -29,14 +29,14 @@ async fn agent_instances_cascade_delete_with_session() -> anyhow::Result<()> {
 
     let t0 = Utc.with_ymd_and_hms(2026, 5, 21, 10, 6, 0).unwrap();
     let t1 = t0 + chrono::Duration::seconds(1);
-    SeedRequest::new(7001, project_id)
+    SeedRequest::new(970_007_001, project_id)
         .session_pk(session_pk)
         .created_at(t0)
         .insert(&pool)
         .await?;
-    let tu = seed_tool_use(&pool, "tu-007", 7001, 0, t0).await?;
+    let tu = seed_tool_use(&pool, "tu-007", 970_007_001, 0, t0).await?;
     seed_dispatch(&pool, tu).await?;
-    SeedRequest::new(7002, project_id)
+    SeedRequest::new(970_007_002, project_id)
         .session_pk(session_pk)
         .turn_origin("subagent")
         .subagent_persona(Some("cascade-agent"))
@@ -80,14 +80,14 @@ async fn agent_instance_fk_set_null_on_instance_delete() -> anyhow::Result<()> {
 
     let t0 = Utc.with_ymd_and_hms(2026, 5, 21, 10, 7, 0).unwrap();
     let t1 = t0 + chrono::Duration::seconds(1);
-    SeedRequest::new(8001, project_id)
+    SeedRequest::new(970_008_001, project_id)
         .session_pk(session_pk)
         .created_at(t0)
         .insert(&pool)
         .await?;
-    let tu = seed_tool_use(&pool, "tu-008", 8001, 0, t0).await?;
+    let tu = seed_tool_use(&pool, "tu-008", 970_008_001, 0, t0).await?;
     seed_dispatch(&pool, tu).await?;
-    SeedRequest::new(8002, project_id)
+    SeedRequest::new(970_008_002, project_id)
         .session_pk(session_pk)
         .turn_origin("subagent")
         .subagent_persona(Some("set-null-agent"))
@@ -97,16 +97,16 @@ async fn agent_instance_fk_set_null_on_instance_delete() -> anyhow::Result<()> {
 
     create_instances_for_dispatches(&pool, session_pk).await?;
 
-    let instance_id = get_request_instance(&pool, 8002)
+    let instance_id = get_request_instance(&pool, 970_008_002)
         .await?
-        .ok_or_else(|| anyhow::anyhow!("8002 should be bound after back-fill"))?;
+        .ok_or_else(|| anyhow::anyhow!("970_008_002 should be bound after back-fill"))?;
 
     sqlx::query("DELETE FROM agents.instances WHERE id = $1")
         .bind(instance_id)
         .execute(&pool)
         .await?;
 
-    let after = get_request_instance(&pool, 8002).await?;
+    let after = get_request_instance(&pool, 970_008_002).await?;
     assert_eq!(
         after, None,
         "agent_instance_id must be SET NULL after the instance row is deleted"
@@ -135,12 +135,12 @@ async fn instance_agent_id_resolves_from_dispatch_not_persona() -> anyhow::Resul
     let t0 = Utc.with_ymd_and_hms(2026, 5, 21, 10, 8, 0).unwrap();
     let t1 = t0 + chrono::Duration::seconds(1);
 
-    SeedRequest::new(9001, project_id)
+    SeedRequest::new(970_009_001, project_id)
         .session_pk(session_pk)
         .created_at(t0)
         .insert(&pool)
         .await?;
-    let tool_use_pk = seed_tool_use(&pool, "tu-009", 9001, 0, t0).await?;
+    let tool_use_pk = seed_tool_use(&pool, "tu-009", 970_009_001, 0, t0).await?;
     let dispatch_id = seed_dispatch(&pool, tool_use_pk).await?;
     let dispatch_agent_id: i64 =
         sqlx::query_scalar("SELECT agent_id FROM agents.dispatches WHERE id = $1")
@@ -148,7 +148,7 @@ async fn instance_agent_id_resolves_from_dispatch_not_persona() -> anyhow::Resul
             .fetch_one(&pool)
             .await?;
 
-    SeedRequest::new(9002, project_id)
+    SeedRequest::new(970_009_002, project_id)
         .session_pk(session_pk)
         .turn_origin("subagent")
         .subagent_persona(Some("a completely different persona sentence"))

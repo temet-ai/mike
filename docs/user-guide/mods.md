@@ -7,8 +7,7 @@ threads. They put mike's information where you are already typing, instead of in
 [web UI](web-ui.md). Mods change how Claude Code looks and what it offers you; none changes
 what mike captures, and none is needed for mike to work.
 
-A sixth, `wiretap`, ships but is off unless you ask for it. This page covers only what an
-installed mike carries.
+This page covers only what an installed mike carries.
 
 ## Install them
 
@@ -63,8 +62,8 @@ The `mods` mod needs nothing from mike.
 
 Shows mike's view of your project inside Claude Code. `/seats` opens a pane of the project's
 sessions. The status line shows unread mike mail and changes other sessions made to your
-checkout. `/recall` searches past turns. With the matching setting on, it also adds fitting
-[lessons](memory.md) to a prompt, and it tells mike which mods the session loaded.
+checkout. `/recall` searches past turns. It also tells
+mike which mods the session loaded.
 
 With the fictional `docs` session in `~/projects/site`: open `/seats` and the pane lists
 `docs` with any other session in that project; `/recall Homebrew first` finds the turn where
@@ -100,13 +99,34 @@ for a pane of the project's open threads grouped by status. The first prompt of 
 carries the project's open threads, one line each, at most 2 KB. Typing `#` and part of a
 slug offers the threads. See [Threads](threads.md).
 
-## What is not installed
+## If you use tether
 
-- **wiretap** records prompts, system-prompt parts, model steps and tool calls to a JSON
-  file for comparison with mike's capture. It writes everything a session sees to disk, so
-  it is installed only with `mike claude-code mods --with-wiretap`. See
-  [Privacy](privacy.md).
-- Nothing else. The mods work on their own; they need no other add-on.
+tether is a separate program with its own Claude Code mod. It brings mike's lessons, messages, work
+threads and session panes into Claude Code itself. It is installed from its own repository, which is
+not public yet, so most readers can skip this section: everything on this page works without it.
+
+On a machine where `CLAUDE_CODE_PLUGIN_DIRS` lists a folder named `tether`,
+`mike claude-code mods` leaves out three mods, because tether does their work:
+
+| Mod | What tether has instead |
+|---|---|
+| `mike` | `/seats`, `/recall`, unread messages and what other sessions changed |
+| `mike-mail` | replies go back through mike by themselves |
+| `thread` | the thread commands, the pane, and `#` suggestions |
+
+If you installed tether after mike, run `mike claude-code mods` once more to take them out.
+`fleet-comms` and `mods` stay.
+
+What a session gets in each case:
+
+| | Without tether | With tether |
+|---|---|---|
+| Lessons, once you have turned them on ([Memory](memory.md)) | mike adds them to the request | tether adds them to the conversation |
+| Messages from other sessions | mike delivers them | tether delivers them |
+| Tools from the `mike` MCP server | all of them | all but the six that tether has itself: `record_lesson`, `work_thread_list`, `work_thread_get`, `work_thread_checkpoint`, `send_session_message` and `ack_session_message` |
+
+If tether is installed but not running when a new session starts, that session gets mike's own
+lessons, messages and tools, but not the panes and commands of the three mods.
 
 ## When nothing shows
 

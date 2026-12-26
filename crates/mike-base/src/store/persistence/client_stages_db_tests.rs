@@ -42,3 +42,30 @@ async fn recent_client_stages_leaves_out_rows_older_than_since() -> anyhow::Resu
     assert!(rows.iter().all(|(id, _)| *id != session));
     db.cleanup().await
 }
+
+#[tokio::test]
+async fn withdraw_ends_what_a_client_declared_in_memory_and_in_the_database() -> anyhow::Result<()>
+{
+    let Some(db) = acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = db.persist().await?;
+    let (session, other) = (Uuid::new_v4(), Uuid::new_v4());
+    for id in [session, other] {
+        crate::client_stages::declare(&id.to_string(), &["mail"]);
+        crate::client_tools::announce(&id.to_string(), &["mail_tools"]);
+        handle.record_client_stages(id, &["mail"]).await?;
+    }
+    crate::client_stages::withdraw(&handle, session).await;
+    let kept: Vec<Uuid> = handle
+        .recent_client_stages(Utc::now() - TimeDelta::minutes(5))
+        .await?
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    assert_eq!(kept, vec![other]);
+    assert!(!crate::client_stages::serves(&session.to_string(), "mail"));
+    assert!(crate::client_tools::announced(&session.to_string()).is_empty());
+    assert!(crate::client_stages::serves(&other.to_string(), "mail"));
+    db.cleanup().await
+}

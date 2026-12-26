@@ -145,6 +145,20 @@ kind = "local"
 reason = "this build's stamp, set once"
 
 [[store]]
+file = "crates/mike-base/src/client_tools.rs"
+name = "NAMED"
+kind = "local"
+reason = "tool groups tether named for each session, counted for 10 minutes; tether names them again at every start, and a session without an entry is offered all of mike's tools"
+owner = "#1082"
+
+[[store]]
+file = "crates/mike-base/src/client_tools.rs"
+name = "CHANGED"
+kind = "local"
+reason = "wakes the route that waits for tether to name its tools"
+owner = "#1082"
+
+[[store]]
 file = "crates/mike-base/src/client_stages.rs"
 name = "DECLARED"
 kind = "cache_of"

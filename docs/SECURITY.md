@@ -204,8 +204,8 @@ A fresh install is already in this state. To confirm or restore it:
    `reminders`, `recall_injector`, `weasel_intercept`, `reminder_on_token`, `mailbox_redelivery`,
    `steerer`, `judge_worker`, `session_judge`, `judge_lessons`,
    `agent_lessons`,
-   `self_identity_reminder`, `repeated_notices`, `workspace_briefing`,
-   `native_peer_mail` and `mod_lesson_delivery`;
+   `self_identity_reminder`, `repeated_notices`, `workspace_briefing` and
+   `native_peer_mail`;
    [`FEATURES.md`](FEATURES.md) lists every switch with its default. Switches that are on by
    default work on local state only, and `semantic_context` refuses a non-loopback embedder.
 3. **Author no filter rules, lazy sections or prompt compositions.** All three rewrite the

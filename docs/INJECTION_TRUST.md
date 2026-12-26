@@ -255,7 +255,9 @@ short:
 
 ## How mail reaches a session through the mods
 
-Two mods in `mods/` show mail. Neither injects text into a request: mail still
+In a session with tether, tether claims the mail and shows it, and the mods `mike` and `mike-mail`
+are not installed ([`ARCHITECTURE.md` §4.7](ARCHITECTURE.md#47-client-served-stages-temet-aimike-private442)).
+Without tether, two mods in `mods/` show mail. Neither injects text into a request: mail still
 arrives by the routes above (mike channel, Remote Control push), and the mods
 only show it and route the reply.
 
@@ -285,15 +287,15 @@ only show it and route the reply.
 Both talk only to the local inspect bind, and a mod can only fail soft: with
 mike down the band says so and replies go native.
 
-## Lessons kept in the session by the `mike` mod
+## Lessons kept in the session by tether
 
-With the feature toggle `mod_lesson_delivery` on (default off, set in /settings), the
-`mike` mod does what the proxy's lesson stage does, but through the route Claude Code
-keeps. At `prompt.submit`, for a session that goes through mike, the mod posts the
+With the feature toggle `mod_lesson_delivery` on (the default, set in /settings), tether does what
+the proxy's lesson stage does, but through the route Claude Code keeps. A session without tether gets
+its lessons from that stage, whether it has the `mike` mod or not. At a prompt, tether posts the
 session id, project and prompt to `POST /api/lessons/for-prompt`. The proxy answers
 with the arm the session is in and, for the `mod` arm, the lessons that fit the prompt.
-The mod adds them as one hook context block, each line tagged `[lesson:<id> rev:<n>]`, where `n` is `memory.lessons.revision` (the
-route answers each lesson with `rev`; the mod omits it if absent). The standing file
+tether adds them as one hook context block, each line tagged `[lesson:<id> rev:<n>]`, where `n` is `memory.lessons.revision` (the
+route answers each lesson with `rev`; tether omits it if absent). The standing file
 `.claude/rules/mike-lessons.md` tags its lessons the same way. Claude
 Code saves hook context in the transcript and sends it on every later request, so a
 lesson is put in once and the prompt cache holds.
@@ -314,19 +316,18 @@ stage, declared in one place (temet-ai/mike#631). tether keeps a late lesson ans
 it with the next prompt.
 
 What each session holds is a stored record, `memory.lesson_holdings` (lesson id and
-revision): what the route gave the client, the mod's `held_versions` that still match the
+revision): what the route gave the client, the client's `held_versions` that still match the
 current text, what the proxy injected, and tagged lessons seen in any request. The stage
 does not inject a lesson the session holds at its revision, including after a restart, until more
 than ten prompts have passed since it was supplied (temet-ai/mike#737); it
 does not read held lessons from the request body alone, because Claude Code's
 thread-continuation requests carry only the new messages. A client `refresh` (compaction,
-new session) clears the session's record. The mod also sends
+new session) clears the session's record. tether also sends
 the ids and content revisions it has added, so a later prompt does not repeat them.
 Changed revisions supersede earlier text with the same lesson id. Successful main-session
-compaction clears the mod's held revisions and asks the proxy to refresh relevant lessons;
+compaction clears the held revisions and asks the proxy to refresh relevant lessons;
 skipped compaction, precomputation and subagent compaction do not clear them. A session-id
-change also clears held state. Managed installations must allow the mod's `session.compact`
-hook for this refresh path to run. Retention is bounded by the existing relevance and byte
+change also clears held state. Retention is bounded by the existing relevance and byte
 budgets; it does not remove older lesson text from a retained transcript.
 
 When the recall injector withholds a lesson because its procedure is installed as a skill,
@@ -366,8 +367,7 @@ from this exposure measure, not silently rewritten.
 
 Each session that asked is recorded in `memory.lesson_delivery_arms` (arm `mod`; rows from
 the ended 2026-10-14 to 2026-11-17 comparison keep their `control` arm) with when its client
-last called and the lessons and bytes it was given. Sessions whose client has no lesson
-route (no mike mod and no tether) never ask and stay on proxy injection.
+last called and the lessons and bytes it was given. Sessions without tether never ask and stay on proxy injection.
 
 Text added this way arrives in the client's own request bytes, which capture stores
 unchanged. Two records say where it came from. A request whose body holds the mod's

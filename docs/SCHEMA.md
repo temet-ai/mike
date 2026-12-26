@@ -3548,7 +3548,7 @@ Seeded rows: `primary`(1) `subagent`(2).
 ### `memory.lesson_delivery_arms`
 
 Added in `20261014180000_mod_lesson_delivery.sql`, with the `mod_lesson_delivery` feature toggle (global,
-default off). While the toggle is on, the client (the mike mod or tether) adds lessons as hook context at
+default on since #1082). While the toggle is on, a client that asks for them (tether) adds lessons as hook context at
 prompt submit and the proxy stops injecting lessons into the sessions it serves. One row per session whose
 client asked. Written by `record_lesson_delivery` (`store/persistence/lesson_injections/delivery_arm.rs`)
 from `POST /api/lessons/for-prompt`; read at startup by `recent_client_sessions` (`holdings.rs`) to rebuild

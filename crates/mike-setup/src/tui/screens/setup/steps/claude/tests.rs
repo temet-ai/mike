@@ -169,36 +169,27 @@ fn the_shell_part_lists_only_installed_shells_and_can_be_left_empty() {
 }
 
 #[test]
-fn the_mods_part_names_the_mods_and_keeps_wiretap_a_separate_choice() {
+fn the_mods_part_names_the_mods_this_machine_gets() {
     let dir = tempfile::tempdir().ok();
     let Some(dir) = dir else { return };
-    for name in ["mike", "mods", "wiretap"] {
+    for name in ["mike", "mods"] {
         let plugin = dir.path().join(name).join(".claude-plugin");
         assert!(std::fs::create_dir_all(&plugin).is_ok());
         assert!(std::fs::write(plugin.join("plugin.json"), "{}").is_ok());
     }
-    let panel = mods::plan_panel(&mods::inputs_for(Some(dir.path().to_path_buf())));
-    let actions: Vec<ModsAction> = panel.choices.iter().map(|c| c.action).collect();
-    assert_eq!(
-        actions,
-        vec![
-            ModsAction::Install,
-            ModsAction::InstallWithWiretap,
-            ModsAction::Leave
-        ]
-    );
-    assert!(
-        panel.choices[0].label.contains("mike, mods"),
-        "{}",
-        panel.choices[0].label
-    );
-    assert!(!panel.choices[0].label.contains("wiretap"));
-    assert!(panel.choices[1].why.contains("every prompt and tool call"));
+    let label = |tether: bool| {
+        let panel = mods::plan_panel(&mods::inputs_for(Some(dir.path().to_path_buf()), tether));
+        let actions: Vec<ModsAction> = panel.choices.iter().map(|c| c.action).collect();
+        assert_eq!(actions, vec![ModsAction::Install, ModsAction::Leave]);
+        panel.choices[0].label.clone()
+    };
+    assert_eq!(label(false), "Install the mods: mike, mods");
+    assert_eq!(label(true), "Install the mods: mods");
 }
 
 #[test]
 fn the_mods_part_without_a_folder_says_so_and_only_offers_to_leave() {
-    let panel = mods::plan_panel(&mods::inputs_for(None));
+    let panel = mods::plan_panel(&mods::inputs_for(None, false));
     assert_eq!(panel.choices.len(), 1);
     let found = panel.found.join("\n");
     assert!(found.contains("No folder of mods was found"), "{found}");

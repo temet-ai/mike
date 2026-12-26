@@ -40,6 +40,9 @@ async fn recall_non_uuid_session_is_400_and_not_marked() -> anyhow::Result<()> {
 #[tokio::test]
 async fn recall_with_its_toggle_off_is_409_and_not_marked() -> anyhow::Result<()> {
     let state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
+    let mut toggles = (*state.in_force.toggles()).clone();
+    toggles.client_serves_recall = false;
+    state.in_force.set_toggles(toggles);
     let id = Uuid::new_v4().to_string();
     let answer = post_session_recall(
         State(state),
