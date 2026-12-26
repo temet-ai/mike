@@ -25,6 +25,7 @@ pub struct LocalAnswerWeek {
     pub answerer: String,
     pub week: NaiveDate,
     pub answered: i64,
+    pub decided: i64,
     pub latency_p50_ms: Option<f64>,
     pub checked: i64,
     pub checked_right: i64,

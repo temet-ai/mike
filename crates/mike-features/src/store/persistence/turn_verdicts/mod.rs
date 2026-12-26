@@ -51,6 +51,7 @@ pub enum VerdictShape<'a> {
         delivery: &'a str,
         failure_tags: Option<Vec<String>>,
         severity: Option<&'a str>,
+        corrected_by: Option<&'a str>,
     },
     Legacy {
         label: &'a str,

@@ -47,6 +47,7 @@ impl ImmediateJudge {
                 &overlay,
                 crate::analysis::judge::jev::POINT,
             ),
+            local: crate::local_judge::LocalJudge::deciding(&self.settings),
         }
     }
 }

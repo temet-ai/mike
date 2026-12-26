@@ -9,7 +9,7 @@ StopWhenUnneeded=yes
 [Service]
 Type=simple
 WorkingDirectory=@LLAMA_DIR@
-ExecStart="@LLAMA_DIR@/llama-server" -m "@MODEL@" --alias @MODEL_NAME@ --host 127.0.0.1 --port 11438 -ngl 99 -c 4096 -np 1 --jinja --sleep-idle-seconds 120
+ExecStart="@LLAMA_DIR@/llama-server" -m "@MODEL@" --alias @MODEL_NAME@ --host 127.0.0.1 --port 11438 -ngl 99 -c 4096 -np 1 --jinja --sleep-idle-seconds 120 --no-slots
 ExecStartPost=/bin/sh -c 'until curl -sf -o /dev/null http://127.0.0.1:11438/health; do sleep 0.2; done'
 TimeoutStartSec=150
 Restart=no

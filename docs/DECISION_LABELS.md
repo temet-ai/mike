@@ -144,9 +144,23 @@ Every point also has up to 50 `claude_review` labels from a one-time check on 14
 
 ## A local model beside Jev
 
-A small model on one of the operator's machines answers one of the turn judge's questions too: was the turn corrected. Its answers are only compared with Jev's. The verdict of a turn does not use them.
+A small model on one of the operator's machines answers one of the turn judge's questions too: was the turn corrected. With `local_answers.decides` on, the verdict takes its answer, and Jev's other answers settle the rest: accepted or redirected, and what was delivered. With it off, the answers are only compared with Jev's.
 
-`scripts/install-local-judge <model.gguf> <name>` installs the model and its on-demand service on the machine named in the setting.
+Jev decides that part as well whenever the model has not answered within ten seconds, cannot be reached, or failed twice in a row less than a minute ago (the wait doubles up to ten minutes). `memory.turn_verdicts.corrected_by` names the model that decided.
+
+`scripts/install-local-judge <model.gguf> <name>` installs the model and its on-demand service on the machine named in the setting. With `--lan` the service also listens for the other machines, which judge turns too; `local_answers.url` must then be an address they reach, such as `http://omit:11437`, and `semantic.allow_remote_embedding` must be on. The port has no password.
+
+To hand the decision over, or back, with the comparison it rests on:
+
+```bash
+curl -s localhost:9989/api/decisions/moves -H 'content-type: application/json' -d '{
+  "to": "local",
+  "figures": {"labels": 1200, "from_right": 946, "to_right": 992, "difference_low": 0.0124, "difference_high": 0.0641},
+  "source": "https://github.com/temet-ai/mike/issues/719"
+}'
+```
+
+`to` is `local` or `jev`, and `figures` may be left out. The call changes `local_answers.decides` and writes the move to `decisions.moves`, which the decisions page shows in the opened row of the turn judge. Turning the setting off on the settings page works at once too; the page then says that the move was switched back.
 
 The `local_answers` worker (`crates/mike-lessons/src/local_answers/`) looks once a minute for turns of the last 24 hours that Jev judged live, that the operator asked, and that have a next message. It asks the model about the ones it has not answered, oldest first and at most 40 a minute, and stores each answer in `decisions.local_answers`. It sends no request when no turn is waiting, so the model's server can stop when it is idle.
 
@@ -158,12 +172,13 @@ The `local_answers` worker (`crates/mike-lessons/src/local_answers/`) looks once
 | Setting | Default | Meaning |
 |---|---|---|
 | `local_answers.machine` | empty | The name of the machine that runs the model, as `mike machine list` gives it. Only the mike on that machine asks. Empty turns it off |
-| `local_answers.url` | `http://127.0.0.1:11437` | Where the server listens. The worker refuses an address that is not a loopback address, because it sends the text of the turn |
+| `local_answers.url` | `http://127.0.0.1:11437` | Where the server listens. An address on another machine is refused unless `semantic.allow_remote_embedding` is on, because the text of the turn is sent to it |
+| `local_answers.decides` | off | On, the local model decides whether a turn was corrected. It needs `local_answers.machine` |
 | `local_answers.model` | `qwen3-4b-turn-judge-1` | The name stored with each answer. It must be the name the server gives its model, which is the `<name>` of the install script |
 
 A changed setting counts from the worker's next minute, even while it waits after a failure. The prompt in `prompt.rs` is the exact text the model was tuned on, so changing a word of it needs a new model.
 
-The decisions page compares the two in the opened row of the turn judge. The query is `crates/mike-base/src/llm/decisions/sql/weekly_local.sql`. It counts only the model of the newest answer, and only the turns that model answered, for Jev as well. Answers of earlier models stay in the table. It takes the truth from labels Jev did not write: the operator's reaction (`operator_gold_axes`), else Claude's (`second_answer`). Second answers from before 26 December 2026 do not name a reaction and are left out. The turns Jev was unsure about are counted apart, against `sonnet_rejudge`.
+The decisions page compares the two in the opened row of the turn judge. The query is `crates/mike-base/src/llm/decisions/sql/weekly_local.sql`. It counts only the model of the newest answer, and only the turns that model answered, for Jev as well. Answers of earlier models stay in the table. Jev is still asked and still scored on what it alone would have said, so the page shows it when the local model falls behind. It takes the truth from labels Jev did not write: the operator's reaction (`operator_gold_axes`), else Claude's (`second_answer`). Second answers from before 26 December 2026 do not name a reaction and are left out. The turns Jev was unsure about are counted apart, against `sonnet_rejudge`.
 
 This query lists the turns on which the two differ:
 

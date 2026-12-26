@@ -7,6 +7,7 @@ struct ShapeBinds<'a> {
     legacy_label: Option<&'a str>,
     failure_tags: Option<Vec<String>>,
     severity: Option<&'a str>,
+    corrected_by: Option<&'a str>,
 }
 
 fn shape_binds<'a>(shape: &VerdictShape<'a>) -> ShapeBinds<'a> {
@@ -16,12 +17,14 @@ fn shape_binds<'a>(shape: &VerdictShape<'a>) -> ShapeBinds<'a> {
             delivery,
             failure_tags,
             severity,
+            corrected_by,
         } => ShapeBinds {
             reaction: Some(reaction),
             delivery: Some(delivery),
             legacy_label: None,
             failure_tags: failure_tags.clone(),
             severity: *severity,
+            corrected_by: *corrected_by,
         },
         VerdictShape::Legacy { label } => ShapeBinds {
             reaction: None,
@@ -29,6 +32,7 @@ fn shape_binds<'a>(shape: &VerdictShape<'a>) -> ShapeBinds<'a> {
             legacy_label: Some(label),
             failure_tags: None,
             severity: None,
+            corrected_by: None,
         },
     }
 }
@@ -70,6 +74,7 @@ where
             v.usage.completion_tokens,
             v.usage.latency_ms,
             projected,
+            shape.corrected_by,
         )
         .fetch_optional(executor)
         .await

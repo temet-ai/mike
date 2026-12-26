@@ -80,7 +80,8 @@ describe('detailLines', () => {
 			'Right on corrections',
 			'Right on corrections, Jev unsure',
 			'Answers by the local model',
-			'Median time of the local model'
+			'Median time of the local model',
+			'Turns decided by the local model'
 		]);
 		expect(linesOf('lesson_supply').map((l) => l.label)).toEqual([
 			'Calls',
@@ -138,6 +139,9 @@ describe('detailLines', () => {
 		expect(shown('turn_judge', 'local-answered')).toEqual([
 			[null, '', '', '', '', '', '', '640', '310']
 		]);
+		expect(shown('turn_judge', 'local-decided')).toEqual([
+			[null, '', '', '', '', '', '', '', '286']
+		]);
 	});
 
 	it('says of a week of shared turns how many there were, and does not call them calls', () => {
@@ -168,6 +172,10 @@ describe('detailLines', () => {
 				.map((l) => l.key)
 				.filter((key) => key.startsWith('local-'));
 		expect(keys(undefined)).toEqual([]);
-		expect(keys(judge.local_answers?.slice(2))).toEqual(['local-answered', 'local-median']);
+		expect(keys(judge.local_answers?.slice(2))).toEqual([
+			'local-answered',
+			'local-median',
+			'local-decided'
+		]);
 	});
 });

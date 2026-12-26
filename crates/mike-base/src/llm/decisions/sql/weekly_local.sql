@@ -1,7 +1,7 @@
 -- Jev beside the local model on one question, was the turn corrected, over the turns both answered:
 -- one row per point, answerer and week of the decision. Only the model of the newest answer counts,
 -- so that both rows are over the same turns. The answers of earlier models stay in the table. The
--- truth is a reaction that Jev did not write: the operator's own, else Claude's second answer. The
+-- `decided` counts the turns whose verdict took this answerer's word on it. The truth is a reaction that Jev did not write: the operator's own, else Claude's second answer. The
 -- turns Jev was unsure about have Claude's answer from the time of judging, counted apart because it
 -- covers no other turns.
 WITH newest AS (
@@ -21,16 +21,17 @@ answers AS (
 ),
 judged AS (
     SELECT r.id, r.point, date_trunc('week', r.created_at)::date AS week, r.latency_ms,
-           r.composed -> 'verdict' ->> 'reaction' = 'corrected' AS yes
+           r.composed -> 'verdict' ->> 'reaction' = 'corrected' AS yes,
+           COALESCE(r.composed -> 'live' ->> 'corrected_by', 'jev') AS decider
       FROM decisions.records r
      WHERE r.id IN (SELECT record_id FROM answers)
        AND r.composed -> 'verdict' ->> 'reaction' IS NOT NULL
 ),
 said AS (
-    SELECT j.id AS record_id, j.point, j.week, 'jev' AS answerer, j.yes, j.latency_ms
+    SELECT j.id AS record_id, j.point, j.week, 'jev' AS answerer, j.yes, j.latency_ms, j.decider
       FROM judged j
     UNION ALL
-    SELECT j.id, j.point, j.week, a.model, a.yes, a.latency_ms
+    SELECT j.id, j.point, j.week, a.model, a.yes, a.latency_ms, j.decider
       FROM judged j
       JOIN answers a ON a.record_id = j.id
 ),
@@ -50,6 +51,7 @@ truth AS (
 )
 SELECT s.point AS "point!", s.answerer AS "answerer!", s.week AS "week!",
        count(*) AS "answered!",
+       count(*) FILTER (WHERE s.decider = s.answerer) AS "decided!",
        percentile_cont(0.5) WITHIN GROUP (ORDER BY s.latency_ms) AS "latency_p50_ms?",
        count(c.record_id) AS "checked!",
        count(*) FILTER (WHERE c.corrected = s.yes) AS "checked_right!",

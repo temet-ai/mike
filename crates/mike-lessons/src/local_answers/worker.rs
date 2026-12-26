@@ -4,11 +4,11 @@ use serde_json::json;
 use tokio::time::{MissedTickBehavior, interval};
 use uuid::Uuid;
 
-use super::ask::{Unavailable, ask, client, refused_address};
-use super::part::LocalAnswerSettings;
-use super::prompt::QUESTION;
 use crate::circuit_breaker::CircuitBreaker;
 use crate::llm::decisions::local_answers::LocalAnswer;
+use crate::local_judge::LocalAnswerSettings;
+use crate::local_judge::ask::{Unavailable, ask, client, may_leave_the_machine, refused_address};
+use crate::local_judge::prompt::QUESTION;
 use crate::parts::PartSettings as _;
 use crate::state::AppState;
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -60,14 +60,14 @@ pub fn spawn_local_answers(state: &AppState) {
             tokio::select! {
                 biased;
                 () = shutdown.cancelled() => break,
-                () = tick(&persist, &record, &mut asker) => {}
+                () = tick(&persist, &record, &mut asker, may_leave_the_machine(&state.in_force)) => {}
             }
         }
     });
 }
 
-async fn tick(persist: &PersistHandle, record: &WorkerRecord, asker: &mut Asker) {
-    if let Err(refusal) = admitted(persist, &asker.settings).await {
+async fn tick(persist: &PersistHandle, record: &WorkerRecord, asker: &mut Asker, may_leave: bool) {
+    if let Err(refusal) = admitted(persist, &asker.settings, may_leave).await {
         if refusal.skip != Skip::DisabledSetting && record.last_refusal().as_ref() != Some(&refusal)
         {
             tracing::warn!(
@@ -88,7 +88,11 @@ async fn tick(persist: &PersistHandle, record: &WorkerRecord, asker: &mut Asker)
     record.ran_with(pass.result(), ran).await;
 }
 
-async fn admitted(persist: &PersistHandle, settings: &LocalAnswerSettings) -> Result<(), Refusal> {
+async fn admitted(
+    persist: &PersistHandle,
+    settings: &LocalAnswerSettings,
+    may_leave: bool,
+) -> Result<(), Refusal> {
     let machine = settings.machine.trim();
     if machine.is_empty() {
         return Err(Skip::DisabledSetting.into());
@@ -98,7 +102,7 @@ async fn admitted(persist: &PersistHandle, settings: &LocalAnswerSettings) -> Re
         .await
         .map_err(|error| Refusal::with_detail(Skip::StateUnavailable, error.to_string()))?;
     on_the_named_machine(machine, named, persist.host_machine())?;
-    if let Some(reason) = refused_address(&settings.url) {
+    if let Some(reason) = refused_address(&settings.url, may_leave) {
         return Err(Refusal::cannot_serve(reason));
     }
     persist.worker_role_admission(&ROLE, TICK_INTERVAL).await
@@ -201,7 +205,7 @@ impl Asker {
             .await?;
         for turn in waiting {
             let asked = Instant::now();
-            let reply = ask(&self.http, &self.settings, &turn).await;
+            let reply = ask(&self.http, &self.settings, (&turn).into()).await;
             let latency_ms = i32::try_from(asked.elapsed().as_millis()).unwrap_or(i32::MAX);
             self.breaker.record(reply.is_ok(), Instant::now());
             let answer = match reply {

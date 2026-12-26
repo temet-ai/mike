@@ -77,6 +77,7 @@ fn verdict(
                 delivery: "not_applicable",
                 failure_tags: None,
                 severity: None,
+                corrected_by: None,
             },
             confidence: 0.9,
             rationale: "test fixture",

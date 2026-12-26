@@ -93,6 +93,7 @@ impl Fixture {
             backoff_base_secs: 60,
             backoff_max_secs: 600,
             jev: None,
+            local: None,
         }
     }
 

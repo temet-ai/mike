@@ -4581,6 +4581,7 @@ Columns added by the judgement-context migrations (definition as migrated):
 | `prompt_tokens` | integer |
 | `completion_tokens` | integer |
 | `latency_ms` | integer |
+| `corrected_by` | text NULL, `20261231230600`: the model that decided whether the turn was corrected. It can differ from `model`, which gave the rest. NULL without a next message, on `legacy_label` rows and on older rows |
 | `created_at` | timestamptz NOT NULL DEFAULT now() |
 
 ### `memory.turn_facts`
@@ -5872,7 +5873,7 @@ UNIQUE `(record_id, label_source, label)`, so sources that disagree are all kept
 
 ### `decisions.local_answers`
 
-`20261231230400`, #719. What a model on one of the operator's own machines answered to a yes/no question about a decision Jev had already made, from the same stored facts. The `local_answers` worker writes it and the decisions page compares it with Jev; nothing acts on it ([`DECISION_LABELS.md`](DECISION_LABELS.md#a-local-model-beside-jev)).
+`20261231230400`, #719. What a model on one of the operator's own machines answered to a yes/no question about a decision Jev had already made, from the same stored facts. The turn judge writes the answers its verdicts took, the `local_answers` worker the rest, and the decisions page compares them with Jev's ([`DECISION_LABELS.md`](DECISION_LABELS.md#a-local-model-beside-jev)).
 
 | Column | Type | Notes |
 |---|---|---|
@@ -5887,6 +5888,23 @@ UNIQUE `(record_id, label_source, label)`, so sources that disagree are all kept
 | `answered_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 
 UNIQUE `(record_id, question, model)`, which also serves the foreign key. `local_answers_answer_or_error` allows a row either `yes` and `probability` or `error`.
+
+### `decisions.moves`
+
+`20261231230600`, #719 and #716. One row each time a part of a decision point was handed from one answerer to another through `POST /api/decisions/moves`. The setting says who answers now, and `config.change_log` holds every change of it, a change made on the settings page included.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY` | |
+| `point`, `part` | `TEXT NOT NULL` | `turn_judge` and `corrected` for the first move. CHECK not blank |
+| `from_answerer`, `to_answerer` | `TEXT NOT NULL` | `jev` or the name of a model. CHECK not blank |
+| `labels` | `INTEGER NULL` | How many labelled decisions the two were compared on. CHECK above 0 |
+| `from_right`, `to_right` | `INTEGER NULL` | How many of them each had right |
+| `difference_low`, `difference_high` | `DOUBLE PRECISION NULL` | The 95% interval of the new answerer's share right minus the old one's |
+| `source` | `TEXT NOT NULL` | Where the comparison is written up, or why the part moved |
+| `moved_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+
+`moves_figures_together` allows all five figures or none of them.
 
 ### `decisions.loop_runs`
 

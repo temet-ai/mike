@@ -242,6 +242,7 @@ async fn run_one_tick(
             overlay: &live_settings,
             judge_cfg: ctx.judge_cfg,
             decisions_on: ctx.toggles.toggles().decisions,
+            local: crate::local_judge::LocalJudge::deciding(ctx.settings),
         };
         return run_history(tick, breaker).await.defer;
     }

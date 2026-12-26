@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO decisions.moves\n                     (point, part, from_answerer, to_answerer, labels, from_right, to_right,\n                      difference_low, difference_high, source)\n                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Float8",
+        "Float8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4e530be62c926aed3f509e1dd187c4634a51c54c642f8c95d9950d8e15da1b24"
+}

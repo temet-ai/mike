@@ -35,7 +35,11 @@ export type DetailLine =
 	| (LineBase & { kind: 'text'; rows: WeekCells<string>[] })
 	| (LineBase & { kind: 'rate'; rows: WeekCells<RateFigures>[] });
 
-const JEV = 'jev';
+export const JEV = 'jev';
+
+export function nameOf(answerer: string): string {
+	return answerer === JEV ? 'Jev' : (answerer.split('/').at(-1) ?? answerer);
+}
 
 const WRITER_LINES: readonly { writer: LabelWriter; label: string; tip?: string }[] = [
 	{ writer: 'operator', label: 'Labels by the operator' },
@@ -84,7 +88,7 @@ function inWeek(week: string, words: string): string {
 export function answerersOf(weekly: readonly { answerer: string }[]): Answerer[] {
 	const ids = [...new Set(weekly.map((w) => w.answerer))];
 	return ids
-		.map((id) => ({ id, name: id === JEV ? 'Jev' : (id.split('/').at(-1) ?? id) }))
+		.map((id) => ({ id, name: nameOf(id) }))
 		.sort((a, b) => {
 			if (a.id === JEV || b.id === JEV) return a.id === JEV ? -1 : 1;
 			return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
@@ -274,6 +278,14 @@ function localLines(answers: readonly LocalAnswerWeek[], weeks: readonly string[
 				rows: texts((a) => (a?.latency_p50_ms == null ? '' : formatMs(a.latency_p50_ms)))
 			}
 		);
+	if (local.some((a) => a.answerer !== JEV && (a.decided ?? 0) > 0))
+		lines.push({
+			key: 'local-decided',
+			kind: 'text',
+			label: 'Turns decided by the local model',
+			tip: "Turns whose verdict took the local model's answer to whether the turn was corrected. Jev's answer decided the others.",
+			rows: texts((a) => countOrBlank(a?.decided))
+		});
 	return lines;
 }
 

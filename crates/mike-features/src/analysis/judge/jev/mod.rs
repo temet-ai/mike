@@ -8,12 +8,12 @@ mod tests;
 
 use std::collections::BTreeMap;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::llm::decisions::Question;
 use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionSubject;
-pub use compose::{Composed, UNCERTAIN_BELOW, YES, compose};
+pub use compose::{Composed, UNCERTAIN_BELOW, YES, compose, with_correction_from};
 pub use questions::{POINT, QUESTION_SET, Shape};
 pub use state::TurnFacts;
 
@@ -21,6 +21,30 @@ pub use state::TurnFacts;
 pub struct JevVerdict {
     pub composed: Composed,
     pub asked: Asked,
+    pub local: Option<LocalCorrection>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LocalCorrection {
+    pub model: String,
+    pub composed: Composed,
+}
+
+impl JevVerdict {
+    pub fn live(&self) -> &Composed {
+        self.local
+            .as_ref()
+            .map_or(&self.composed, |local| &local.composed)
+    }
+
+    fn json(&self, threshold: f32) -> Value {
+        let mut all = self.asked.composed(self.composed.json(threshold));
+        if let Some(local) = &self.local {
+            all["live"] = local.composed.json(threshold);
+            all["live"]["corrected_by"] = Value::from(local.model.as_str());
+        }
+        all
+    }
 }
 
 fn subject(facts: &TurnFacts<'_>) -> DecisionSubject {
@@ -86,7 +110,11 @@ pub async fn decide(
         )
         .await;
     match compose(&asked, shape) {
-        Some(composed) if decider.applies() => Some(JevVerdict { composed, asked }),
+        Some(composed) if decider.applies() => Some(JevVerdict {
+            composed,
+            asked,
+            local: None,
+        }),
         other => {
             let score = other.as_ref().map_or(0.0, |c| c.confidence);
             decider
@@ -99,10 +127,6 @@ pub async fn decide(
 
 pub async fn mark_stored(decider: &Decider, verdict: &JevVerdict, threshold: f32) {
     decider
-        .mark(
-            &verdict.asked,
-            verdict.asked.composed(verdict.composed.json(threshold)),
-            "sent",
-        )
+        .mark(&verdict.asked, verdict.json(threshold), "sent")
         .await;
 }

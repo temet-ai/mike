@@ -67,12 +67,12 @@ fn reaction(asked: &Asked, has_next: bool) -> (Reaction, f64) {
     if !has_next {
         return (Reaction::NoResponse, 1.0);
     }
-    let (corrected, redirected, accepted) = (
-        correction_signal(asked),
-        p(asked, REDIRECTED),
-        p(asked, ACCEPTED),
-    );
-    if corrected >= CORRECTED_AT {
+    reaction_from(asked, correction_signal(asked), CORRECTED_AT)
+}
+
+fn reaction_from(asked: &Asked, corrected: f64, before_others_at: f64) -> (Reaction, f64) {
+    let (redirected, accepted) = (p(asked, REDIRECTED), p(asked, ACCEPTED));
+    if corrected >= before_others_at {
         (Reaction::Corrected, corrected)
     } else if accepted >= YES {
         (Reaction::Accepted, accepted)
@@ -148,32 +148,36 @@ fn evidence(asked: &Asked) -> EvidenceQuality {
     }
 }
 
+fn two_axis(asked: &Asked, (reaction, confidence): (Reaction, f64)) -> Composed {
+    let delivery = delivery(asked);
+    Composed {
+        label: label_of(reaction, delivery, p(asked, SHIPPED) >= YES),
+        reaction,
+        delivery,
+        confidence,
+        evidence: evidence(asked),
+    }
+}
+
+pub fn with_correction_from(asked: &Asked, corrected: f64) -> Composed {
+    two_axis(asked, reaction_from(asked, corrected, YES))
+}
+
 pub fn compose(asked: &Asked, shape: Shape) -> Option<Composed> {
     if asked.failed() {
         return None;
     }
-    let delivery = delivery(asked);
-    let evidence = evidence(asked);
     Some(match shape {
         Shape::Legacy => {
             let (label, confidence) = legacy(asked);
             Composed {
                 label,
                 reaction: Reaction::Unclear,
-                delivery,
+                delivery: delivery(asked),
                 confidence,
-                evidence,
+                evidence: evidence(asked),
             }
         }
-        Shape::TwoAxis { has_next } => {
-            let (reaction, confidence) = reaction(asked, has_next);
-            Composed {
-                label: label_of(reaction, delivery, p(asked, SHIPPED) >= YES),
-                reaction,
-                delivery,
-                confidence,
-                evidence,
-            }
-        }
+        Shape::TwoAxis { has_next } => two_axis(asked, reaction(asked, has_next)),
     })
 }

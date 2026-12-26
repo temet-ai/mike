@@ -3,10 +3,12 @@ use std::time::Duration;
 use reqwest::redirect::Policy;
 use thiserror::Error;
 
-use super::part::LocalAnswerSettings;
+use super::prompt::Texts;
+use super::settings::LocalAnswerSettings;
 use super::{prompt, reply};
-use crate::llm::decisions::local_answers::{LocalAnswer, WaitingTurn};
-use crate::semantic::egress::is_loopback_url;
+use crate::analysis::embeddings::egress::{ALLOW_REMOTE_SETTING, is_loopback_url};
+use crate::llm::decisions::local_answers::LocalAnswer;
+use crate::mike_state::InForce;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -30,10 +32,19 @@ impl Unavailable {
     }
 }
 
-pub fn refused_address(url: &str) -> Option<String> {
-    (!is_loopback_url(url)).then(|| {
+pub fn may_leave_the_machine(in_force: &InForce) -> bool {
+    in_force
+        .load()
+        .rows
+        .get(ALLOW_REMOTE_SETTING)
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
+}
+
+pub fn refused_address(url: &str, may_leave: bool) -> Option<String> {
+    (!may_leave && !is_loopback_url(url)).then(|| {
         format!(
-            "local_answers.url must be a loopback address, and is {}",
+            "local_answers.url is on another machine ({}) and {ALLOW_REMOTE_SETTING} is off",
             crate::config::load::redact_url(url)
         )
     })
@@ -50,7 +61,7 @@ pub fn client() -> Result<reqwest::Client, reqwest::Error> {
 pub async fn ask(
     http: &reqwest::Client,
     settings: &LocalAnswerSettings,
-    turn: &WaitingTurn,
+    turn: Texts<'_>,
 ) -> Result<LocalAnswer, Unavailable> {
     let url = format!(
         "{}/v1/chat/completions",
@@ -85,13 +96,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn refused_address_is_any_that_is_not_on_this_machine() {
+    fn an_address_on_another_machine_needs_the_remote_setting() {
         for here in [
             "http://127.0.0.1:11437",
             "http://[::1]:11437/",
             "http://localhost:11437",
         ] {
-            assert_eq!(refused_address(here), None, "{here}");
+            assert_eq!(refused_address(here, false), None, "{here}");
         }
         for elsewhere in [
             "http://192.168.1.20:11437",
@@ -100,7 +111,8 @@ mod tests {
             "http://0.0.0.0:11437",
             "127.0.0.1:11437",
         ] {
-            assert!(refused_address(elsewhere).is_some(), "{elsewhere}");
+            assert!(refused_address(elsewhere, false).is_some(), "{elsewhere}");
+            assert_eq!(refused_address(elsewhere, true), None, "{elsewhere}");
         }
     }
 }
