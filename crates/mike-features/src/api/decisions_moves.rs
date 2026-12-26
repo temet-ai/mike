@@ -5,8 +5,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::llm::decisions::moves::{MoveFigures, NewMove};
-use crate::llm::decisions::ours::claude::MODEL as CLAUDE;
-use crate::llm::decisions::ours::routes::{Engine, asks_jev, engine};
+use crate::llm::decisions::ours::routes::asks_jev;
 use crate::local_judge::LocalAnswerSettings;
 use crate::local_judge::ask::{may_leave_the_machine, refused_address};
 use crate::parts::PartSettings as _;
@@ -21,7 +20,6 @@ const DECIDES: &str = "local_answers.decides";
 #[serde(rename_all = "snake_case")]
 pub enum MoveTo {
     Local,
-    #[serde(alias = "claude")]
     Jev,
 }
 
@@ -68,10 +66,7 @@ pub fn judge_of_turns(overlay: &SettingsOverlay) -> String {
     if asks_jev(&overlay.decisions_jev_points, point) {
         return JEV.to_owned();
     }
-    match engine(point, &overlay.decisions_local_points) {
-        Some(Engine::Local) => format!("local/{}", overlay.decisions_local_model),
-        Some(Engine::Claude) | None => CLAUDE.to_owned(),
-    }
+    format!("local/{}", overlay.decisions_local_model)
 }
 
 pub fn is_a_judge(answerer: &str) -> bool {

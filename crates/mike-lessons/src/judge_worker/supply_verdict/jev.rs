@@ -324,9 +324,9 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
         user: &str,
         purpose: Purpose,
     ) -> Result<Judgment, JudgeError> {
-        if self.decider.is_claude() && self.decider.applies() {
+        if !self.decider.asks_jev() && self.decider.applies() {
             return Err(JudgeError::RateLimited(
-                "Claude gave no answer; the item waits for a later pass".to_owned(),
+                "our model gave no answer; the item waits for a later pass".to_owned(),
             ));
         }
         self.ask_inner(item, user, purpose).await

@@ -36,7 +36,7 @@ impl OpenRouterClient {
             user,
             schema,
             reasoning_effort,
-            timeout: self.inner.cli_limit.unwrap_or(claude::DEFAULT_TIMEOUT),
+            timeout: claude::DEFAULT_TIMEOUT,
         };
         let client = self
             .shared_admitted(crate::llm::model_ref::Provider::Claude)

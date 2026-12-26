@@ -163,7 +163,6 @@ impl Drop for Trial<'_> {
 }
 
 pub static SHARED: Breaker = Breaker::linked(Some(DECISIONS), "Jev", MAX_COOLDOWN);
-pub static CLAUDE: Breaker = Breaker::linked(None, "claude/sonnet", OUR_MAX_COOLDOWN);
 pub static LOCAL: Breaker = Breaker::linked(None, "the local model", OUR_MAX_COOLDOWN);
 
 #[cfg(test)]

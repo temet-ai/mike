@@ -332,7 +332,21 @@ async fn judge_fresh(
     {
         return Some(Ok(judged));
     }
+    if waits_for_our_model(judge, &ctx) {
+        return Some(Err(JudgeOutcome::Refused));
+    }
     Some(judge_turn_v2(&turn_llm, &judge.bundle.cfg, &ctx).await)
+}
+
+fn waits_for_our_model(
+    judge: &LiveJudge<'_>,
+    ctx: &crate::analysis::judge::input_v2::JudgeTurnContext,
+) -> bool {
+    judge
+        .jev
+        .as_ref()
+        .is_some_and(|decider| decider.applies() && !decider.asks_jev())
+        && crate::analysis::judge::jev::askable(&super::jev_turn::facts_of(ctx))
 }
 
 pub async fn judge_and_promote(

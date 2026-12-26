@@ -15,9 +15,6 @@ pub const JEV_POINTS_KEY: &str = "decisions.jev_points";
 pub const DEFAULT_JEV_POINTS: &str = "all";
 pub const CLAUDE_PLAN_SHARE_KEY: &str = "decisions.claude_plan_share_pct";
 pub const DEFAULT_CLAUDE_PLAN_SHARE_PCT: i64 = 80;
-pub const LOCAL_POINTS_KEY: &str = "decisions.local_points";
-pub const DEFAULT_LOCAL_POINTS: &str =
-    "correction_classifier, lesson_supply, project_merge, recall_topic";
 pub const LOCAL_CORRECTIONS_KEY: &str = "local_answers.corrections";
 pub const BUILT_IN_CORRECTIONS: &str = "built-in";
 pub const LOCAL_URL_KEY: &str = "local_answers.url";
@@ -340,16 +337,7 @@ fn fixed_entries() -> Vec<SettingMeta> {
             ..base(
                 JEV_POINTS_KEY,
                 "Points Jev answers",
-                "all: Jev answers every decision point. none: our own answerers do, which are the local model of local_answers.url and, at a few points, claude/sonnet. Or the names of the points Jev keeps, with commas between them, such as turn_judge, thread_pick.",
-            )
-        },
-        SettingMeta {
-            default: serde_json::Value::String(DEFAULT_LOCAL_POINTS.to_owned()),
-            max_len: Some(1_000),
-            ..base(
-                LOCAL_POINTS_KEY,
-                "Points the local model answers",
-                "Among the points Jev no longer answers, the ones that go to the local model, with commas between them. claude/sonnet answers the others.",
+                "none: our own model, the one of local_answers.url, answers every decision point. all: Jev does. Or the names of the points Jev keeps, with commas between them, such as turn_judge, thread_pick.",
             )
         },
         SettingMeta {

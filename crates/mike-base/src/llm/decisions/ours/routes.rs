@@ -7,12 +7,6 @@ use serde::Deserialize;
 use crate::settings::meta_decisions::BUILT_IN_CORRECTIONS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Engine {
-    Local,
-    Claude,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lane {
     Waited,
     Soon,
@@ -20,13 +14,11 @@ pub enum Lane {
 }
 
 impl Lane {
-    pub fn within(self, engine: Engine) -> Duration {
-        Duration::from_secs(match (self, engine) {
-            (Self::Waited, Engine::Local) => 3,
-            (Self::Waited, Engine::Claude) => 10,
-            (Self::Soon, _) => 20,
-            (Self::Background, Engine::Local) => 30,
-            (Self::Background, Engine::Claude) => 60,
+    pub fn within(self) -> Duration {
+        Duration::from_secs(match self {
+            Self::Waited => 3,
+            Self::Soon => 20,
+            Self::Background => 30,
         })
     }
 
@@ -38,17 +30,10 @@ impl Lane {
     }
 }
 
-const NOT_ASKED: &[&str] = &[
-    "blocked_dialog",
-    "fleet_commit_message",
-    "session_judge",
-    "thread_pick",
-];
-
-const FOR_A_PROMPT: &[&str] = &["lesson_supply", "recall_topic", "thread_pick"];
-
 const WAITED: &[&str] = &[
+    "blocked_dialog",
     "code_finding_keep",
+    "fleet_commit_message",
     "fleet_stop_check",
     "fleet_wake_check",
     "lesson_supply",
@@ -56,6 +41,7 @@ const WAITED: &[&str] = &[
     "needs_operator",
     "project_merge",
     "recall_topic",
+    "thread_pick",
 ];
 
 const SOON: &[&str] = &[
@@ -65,18 +51,6 @@ const SOON: &[&str] = &[
     "fleet_triage",
     "gate_blame",
 ];
-
-pub fn engine(point: &str, local_points: &str) -> Option<Engine> {
-    if NOT_ASKED.contains(&point) {
-        None
-    } else if names(local_points, point) {
-        Some(Engine::Local)
-    } else if FOR_A_PROMPT.contains(&point) {
-        None
-    } else {
-        Some(Engine::Claude)
-    }
-}
 
 pub fn lane(point: &str) -> Lane {
     if WAITED.contains(&point) {
@@ -201,7 +175,6 @@ impl Corrections {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::meta_decisions::DEFAULT_LOCAL_POINTS;
 
     #[test]
     fn the_setting_names_all_points_some_or_none() {
@@ -214,8 +187,7 @@ mod tests {
 
     #[test]
     fn every_point_named_here_is_a_registered_point() {
-        let local: Vec<&str> = DEFAULT_LOCAL_POINTS.split(", ").collect();
-        for point in [&local, FOR_A_PROMPT, NOT_ASKED, WAITED, SOON].concat() {
+        for point in [WAITED, SOON].concat() {
             assert!(
                 crate::settings::meta_decisions::is_registered(point),
                 "{point}"
@@ -241,26 +213,6 @@ mod tests {
             .iter()
             .max_by(|a, b| a.1.total_cmp(b.1))
             .map(|(option, _)| option.as_str())
-    }
-
-    #[test]
-    fn a_persons_prompt_never_waits_for_claude_and_the_setting_names_what_is_ours() {
-        for point in FOR_A_PROMPT {
-            assert_eq!(engine(point, "none"), None, "{point}");
-        }
-        assert_eq!(
-            engine("lesson_supply", DEFAULT_LOCAL_POINTS),
-            Some(Engine::Local)
-        );
-        assert_eq!(
-            engine("turn_judge", DEFAULT_LOCAL_POINTS),
-            Some(Engine::Claude)
-        );
-        assert_eq!(
-            engine("turn_judge", "lesson_supply, turn_judge"),
-            Some(Engine::Local)
-        );
-        assert_eq!(engine("fleet_commit_message", "fleet_commit_message"), None);
     }
 
     #[test]
@@ -314,7 +266,7 @@ mod tests {
                 "{point}"
             );
             assert!(
-                questions.values().all(|c| c.a.is_finite() && c.b >= 0.0),
+                questions.values().all(|c| c.a.is_finite() && c.b >= 0.2),
                 "{point}"
             );
         }

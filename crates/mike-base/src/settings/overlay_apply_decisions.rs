@@ -37,9 +37,6 @@ pub fn apply_decisions_row(
             Some(usd) => overlay.decisions_daily_spend_ceiling_usd = usd,
             None => keep_default(key, value),
         },
-        super::meta_decisions::LOCAL_POINTS_KEY => {
-            text(&mut overlay.decisions_local_points, key, value);
-        }
         super::meta_decisions::LOCAL_CORRECTIONS_KEY => {
             text(&mut overlay.decisions_local_corrections, key, value);
         }
