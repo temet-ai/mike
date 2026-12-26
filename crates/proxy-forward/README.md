@@ -62,6 +62,12 @@ proxy-forward :9987 ── host == api.anthropic.com ? ────────�
   `remote_control_sse_stream_relays_each_frame_through_routed_leg` in
   `tests/forward_proxy/streaming.rs`).
 
+- **Codex.** A plain HTTP request for `/codex/…` is served without TLS or `CONNECT`: Codex's
+  `openai_base_url` points here. It is routed by the same health, cutover and replay rules, to
+  mike or straight to OpenAI. See
+  [What the sidecar does](../../docs/CODEX_CAPTURE.md#what-the-sidecar-does). Any other request
+  that isn't `CONNECT` gets `400`.
+
 This is a **separate binary** — it ships nothing into mike's
 process, in the same decoupled mould as `crates/mike-mcp/`.
 

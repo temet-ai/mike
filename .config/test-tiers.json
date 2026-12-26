@@ -179,8 +179,8 @@
       "reason": "Subprocess clears all env; bootstrap must reject missing/blank admin before network. This explicitly tests the fail-closed contract."
     },
     "crates/mike-setup/src/doctor/observe_features.rs": {
-      "sha256": "d32394ee25de0e17d1dfce78ba0c2af623a4c7ae204f8474767db2839d332aa2",
-      "reason": "production code: doctor opens the configured database read-only; it holds no test"
+      "sha256": "0ce7f6491cad968aebc4f6c74318c339d953b46de032b502204ea8b2d10887dc",
+      "reason": "production code: doctor opens the configured database read-only and reads Codex's config file; it holds no test"
     },
     "crates/mike-code/src/wiring/classify.rs": {
       "sha256": "6087cad42298bfa0716cd3d298ae8d8473da846917c8b6048c6fc54675e217ed",

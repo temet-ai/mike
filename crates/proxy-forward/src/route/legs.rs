@@ -63,7 +63,7 @@ fn direct_build_failed(msg: &str) -> Response<ResponseBody> {
 }
 
 fn direct_leg_failed(e: &hyper_util::client::legacy::Error) -> Response<ResponseBody> {
-    tracing::warn!(error = %e, "direct Anthropic leg failed");
+    tracing::warn!(error = %e, "direct leg failed");
     bad_gateway("direct upstream failed")
 }
 

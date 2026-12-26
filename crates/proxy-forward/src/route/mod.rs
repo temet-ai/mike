@@ -1,4 +1,5 @@
 mod bypass;
+mod codex;
 mod decision;
 mod legs;
 mod rebuild;
@@ -12,6 +13,7 @@ use http_body_util::{BodyExt, Limited};
 use hyper::body::Incoming;
 use tokio_util::task::TaskTracker;
 
+pub(crate) use codex::dispatch as dispatch_codex;
 pub use decision::{Leg, decide};
 pub use responses::ResponseBody;
 

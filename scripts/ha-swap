@@ -79,9 +79,20 @@ install_share() {
     rm -rf "$share/mike" && mv "$share/.mike.new" "$share/mike"
 }
 
+# route_codex: point Codex's config, when there is one, at the sidecar, so that its sessions
+# reach mike however they are started. A failure is only logged.
+route_codex() {
+  home="$BIN/../.."
+  installer="$BIN/../share/mike/scripts/codex-hooks/install"
+  [ -f "$home/.codex/config.toml" ] && [ -x "$installer" ] || return 0
+  "$installer" --proxy-only --route --codex-home "$home/.codex" ||
+    say "Codex sessions here may not reach mike"
+}
+
 if install "$dir" && restart; then
   say "mike serve, mike forward serve and $URL are up on the new build"
   install_share || say "could not install $dir/share/mike beside $BIN; the scheduled jobs keep the old scripts"
+  route_codex
   echo OK
   exit 0
 fi

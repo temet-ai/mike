@@ -7,12 +7,13 @@ use super::decision::is_versioned_api_path;
 use super::legs;
 use super::{DispatchCtx, ResponseBody};
 
-const SESSION_HEADER: &str = "x-claude-code-session-id";
+const SESSION_HEADERS: [&str; 2] = ["x-claude-code-session-id", "session-id"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum BypassReason {
     RoutedLegDown,
     RoutedLegFailedPreSend,
+    CaptureUnavailable,
     NonApiPath,
 }
 
@@ -21,6 +22,7 @@ impl BypassReason {
         match self {
             Self::RoutedLegDown => "routed_leg_down",
             Self::RoutedLegFailedPreSend => "routed_leg_failed_pre_send",
+            Self::CaptureUnavailable => "mike_capture_unavailable",
             Self::NonApiPath => "non_api_path",
         }
     }
@@ -39,8 +41,9 @@ pub(super) fn reason_for_direct_leg(path: &str) -> BypassReason {
 }
 
 pub(super) fn session_label(headers: &HeaderMap) -> &str {
-    headers
-        .get(SESSION_HEADER)
+    SESSION_HEADERS
+        .iter()
+        .find_map(|name| headers.get(*name))
         .and_then(|v| v.to_str().ok())
         .map(str::trim)
         .filter(|v| !v.is_empty())
@@ -157,6 +160,7 @@ mod tests {
     fn down_and_pre_send_failure_both_skip_capture() {
         assert!(BypassReason::RoutedLegDown.skips_capture_of_an_api_call());
         assert!(BypassReason::RoutedLegFailedPreSend.skips_capture_of_an_api_call());
+        assert!(BypassReason::CaptureUnavailable.skips_capture_of_an_api_call());
     }
 
     #[test]
@@ -164,11 +168,11 @@ mod tests {
         let labels = [
             BypassReason::RoutedLegDown.label(),
             BypassReason::RoutedLegFailedPreSend.label(),
+            BypassReason::CaptureUnavailable.label(),
             BypassReason::NonApiPath.label(),
         ];
         assert_eq!(labels[0], "routed_leg_down");
-        assert_ne!(labels[0], labels[1]);
-        assert_ne!(labels[1], labels[2]);
+        assert!(labels.windows(2).all(|pair| pair[0] != pair[1]));
     }
 
     #[test]
@@ -176,7 +180,7 @@ mod tests {
     {
         let mut headers = HeaderMap::new();
         headers.insert(
-            SESSION_HEADER,
+            "x-claude-code-session-id",
             http::HeaderValue::from_str(" 05e68e12-74f8-424f-8afb-8ffa65f6289a ")?,
         );
         assert_eq!(
@@ -184,6 +188,13 @@ mod tests {
             "05e68e12-74f8-424f-8afb-8ffa65f6289a"
         );
         Ok(())
+    }
+
+    #[test]
+    fn session_label_reads_the_codex_header() {
+        let mut headers = HeaderMap::new();
+        headers.insert("session-id", http::HeaderValue::from_static("codex-1"));
+        assert_eq!(session_label(&headers), "codex-1");
     }
 
     #[test]
