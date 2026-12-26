@@ -53,8 +53,6 @@ pub struct ShellArgs {
 #[derive(Debug, Clone, Args)]
 pub struct ModsArgs {
     #[arg(long)]
-    pub with_wiretap: bool,
-    #[arg(long)]
     pub remove: bool,
 }
 
@@ -133,11 +131,7 @@ fn mods_command(locations: &Locations, args: &ModsArgs) -> Result<i32, ClaudeCod
         return Ok(print_findings(&apply::remove_mods(locations)?));
     }
     let root = mods::find_for_process().ok_or(ClaudeCodeError::NoModsSource)?;
-    Ok(print_findings(&apply::add_mods(
-        locations,
-        &root,
-        args.with_wiretap,
-    )?))
+    Ok(print_findings(&apply::add_mods(locations, &root)?))
 }
 
 fn shell_command(

@@ -14,7 +14,7 @@ Read first: <https://code.claude.com/docs/en/plugins/loading> for plugin ids and
 ## Global: every project (the default here)
 
 `scripts/install-mods` links `~/.claude/mods/<name>` to `mods/<name>` for every folder in `mods/`
-(wiretap only with `--with-wiretap`; `--backup` moves a real directory aside first; `--dry-run`
+(where tether is installed, not `mike`, `mike-mail`, `mods` and `thread`; `--backup` moves a real directory aside first; `--dry-run`
 shows the plan). It prints the `CLAUDE_CODE_PLUGIN_DIRS` value; put that in the `env` block of
 `~/.claude/settings.json`, changing only that key. Claude Code reads the variable from the process
 environment or that file only, never a project's settings. Each such mod loads as `<name>@inline`.

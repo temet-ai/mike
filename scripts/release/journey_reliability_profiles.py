@@ -11,10 +11,14 @@ from journey_reliability_isolation import FEATURES
 
 SYNTHETIC_PROFILE = "synthetic_isolation_overrides"
 NORMAL_PROFILE = "normal_defaults"
+CLIENT_SERVED = ("client_serves_agent_lessons", "client_serves_change_record_tail",
+                 "client_serves_git_read_hint", "client_serves_mail", "client_serves_memory_keeper",
+                 "client_serves_recall", "client_serves_reminders", "client_serves_self_identity",
+                 "client_serves_weasel_guard", "client_serves_workspace_briefing", "mod_lesson_delivery")
 NORMAL_ENABLED = frozenset({
     "lesson_worker", "harvester", "db_resync", "retention_sweep", "channel_link_sweep",
     "workspace_capture_registration", "fleet_auto_start", "prompt_assistant", "semantic_context",
-    "launch_brief", "client_serves_self_identity",
+    "launch_brief", "code_scan", "conditions", *CLIENT_SERVED,
 })
 BUDGET_FIELDS = ("rss_peak_bytes", "fd_peak", "broadcast_backlog_peak", "active_streams_peak",
                  "drain_seconds", "responsiveness_seconds")
@@ -70,10 +74,12 @@ def normal_default_contract():
              "source": ["crates/mike-features/src/proxy/engine/mod.rs", "crates/mike-features/src/proxy/engine/workspace_register.rs"]},
             {"keys": ["fleet_auto_start", "prompt_assistant"], "dependency": "Operator-triggered features remain enabled; this workload does not invoke launch/assistant actions and must never expose real CLI credentials.",
              "source": ["crates/mike-fleet/src/api/fleet/definitions.rs", "crates/mike-base/src/feature_toggles/tests.rs"]},
+            {"keys": ["code_scan", "conditions"], "dependency": "Local only: the scan needs change_record, which is off, and no condition is registered by this workload.",
+             "source": ["crates/mike-fleet/src/change_record/code_scan/mod.rs", "crates/mike-fleet/src/conditions/worker.rs"]},
             {"keys": ["launch_brief"], "dependency": "Delivers a spawned session's launch brief only; this workload spawns no session, launch or Remote Control stream.",
              "source": ["crates/mike-launch/src/launch/brief_delivery.rs", "crates/mike-fleet/src/launch/fleet/brief_version.rs"]},
-            {"keys": ["client_serves_self_identity"], "dependency": "Only makes the proxy stand aside from the self-identity reminder when a client serves it; this workload has no such client.",
-             "source": ["crates/mike-features/src/reminders/client_context.rs", "crates/mike-base/src/feature_toggles/meta.rs"]},
+            {"keys": list(CLIENT_SERVED), "dependency": "Only lets the proxy stand aside from a stage in a session whose client declared it; this workload has no such client.",
+             "source": ["crates/mike-base/src/client_stages.rs", "crates/mike-base/src/feature_toggles/meta.rs"]},
         ],
         "required_execution": [
             {"code": "ENGINE_VERIFIED_ISOLATED_RUNNER_REQUIRED",

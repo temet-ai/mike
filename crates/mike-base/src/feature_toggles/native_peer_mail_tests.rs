@@ -1,18 +1,18 @@
 use super::*;
 
 #[test]
-fn mod_lesson_delivery_defaults_off_and_applies_immediately() -> anyhow::Result<()> {
+fn mod_lesson_delivery_defaults_on_and_applies_immediately() -> anyhow::Result<()> {
     let t = FeatureToggles::default();
-    assert_eq!(get_toggle_enabled(&t, "mod_lesson_delivery"), Some(false));
+    assert_eq!(get_toggle_enabled(&t, "mod_lesson_delivery"), Some(true));
     let meta = TOGGLE_META
         .iter()
         .find(|m| m.key == "mod_lesson_delivery")
         .ok_or_else(|| anyhow::anyhow!("mod_lesson_delivery must have toggle meta"))?;
     assert_eq!(meta.scope, ToggleScope::Global);
     assert_eq!(meta.applies, ToggleApplies::Immediate);
-    let on = set_toggle_enabled(&t, "mod_lesson_delivery", true)
+    let off = set_toggle_enabled(&t, "mod_lesson_delivery", false)
         .ok_or_else(|| anyhow::anyhow!("set_toggle_enabled must return Some"))?;
-    assert_eq!(get_toggle_enabled(&on, "mod_lesson_delivery"), Some(true));
+    assert_eq!(get_toggle_enabled(&off, "mod_lesson_delivery"), Some(false));
     Ok(())
 }
 

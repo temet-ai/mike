@@ -111,6 +111,14 @@ pub fn declare_from_client<'a>(
     session: &str,
     names: impl IntoIterator<Item = &'a str>,
 ) -> Declaration {
+    let (tools, names): (Vec<&str>, Vec<&str>) = names
+        .into_iter()
+        .partition(|name| crate::client_tools::group(name).is_some());
+    let tools: Vec<&'static str> = tools
+        .into_iter()
+        .filter_map(crate::client_tools::group)
+        .collect();
+    crate::client_tools::announce(session, &tools);
     let (known, unknown) = sort_names(session, names);
     let stages: Vec<&'static str> = known
         .into_iter()
@@ -161,6 +169,15 @@ fn keep(persist: Option<&PersistHandle>, session: &str, added: &[&'static str]) 
             tracing::warn!(session_id = %session_uuid, %error, "client stages: write failed");
         }
     });
+}
+
+pub async fn withdraw(persist: &PersistHandle, session: Uuid) {
+    let id = session.to_string();
+    DECLARED.remove(&id);
+    crate::client_tools::forget(&id);
+    if let Err(error) = persist.forget_client_stages(session).await {
+        tracing::warn!(session_id = %session, %error, "client stages: withdrawal not stored");
+    }
 }
 
 pub fn restore(rows: Vec<(Uuid, Vec<String>)>) -> usize {

@@ -149,9 +149,9 @@ pub(crate) fn remove_functions(locations: &Locations) -> Result<Vec<Finding>, Cl
 pub(crate) fn add_mods(
     locations: &Locations,
     root: &Path,
-    with_wiretap: bool,
 ) -> Result<Vec<Finding>, ClaudeCodeError> {
-    let dirs: Vec<PathBuf> = mods::list(root, with_wiretap);
+    let tether = mods::tether_in(&mods::listed(locations)?);
+    let dirs: Vec<PathBuf> = mods::list(root, tether);
     if dirs.is_empty() {
         return Err(ClaudeCodeError::NoModsSource);
     }

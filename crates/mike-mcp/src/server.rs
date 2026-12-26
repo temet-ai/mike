@@ -15,12 +15,14 @@ use rmcp::service::{NotificationContext, RequestContext, RoleServer};
 use rmcp::transport::IntoTransport;
 use rmcp::transport::async_rw::TransportAdapterAsyncRW;
 use rmcp::transport::io::stdio;
+use tokio::sync::OnceCell;
 
 use crate::channel::{CHANNEL_EXPERIMENTAL_KEY, run_channel_push_loop};
 use crate::client::InspectClient;
 use crate::legacy_only::LegacyOnly;
 use crate::native_inbox::{Delivery, NativeInbox};
 use crate::resources;
+use crate::tether_tools;
 use crate::tools;
 use crate::tools::Profile;
 
@@ -46,6 +48,7 @@ pub(crate) struct McpServer {
     session_uuid: Option<String>,
     codex_thread_id: Option<String>,
     tools_reported: Arc<AtomicBool>,
+    tether_groups: Arc<OnceCell<Vec<String>>>,
 }
 
 impl McpServer {
@@ -60,6 +63,7 @@ impl McpServer {
             session_uuid,
             codex_thread_id: None,
             tools_reported: Arc::new(AtomicBool::new(false)),
+            tether_groups: Arc::new(OnceCell::new()),
         }
     }
 
@@ -173,11 +177,10 @@ const CORE_INSTRUCTIONS: &str = "mike: every Claude Code request and response, c
      changed or failed at; what was discussed, decided or built and in which session; project \
      knowledge and lessons; and any change in mike (notes, lessons, filter rules, goals, \
      messages, spawning or stopping sessions, work threads, fleets).\n\n\
-     Call these tools directly only for protocol steps: mail and heartbeats a reminder asks \
-     for (send_session_message, ack_session_message, workspace_heartbeat, wait_for, \
-     get_workspace_roster; register_workspace_session / end_workspace_registration join or \
-     leave the roster), fleet seats and /fleet, the spawn skill, and checking one id an `ask` \
-     answer cited. Every tool accepts an optional `select` (RFC 6901 JSON pointers) that \
+     Call these tools directly only for a step a reminder, a skill or a fleet role names, to \
+     wait with wait_for, and to check one id an `ask` answer cited. Mail arrives by itself; \
+     send it with send_session_message, or with tether's send_mail when this list has no \
+     send_session_message. Every tool accepts an optional `select` (RFC 6901 JSON pointers) that \
      prunes its result; omit it for the full result.\n\n\
      Default profile is `core`; `--full` or `MIKE_MCP_PROFILE=full` ships every schema. \
      MIKE_INSPECT_URL points at a non-default inspect address (default 127.0.0.1:9989).";
@@ -280,8 +283,21 @@ impl ServerHandler for McpServer {
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, RmcpError> {
         self.report_tools_listed().await;
+        let given = self
+            .tether_groups
+            .get_or_init(|| {
+                tether_tools::groups(
+                    &self.client,
+                    self.profile,
+                    self.session_uuid.as_deref(),
+                    tether_tools::installed(),
+                )
+            })
+            .await;
         let tools: Vec<Tool> = tools::tools_for_profile(self.profile);
-        Ok(ListToolsResult::with_all_items(tools))
+        Ok(ListToolsResult::with_all_items(
+            tether_tools::without_doubles(tools, given),
+        ))
     }
 
     async fn call_tool(
@@ -421,14 +437,10 @@ mod tests {
             "instructions must document how to load the full catalogue"
         );
         assert!(
-            instructions.contains("get_workspace_roster")
-                && instructions.contains("workspace_heartbeat"),
-            "instructions must document the cross-session coordination tools: {instructions}"
+            instructions.contains("send_session_message") && instructions.contains("send_mail"),
+            "instructions must say how to send mail with tether and without: {instructions}"
         );
-        assert!(
-            instructions.contains("register_workspace_session"),
-            "instructions must document the full-profile registration-recovery tools: {instructions}"
-        );
+        assert!(!instructions.contains("heartbeat"), "{instructions}");
         Ok(())
     }
 

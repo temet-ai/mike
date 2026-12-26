@@ -1,6 +1,6 @@
 ---
 name: mod-authoring
-description: Write or change a Claude Code mod (a plugin of function hooks) that lives in this repository's mods/ folder - mike, fleet-comms, mike-mail, thread, wiretap, mods, or a new one. Covers the folder layout, the mod.json self-description and family, where the API types are, the reload loop, and which Claude Code mod documentation page answers which question. Use before creating a mod, adding a command, pane, band, status line item or hook to one, or when a mod does nothing and you need to know why. For drawing see mod-interface, for tests mod-testing, for installing mod-shipping.
+description: Write or change a Claude Code mod (a plugin of function hooks) that lives in this repository's mods/ folder - mike, fleet-comms, mike-mail, thread, mods, or a new one. Covers the folder layout, the mod.json self-description and family, where the API types are, the reload loop, and which Claude Code mod documentation page answers which question. Use before creating a mod, adding a command, pane, band, status line item or hook to one, or when a mod does nothing and you need to know why. For drawing see mod-interface, for tests mod-testing, for installing mod-shipping.
 argument-hint: <mod name, e.g. mods or fleet-comms>
 ---
 

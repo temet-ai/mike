@@ -160,9 +160,8 @@ Mike inspect API; keep using the direct probe and web UI to establish capture an
 backend health. Do not invent a public kit-install command or switch profiles merely
 to hide a missing integration.
 
-The newer core instructions retain direct calls for mail/heartbeat protocol steps a
-reminder requests, joining/leaving the roster, fleet seats and `/fleet`, the spawn
-skill, and verifying one id cited by an `ask` answer. The full and worker-style
+The newer core instructions keep direct calls for a step that a reminder, a skill or a fleet
+role names, for waiting with `wait_for`, and for checking one id cited by an `ask` answer. The full and worker-style
 instructions still describe direct navigation. These are workflow distinctions, not
 proof that a tool is installed, permitted to mutate state or appropriate for every
 profile. Check cited session, turn and request ids rather than treating a natural-language

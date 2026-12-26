@@ -343,6 +343,7 @@ pub async fn end_registration(
         .await
     {
         Ok(EndRegistrationOutcome::Ended) => {
+            crate::client_stages::withdraw(handle, session_id).await;
             super::seat_pane::close_later(&state, session_id);
             Ok(StatusCode::NO_CONTENT)
         }

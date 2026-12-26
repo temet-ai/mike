@@ -6,6 +6,6 @@
     "panes": ["mike sessions"],
     "buttons": [{ "label": "Sessions", "command": "/seats" }],
     "status": ["unread mail", "changes by others"],
-    "acts": ["notes others' changes each prompt", "adds fitting lessons to a prompt when mike has the setting on","tells mike which mods this session loaded"]
+    "acts": ["notes others' changes each prompt", "tells mike which mods this session loaded"]
   }
 }

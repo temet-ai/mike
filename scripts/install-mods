@@ -2,29 +2,31 @@
 # Link ~/.claude/mods/<name> to the repository copy under mods/<name> for every
 # mod, so a pull keeps the installed mods current.
 #
-#   scripts/install-mods [--with-wiretap] [--backup] [--dry-run]
+#   scripts/install-mods [--backup] [--dry-run]
 #
-# The target root is $HOME/.claude/mods (set HOME to test it). wiretap records
-# every prompt and tool call to a file, so it is linked only with --with-wiretap.
+# The target root is $HOME/.claude/mods (set HOME to test it). Where the tether
+# mod is installed there (or listed in CLAUDE_CODE_PLUGIN_DIRS), mike, mike-mail,
+# mods and thread are not linked: tether does the work of three of them, and the
+# row of mods hides tether's line. A link to the repository copy is removed. A link to a mod this repository no longer has is
+# removed too.
 # A directory or file already at a target is never changed or deleted: without
 # --backup it is left as it is with a message; with --backup it is moved to
 # <name>.bak-<timestamp> first. A link already pointing at the repository copy
 # is left alone (the script is idempotent); a link pointing elsewhere is
 # replaced. The script finishes by printing the CLAUDE_CODE_PLUGIN_DIRS value
 # for the linked mods and writes that value to env.CLAUDE_CODE_PLUGIN_DIRS in
-# $HOME/.claude/settings.json, changing no other key (entries outside the mods
-# root are kept; an unreadable settings.json is left alone and exits 4).
+# $HOME/.claude/settings.json, changing no other key (every entry that is not one
+# of this repository's mods is kept; an unreadable settings.json is left alone and
+# exits 4).
 set -u
 
-with_wiretap=0
 backup=0
 dry=0
 for arg in "$@"; do
   case "$arg" in
-    --with-wiretap) with_wiretap=1 ;;
     --backup) backup=1 ;;
     --dry-run) dry=1 ;;
-    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "install-mods: unknown argument: $arg" >&2; exit 64 ;;
   esac
 done
@@ -47,14 +49,43 @@ run() {
 
 stamp=$(date +%Y%m%d%H%M%S)
 linked=""
+names=""
 skipped=0
+
+tether=0
+if [ -e "$dest_root/tether" ]; then
+  tether=1
+elif python3 -I - "$HOME/.claude/settings.json" <<'PY' 2>/dev/null
+import json, os, sys
+env = json.load(open(sys.argv[1])).get("env", {})
+dirs = env.get("CLAUDE_CODE_PLUGIN_DIRS", "").split(":")
+sys.exit(0 if any(os.path.basename(d.rstrip("/")) == "tether" for d in dirs) else 1)
+PY
+then
+  tether=1
+fi
+
+for dest in "$dest_root"/*; do
+  [ -L "$dest" ] || continue
+  src=$(readlink "$dest")
+  [ "$(dirname "$src")" = "$src_root" ] && [ ! -e "$src" ] || continue
+  echo "install-mods: $(basename "$dest") unlinked (this repository no longer has it)"
+  run rm "$dest"
+done
+
 for dir in "$src_root"/*/; do
   [ -f "${dir}.claude-plugin/plugin.json" ] || continue
   name=$(basename "$dir")
+  names="$names $name"
   src="$src_root/$name"
   dest="$dest_root/$name"
-  if [ "$name" = wiretap ] && [ "$with_wiretap" = 0 ]; then
-    echo "install-mods: $name skipped (records every prompt and tool call; pass --with-wiretap)"
+  if [ "$tether" = 1 ] && [[ " mike mike-mail mods thread " == *" $name "* ]]; then
+    if [ -L "$dest" ] && [ "$(readlink "$dest")" = "$src" ]; then
+      echo "install-mods: $name unlinked (left to tether here)"
+      run rm "$dest"
+    else
+      echo "install-mods: $name skipped (left to tether here)"
+    fi
     continue
   fi
   if [ -L "$dest" ]; then
@@ -90,10 +121,11 @@ if [ -n "$linked" ]; then
   else
     settings="$HOME/.claude/settings.json"
     staged="$settings.install-mods.$$"
-    python3 -I - "$settings" "$staged" "$dest_root" "$linked" <<'PY'
+    python3 -I - "$settings" "$staged" "$dest_root" "$linked" "$names" <<'PY'
 import json, os, sys
 
-settings, staged, root, linked = sys.argv[1:5]
+settings, staged, root, linked, names = sys.argv[1:6]
+repo_mods = set(names.split()) | {"wiretap"}
 data = {}
 if os.path.exists(settings):
     try:
@@ -109,7 +141,9 @@ env = data.setdefault("env", {})
 ours = [d for d in linked.split(":") if d]
 kept = [
     d for d in str(env.get("CLAUDE_CODE_PLUGIN_DIRS", "")).split(":")
-    if d and not d.startswith(root + "/") and d not in ours
+    if d and d not in ours and not (
+        d.startswith(root + "/") and os.path.basename(d.rstrip("/")) in repo_mods
+    )
 ]
 value = ":".join(ours + kept)
 if env.get("CLAUDE_CODE_PLUGIN_DIRS") == value:
