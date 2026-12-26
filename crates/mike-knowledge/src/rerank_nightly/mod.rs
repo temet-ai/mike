@@ -29,12 +29,13 @@ use crate::memory_workers::{self, Skip};
 use crate::parts::PartSettings as _;
 use crate::semantic::KnowledgeState;
 use crate::semantic::knowledge_state::KnowledgeFuture;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::search_grades::UngradedEvent;
+use crate::store::persistence::{PersistError, PersistHandle};
 use crate::worker_state::{DueReason, Refusal, due_window_once};
 use candidates::candidates_phase;
 use grade::{Graded, grade_event};
 use part::TICK_INTERVAL;
+use search_decide::{NoAnswer, SearchJev};
 use tune::{Tuned, tune_if_due};
 
 const GRADE_BATCH: i64 = 200;
@@ -52,6 +53,7 @@ pub enum Tick {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Pass {
     pub graded: usize,
+    pub unanswered: usize,
     pub thread_candidates: usize,
     pub lesson_pairs: usize,
     pub stopped: Option<Stop>,
@@ -62,6 +64,7 @@ impl Pass {
     pub fn counts(&self) -> Value {
         json!({
             "graded": self.graded,
+            "unanswered": self.unanswered,
             "tuned": self.tuned.map(|tuned| format!("{tuned:?}")),
             "thread_candidates": self.thread_candidates,
             "lesson_pairs": self.lesson_pairs,
@@ -188,7 +191,7 @@ async fn pass_with(
 ) -> Pass {
     let mut pass = Pass::default();
     let template = &budget.grading_prompt;
-    pass.stopped = grade_phase(state, persist, idle, template, &mut pass.graded).await;
+    pass.stopped = grade_phase(state, persist, idle, template, &mut pass).await;
     let window_start = window_start(now, budget.start_hour_utc);
     if pass.stopped.is_none() {
         pass.stopped = tune_phase(state, persist, window_start, now, &mut pass.tuned).await;
@@ -240,13 +243,10 @@ async fn grade_phase(
     persist: &PersistHandle,
     idle: &impl Idle,
     template: &str,
-    graded: &mut usize,
+    pass: &mut Pass,
 ) -> Option<Stop> {
-    let events = match persist
-        .knowledge()
-        .ungraded_search_events(GRADE_BATCH, grade::GRADER)
-        .await
-    {
+    let jev = SearchJev::open(state.decision_env().as_ref(), SEARCH_CALLS_PER_PASS).await;
+    let events = match events_to_grade(persist, jev.as_ref()).await {
         Ok(events) => events,
         Err(error) => {
             tracing::warn!(%error, "rerank_nightly: could not list ungraded searches");
@@ -254,36 +254,75 @@ async fn grade_phase(
         }
     };
     let batch_was_full = i64::try_from(events.len()).is_ok_and(|n| n >= GRADE_BATCH);
-    match grade_events(state, persist, events, idle, template, graded).await {
-        None if batch_was_full => Some(Stop::MoreToGrade),
-        stopped => stopped,
+    let grader = Grader {
+        state,
+        persist,
+        jev,
+        template,
+    };
+    match grade_events(&grader, events, idle, pass).await {
+        Ok(()) if batch_was_full && pass.graded > 0 => Some(Stop::MoreToGrade),
+        Ok(()) | Err(Cut::NoAnswers) => None,
+        Err(Cut::Pass(stop)) => Some(stop),
     }
 }
 
-async fn grade_events(
-    state: &KnowledgeState,
+async fn events_to_grade(
     persist: &PersistHandle,
+    jev: Option<&SearchJev>,
+) -> Result<Vec<UngradedEvent>, PersistError> {
+    let limit = jev.map_or(GRADE_BATCH, |jev| jev.unanswered.room_for(GRADE_BATCH));
+    let events = persist
+        .knowledge()
+        .ungraded_search_events(limit, grade::GRADER)
+        .await?;
+    Ok(match jev {
+        Some(jev) => jev
+            .unanswered
+            .asked_last(events, |event| event.event_id, GRADE_BATCH),
+        None => events,
+    })
+}
+
+struct Grader<'a> {
+    state: &'a KnowledgeState,
+    persist: &'a PersistHandle,
+    jev: Option<SearchJev>,
+    template: &'a str,
+}
+
+enum Cut {
+    Pass(Stop),
+    NoAnswers,
+}
+
+async fn grade_events(
+    grader: &Grader<'_>,
     events: Vec<UngradedEvent>,
     idle: &impl Idle,
-    template: &str,
-    graded: &mut usize,
-) -> Option<Stop> {
-    let env = state.decision_env();
-    let jev = search_decide::SearchJev::new(env.as_ref(), SEARCH_CALLS_PER_PASS);
+    pass: &mut Pass,
+) -> Result<(), Cut> {
+    let (state, persist) = (grader.state, grader.persist);
     for event in events {
         if !idle.is_idle().await {
-            return Some(Stop::MachineBusy);
+            return Err(Cut::Pass(Stop::MachineBusy));
         }
-        match grade_event(state, persist, &event, jev.as_ref(), template).await {
-            Ok(Graded::Recorded) => *graded += 1,
-            Ok(Graded::RerankerFailed) => return Some(Stop::RerankerFailed),
+        match grade_event(state, persist, &event, grader.jev.as_ref(), grader.template).await {
+            Ok(Graded::Recorded) => pass.graded += 1,
+            Ok(Graded::LeftOpen(no_answer)) => {
+                pass.unanswered += 1;
+                if no_answer == NoAnswer::AnySearch {
+                    return Err(Cut::NoAnswers);
+                }
+            }
+            Ok(Graded::RerankerFailed) => return Err(Cut::Pass(Stop::RerankerFailed)),
             Err(error) => {
                 tracing::warn!(%error, event = event.event_id, "rerank_nightly: grading failed");
-                return Some(Stop::DatabaseFailed);
+                return Err(Cut::Pass(Stop::DatabaseFailed));
             }
         }
     }
-    None
+    Ok(())
 }
 
 pub trait Idle {
@@ -337,6 +376,7 @@ pub fn window_start(now: DateTime<Utc>, start_hour: u32) -> DateTime<Utc> {
 
 fn report(pass: &Pass) {
     if pass.graded == 0
+        && pass.unanswered == 0
         && pass.tuned.is_none()
         && pass.thread_candidates == 0
         && pass.lesson_pairs == 0
@@ -345,6 +385,7 @@ fn report(pass: &Pass) {
     }
     tracing::info!(
         graded = pass.graded,
+        unanswered = pass.unanswered,
         thread_candidates = pass.thread_candidates,
         lesson_pairs = pass.lesson_pairs,
         stopped = ?pass.stopped,

@@ -37,7 +37,8 @@ pub(super) async fn session_with_turn(harness: &Harness, project: i64) -> anyhow
     .execute(harness.handle.pool())
     .await?;
     sqlx::query(
-        "UPDATE requests.requests r SET operator_turn_id = t.id
+        "UPDATE requests.requests r
+            SET operator_turn_id = t.id, created_at = r.created_at - interval '1 minute'
            FROM memory.operator_turns t
           WHERE t.start_request_id = r.id
             AND r.session_id = (SELECT id FROM sessions.sessions WHERE session_uuid = $1)",

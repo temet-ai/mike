@@ -13,6 +13,8 @@ pub mod semantic;
 mod semantic_correction_notify_tests;
 #[cfg(test)]
 mod semantic_source_notify_tests;
+#[cfg(test)]
+mod semantic_tag_no_answer_tests;
 pub mod store;
 
 const _: &str = env!("QUERY_FILES_DIGEST");

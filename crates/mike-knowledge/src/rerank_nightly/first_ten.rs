@@ -2,7 +2,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::grade::rerank_all;
-use super::search_decide::{self, SearchJev};
+use super::search_decide::{self, NoAnswer, SearchJev};
 use crate::search_ranking::tuning::GradeCandidate;
 use crate::semantic::KnowledgeState;
 
@@ -82,7 +82,7 @@ pub async fn grade_first_ten(
     references: &[String],
     turn_query: Option<&str>,
     scored: &Scored<'_>,
-) -> Graded {
+) -> Result<Graded, NoAnswer> {
     let query_scores = query_scores(state, references, scored).await;
     let turn_scores = text_scores(state, turn_query, scored.texts).await;
     let threshold = state.rerank_service().current_config().rescue_score;
@@ -102,14 +102,14 @@ pub async fn grade_first_ten(
         .collect();
     if let Some(jev) = scored.jev {
         let texts: Vec<Option<&str>> = scored.texts.iter().map(Option::as_deref).collect();
-        search_decide::grade(jev, scored, &mut results, &texts).await;
+        search_decide::grade(jev, scored, &mut results, &texts).await?;
     }
     let relevant = results
         .iter()
         .filter(|r| r.relevant == Some(true))
         .map(|r| r.reference.clone())
         .collect();
-    Graded { results, relevant }
+    Ok(Graded { results, relevant })
 }
 
 async fn query_scores(
