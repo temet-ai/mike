@@ -117,7 +117,7 @@ fn coordinator_session(def: &FleetDefinition) -> Option<Uuid> {
 
 fn mail_body(asking: &Asking<'_>, needs: f64) -> String {
     format!(
-        "[mike routing] {} raised a question for the operator that Jev judged you can answer ({:.0}% that it needs the operator): {}\n{}\nAnswer the seat yourself in a message to it. If you cannot, escalate it to the operator.",
+        "[mike routing] {} raised a question for the operator that the decision model judged you can answer ({:.0}% that it needs the operator): {}\n{}\nAnswer the seat yourself in a message to it. If you cannot, escalate it to the operator.",
         asking.seat,
         needs * 100.0,
         asking.title,

@@ -206,7 +206,9 @@ pub fn placement_from(asked: &Asked, shown: &[GuidanceRow]) -> Option<PlacementA
     Some(PlacementAnswer {
         home,
         covered_by: covered,
-        reason: format!("Jev placed the lesson as {home_code} (probability {home_p:.2})"),
+        reason: format!(
+            "The decision model placed the lesson as {home_code} (probability {home_p:.2})"
+        ),
         persona,
     })
 }
@@ -257,7 +259,7 @@ fn decision_for(asked: &Asked, n: &NeighbourLesson) -> Option<CandidateDecision>
     Some(CandidateDecision {
         lesson_id: n.id,
         decision: relation,
-        reason: format!("Jev chose {code} (probability {p:.2})"),
+        reason: format!("The decision model chose {code} (probability {p:.2})"),
     })
 }
 

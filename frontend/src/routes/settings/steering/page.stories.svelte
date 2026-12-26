@@ -37,7 +37,8 @@
 			default: 3000,
 			value: 3000,
 			label: 'Decision timeout (ms)',
-			description: 'How long mike waits for Jev before acting as if the layer were off.',
+			description:
+				'How long a point that Jev answers waits for it before mike acts as if the layer were off.',
 			min_i64: 200,
 			max_i64: 30000
 		}),

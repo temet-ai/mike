@@ -38,7 +38,7 @@
 
 	const feature = $derived(features.find((f) => f.key === DECISIONS_FEATURE) ?? null);
 	const rows = $derived(decisionsSettings(settings));
-	const copy = FEATURE_COPY[DECISIONS_FEATURE] ?? { label: 'Jev decisions', description: '' };
+	const copy = FEATURE_COPY[DECISIONS_FEATURE] ?? { label: 'Decisions', description: '' };
 </script>
 
 <SettingsSection title="Decisions" id="decisions" testId="decisions-settings">

@@ -49,7 +49,7 @@
 			'int',
 			3000,
 			'Timeout (ms)',
-			'How long mike waits for Jev before acting as if the layer were off.',
+			'How long a point that Jev answers waits for it before mike acts as if the layer were off.',
 			{
 				min_i64: 200,
 				max_i64: 30000
@@ -111,7 +111,7 @@
 	args={{ features: FEATURES, settings: SETTINGS, onToggleFeature, onSaveSetting }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByText('Jev decisions')).toBeVisible();
+		await expect(canvas.getAllByText('Decisions')[1]).toBeVisible();
 		const hourly = canvas.getByText('Calls per hour');
 		const ceiling = canvas.getByText('Daily spend ceiling (USD)');
 		await expect(ceiling).toBeVisible();

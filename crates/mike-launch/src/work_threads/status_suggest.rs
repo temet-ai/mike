@@ -171,7 +171,7 @@ fn body_of(detail: &ThreadDetail, suggestion: &Suggestion) -> String {
         "parked"
     };
     format!(
-        "Jev suggests this thread looks {looks} ({:.0}% sure) from its latest state. The status is still `{current}`; mike does not change it. If the suggestion is right, set the status to `{}` with a checkpoint or a patch.",
+        "The decision model suggests this thread looks {looks} ({:.0}% sure) from its latest state. The status is still `{current}`; mike does not change it. If the suggestion is right, set the status to `{}` with a checkpoint or a patch.",
         suggestion.probability * 100.0,
         suggestion.status
     )
@@ -189,7 +189,7 @@ async fn write_finding(
         "probability": suggestion.probability,
         "current_status": detail.thread.status,
     });
-    let summary = format!("Jev suggests status `{}`", suggestion.status);
+    let summary = format!("The decision model suggests status `{}`", suggestion.status);
     let input = EntryInput {
         slug: &detail.thread.slug,
         kind: "finding",

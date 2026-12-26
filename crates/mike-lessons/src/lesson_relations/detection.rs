@@ -143,7 +143,8 @@ async fn apply_decision(
                 map.insert("decision_record_id".to_owned(), json!(record_id));
                 map.insert("jev_probability".to_owned(), json!(probability));
             }
-            let rationale = format!("Jev chose {kind} with probability {probability:.2}");
+            let rationale =
+                format!("The decision model chose {kind} with probability {probability:.2}");
             if !dry_run {
                 persist
                     .lessons()

@@ -76,7 +76,7 @@
 		const rowBefore = box(row('turn_judge'));
 		await userEvent.click(row('turn_judge').querySelectorAll('[role="cell"]')[2] as HTMLElement);
 		await expect(box(row('turn_judge'))).toEqual(rowBefore);
-		await expect(detail('turn_judge')?.textContent).toContain('Right when Jev was unsure');
+		await expect(detail('turn_judge')?.textContent).toContain('Right when the model was unsure');
 		const left = (el: Element) => Math.round(el.getBoundingClientRect().left);
 		const lefts = (el: Element) => Array.from(el.querySelectorAll('[role="cell"]')).map(left);
 		await expect(

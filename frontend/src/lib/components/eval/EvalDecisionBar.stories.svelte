@@ -40,9 +40,7 @@
 	play={async ({ canvasElement, args }) => {
 		const c = within(canvasElement);
 		await expect(c.getByText('Which is right?')).toBeInTheDocument();
-		await expect(c.getByTestId('prelabel-suggestion').textContent).toBe(
-			'Jev suggests Accepted, 72%'
-		);
+		await expect(c.getByTestId('prelabel-suggestion').textContent).toBe('Suggested: Accepted, 72%');
 		await expect(
 			canvasElement.querySelectorAll('button[data-label][aria-pressed="true"]')
 		).toHaveLength(0);

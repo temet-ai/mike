@@ -12,7 +12,7 @@
 
 	const OPTIONS: SelectOption[] = [
 		{ value: 'default', label: 'Usual order' },
-		{ value: 'suggested', label: "Jev's suggestion" }
+		{ value: 'suggested', label: 'Suggested order' }
 	];
 </script>
 

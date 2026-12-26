@@ -55,12 +55,15 @@ export function windowFacts(score: PointScore): WindowFact[] {
 		facts.push({
 			label: 'Not sent',
 			value: formatCount(counts.refused),
-			tip: 'Calls stopped before they reached Jev, by a rate limit, a spend ceiling or a missing key.'
+			tip: 'Calls the decision model did not get, because it was busy or because of a rate limit, a spend ceiling or a missing key.'
 		});
 	if (counts.schema_errors > 0)
 		facts.push({ label: 'Unreadable answers', value: formatCount(counts.schema_errors) });
 	if (counts.question_refusals > 0)
-		facts.push({ label: 'Questions Jev declined', value: formatCount(counts.question_refusals) });
+		facts.push({
+			label: 'Questions the model declined',
+			value: formatCount(counts.question_refusals)
+		});
 	facts.push({ label: '95% answered within', value: formatMs(counts.latency_p95_ms) });
 	if (score.auroc !== null)
 		facts.push({

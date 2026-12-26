@@ -121,7 +121,9 @@ pub fn applied_score(asked: &Asked, group: &[&UncheckedLesson]) -> f64 {
 fn cleared(assessment: &Assessment, p: f64) -> Assessment {
     Assessment {
         shape: Shape::Rule,
-        detail: format!("a rule; Jev judged that it states one (probability {p:.2})"),
+        detail: format!(
+            "a rule; the decision model judged that it states one (probability {p:.2})"
+        ),
         chars: assessment.chars,
     }
 }

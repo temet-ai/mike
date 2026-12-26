@@ -33,7 +33,7 @@ impl PartSettings for LocalAnswerSettings {
                 "",
                 NAME_CHARS,
                 "Machine of the local model",
-                "The name of the machine whose local model answers whether a turn was corrected. Its answers are compared with Jev's, and local_answers.decides says which of the two counts. Empty turns the model off.",
+                "The name of the machine whose local model answers whether a turn was corrected. Its answers are compared with the turn judge's, and local_answers.decides says which of the two counts. Empty turns the model off.",
             ),
             url: from.string(
                 "local_answers.url",
@@ -53,7 +53,7 @@ impl PartSettings for LocalAnswerSettings {
                 "local_answers.decides",
                 false,
                 "Local model decides corrections",
-                "On, the local model decides whether a turn was corrected. When it gives no answer within ten seconds, the turn judge's own answer counts. Off, the turn judge decides it: Jev or Claude, as decisions.jev_points says. The judge's other answers settle the rest of the verdict either way.",
+                "On, the local model decides whether a turn was corrected. When it gives no answer within ten seconds, the turn judge's own answer counts. Off, the turn judge's own answers decide it: Jev's or those of mike's own model, as decisions.jev_points says. The judge's other answers settle the rest of the verdict either way.",
             ),
         }
     }

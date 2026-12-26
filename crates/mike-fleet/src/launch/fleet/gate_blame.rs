@@ -32,7 +32,7 @@ impl Evidence {
             ),
             Self::Touches(file) => format!("touches `{file}`, which the failing output names"),
             Self::Judged { percent } => format!(
-                "is the commit Jev picked from the failing output and the files each commit changed ({percent}% sure)"
+                "is the commit the decision model picked from the failing output and the files each commit changed ({percent}% sure)"
             ),
         }
     }
