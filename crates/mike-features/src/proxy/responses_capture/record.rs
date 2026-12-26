@@ -65,6 +65,7 @@ pub struct ExchangeRecord {
     pub launcher_pid: Option<i32>,
     pub spool: Arc<Spool>,
     pub(super) injection: Option<super::injection::PendingInjection>,
+    pub(super) given: Option<super::lessons::Given>,
     pub(super) progress: Option<Manifest>,
 }
 

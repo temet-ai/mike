@@ -203,6 +203,7 @@ async fn prepare(
         launcher_pid,
         spool,
         injection: None,
+        given: None,
         progress: None,
     };
     record
