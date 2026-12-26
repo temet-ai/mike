@@ -236,7 +236,7 @@ pub fn briefing_blocks(session_id: &str, briefing: &Briefing) -> Vec<ContextBloc
             stage: "workspace_protocol",
             text: crate::wire::system_reminder::block(
                 crate::wire::system_reminder::Producer::WorkspaceProtocol,
-                &protocol_text(briefing.fleet_seat),
+                &protocol_text(briefing.fleet_seat, briefing.tether_mail),
             ),
         });
     }

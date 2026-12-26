@@ -180,9 +180,9 @@ Also off by default, and described on the settings page (`featureCopy.ts`):
 |---|---|
 | `workspace_briefing` | Adds the session's peers and its own name, role and goal to its requests. |
 | `native_peer_mail` | Delivers mail from another session the way Claude Code delivers a message from one of your other sessions. Off, mail arrives as a mike channel message. |
-| `mod_lesson_delivery` | Lets the mike mod (tether) add lessons when a prompt is sent; mike adds none to a session whose client asks for them. mike itself adds them for a [Codex session](CODEX_CAPTURE.md#lessons). The comparison with mike adding them ended on 2026-11-17. |
+| `mod_lesson_delivery` | Lets tether add lessons when a prompt is sent; mike adds none to a session whose tether asks for them. On by default. mike itself adds them for a [Codex session](CODEX_CAPTURE.md#lessons), and only while this is on. |
 | `judge_lessons` | A further judging job that calls a model; it sends captured text to your provider when on. |
-| `client_serves_*` (ten switches other than `client_serves_self_identity`) | Each tells mike to stand aside for one stage on a session when a client such as tether does that stage itself. |
+| `client_serves_*` (ten switches) | Each lets mike stand aside for one stage on a session when a client such as tether does that stage itself. On by default; without such a client they change nothing. |
 
 ## Things that are not feature toggles
 

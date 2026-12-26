@@ -108,25 +108,23 @@ pub struct FeatureToggles {
 
     #[serde(default = "on")]
     pub client_serves_self_identity: bool,
-    #[serde(default)]
+    #[serde(default = "on")]
     pub client_serves_workspace_briefing: bool,
-    #[serde(default)]
+    #[serde(default = "on")]
     pub client_serves_change_record_tail: bool,
-    #[serde(default)]
+    #[serde(default = "on")]
     pub client_serves_reminders: bool,
-    #[serde(default)]
+    #[serde(default = "on")]
     pub client_serves_recall: bool,
-    #[serde(default)]
+    #[serde(default = "on")]
     pub client_serves_agent_lessons: bool,
-    #[serde(default)]
-    pub client_serves_prompt_shaping: bool,
-    #[serde(default)]
+    #[serde(default = "on")]
     pub client_serves_weasel_guard: bool,
-    #[serde(default)]
+    #[serde(default = "on")]
     pub client_serves_mail: bool,
-    #[serde(default)]
+    #[serde(default = "on")]
     pub client_serves_git_read_hint: bool,
-    #[serde(default)]
+    #[serde(default = "on")]
     pub client_serves_memory_keeper: bool,
 
     #[serde(default)]
@@ -160,7 +158,7 @@ impl Default for FeatureToggles {
             repeated_notices: false,
             launch_brief: true,
             native_peer_mail: false,
-            mod_lesson_delivery: false,
+            mod_lesson_delivery: true,
             fleet_auto_start: true,
             prompt_assistant: true,
             dossier_builder: false,
@@ -178,16 +176,15 @@ impl Default for FeatureToggles {
             seat_memory_index: false,
             wright: false,
             client_serves_self_identity: true,
-            client_serves_workspace_briefing: false,
-            client_serves_change_record_tail: false,
-            client_serves_reminders: false,
-            client_serves_recall: false,
-            client_serves_agent_lessons: false,
-            client_serves_prompt_shaping: false,
-            client_serves_weasel_guard: false,
-            client_serves_mail: false,
-            client_serves_git_read_hint: false,
-            client_serves_memory_keeper: false,
+            client_serves_workspace_briefing: true,
+            client_serves_change_record_tail: true,
+            client_serves_reminders: true,
+            client_serves_recall: true,
+            client_serves_agent_lessons: true,
+            client_serves_weasel_guard: true,
+            client_serves_mail: true,
+            client_serves_git_read_hint: true,
+            client_serves_memory_keeper: true,
             of_parts: BTreeMap::new(),
         }
     }
@@ -302,7 +299,6 @@ pub fn client_serves_mut<'a>(toggles: &'a mut FeatureToggles, key: &str) -> Opti
         "client_serves_reminders" => &mut toggles.client_serves_reminders,
         "client_serves_recall" => &mut toggles.client_serves_recall,
         "client_serves_agent_lessons" => &mut toggles.client_serves_agent_lessons,
-        "client_serves_prompt_shaping" => &mut toggles.client_serves_prompt_shaping,
         "client_serves_weasel_guard" => &mut toggles.client_serves_weasel_guard,
         "client_serves_mail" => &mut toggles.client_serves_mail,
         "client_serves_git_read_hint" => &mut toggles.client_serves_git_read_hint,

@@ -16,6 +16,7 @@ pub(crate) fn all() -> Vec<Part<AppState>> {
         crate::decision_labels::part(),
         crate::local_answers::part(),
         crate::prompt_assistant::part(),
+        mike_launch::api::tether_tools::part(),
     ]
 }
 

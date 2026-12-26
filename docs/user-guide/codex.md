@@ -83,14 +83,14 @@ capture and injection boundary.
 ## Lessons and checks
 
 mike can add lessons and notes to a Codex session and label its turns, as it does for Claude Code.
-Except for **Harvester**, all of it is off until you switch it on in <http://localhost:9990/settings>.
-Each switch acts on both clients.
+Except for **Harvester** and the two switches the table says are on, all of it is off until you switch it on in
+<http://localhost:9990/settings>. Each switch acts on both clients.
 
 | What happens in a Codex session | Switches | Default |
 |---|---|---|
-| Lessons that fit your prompt are added behind it, each once. They stay in every later request until Codex compacts its history. | **Inject lessons** (`reminders.inject_lessons`) and **Lessons delivered by the mike mod** (`mod_lesson_delivery`), which Codex needs too | off |
+| Lessons that fit your prompt are added behind it, each once. They stay in every later request until Codex compacts its history. | **Inject lessons** (`reminders.inject_lessons`) and **Lessons delivered by tether** (`mod_lesson_delivery`), which Codex needs too | the first off, the second on |
 | The prompt also gets the names of up to three memory topics that fit. When an answer asks for one with `<mem:recall topic="…"/>`, its lessons come with your next prompt. | **Recall from project memory** (`recall_injector`), and both switches in the first row | off |
-| The summary of the [work thread](threads.md) the session belongs to is added. | Both switches named **Work thread cards** (`memory_keeper` and `client_serves_memory_keeper`) | off |
+| The summary of the [work thread](threads.md) the session belongs to is added. | Both switches named **Work thread cards** (`memory_keeper` and `client_serves_memory_keeper`) | the first off, the second on |
 | A lesson that Codex writes as `<mem:update topic="…" kind="correction">…</mem:update>` in the last reply of a turn is stored. See [Memory](memory.md). | **Harvester** (`harvester`) | on |
 | A small model decides which of the chosen lessons fit the prompt. See [Decisions](decisions.md). | **Decisions** (`decisions`) | off |
 | Your prompt is checked for a correction of the answer before it, and mike can add a [steering note](steering.md). | **Steerer** (`steerer`); the small model does the check when **Decisions** is on too | off |
@@ -158,7 +158,7 @@ is not visible through this route.
 | A deploy prints `WARNING: Codex sessions on this machine may not reach mike` | The deploy itself worked; only the routing failed. The line above it says why. *The sidecar does not answer for Codex*: update and start mike, then run the installer with `--route`. *Cannot add `openai_base_url`*: put `openai_base_url = "http://127.0.0.1:9987/codex"` on the first line of `~/.codex/config.toml` yourself. A TOML error: correct that file, then run the installer with `--route`. |
 | The installer says it `kept openai_base_url` | You had set another address. Remove that line if you want Codex to go through mike, and run the installer again. |
 | Mail cannot resolve the Codex thread to a Mike session | Check that model traffic goes through Mike and that captures appear. After updating Mike MCP, reconnect that server or start a new session. |
-| No lessons in a Codex session | Switch on **Inject lessons** and **Lessons delivered by the mike mod**, then send a prompt that fits a stored lesson. The outgoing request in the session's capture list shows what mike added. |
+| No lessons in a Codex session | Switch on **Inject lessons**, leave **Lessons delivered by tether** on, then send a prompt that fits a stored lesson. The outgoing request in the session's capture list shows what mike added. |
 | A body is marked interrupted | The connection ended before the complete body arrived; the received bytes are retained. |
 | A body downloads instead of displaying text | It contains binary or encoded data; the download preserves it. |
 

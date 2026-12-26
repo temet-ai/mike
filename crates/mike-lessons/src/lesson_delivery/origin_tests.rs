@@ -183,14 +183,6 @@ fn a_body_without_tags_has_no_mod_lessons() {
 }
 
 #[test]
-fn the_heading_and_tag_format_match_the_mod_source() {
-    let source = include_str!("../../../../mods/mike/hooks/lessons.ts");
-    assert!(source.contains(&format!("LESSONS_HEADING = '{LESSONS_HEADING}'")));
-    assert!(source.contains(&format!("`{LESSON_TAG_OPEN}${{l.id}}")));
-    assert!(source.contains(&format!("`{REVISION_MARK}${{l.rev}}`")));
-}
-
-#[test]
 fn labelling_records_an_unchanged_stage_that_names_the_mod_and_the_ids() -> anyhow::Result<()> {
     let mut manifest = ManifestBuilder::new("a".repeat(64));
     let body = text_body(

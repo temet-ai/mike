@@ -79,17 +79,17 @@ async fn predecessor_primary_scoped_to_null_instance() -> anyhow::Result<()> {
     let t1 = t0 + chrono::Duration::seconds(1);
     let t2 = t0 + chrono::Duration::seconds(2);
 
-    SeedRequest::new(4001, project_id)
+    SeedRequest::new(970_004_001, project_id)
         .session_pk(session_pk)
         .created_at(t0)
         .insert(&pool)
         .await?;
-    SeedRequest::new(4002, project_id)
+    SeedRequest::new(970_004_002, project_id)
         .session_pk(session_pk)
         .created_at(t1)
         .insert(&pool)
         .await?;
-    SeedRequest::new(4003, project_id)
+    SeedRequest::new(970_004_003, project_id)
         .session_pk(session_pk)
         .turn_origin("subagent")
         .subagent_persona(Some("other"))
@@ -100,21 +100,21 @@ async fn predecessor_primary_scoped_to_null_instance() -> anyhow::Result<()> {
     let pred = predecessor_primary_via_sql(&pool, session_pk, t1).await?;
     assert_eq!(
         pred,
-        Some(4001),
-        "4002 at t1 must have predecessor 4001 at t0"
+        Some(970_004_001),
+        "970_004_002 at t1 must have predecessor 970_004_001 at t0"
     );
 
     let pred_first = predecessor_primary_via_sql(&pool, session_pk, t0).await?;
     assert_eq!(
         pred_first, None,
-        "4001 is the first primary — no predecessor"
+        "970_004_001 is the first primary — no predecessor"
     );
 
     let pred_after_subagent = predecessor_primary_via_sql(&pool, session_pk, t2).await?;
     assert_eq!(
         pred_after_subagent,
-        Some(4002),
-        "primary search after t2 should resolve 4002 (primary), not 4003 (subagent)"
+        Some(970_004_002),
+        "primary search after t2 should resolve 970_004_002 (primary), not 970_004_003 (subagent)"
     );
 
     test_db.cleanup().await?;
@@ -141,22 +141,22 @@ async fn predecessor_subagent_scoped_to_same_instance() -> anyhow::Result<()> {
     let t1 = t0 + chrono::Duration::seconds(1);
     let t2 = t0 + chrono::Duration::seconds(2);
 
-    SeedRequest::new(5001, project_id)
+    SeedRequest::new(970_005_001, project_id)
         .session_pk(session_pk)
         .created_at(t0)
         .insert(&pool)
         .await?;
-    let tu = seed_tool_use(&pool, "tu-005", 5001, 0, t0).await?;
+    let tu = seed_tool_use(&pool, "tu-005", 970_005_001, 0, t0).await?;
     seed_dispatch(&pool, tu).await?;
 
-    SeedRequest::new(5002, project_id)
+    SeedRequest::new(970_005_002, project_id)
         .session_pk(session_pk)
         .turn_origin("subagent")
         .subagent_persona(Some("sub-a"))
         .created_at(t1)
         .insert(&pool)
         .await?;
-    SeedRequest::new(5003, project_id)
+    SeedRequest::new(970_005_003, project_id)
         .session_pk(session_pk)
         .turn_origin("subagent")
         .subagent_persona(Some("sub-a"))
@@ -166,21 +166,21 @@ async fn predecessor_subagent_scoped_to_same_instance() -> anyhow::Result<()> {
 
     create_instances_for_dispatches(&pool, session_pk).await?;
 
-    let instance_id = get_request_instance(&pool, 5002)
+    let instance_id = get_request_instance(&pool, 970_005_002)
         .await?
-        .ok_or_else(|| anyhow::anyhow!("5002 should be bound after back-fill"))?;
+        .ok_or_else(|| anyhow::anyhow!("970_005_002 should be bound after back-fill"))?;
 
     let pred = predecessor_subagent_via_sql(&pool, session_pk, t2, instance_id).await?;
     assert_eq!(
         pred,
-        Some(5002),
-        "5003 predecessor must be 5002 (same instance)"
+        Some(970_005_002),
+        "970_005_003 predecessor must be 970_005_002 (same instance)"
     );
 
     let pred_first = predecessor_subagent_via_sql(&pool, session_pk, t1, instance_id).await?;
     assert_eq!(
         pred_first, None,
-        "5002 is the first of its instance — no predecessor"
+        "970_005_002 is the first of its instance — no predecessor"
     );
 
     test_db.cleanup().await?;

@@ -60,9 +60,9 @@
 			if (names(word)) cut = i;
 		});
 		const rest = words.slice(cut + 1);
-		// "added by mod" under "Lessons delivered by the mike mod" says only what the stage name says.
+		// "added by mod" under "Lessons delivered by tether" says only what the stage name says.
 		const named = stageLabel(stage.stage).toLowerCase().split(/\s+/);
-		const filler = new Set(['added', 'delivered', 'by', 'the']);
+		const filler = new Set(['added', 'delivered', 'by', 'the', 'mod']);
 		return rest.every((w) => filler.has(w) || named.includes(w)) ? '' : rest.join(' ');
 	}
 </script>

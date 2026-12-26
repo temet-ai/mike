@@ -4,7 +4,6 @@ import type { EngineInterface, HttpInit, Register } from 'claude-code'
 import type { Roster, Seat } from '../types'
 import { entryOf, modsNoteBody, pluginDirsOf } from './loadedMods'
 import type { ModEntry, ModListing } from './loadedMods'
-import { isDelivery, keeperBlock, lessonsBlock, wantsLessons } from './lessons'
 
 const INSPECT = 'http://127.0.0.1:9989'
 const PANE = 'mike-seats-pane'
@@ -36,10 +35,6 @@ const MAX_CHANGE_LINES = 12
 const CHANGES_HEADING = 'What others changed since you last looked:'
 
 let unread = 0
-const heldLessons = new Map<number, string>()
-let refreshLessons = false
-let lessonSession: string | undefined
-const heldCatalogs = new Set<string>()
 let inboxText: string | undefined
 let changesText: string | undefined
 
@@ -66,41 +61,6 @@ async function proxiedByMike($: EngineInterface): Promise<boolean> {
   } catch {
     return false
   }
-}
-
-async function lessonContext($: EngineInterface, text: string): Promise<string | null> {
-  if (!(await proxiedByMike($))) return null
-  const session = await $.session.id()
-  if (session !== lessonSession) {
-    heldLessons.clear()
-    heldCatalogs.clear()
-    refreshLessons = true
-    lessonSession = session
-  }
-  const body = await fetchJson<unknown>($, '/api/lessons/for-prompt', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      session,
-      project: await $.session.root(),
-      prompt: text,
-      held: [...heldLessons.keys()],
-      held_versions: Object.fromEntries(heldLessons),
-      refresh: refreshLessons,
-    }),
-  })
-  if (!isDelivery(body)) return null
-  const keeper = keeperBlock(body)
-  if (body.arm !== 'mod') return keeper
-  for (const lesson of body.lessons) heldLessons.set(lesson.id, lesson.revision ?? 'legacy')
-  refreshLessons = false
-  const blocks = [lessonsBlock(body.lessons)]
-  if (body.topic_catalog && !heldCatalogs.has(body.topic_catalog)) {
-    heldCatalogs.add(body.topic_catalog)
-    blocks.push(body.topic_catalog)
-  }
-  blocks.push(keeper)
-  return blocks.filter(Boolean).join('\n') || null
 }
 
 async function takeChangeLines($: EngineInterface): Promise<string[]> {
@@ -236,7 +196,7 @@ const COMMANDS = [
 ]
 
 /** True when the tether mod is among the session's mod folders: tether then
- * serves /seats, /recall, lessons, the changes feed and the status line, and
+ * serves /seats, /recall, the changes feed and the status line, and
  * tells mike which mods the session loaded, so this mod does nothing. */
 export function tetherLoaded(pluginDirs: string | undefined): boolean {
   return pluginDirsOf(pluginDirs).some(dir => dir.split('/').pop() === 'tether')
@@ -264,28 +224,13 @@ async function start($: EngineInterface) {
 }
 
 export const register: Register = on => {
-  on('session.compact', async (_$, e, next) => {
-    const result = await next(e)
-    if (result.messages && !e.agentId && e.trigger !== 'precompute') {
-      heldLessons.clear()
-      heldCatalogs.clear()
-      refreshLessons = true
-    }
-    return result
-  })
-
   on('session.start', async ($, e, next) => {
-    heldLessons.clear()
-    heldCatalogs.clear()
-    refreshLessons = true
     await start($)
     return next(e)
   })
 
   on('prompt.submit', async ($, e, next) => {
     if (tethered) return next(e)
-    const lessons = wantsLessons(e) ? await lessonContext($, e.text).catch(() => null) : null
-    if (lessons !== null) e = { ...e, context: [...(e.context ?? []), lessons] }
     if (await proxiedByMike($)) return next(e)
     let block: string | null = null
     try {

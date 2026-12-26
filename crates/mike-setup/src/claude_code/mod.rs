@@ -31,7 +31,7 @@ pub(crate) use mcp::{
     Registration, inspect as inspect_registration, inspect_url_for,
     locate_for_process as locate_mcp_binary,
 };
-pub(crate) use mods::{find_for_process as find_mods_source, list as list_mods};
+pub(crate) use mods::{find_for_process as find_mods_source, has_tether, list as list_mods};
 pub(crate) use route::stored as stored_route;
 pub(crate) use settings::{
     AUTO_TRUST_KEY, FUNCTION_KEY, ROUTE_KEY, SETUP_KEY, read as read_setting,

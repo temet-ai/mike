@@ -96,8 +96,8 @@ To check the example end to end:
    it received the rule, not that it followed it.
 
 If recall is also enabled, some lessons are offered as topics to recall rather than as full
-text. If the mike mod is handling lesson delivery, the proxy can stand aside to avoid
-adding the same lesson twice. A missing proxy transformation alone therefore does not prove
+text. In a session with tether, tether adds the lessons and mike stands aside, so that
+no lesson is added twice. A missing proxy transformation alone therefore does not prove
 that no lesson was supplied. Check the captured context and the lesson-delivery panel before
 changing settings; see [Mods](mods.md).
 

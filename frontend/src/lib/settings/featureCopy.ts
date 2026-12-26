@@ -51,9 +51,9 @@ export const FEATURE_COPY: Record<string, FeatureCopy> = {
 		find: 'cross-session native peer SendMessage inbox socket mail channel'
 	},
 	mod_lesson_delivery: {
-		label: 'Lessons delivered by the mike mod',
+		label: 'Lessons delivered by tether',
 		description:
-			'The mike mod adds the lessons that fit a prompt once, tagged with their numbers, and mike stops adding lessons to that session. For a Codex session, mike adds them itself.',
+			'In a session with tether, tether adds the lessons that fit a prompt and mike adds none. Codex sessions get lessons only while this is on; mike adds those itself.',
 		find: 'lessons hook context transcript mod tether prompt submit'
 	},
 	repeated_notices: {
@@ -117,11 +117,6 @@ export const FEATURE_COPY: Record<string, FeatureCopy> = {
 		description: '',
 		find: 'tether client serves stage agent lessons subagent'
 	},
-	client_serves_prompt_shaping: {
-		label: 'Filter rules and compositions',
-		description: '',
-		find: 'tether client serves stage filter lazy sections compositions'
-	},
 	client_serves_weasel_guard: {
 		label: 'Live correction',
 		description: '',
@@ -131,11 +126,6 @@ export const FEATURE_COPY: Record<string, FeatureCopy> = {
 		label: 'Mail and launch briefs',
 		description: '',
 		find: 'tether client serves stage mail mailbox launch brief'
-	},
-	client_serves_proxy_tools: {
-		label: 'Proxy tools',
-		description: '',
-		find: 'tether client serves stage proxy declared tools'
 	},
 	client_serves_git_read_hint: {
 		label: 'Git read hint',

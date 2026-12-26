@@ -8,13 +8,14 @@ use super::client_context::{
 
 #[test]
 fn the_briefing_hands_its_standing_protocol_over_as_a_fixed_block_of_its_own() {
-    let protocol = crate::api::workspace::protocol_text(false);
+    let protocol = crate::api::workspace::protocol_text(false, false);
     let briefing = crate::api::workspace::Briefing {
         identity: "Workspace roster.\n\nYou are session s.\n".to_owned(),
         summary: "\n".to_owned(),
         roster: "1 other session(s) registered on this project:\n- peer [live]\n\n".to_owned(),
         protocol: true,
         fleet_seat: false,
+        tether_mail: false,
     };
     let blocks = briefing_blocks(&Uuid::new_v4().to_string(), &briefing);
     let stages: Vec<_> = blocks.iter().map(|b| b.stage).collect();

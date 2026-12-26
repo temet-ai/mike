@@ -35,7 +35,6 @@ mod learning_loop;
 mod lesson_delivery;
 mod memory;
 mod projects;
-mod prompt_shaping;
 mod prompts;
 mod proposals;
 mod questions;
@@ -79,7 +78,6 @@ pub(crate) fn group_routes() -> Vec<RouteEntry> {
         memory::ROUTES,
         projects::ROUTES,
         filters::ROUTES,
-        prompt_shaping::ROUTES,
         prompts::ROUTES,
         websocket::ROUTES,
         steering::ROUTES,
@@ -139,7 +137,6 @@ pub(crate) fn local_router(state: AppState, policy: host_guard::LocalAccessPolic
     let router = memory::register(router);
     let router = projects::register(router);
     let router = filters::register(router);
-    let router = prompt_shaping::register(router);
     let router = prompts::register(router);
     let router = steering::register(router);
     let router = workspace::register(router);

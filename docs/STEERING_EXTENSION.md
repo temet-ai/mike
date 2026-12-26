@@ -2,7 +2,7 @@
 title: Adding a steerer, a judge question or judge context
 status: active
 created: 2026-10-05
-updated: 2026-12-22
+updated: 2026-12-26
 summary: The shared pieces every steerer and judge uses to decide, word, send and grade a note, and where a new one plugs in.
 ---
 
@@ -25,6 +25,14 @@ is graded by the same labels as everything else that sends a session a note. Not
 | What the judge knows about the session | The dossier's steerer sections: `SteererSection` in `dossier/view/types.rs`, rendered in `dossier/render/steerer.rs` and `steerer_notes.rs` | Named sections, loaded as of a moment, cut to a budget by one allocator. |
 | The words around a note | `steerer/inject.rs` (`build_steering_block_with`, `REPLY_LINE`) and `NUDGE_WORDING` in `steerer/verdict.rs` | The frame every note is delivered in, and the rule a judge follows when it writes one. |
 | Was the note right | `steerer/reply_label/` | Writes `outcome_label` on the note's evaluation row, which is what the quiet period and the switch-off rule read. |
+
+## With and without tether
+
+A steerer's note reaches every session the same way: the steerer stage adds it to the session's next
+request, or pushes it. tether, a Claude Code mod that brings mike's lessons, mail and threads into a
+session, takes over only the mail of that stage (`mailbox_served_by_client` in the manifest), never the
+notes. So a new steerer needs nothing for tether. What tether serves and what mike does without it:
+[`ARCHITECTURE.md` §4.7](ARCHITECTURE.md#47-client-served-stages-temet-aimike-private442).
 
 ## A new steerer
 
