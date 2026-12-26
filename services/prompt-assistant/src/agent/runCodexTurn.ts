@@ -60,7 +60,7 @@ export async function runCodexTurn(params: RunTurnParams): Promise<RunTurnResult
 	const isolatedCwd = await mkdtemp(join(tmpdir(), 'mike-codex-'));
 	let server: CodexAppServer;
 	try {
-		server = await CodexAppServer.start();
+		server = await CodexAppServer.start(params.settings.capture);
 	} catch (error) {
 		await rm(isolatedCwd, { recursive: true, force: true });
 		throw error;

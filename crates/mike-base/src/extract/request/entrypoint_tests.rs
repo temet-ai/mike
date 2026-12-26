@@ -118,10 +118,27 @@ fn codex_user_agent_says_whether_a_person_types_into_it() {
             "0.180.0",
             "sdk-codex_sdk_ts",
         ),
+        (
+            "mike_prompt_assistant/0.180.0 (Mac OS 26.5.1; arm64) unknown (mike_prompt_assistant; 0.1.0)",
+            "0.180.0",
+            "sdk-mike_prompt_assistant",
+        ),
     ] {
         let facts = client_facts(Some(agent), None);
         assert_eq!(facts.client.as_deref(), Some(CODEX_CLIENT), "{agent}");
         assert_eq!(facts.client_version.as_deref(), Some(version), "{agent}");
         assert_eq!(facts.entrypoint.as_deref(), Some(entrypoint), "{agent}");
+    }
+}
+
+#[test]
+fn an_agent_that_only_looks_like_an_embedded_codex_is_not_codex() {
+    for agent in [
+        "Mozilla/5.0 (X11; Linux x86_64)",
+        "claude-cli/2.1.290 (external, sdk-ts)",
+        "curl/8.17.0",
+        "tool/1.0 (Linux; x86_64) unknown (other; 1.0)",
+    ] {
+        assert!(codex_agent(agent).is_none(), "{agent}");
     }
 }

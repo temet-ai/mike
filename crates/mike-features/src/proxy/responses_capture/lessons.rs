@@ -170,12 +170,7 @@ async fn sight_client(host: &AppState, record: &ExchangeRecord, session: Uuid) {
     let Some(persist) = host.persist() else {
         return;
     };
-    let headers = super::turns::header_pairs(&record.request_headers);
-    let user_agent = headers
-        .iter()
-        .find(|(name, _)| name.eq_ignore_ascii_case("user-agent"))
-        .map(|(_, value)| value.as_str());
-    let client = FirstSight::of_user_agent(user_agent);
+    let client = FirstSight::of_user_agent(super::turns::user_agent(record).as_deref());
     if let Err(error) = persist.admit_reported_session(session, client).await {
         tracing::warn!(%error, session_id = %session, "a Codex session's client was not recorded before its lessons were chosen");
     }

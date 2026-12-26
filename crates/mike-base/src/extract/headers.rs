@@ -62,6 +62,8 @@ pub const MUTATION_EXEMPT_CLIENT_HEADER: &str = "x-mike-client";
 
 pub const PROMPT_ASSISTANT_CLIENT: &str = "prompt-assistant";
 
+pub const PROMPT_ASSISTANT_CODEX_AGENT: &str = "mike_prompt_assistant/";
+
 pub fn is_mutation_exempt_client(headers: &HeaderMap) -> bool {
     headers
         .get(MUTATION_EXEMPT_CLIENT_HEADER)
