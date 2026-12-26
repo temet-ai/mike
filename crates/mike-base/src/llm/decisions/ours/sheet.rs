@@ -59,18 +59,15 @@ fn options(criteria: &BTreeMap<String, String>) -> Criteria {
     Criteria::Named(InOrder(options))
 }
 
-fn yes_and_no(criteria: &Value) -> Option<Criteria> {
+fn yes_and_no(criteria: &Value) -> Criteria {
     let described = |key: &str| (key.to_owned(), words(&criteria[key]));
-    (!criteria.is_null())
-        .then(|| Criteria::Named(InOrder(vec![described("true"), described("false")])))
+    Criteria::Named(InOrder(vec![described("true"), described("false")]))
 }
 
 fn asked(question: &Question) -> Result<Asked, LlmError> {
     let written = serde_json::to_value(question)?;
     let (kind, criteria) = match question {
-        Question::Noul { .. } | Question::NoulShaped { .. } => {
-            ("noul", yes_and_no(&written["criteria"]))
-        }
+        Question::Noul { .. } => ("noul", Some(yes_and_no(&written["criteria"]))),
         Question::Choice { criteria, .. } => ("choice", Some(options(criteria))),
         Question::Score { criteria, .. } => ("score", Some(Criteria::Levels(criteria.clone()))),
     };
@@ -117,7 +114,7 @@ fn answer(
     reply: &Value,
 ) -> Option<(Answer, Value)> {
     match question {
-        Question::Noul { .. } | Question::NoulShaped { .. } => {
+        Question::Noul { .. } => {
             let yes = reply["noul"].as_f64()?;
             let noul = corrections.yes(point, key, yes);
             let answer = Answer::Noul {

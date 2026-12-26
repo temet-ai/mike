@@ -4,9 +4,9 @@ use crate::llm::decisions::Question;
 use crate::llm::decisions::point::{choice, noul};
 
 pub const POINT: &str = "correction_classifier";
-pub const QUESTION_SET: &str = "correction_classifier_v1";
+pub const QUESTION_SET: &str = "correction_classifier_v2";
 pub const CORRECTS: &str = "corrects_prior_turn";
-pub const INTERJECTION_SET: &str = "correction_classifier_interjection_v1";
+pub const INTERJECTION_SET: &str = "correction_classifier_interjection_v2";
 pub const KIND: &str = "interjection_kind";
 pub const STAGE_CORRECTION: &str = "stage_correction";
 
@@ -41,9 +41,9 @@ pub fn questions() -> BTreeMap<String, Question> {
     BTreeMap::from([(
         CORRECTS.to_owned(),
         noul(
-            "Does operator_message say or imply that the assistant got something wrong in prior_turn_end: a mistake, a misread ask, a false claim, an ignored instruction, or work that was not done? Asking for the same thing again counts.",
-            "The message corrects, challenges or rejects what the assistant said or did in the prior turn.",
-            "The message adds to the work, answers a question, approves, or changes the subject without faulting the prior turn.",
+            "Does `operator_message` show that the operator is not satisfied with what the assistant said or did in `prior_turn_end`, or wants it done differently?",
+            "The message says no, points at a mistake or something missing, complains, asks why something was or was not done, repeats an ask, or says how it should have been done instead.",
+            "The message agrees, thanks, answers a question, or asks for something new without finding fault with the last turn.",
         ),
     )])
 }

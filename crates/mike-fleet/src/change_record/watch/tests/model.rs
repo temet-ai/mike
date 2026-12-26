@@ -64,8 +64,6 @@ impl Respond for Script {
             }
             let answer = if self.refuses == Some(file.as_str()) {
                 json!({"type": "refusal"})
-            } else if question.starts_with("writes") {
-                json!({"type": "noul", "noul": 0.9})
             } else {
                 json!({"type": "choice", "choice": picked, "probabilities": {picked.clone(): 0.9}})
             };

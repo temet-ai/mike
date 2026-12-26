@@ -6,7 +6,10 @@ use super::*;
 #[test]
 fn state_reports_each_candidates_edits_and_whether_the_text_is_in_the_file() {
     let calls = vec![edit(3, "alpha"), edit(7, "beta")];
-    let runs = vec![run(7)];
+    let runs = vec![ShellRun {
+        command: Some("cargo fmt".to_owned()),
+        ..run(7)
+    }];
     let facts = Facts {
         path: "src/a.rs",
         calls: &calls,
@@ -19,23 +22,18 @@ fn state_reports_each_candidates_edits_and_whether_the_text_is_in_the_file() {
     let second = &state["candidate_sessions"][1];
     assert_eq!(first["id"], "s3");
     assert_eq!(
-        first["edit_tool_calls_naming_the_file"][0]["its_text_is_in_the_final_file"],
+        first["edits_of_the_file"][0]["its_text_is_in_the_final_file"],
         true
     );
     assert_eq!(
-        second["edit_tool_calls_naming_the_file"][0]["its_text_is_in_the_final_file"],
+        second["edits_of_the_file"][0]["its_text_is_in_the_final_file"],
         false
     );
-    assert_eq!(
-        second["shell_commands_running_in_the_checkout"]
-            .as_array()
-            .map(Vec::len),
-        Some(1)
-    );
+    assert_eq!(second["commands_during_the_change"], json!(["cargo fmt"]));
 }
 
 #[test]
-fn state_with_shell_runs_shows_each_command_and_the_change_window() {
+fn state_with_shell_runs_shows_each_command() {
     let runs = vec![ShellRun {
         command: Some("git worktree remove .claude/worktrees/x".to_owned()),
         ..run(7)
@@ -49,35 +47,41 @@ fn state_with_shell_runs_shows_each_command_and_the_change_window() {
     };
     let state = state(&[3, 7], &[facts]);
     assert_eq!(
-        state["candidate_sessions"][1]["shell_commands_running_in_the_checkout"][0]["command"],
+        state["candidate_sessions"][1]["commands_during_the_change"][0],
         "git worktree remove .claude/worktrees/x"
     );
     assert!(state.get("changed_between").is_none());
 }
 
 #[test]
-fn state_computes_the_time_order_in_code_and_sends_no_raw_timestamps() {
+fn state_leaves_out_what_ran_outside_the_change_window() {
     let now = Utc::now();
     let changed = Window {
         from: now - chrono::Duration::seconds(10),
         to: now,
     };
-    let inside = EditCall {
-        ran_from: now - chrono::Duration::seconds(5),
-        ran_to: Some(now - chrono::Duration::seconds(3)),
+    let earlier = (
+        now - chrono::Duration::seconds(60),
+        Some(now - chrono::Duration::seconds(40)),
+    );
+    let during = (
+        now - chrono::Duration::seconds(5),
+        Some(now - chrono::Duration::seconds(3)),
+    );
+    let calls = [earlier, during].map(|(ran_from, ran_to)| EditCall {
+        ran_from,
+        ran_to,
         ..edit(3, "alpha")
-    };
-    let before = EditCall {
-        ran_from: now - chrono::Duration::seconds(60),
-        ran_to: Some(now - chrono::Duration::seconds(40)),
-        ..edit(3, "beta")
-    };
-    let runs = vec![ShellRun {
-        started: now - chrono::Duration::seconds(2),
-        finished: Some(now + chrono::Duration::seconds(8)),
-        ..run(7)
-    }];
-    let calls = vec![inside, before];
+    });
+    let runs =
+        [(earlier, "git pull"), (during, "cargo test")].map(|((started, finished), command)| {
+            ShellRun {
+                started,
+                finished,
+                command: Some(command.to_owned()),
+                ..run(7)
+            }
+        });
     let facts = Facts {
         path: "src/a.rs",
         calls: &calls,
@@ -86,20 +90,16 @@ fn state_computes_the_time_order_in_code_and_sends_no_raw_timestamps() {
         changed,
     };
     let state = state(&[3, 7], &[facts]);
-    let edits = &state["candidate_sessions"][0]["edit_tool_calls_naming_the_file"];
-    assert_eq!(edits[0]["overlaps_change_window"], "yes");
-    assert_eq!(edits[0]["ended_seconds_after_change"], -3);
-    assert_eq!(edits[1]["overlaps_change_window"], "no");
-    assert_eq!(edits[1]["ended_seconds_after_change"], -40);
-    let shell = &state["candidate_sessions"][1]["shell_commands_running_in_the_checkout"][0];
-    assert_eq!(shell["overlaps_change_window"], "yes");
-    assert_eq!(shell["ended_seconds_after_change"], 8);
-    for raw in ["at", "ran_from", "ran_to"] {
-        assert!(edits[0].get(raw).is_none());
-    }
-    for raw in ["started", "finished"] {
-        assert!(shell.get(raw).is_none());
-    }
+    let sessions = &state["candidate_sessions"];
+    assert_eq!(
+        sessions[0]["edits_of_the_file"].as_array().map(Vec::len),
+        Some(1)
+    );
+    assert_eq!(
+        sessions[1]["commands_during_the_change"],
+        json!(["cargo test"])
+    );
+    assert_eq!(sessions[1]["seen_by_code"], Seen::Nothing.says());
 }
 
 #[test]
@@ -209,6 +209,7 @@ fn overlapping_a_command_still_running_counts_and_a_failed_edit_does_not() {
     let runs = [ShellRun {
         started: long_ago,
         names_checkout: true,
+        command: Some("sleep 900".to_owned()),
         ..run(7)
     }];
     let facts = Facts {
@@ -221,9 +222,8 @@ fn overlapping_a_command_still_running_counts_and_a_failed_edit_does_not() {
     assert_eq!(overlapping(&[3, 7, 9], &facts), [7]);
     assert!(has_evidence(&[7], &facts));
     let shown = state(&[7], &[facts]);
-    let shell = &shown["candidate_sessions"][0]["shell_commands_running_in_the_checkout"][0];
-    assert_eq!(shell["overlaps_change_window"], "yes");
-    assert_eq!(shell["ended_seconds_after_change"], serde_json::Value::Null);
+    let commands = &shown["candidate_sessions"][0]["commands_during_the_change"];
+    assert_eq!(commands, &json!(["sleep 900"]));
 }
 
 #[test]
@@ -249,14 +249,19 @@ fn state_of_several_files_gives_the_commands_once_and_each_edit_its_file() {
     );
     assert_eq!(state["changed_files"], json!(["src/a.rs", "src/b.rs"]));
     let sessions = &state["candidate_sessions"];
-    let edited = |at: usize| sessions[at]["edit_tool_calls_naming_the_file"][0]["file"].clone();
+    let edited = |at: usize| sessions[at]["edits_of_the_file"][0]["file"].clone();
     assert_eq!(
         (edited(0), edited(1)),
         (json!("src/a.rs"), json!("src/b.rs"))
     );
-    let commands = &sessions[1]["shell_commands_running_in_the_checkout"];
-    assert_eq!(commands.as_array().map(Vec::len), Some(1));
-    assert_eq!(commands[0]["command"], "fmt src/a.rs\nfmt src/b.rs");
+    assert_eq!(
+        sessions[1]["commands_during_the_change"],
+        json!(["fmt src/a.rs\nfmt src/b.rs"])
+    );
+    assert_eq!(
+        sessions[1]["seen_by_code"],
+        json!({"src/a.rs": Seen::Named.says(), "src/b.rs": Seen::Edited.says()})
+    );
 }
 
 #[test]

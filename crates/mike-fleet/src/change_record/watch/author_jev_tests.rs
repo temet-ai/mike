@@ -46,34 +46,19 @@ fn now_window() -> Window {
     }
 }
 
-fn picked_with(key: &str, p: f64, writes: f64) -> Asked {
-    Asked::answered(BTreeMap::from([
-        (
-            WHO.to_owned(),
-            Answer::Choice {
-                choice: key.to_owned(),
-                probabilities: BTreeMap::from([(key.to_owned(), p)]),
-                confidence: None,
-            },
-        ),
-        (
-            WRITES.to_owned(),
-            Answer::Noul {
-                noul: writes,
-                confidence: None,
-            },
-        ),
-    ]))
-}
-
 fn picked(key: &str, p: f64) -> Asked {
-    picked_with(key, p, 0.9)
+    Asked::answered(BTreeMap::from([(
+        WHO.to_owned(),
+        Answer::Choice {
+            choice: key.to_owned(),
+            probabilities: BTreeMap::from([(key.to_owned(), p)]),
+            confidence: None,
+        },
+    )]))
 }
 
-fn body(writes: f64) -> serde_json::Value {
-    let mut value = choice_body(WHO, "s7", &["s3", "unknown"]);
-    value["answers"][WRITES] = json!({"type": "noul", "noul": writes});
-    value
+fn body() -> serde_json::Value {
+    choice_body(WHO, "s7", &["s3", "unknown"])
 }
 
 fn named(session: i64, probability: f64) -> Verdict {
@@ -98,16 +83,8 @@ fn compose_unknown_is_an_answer_that_names_nobody() {
 
 #[test]
 fn compose_a_pick_below_the_floor_names_nobody() {
-    assert_eq!(compose(&picked("s7", 0.59), 0, &[3, 7]), Verdict::Nobody);
-    assert_eq!(compose(&picked("s7", 0.6), 0, &[3, 7]), named(7, 0.6));
-}
-
-#[test]
-fn compose_without_a_writing_call_names_nobody() {
-    let weak = picked_with("s7", 0.95, 0.69);
-    assert_eq!(compose(&weak, 0, &[3, 7]), Verdict::Nobody);
-    let sure = picked_with("s7", 0.95, 0.7);
-    assert_eq!(compose(&sure, 0, &[3, 7]), named(7, 0.95));
+    assert_eq!(compose(&picked("s7", 0.49), 0, &[3, 7]), Verdict::Nobody);
+    assert_eq!(compose(&picked("s7", 0.5), 0, &[3, 7]), named(7, 0.5));
 }
 
 #[test]
@@ -121,54 +98,101 @@ fn compose_a_key_that_was_never_offered_is_no_answer() {
 #[test]
 fn compose_one_refused_file_of_a_joined_call_leaves_the_others_answered() {
     let mut asked = picked("s7", 0.9);
-    asked.expected = 4;
+    asked.expected = 2;
     asked.answers.insert("who_2".to_owned(), Answer::Refusal);
-    asked.answers.insert(
-        "writes_2".to_owned(),
-        Answer::Noul {
-            noul: 0.9,
-            confidence: None,
-        },
-    );
     assert!(asked.failed());
     assert_eq!(compose(&asked, 0, &[3, 7]), named(7, 0.9));
     assert_eq!(compose(&asked, 1, &[3, 7]), Verdict::Unanswered);
 }
 
+fn options_of(asked: &BTreeMap<String, Question>, key: &str) -> (String, BTreeMap<String, String>) {
+    match asked.get(key) {
+        Some(Question::Choice {
+            instructions,
+            criteria,
+        }) => (instructions.clone(), criteria.clone()),
+        other => panic!("{key} is not a choice: {other:?}"),
+    }
+}
+
 #[test]
-fn questions_ask_the_choice_and_the_presence_noul_in_one_request() {
-    let asked = questions(&[3, 7], &["src/a.rs"]);
-    assert_eq!(asked.len(), 2);
-    let Some(Question::Choice { criteria, .. }) = asked.get(WHO) else {
-        panic!("who is not a choice");
+fn the_question_says_of_each_session_what_code_saw_it_do() {
+    let command = |session: i64, command: &str| ShellRun {
+        command: Some(command.to_owned()),
+        ..run(session)
     };
-    assert_eq!(
-        criteria.get("s3").map(String::as_str),
-        Some(
-            "Session 3: a command or edit tool call that overlaps the change window writes `changed_file`."
-        )
-    );
-    assert!(criteria.contains_key(UNKNOWN));
-    let Some(Question::Noul { instructions, .. }) = asked.get(WRITES) else {
-        panic!("writes is not a noul");
+    let runs = [
+        command(3, "cargo test"),
+        command(4, "cd x && git -C /work merge -q --ff-only origin/main"),
+        command(5, "sed -i s/a/b/ a.rs"),
+        command(6, "git log --oneline | head; gh pr view 5"),
+    ];
+    let calls = [edit(7, "alpha")];
+    let facts = Facts {
+        path: "src/a.rs",
+        calls: &calls,
+        runs: &runs,
+        after: None,
+        changed: now_window(),
     };
+    let sessions = [3, 4, 5, 6, 7];
+    let (_, options) = options_of(&questions(&sessions, &[facts]), WHO);
+    let seen = [
+        Seen::Nothing,
+        Seen::GitRewrote,
+        Seen::Named,
+        Seen::Nothing,
+        Seen::Edited,
+    ];
+    for (session, seen) in sessions.iter().zip(seen) {
+        let expected = format!("session {session}: {}", seen.says());
+        assert_eq!(options.get(&key(*session)), Some(&expected));
+    }
+    assert!(options.contains_key(UNKNOWN));
+    let shown = state(&sessions, &[facts]);
     assert_eq!(
-        instructions,
-        "Does any candidate's command or edit that overlaps the change window write `changed_file`?"
+        shown["candidate_sessions"][1]["seen_by_code"],
+        Seen::GitRewrote.says()
     );
 }
 
 #[test]
-fn questions_about_several_files_ask_the_same_two_of_each_file_by_its_path() {
-    let asked = questions(&[3, 7], &["src/a.rs", "src/b.rs"]);
-    let keys: Vec<&str> = asked.keys().map(String::as_str).collect();
-    assert_eq!(keys, ["who", "who_2", "writes", "writes_2"]);
-    for (question, path) in [("writes", "`src/a.rs`"), ("writes_2", "`src/b.rs`")] {
-        let Some(Question::Noul { instructions, .. }) = asked.get(question) else {
-            panic!("{question} is not a noul");
-        };
-        assert!(instructions.contains(path), "{instructions}");
+fn git_and_gh_commands_that_leave_the_files_alone_do_not_count_as_rewriting() {
+    for command in [
+        "git pull",
+        "(git stash)",
+        "x=$(git checkout main 2>&1)",
+        "gh pr merge 977 --merge",
+        "git -c a=b rebase origin/main",
+    ] {
+        assert!(rewrites_the_folder(command), "{command}");
     }
+    for command in [
+        "git status",
+        "git log --merges",
+        "git diff merge",
+        "gh pr list",
+        "echo git",
+        "digit merge",
+    ] {
+        assert!(!rewrites_the_folder(command), "{command}");
+    }
+}
+
+#[test]
+fn questions_about_several_files_ask_the_same_of_each_file_by_its_path() {
+    let file = |path| Facts {
+        path,
+        calls: &[],
+        runs: &[],
+        after: None,
+        changed: now_window(),
+    };
+    let asked = questions(&[3, 7], &[file("src/a.rs"), file("src/b.rs")]);
+    for (key, path) in [("who", "`src/a.rs`"), ("who_2", "`src/b.rs`")] {
+        assert!(options_of(&asked, key).0.contains(path), "{key}");
+    }
+    assert_eq!(asked.len(), 2);
 }
 
 #[test]
@@ -210,20 +234,11 @@ async fn asked_with(status: u16, body: serde_json::Value) -> anyhow::Result<Opti
 
 #[tokio::test]
 async fn ask_with_an_answered_choice_names_the_session() -> anyhow::Result<()> {
-    let Some(answered) = asked_with(200, body(0.9)).await? else {
+    let Some(answered) = asked_with(200, body()).await? else {
         return Ok(());
     };
     assert_eq!(answered.verdicts, [named(7, 0.8)]);
     assert!(!answered.stopped);
-    Ok(())
-}
-
-#[tokio::test]
-async fn ask_with_no_overlapping_call_that_writes_the_file_names_nobody() -> anyhow::Result<()> {
-    let Some(answered) = asked_with(200, body(0.2)).await? else {
-        return Ok(());
-    };
-    assert_eq!(answered.verdicts, [Verdict::Nobody]);
     Ok(())
 }
 
