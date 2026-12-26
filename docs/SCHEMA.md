@@ -1193,7 +1193,9 @@ the machine has a `state.llm_links` row for it or a capability the link needs. F
 `logged_out`, `no_key` or `unreachable` (a needed `projects.machine_capabilities` row is not ok),
 `out_of_credit` (`provider:openrouter`, when its scope is out of credit), `usage_limited`,
 `breaker_open`, `backing_off`, `answering` (no failures), `unknown`. `decisions` is the link to mike's
-own decision model: it needs no capability, and its condition comes from the breaker in front of the model. Also carries `failed_capability`,
+own decision model: it needs no capability, and its condition comes
+from the breaker in front of the model. It stays `breaker_open` until the model answers again, also
+between the breaker's probes. Also carries `failed_capability`,
 `capability_detail` and the link's `failures`, `failing_since`, `open_until`, `hold_until`,
 `timeout_streak`, `updated_at`.
 
