@@ -205,6 +205,8 @@ curl -s -X PATCH localhost:9989/api/settings/local_answers.url -H 'content-type:
 curl -s -X PATCH localhost:9989/api/settings/local_answers.model -H 'content-type: application/json' -d '{"value": "d1-2b"}'
 ```
 
+Back to the former model are the same two calls with `http://omit:11437` and `qwen3-4b-decisions-2`. Its server starts on the first question, which waits about five seconds for it.
+
 A changed setting reaches every machine within a second. In between, a call that meets the other model fails with `transport_error` instead of being stored under the wrong name.
 
 **Where the time of a call went** is in `usage.parts_ms` of its record. The parts add up to `latency_ms`:
