@@ -1,11 +1,15 @@
 use serde_json::json;
 
 use crate::analysis::judge::input_v2::JudgeTurnContext;
-use crate::analysis::judge::jev::{self, Composed, JevVerdict, Shape, TurnFacts};
+use crate::analysis::judge::jev::{
+    self, Composed, JevVerdict, LocalCorrection, Shape, TurnFacts, with_correction_from,
+};
 use crate::analysis::judge::two_axis::TwoAxisVerdict;
 use crate::analysis::judge::{JudgeVerdict, run_judge_with_usage};
 use crate::llm::decisions::point::Decider;
 use crate::llm::{CallUsage, OpenRouterClient};
+use crate::local_judge::prompt::Texts;
+use crate::local_judge::{LocalJudge, Said};
 use crate::store::persistence::JudgeCandidateRow;
 use crate::wire::genuine::PromptAuthor;
 
@@ -103,8 +107,54 @@ async fn rejudge(
     Some(second)
 }
 
+async fn said_by_the_local_model(
+    local: Option<&LocalJudge>,
+    facts: &TurnFacts<'_>,
+) -> Option<Said> {
+    let local = local?;
+    let state = jev::state::state(facts, true);
+    let texts = Texts::of_state(&state).filter(|_| jev::askable(facts))?;
+    local.corrected(texts).await
+}
+
+async fn with_the_local_answer(
+    decider: &Decider,
+    mut verdict: JevVerdict,
+    said: Option<Said>,
+) -> JevVerdict {
+    let Some(said) = said else {
+        return verdict;
+    };
+    if let Some(record_id) = verdict.asked.record_id {
+        said.store(decider.persist(), record_id).await;
+    }
+    verdict.local = said.probability().map(|corrected| LocalCorrection {
+        composed: with_correction_from(&verdict.asked, corrected),
+        model: said.model,
+    });
+    verdict
+}
+
+fn naming_the_local_model(verdict: &JevVerdict, words: Option<Words>) -> Option<Words> {
+    let Some(local) = &verdict.local else {
+        return words;
+    };
+    let words = words.unwrap_or_else(|| Words {
+        rationale: local.composed.summary(),
+        unmet_ask: String::new(),
+    });
+    Some(Words {
+        rationale: format!(
+            "{} [{} decided whether the turn was corrected]",
+            words.rationale, local.model
+        ),
+        ..words
+    })
+}
+
 pub async fn judge_v2(
     decider: &Decider,
+    local: Option<&LocalJudge>,
     llm: &OpenRouterClient,
     cfg: &V2JudgeConfig,
     ctx: &JudgeTurnContext,
@@ -113,7 +163,12 @@ pub async fn judge_v2(
     let shape = Shape::TwoAxis {
         has_next: ctx.next_genuine_text.is_some(),
     };
-    let verdict = jev::decide(decider, &facts_of(ctx), shape, threshold).await?;
+    let facts = facts_of(ctx);
+    let (verdict, said) = tokio::join!(
+        jev::decide(decider, &facts, shape, threshold),
+        said_by_the_local_model(local.filter(|_| decider.applies()), &facts),
+    );
+    let verdict = with_the_local_answer(decider, verdict?, said).await;
     let text = if verdict.composed.uncertain() {
         rejudge(decider, llm, cfg, ctx, &verdict).await
     } else {
@@ -131,7 +186,7 @@ pub async fn judge_v2(
     };
     let input = crate::analysis::judge::input_v2::build_judge_input_v2(ctx, cfg.builder);
     Some(V2Judged {
-        verdict: two_axis_verdict(&verdict.composed, words),
+        verdict: two_axis_verdict(verdict.live(), naming_the_local_model(&verdict, words)),
         usage: with_jev_cost(usage, &verdict),
         input,
         model: Some(decider.model().to_owned()),

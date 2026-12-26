@@ -156,9 +156,10 @@ impl Decider {
         let (context, request) = self.prepare(question_set, state, questions, subject, thresholds);
         let expected = request.questions.len();
         let now = std::time::Instant::now();
-        if let Some(refused) = breaker_open(now, expected) {
-            return refused;
-        }
+        let _trial = match breaker_gate(now, expected) {
+            Ok(trial) => trial,
+            Err(refused) => return refused,
+        };
         let outcome = client.decide(&request, &context).await;
         settle(now, expected, outcome.record_id, outcome.result)
     }
@@ -178,9 +179,10 @@ impl Decider {
         let (context, request) = self.prepare(question_set, state, questions, subject, thresholds);
         let expected = request.questions.len();
         let now = std::time::Instant::now();
-        if let Some(refused) = breaker_open(now, expected) {
-            return (refused, None);
-        }
+        let _trial = match breaker_gate(now, expected) {
+            Ok(trial) => trial,
+            Err(refused) => return (refused, None),
+        };
         let asked_at = chrono::Utc::now();
         let (body, call, result) = client.decide_unrecorded(&request).await;
         let asked = settle(now, expected, None, result);
@@ -239,13 +241,17 @@ impl Decider {
     }
 }
 
-fn breaker_open(now: std::time::Instant, expected: usize) -> Option<Asked> {
+fn breaker_gate(
+    now: std::time::Instant,
+    expected: usize,
+) -> Result<Option<super::breaker::Trial<'static>>, Asked> {
     match super::breaker::SHARED.gate(now) {
-        super::breaker::Gate::Open { .. } => Some(Asked {
+        super::breaker::Gate::Open { .. } => Err(Asked {
             expected,
             ..Asked::failed_with("decisions breaker open after repeated Jev failures")
         }),
-        _ => None,
+        super::breaker::Gate::Probe => Ok(Some(super::breaker::SHARED.trial())),
+        super::breaker::Gate::Closed => Ok(None),
     }
 }
 

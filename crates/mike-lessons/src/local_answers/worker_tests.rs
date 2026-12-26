@@ -6,8 +6,8 @@ use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::{Asker, on_the_named_machine};
-use crate::local_answers::LocalAnswerSettings;
-use crate::local_answers::ask::client;
+use crate::local_judge::LocalAnswerSettings;
+use crate::local_judge::ask::client;
 use crate::parts::PartSettings as _;
 use crate::store::persistence::PersistHandle;
 use crate::store::test_support::TestDb;

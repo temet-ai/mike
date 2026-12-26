@@ -21,6 +21,7 @@ pub mod injected_replay;
 pub mod injection;
 pub mod judge_worker;
 pub mod lazy_sections;
+pub mod local_judge;
 pub mod machine_probe;
 pub mod memory_cap;
 pub mod observability;

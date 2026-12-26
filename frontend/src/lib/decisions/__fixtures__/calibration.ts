@@ -1,6 +1,7 @@
 import type {
 	AnswererWeek,
 	DecisionPointRow,
+	DecisionMove,
 	DecisionSpend,
 	DecisionsCalibration,
 	LessonHoldsWeek,
@@ -70,8 +71,29 @@ function madeUpLocalAnswers(): LocalAnswerWeek[] {
 			}
 		];
 	};
-	return [...both(6, 640, [68, 55, 55], [14, 9, 10]), ...both(7, 310, [0, 0, 0], [0, 0, 0])];
+	return [
+		...both(6, 640, [68, 55, 55], [14, 9, 10]),
+		...both(7, 310, [0, 0, 0], [0, 0, 0]).map((a) => ({
+			...a,
+			decided: a.answerer === 'jev' ? 24 : 286
+		}))
+	];
 }
+
+/** The figures of the batch of 26 December 2026. The model's name and the day are made up. */
+export const MADE_UP_MOVE: DecisionMove = {
+	part: 'corrected',
+	from_answerer: 'jev',
+	to_answerer: 'made-up/small-judge-1',
+	labels: 1200,
+	from_right: 946,
+	to_right: 992,
+	difference_low: 0.0124,
+	difference_high: 0.0641,
+	source: 'https://example.com/comparison',
+	moved_at: '2026-12-22T08:15:00Z',
+	in_force: true
+};
 
 const MADE_UP_HOLDS: LessonHoldsWeek[] = [
 	{ week: WEEKS[3] as string, let_through: 31, judged: 28, right: 19 },
@@ -100,7 +122,8 @@ function rowOf([point, label, area]: (typeof POINTS)[number]): DecisionPointRow 
 		mode_source: fleet ? 'fleet definition (decisions key, default on)' : 'setting',
 		score: realScore(point),
 		weekly: weeklyOf(point),
-		local_answers: point === 'turn_judge' ? madeUpLocalAnswers() : []
+		local_answers: point === 'turn_judge' ? madeUpLocalAnswers() : [],
+		moves: point === 'turn_judge' ? [MADE_UP_MOVE] : []
 	};
 }
 

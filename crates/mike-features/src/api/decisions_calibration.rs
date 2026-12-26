@@ -5,9 +5,13 @@ use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 
+use super::decisions_moves::JEV;
 use crate::llm::decisions::local_answers::LocalAnswerWeek;
 use crate::llm::decisions::loop_store::PointCounts;
+use crate::llm::decisions::moves::DecisionMove;
 use crate::llm::decisions::weekly::{AnswererWeek, HoldsWeek, weeks_until};
+use crate::local_judge::LocalAnswerSettings;
+use crate::parts::PartSettings as _;
 use crate::settings::SettingsOverlay;
 use crate::settings::meta_decisions::{FLEET_POINTS, POINTS, area};
 use crate::state::AppState;
@@ -29,6 +33,21 @@ pub struct PointRow {
     pub score: Option<PointScore>,
     pub weekly: Vec<AnswererWeek>,
     pub local_answers: Vec<LocalAnswerWeek>,
+    pub moves: Vec<ShownMove>,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct ShownMove {
+    #[serde(flatten)]
+    pub moved: DecisionMove,
+    pub in_force: bool,
+}
+
+pub fn shown(moved: DecisionMove, settings: &LocalAnswerSettings) -> ShownMove {
+    ShownMove {
+        in_force: (moved.to_answerer != JEV) == settings.decides_corrections(),
+        moved,
+    }
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -116,6 +135,7 @@ fn row(overlay: &SettingsOverlay, point: &str, label: Option<&'static str>) -> P
         score: None,
         weekly: Vec::new(),
         local_answers: Vec::new(),
+        moves: Vec::new(),
     }
 }
 
@@ -139,6 +159,7 @@ pub fn rows(
     scores: Vec<PointScore>,
     weekly: Vec<AnswererWeek>,
     local_answers: Vec<LocalAnswerWeek>,
+    moves: Vec<ShownMove>,
 ) -> Vec<PointRow> {
     let mut out: Vec<PointRow> = POINTS
         .iter()
@@ -157,6 +178,10 @@ pub fn rows(
     for week in local_answers {
         let point = week.point.clone();
         row_of(&mut out, overlay, &point).local_answers.push(week);
+    }
+    for moved in moves {
+        let point = moved.moved.point.clone();
+        row_of(&mut out, overlay, &point).moves.push(moved);
     }
     out
 }
@@ -181,6 +206,7 @@ struct Read {
     weekly: Vec<AnswererWeek>,
     local_answers: Vec<LocalAnswerWeek>,
     lesson_holds: Vec<HoldsWeek>,
+    moves: Vec<DecisionMove>,
 }
 
 async fn read(
@@ -189,13 +215,14 @@ async fn read(
     weeks: &[NaiveDate],
 ) -> Result<Read, crate::store::persistence::PersistError> {
     let store = crate::llm::decisions::store(persist);
-    let (scores, last_loop_at, spent, weekly, local_answers, lesson_holds) = tokio::try_join!(
+    let (scores, last_loop_at, spent, weekly, local_answers, lesson_holds, moves) = tokio::try_join!(
         scores(persist, since),
         store.last_decision_loop_at(),
         decision_spend_today(persist),
         store.weekly_answers(weeks),
         store.weekly_local_answers(weeks),
         store.weekly_lesson_holds(weeks),
+        store.newest_decision_moves(),
     )?;
     Ok(Read {
         scores,
@@ -204,6 +231,7 @@ async fn read(
         weekly,
         local_answers,
         lesson_holds,
+        moves,
     })
 }
 
@@ -221,16 +249,30 @@ pub async fn get_calibration(State(state): State<AppState>) -> Response {
     let since = Utc::now() - decisions_loop::WINDOW;
     let weeks = weeks_until(Utc::now());
     match read(persist, since, &weeks).await {
-        Ok(read) => Json(Calibration {
-            layer: layer_state(toggle_on, has_key),
-            spend: spend_state(read.spent, overlay.decisions_daily_spend_ceiling_usd),
-            window_days: decisions_loop::WINDOW.num_days(),
-            last_loop_at: read.last_loop_at,
-            weeks,
-            lesson_holds: read.lesson_holds,
-            points: rows(&overlay, read.scores, read.weekly, read.local_answers),
-        })
-        .into_response(),
+        Ok(read) => {
+            let settings = LocalAnswerSettings::in_force(&state.in_force);
+            let moves = read
+                .moves
+                .into_iter()
+                .map(|m| shown(m, &settings))
+                .collect();
+            Json(Calibration {
+                layer: layer_state(toggle_on, has_key),
+                spend: spend_state(read.spent, overlay.decisions_daily_spend_ceiling_usd),
+                window_days: decisions_loop::WINDOW.num_days(),
+                last_loop_at: read.last_loop_at,
+                weeks,
+                lesson_holds: read.lesson_holds,
+                points: rows(
+                    &overlay,
+                    read.scores,
+                    read.weekly,
+                    read.local_answers,
+                    moves,
+                ),
+            })
+            .into_response()
+        }
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({ "error": e.to_string() })),
@@ -297,13 +339,40 @@ mod tests {
             answerer: "small-1".to_owned(),
             week: NaiveDate::MIN,
             answered: 1,
+            decided: 1,
             latency_p50_ms: None,
             checked: 0,
             checked_right: 0,
             unsure: 0,
             unsure_right: 0,
         };
-        let out = rows(&overlay, vec![score], weekly, vec![local]);
+        let moved = DecisionMove {
+            point: "turn_judge".to_owned(),
+            part: "corrected".to_owned(),
+            from_answerer: "jev".to_owned(),
+            to_answerer: "small-1".to_owned(),
+            labels: None,
+            from_right: None,
+            to_right: None,
+            difference_low: None,
+            difference_high: None,
+            source: "a test".to_owned(),
+            moved_at: DateTime::UNIX_EPOCH,
+        };
+        let decides = LocalAnswerSettings {
+            machine: "omit".to_owned(),
+            model: "small-1".to_owned(),
+            decides: true,
+            ..LocalAnswerSettings::of_rows(&Default::default())
+        };
+        let switched_back = LocalAnswerSettings {
+            decides: false,
+            ..decides.clone()
+        };
+        assert!(!shown(moved.clone(), &switched_back).in_force);
+        let moved = shown(moved, &decides);
+        assert!(moved.in_force);
+        let out = rows(&overlay, vec![score], weekly, vec![local], vec![moved]);
         assert_eq!(out.len(), POINTS.len() + FLEET_POINTS.len() + 1);
         let gone = out.iter().find(|r| r.point == "rule_check");
         assert_eq!(gone.map(|r| r.weekly.len()), Some(2));
@@ -311,6 +380,7 @@ mod tests {
         assert_eq!(judge.map(|r| r.mode.as_str()), Some("shadow"));
         assert!(judge.is_some_and(|r| r.score.is_none() && r.area == "judges"));
         assert_eq!(judge.map(|r| r.local_answers.len()), Some(1));
+        assert_eq!(judge.map(|r| r.moves.len()), Some(1));
         let scored = out.iter().find(|r| r.point == "correction_classifier");
         assert!(scored.is_some_and(|r| r.score.is_some() && r.mode == "on"));
         let stop = out.iter().find(|r| r.point == "fleet_stop_check");

@@ -85,6 +85,7 @@ async fn waiting_turns_leave_out_the_answered_the_old_and_those_a_program_asked(
 struct Seen {
     jev: &'static str,
     local: Option<bool>,
+    local_decided: bool,
     labels: Vec<(&'static str, Value)>,
 }
 
@@ -98,6 +99,18 @@ async fn seen(env: &Env, given: Seen) -> anyhow::Result<()> {
         .bind(record)
         .execute(env.handle.pool())
         .await?;
+    if given.local_decided {
+        sqlx::query(
+            "UPDATE decisions.records
+                SET composed = composed || jsonb_build_object('live',
+                        jsonb_build_object('reaction', 'corrected', 'corrected_by', $2::text))
+              WHERE id = $1",
+        )
+        .bind(record)
+        .bind(MODEL)
+        .execute(env.handle.pool())
+        .await?;
+    }
     store
         .insert_local_answer(record, QUESTION, "small-0", &said(true), 70)
         .await?;
@@ -125,11 +138,13 @@ async fn a_week_counts_jev_and_the_local_model_on_the_same_turns() -> anyhow::Re
         Seen {
             jev: "corrected",
             local: None,
+            local_decided: false,
             labels: vec![("second_answer", corrected.clone())],
         },
         Seen {
             jev: "accepted",
             local: Some(true),
+            local_decided: true,
             labels: vec![
                 ("second_answer", accepted.clone()),
                 ("operator_gold_axes", json!({"gold_reaction": "corrected"})),
@@ -138,6 +153,7 @@ async fn a_week_counts_jev_and_the_local_model_on_the_same_turns() -> anyhow::Re
         Seen {
             jev: "corrected",
             local: Some(false),
+            local_decided: false,
             labels: vec![
                 ("second_answer", corrected.clone()),
                 (
@@ -149,6 +165,7 @@ async fn a_week_counts_jev_and_the_local_model_on_the_same_turns() -> anyhow::Re
         Seen {
             jev: "redirected",
             local: Some(true),
+            local_decided: false,
             labels: vec![
                 ("second_answer", accepted),
                 ("sonnet_rejudge", corrected.clone()),
@@ -157,6 +174,7 @@ async fn a_week_counts_jev_and_the_local_model_on_the_same_turns() -> anyhow::Re
         Seen {
             jev: "accepted",
             local: Some(true),
+            local_decided: false,
             labels: vec![("second_answer", json!({"answers": {}}))],
         },
     ];
@@ -169,17 +187,21 @@ async fn a_week_counts_jev_and_the_local_model_on_the_same_turns() -> anyhow::Re
         .weekly_local_answers(&weeks)
         .await?;
 
-    let row = |answerer: &str, latency: f64, right: (i64, i64)| LocalAnswerWeek {
+    let row = |answerer: &str, latency: f64, decided: i64, right: (i64, i64)| LocalAnswerWeek {
         point: "turn_judge".to_owned(),
         answerer: answerer.to_owned(),
         week: weeks[7],
         answered: 4,
+        decided,
         latency_p50_ms: Some(latency),
         checked: 3,
         checked_right: right.0,
         unsure: 1,
         unsure_right: right.1,
     };
-    assert_eq!(found, [row("jev", 500.0, (2, 0)), row(MODEL, 90.0, (1, 1))]);
+    assert_eq!(
+        found,
+        [row("jev", 500.0, 3, (2, 0)), row(MODEL, 90.0, 1, (1, 1))]
+    );
     env.finish().await
 }

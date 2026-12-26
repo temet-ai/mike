@@ -10,7 +10,35 @@ no: The next message does not fault the turn.";
 
 const TOP_TOKENS: u8 = 20;
 
-fn state(turn: &WaitingTurn) -> String {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Texts<'a> {
+    pub operator_request: &'a str,
+    pub assistant_turn_end: &'a str,
+    pub operator_next_message: &'a str,
+}
+
+impl<'a> From<&'a WaitingTurn> for Texts<'a> {
+    fn from(turn: &'a WaitingTurn) -> Self {
+        Self {
+            operator_request: &turn.operator_request,
+            assistant_turn_end: &turn.assistant_turn_end,
+            operator_next_message: &turn.operator_next_message,
+        }
+    }
+}
+
+impl<'a> Texts<'a> {
+    pub fn of_state(state: &'a Value) -> Option<Self> {
+        let text = |key: &str| state.get(key).and_then(Value::as_str);
+        Some(Self {
+            operator_request: text("operator_request")?,
+            assistant_turn_end: text("assistant_turn_end")?,
+            operator_next_message: text("operator_next_message")?,
+        })
+    }
+}
+
+fn state(turn: Texts<'_>) -> String {
     format!(
         "{{\"operator_request\": {}, \"assistant_turn_end\": {}, \"operator_next_message\": {}}}",
         json!(turn.operator_request),
@@ -19,14 +47,14 @@ fn state(turn: &WaitingTurn) -> String {
     )
 }
 
-fn user(turn: &WaitingTurn) -> String {
+fn user(turn: Texts<'_>) -> String {
     format!(
         "State:\n{}\n\nQuestion: {QUESTION}\n\nAnswer yes or no.",
         state(turn)
     )
 }
 
-pub fn request(turn: &WaitingTurn, model: &str) -> Value {
+pub fn request(turn: Texts<'_>, model: &str) -> Value {
     json!({
         "model": model,
         "messages": [
@@ -47,21 +75,11 @@ mod tests {
     #[test]
     fn request_carries_the_text_the_model_was_tuned_on() -> anyhow::Result<()> {
         let fixture: Value = serde_json::from_str(include_str!("prompt_fixture.json"))?;
-        let given = |key: &str| {
-            fixture["state"][key]
-                .as_str()
-                .map(str::to_owned)
-                .ok_or_else(|| anyhow::anyhow!("the fixture has no {key}"))
-        };
-        let turn = WaitingTurn {
-            record_id: 1,
-            operator_request: given("operator_request")?,
-            assistant_turn_end: given("assistant_turn_end")?,
-            operator_next_message: given("operator_next_message")?,
-        };
+        let turn = Texts::of_state(&fixture["state"])
+            .ok_or_else(|| anyhow::anyhow!("the fixture lacks a text"))?;
 
         assert_eq!(
-            request(&turn, "small-1"),
+            request(turn, "small-1"),
             json!({
                 "model": "small-1",
                 "messages": [

@@ -6,6 +6,7 @@
 		type LessonHoldsWeek
 	} from '$lib/api/decisions';
 	import { rowLabel, windowFacts } from '$lib/decisions/calibration';
+	import { moveLines } from '$lib/decisions/moves';
 	import { detailLines } from '$lib/decisions/weekly';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import { RateCell } from '$lib/components/ui/rate-cell';
@@ -44,6 +45,7 @@
 		return row.mode === 'off' || row.mode === 'shadow' ? row.mode : 'on';
 	}) as string;
 	const lines = $derived(detailLines(row, weeks, holds));
+	const moves = $derived(moveLines(row.moves ?? []));
 	const facts = $derived(row.score === null ? [] : windowFacts(row.score));
 </script>
 
@@ -91,6 +93,38 @@
 			{/if}
 		</div>
 	{/if}
+
+	{#each moves as move (move.key)}
+		<div role="row">
+			<div role="cell" class="dpd-window dpd-move" aria-colspan={weeks.length + 1}>
+				<p>{move.what}</p>
+				{#if move.facts.length > 0}
+					<dl class="dpd-facts">
+						{#each move.facts as fact (fact.label)}
+							<div>
+								<dt>{fact.label}</dt>
+								<dd>{fact.value}</dd>
+							</div>
+						{/each}
+					</dl>
+				{/if}
+				<p>
+					{#if move.source.href !== null}
+						<a
+							class="dpd-link"
+							href={move.source.href}
+							target="_blank"
+							rel="external noopener noreferrer"
+						>
+							{move.source.text}
+						</a>
+					{:else}
+						{move.source.text}
+					{/if}
+				</p>
+			</div>
+		</div>
+	{/each}
 
 	{#each lines as line (line.key)}
 		<div class="dpd-line" role="presentation" data-line={line.key}>
@@ -209,6 +243,22 @@
 		gap: var(--space-2);
 		padding: var(--space-3) var(--space-5);
 		overflow-wrap: anywhere;
+	}
+	.dpd-move {
+		border-bottom: var(--hairline) solid var(--border-subtle);
+	}
+	.dpd-move .dpd-facts > div {
+		flex-grow: 0;
+	}
+	.dpd-link {
+		color: var(--interactive-active-fg);
+		text-decoration: underline;
+		text-underline-offset: 2px;
+		white-space: nowrap;
+	}
+	.dpd-link:focus-visible {
+		outline: 2px solid var(--interactive-focus-ring);
+		outline-offset: 2px;
 	}
 	.dpd-window p {
 		margin: 0;

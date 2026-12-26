@@ -2,8 +2,8 @@ use axum::Router;
 use axum::routing::{get, post};
 
 use crate::api::{
-    decisions_ask, decisions_blocked_dialog, decisions_calibration, decisions_outcome,
-    steering_evaluations,
+    decisions_ask, decisions_blocked_dialog, decisions_calibration, decisions_moves,
+    decisions_outcome, steering_evaluations,
 };
 use crate::state::AppState;
 use crate::web_base::route_manifest::{Coverage, RouteEntry, route};
@@ -28,6 +28,13 @@ pub(super) const ROUTES: &[RouteEntry] = &[
         "/api/decisions/calibration",
         Coverage::Exempt {
             reason: "SPA decisions calibration panel on settings/steering; agents read decisions.records through the loop's thread findings",
+        },
+    ),
+    route(
+        "POST",
+        "/api/decisions/moves",
+        Coverage::Exempt {
+            reason: "hands a decision to another answerer with the comparison it rests on; done once per move over HTTP, never while investigating a session",
         },
     ),
     route(
@@ -62,6 +69,7 @@ pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
             "/api/decisions/calibration",
             get(decisions_calibration::get_calibration),
         )
+        .route("/api/decisions/moves", post(decisions_moves::post_move))
         .route(
             "/api/decisions/records/{id}/outcome",
             post(decisions_outcome::post_outcome),

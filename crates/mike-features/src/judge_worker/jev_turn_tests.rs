@@ -1,10 +1,14 @@
+use std::time::Duration;
+
 use serde_json::{Value, json};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::{Words, facts_of, legacy_verdict, two_axis_verdict, with_jev_cost};
 use crate::analysis::judge::input_v2::JudgeTurnContext;
-use crate::analysis::judge::jev::questions::{ACCEPTED, DELIVERED, REDIRECTED, questions};
+use crate::analysis::judge::jev::questions::{
+    ACCEPTED, DELIVERED, NAMES_AN_ERROR, REDIRECTED, questions,
+};
 use crate::analysis::judge::jev::{Composed, JevVerdict, POINT, Shape, question_set};
 use crate::analysis::judge::two_axis::{Delivery, Reaction};
 use crate::analysis::judge::{EvidenceQuality, JudgeLabel};
@@ -17,6 +21,8 @@ use crate::llm::CallUsage;
 use crate::llm::OpenRouterClient;
 use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionMode;
+use crate::local_judge::{LocalAnswerSettings, LocalJudge};
+use crate::parts::PartSettings as _;
 use crate::settings::SettingsOverlay;
 use crate::wire::genuine::PromptAuthor;
 
@@ -84,6 +90,7 @@ fn jev_costing(cost_usd: Option<f64>) -> JevVerdict {
             cost_usd,
             ..Asked::default()
         },
+        local: None,
     }
 }
 
@@ -201,6 +208,7 @@ struct StoredVerdict {
     reaction: String,
     delivery: String,
     rationale: String,
+    corrected_by: Option<String>,
 }
 
 #[derive(Debug, PartialEq, sqlx::FromRow)]
@@ -212,7 +220,7 @@ struct StoredLabel {
 
 async fn stored(f: &Fixture, turn: i64) -> anyhow::Result<(StoredVerdict, Vec<StoredLabel>)> {
     let verdict = sqlx::query_as(
-        "SELECT reaction, delivery, rationale FROM memory.turn_verdicts
+        "SELECT reaction, delivery, rationale, corrected_by FROM memory.turn_verdicts
           WHERE operator_turn_id = $1 AND mode = 'live'",
     )
     .bind(turn)
@@ -235,6 +243,15 @@ async fn judged(
     turn: i64,
     jev_says: &[(&str, f64)],
 ) -> anyhow::Result<(StoredVerdict, Vec<StoredLabel>)> {
+    judged_beside(f, turn, jev_says, None).await
+}
+
+async fn judged_beside(
+    f: &Fixture,
+    turn: i64,
+    jev_says: &[(&str, f64)],
+    local: Option<LocalJudge>,
+) -> anyhow::Result<(StoredVerdict, Vec<StoredLabel>)> {
     let server = jev_server(jev_says).await;
     let client = OpenRouterClient::new(
         "sk-test".to_owned(),
@@ -253,6 +270,7 @@ async fn judged(
     let shared = LiveJudgeShared::default();
     let judge = LiveJudge {
         jev: Some(decider),
+        local,
         ..f.judge(&f.persist, &shared)
     };
     let reservation = reserve_claim_batch(&f.llm, false, 1)
@@ -304,4 +322,120 @@ async fn unsure_jev_answer_keeps_the_second_judges_reaction_as_its_label() -> an
     assert_eq!(labels, []);
     assert_eq!(f.model.calls(), 3);
     f.cleanup().await
+}
+
+async fn local_model(yes: f64, delay: Duration) -> MockServer {
+    let server = MockServer::start().await;
+    let likely = json!([
+        {"token": "yes", "logprob": yes.ln()},
+        {"token": "no", "logprob": (1.0 - yes).ln()},
+    ]);
+    let reply = json!({
+        "model": "small-1",
+        "choices": [{"logprobs": {"content": [{"top_logprobs": likely}]}}],
+    });
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(reply)
+                .set_delay(delay),
+        )
+        .mount(&server)
+        .await;
+    server
+}
+
+fn local_judge(server: &MockServer, answer_within: Duration) -> Option<LocalJudge> {
+    let settings = LocalAnswerSettings {
+        url: server.uri(),
+        model: "small-1".to_owned(),
+        ..LocalAnswerSettings::of_rows(&Default::default())
+    };
+    LocalJudge::over(settings, answer_within)
+}
+
+async fn kept(f: &Fixture, turn: i64) -> anyhow::Result<(Value, Vec<bool>)> {
+    let composed = sqlx::query_scalar(
+        "SELECT composed FROM decisions.records WHERE point = $1 AND operator_turn_id = $2",
+    )
+    .bind(POINT)
+    .bind(turn)
+    .fetch_one(f.persist.pool())
+    .await?;
+    let said = sqlx::query_scalar(
+        "SELECT a.yes FROM decisions.local_answers a JOIN decisions.records r ON r.id = a.record_id
+          WHERE r.operator_turn_id = $1",
+    )
+    .bind(turn)
+    .fetch_all(f.persist.pool())
+    .await?;
+    Ok((composed, said))
+}
+
+#[tokio::test]
+async fn the_local_model_decides_corrected_and_jev_decides_it_when_no_answer_comes()
+-> anyhow::Result<()> {
+    let Some(f) = Fixture::new(4).await? else {
+        return Ok(());
+    };
+    let [corrected, fine, unanswered] = answer_with_the_last_turn(&f).await?;
+    let soon = Duration::from_secs(30);
+    let jev_accepts = [(ACCEPTED, 0.9), (DELIVERED, 0.9)];
+    let jev_corrects = [(NAMES_AN_ERROR, 0.9), (ACCEPTED, 0.8)];
+
+    let yes = local_model(0.8, Duration::ZERO).await;
+    let (verdict, _) = judged_beside(&f, corrected, &jev_accepts, local_judge(&yes, soon)).await?;
+    assert_eq!(verdict.reaction, "corrected");
+    assert_eq!(verdict.delivery, "delivered");
+    assert_eq!(verdict.corrected_by.as_deref(), Some("small-1"));
+    assert!(
+        verdict.rationale.contains("small-1"),
+        "{}",
+        verdict.rationale
+    );
+    let (composed, said) = kept(&f, corrected).await?;
+    assert_eq!(composed["verdict"]["reaction"], "accepted");
+    assert_eq!(composed["live"]["reaction"], "corrected");
+    assert_eq!(composed["live"]["corrected_by"], "small-1");
+    assert_eq!(said, [true]);
+
+    let no = local_model(0.3, Duration::ZERO).await;
+    let (verdict, _) = judged_beside(&f, fine, &jev_corrects, local_judge(&no, soon)).await?;
+    assert_eq!(verdict.reaction, "accepted");
+    let (composed, said) = kept(&f, fine).await?;
+    assert_eq!(composed["verdict"]["reaction"], "corrected");
+    assert_eq!(said, [false]);
+
+    let slow = local_model(0.1, Duration::from_secs(60)).await;
+    let local = local_judge(&slow, Duration::from_millis(20));
+    let (verdict, _) = judged_beside(&f, unanswered, &jev_corrects, local).await?;
+    assert_eq!(verdict.reaction, "corrected");
+    assert_eq!(
+        verdict.corrected_by.as_deref(),
+        Some(crate::settings::meta_decisions::DEFAULT_MODEL)
+    );
+    let (composed, said) = kept(&f, unanswered).await?;
+    assert_eq!(composed.get("live"), None);
+    assert_eq!(said, [] as [bool; 0]);
+    f.cleanup().await
+}
+
+#[tokio::test]
+async fn a_programs_turn_is_not_sent_to_the_local_model() {
+    let server = local_model(0.8, Duration::ZERO).await;
+    let judge = local_judge(&server, Duration::from_secs(30));
+    let mut turn = context(Some("TemeT: CI check rust failed"));
+    turn.asker = PromptAuthor::Launcher;
+    let said = super::said_by_the_local_model(judge.as_ref(), &facts_of(&turn)).await;
+    assert_eq!(said, None);
+    let nothing_said_next = context(None);
+    let said = super::said_by_the_local_model(judge.as_ref(), &facts_of(&nothing_said_next)).await;
+    assert_eq!(said, None);
+    assert!(
+        server
+            .received_requests()
+            .await
+            .is_some_and(|asked| asked.is_empty())
+    );
 }

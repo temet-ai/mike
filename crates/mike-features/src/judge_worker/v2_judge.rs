@@ -9,7 +9,7 @@ use crate::analysis::judge::slices::{
     ADDENDUM_ID, JudgeSlice, SliceTexts, apply_slices, compose_system_prompt, needs_addendum,
     parse_slice_codes, slice_codes,
 };
-use crate::analysis::judge::two_axis::{TwoAxisVerdict, two_axis_verdict_schema};
+use crate::analysis::judge::two_axis::{Reaction, TwoAxisVerdict, two_axis_verdict_schema};
 use crate::analysis::judge::{JudgeFailure, JudgeOutcome};
 use crate::llm::{CallUsage, LlmRuntimeSettings, OpenRouterClient};
 use crate::store::persistence::turn_verdicts::{
@@ -158,6 +158,17 @@ pub struct V2InsertTarget {
 }
 
 impl V2Judged {
+    fn corrected_by<'a>(&'a self, cfg: &'a V2JudgeConfig) -> Option<&'a str> {
+        if self.verdict.reaction == Reaction::NoResponse {
+            return None;
+        }
+        let local = self.jev.as_ref().and_then(|jev| jev.local.as_ref());
+        Some(match local {
+            Some(local) => &local.model,
+            None => self.model.as_deref().unwrap_or(&cfg.model),
+        })
+    }
+
     pub fn to_insert<'a>(
         &'a self,
         cfg: &'a V2JudgeConfig,
@@ -178,6 +189,7 @@ impl V2Judged {
                     delivery: v.delivery.code(),
                     failure_tags: v.failure_tags.clone(),
                     severity: v.severity.map(|s| s.code()),
+                    corrected_by: self.corrected_by(cfg),
                 },
                 confidence: v.confidence,
                 rationale: &v.rationale,

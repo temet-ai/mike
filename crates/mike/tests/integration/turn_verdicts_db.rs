@@ -40,6 +40,7 @@ fn two_axis(turn_id: i64, severity: Option<&'static str>) -> TurnVerdictInsert<'
                 delivery: "partial",
                 failure_tags: Some(vec!["missed_ask".to_owned()]),
                 severity,
+                corrected_by: None,
             },
             ..legacy(turn_id, "unknown").judgement
         },

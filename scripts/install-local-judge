@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# scripts/install-local-judge <model.gguf> <name>   install the local judge's model and its on-demand units
-# scripts/install-local-judge --remove              stop the units and delete them (the model file stays)
+# scripts/install-local-judge [--lan] <model.gguf> <name>   install the local judge's model and its on-demand units
+# scripts/install-local-judge --remove                      stop the units and delete them (the model file stays)
 #
 # The model answers a decision point beside Jev (docs/DECISION_LABELS.md). It runs in the llama.cpp
 # build that `mike setup rerank` installed, listens on 127.0.0.1:11437 and loads on the first request.
+# A reinstall keeps the address the socket had. --lan listens on every interface, as the reranker does: the mike of another machine then sends the
+# turns it judges here. The port has no password, so use it on a network you trust.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -21,7 +23,14 @@ if [[ "${1:-}" == --remove ]]; then
     exit 0
 fi
 
-[[ $# -eq 2 ]] || die "usage: scripts/install-local-judge <model.gguf> <name> | --remove"
+listen="$(sed -n 's/^ListenStream=//p' "${units}/${unit}.socket" 2>/dev/null || true)"
+listen="${listen:-127.0.0.1:11437}"
+if [[ "${1:-}" == --lan ]]; then
+    listen=0.0.0.0:11437
+    shift
+fi
+
+[[ $# -eq 2 ]] || die "usage: scripts/install-local-judge [--lan] <model.gguf> <name> | --remove"
 source_file="$1"
 name="$2"
 [[ -f "${source_file}" ]] || die "no such file: ${source_file}"
@@ -42,10 +51,13 @@ fi
 
 for file in "${unit}.socket" "${unit}-proxy.service" "${unit}.service"; do
     sed -e "s|@LLAMA_DIR@|${llama}|g" -e "s|@MODEL@|${model}|g" -e "s|@MODEL_NAME@|${name}|g" \
-        -e "s|@SOCKET_PROXYD@|${proxyd}|g" "${root}/scripts/systemd/${file}.in" > "${units}/${file}"
+        -e "s|@SOCKET_PROXYD@|${proxyd}|g" \
+        -e "s|@LISTEN@|${listen}|g" "${root}/scripts/systemd/${file}.in" > "${units}/${file}"
 done
 systemctl --user daemon-reload
-systemctl --user stop "${unit}-proxy.service" "${unit}.service" 2>/dev/null || true
+# The socket goes first: a request that arrives in between would start the services again, and a socket
+# whose service runs does not start.
+systemctl --user stop "${unit}.socket" "${unit}-proxy.service" "${unit}.service" 2>/dev/null || true
 systemctl --user enable --now "${unit}.socket"
-printf 'installed %s; it starts on the first request to http://127.0.0.1:11437\n' "${name}"
+printf 'installed %s; it listens on %s and starts on the first request\n' "${name}" "${listen}"
 printf 'set local_answers.model to %s, so that its answers are stored under its name\n' "${name}"

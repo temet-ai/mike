@@ -31,6 +31,7 @@ fn verdict(
                 delivery: "partial",
                 failure_tags: None,
                 severity: None,
+                corrected_by: None,
             },
             confidence: 0.8,
             rationale: "the operator pushed back",

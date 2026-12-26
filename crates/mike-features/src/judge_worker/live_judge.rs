@@ -42,6 +42,7 @@ pub struct LiveJudge<'a> {
     pub backoff_base_secs: i64,
     pub backoff_max_secs: i64,
     pub jev: Option<crate::llm::decisions::point::Decider>,
+    pub local: Option<crate::local_judge::LocalJudge>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -319,9 +320,15 @@ async fn judge_fresh(
     let ctx = context_from_row(&row)?;
     let turn_llm = attribute_turn(judge.persist, judge.llm, reservation, turn_id).await?;
     if let Some(decider) = judge.jev.as_ref()
-        && let Some(judged) =
-            super::jev_turn::judge_v2(decider, &turn_llm, &judge.bundle.cfg, &ctx, judge.threshold)
-                .await
+        && let Some(judged) = super::jev_turn::judge_v2(
+            decider,
+            judge.local.as_ref(),
+            &turn_llm,
+            &judge.bundle.cfg,
+            &ctx,
+            judge.threshold,
+        )
+        .await
     {
         return Some(Ok(judged));
     }

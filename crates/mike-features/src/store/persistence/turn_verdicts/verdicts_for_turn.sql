@@ -7,7 +7,7 @@ SELECT v.id AS "id!", v.operator_turn_id AS "operator_turn_id!", v.session_id AS
        v.evidence_quality AS "evidence_quality!", v.projected AS "projected!",
        v.next_genuine_request_id, v.as_of AS "as_of!", v.input_text AS "input_text!",
        v.generation_id, v.cost_usd, v.failure_tags, v.severity,
-       v.prompt_tokens, v.completion_tokens, v.latency_ms, v.created_at AS "created_at!"
+       v.prompt_tokens, v.completion_tokens, v.latency_ms, v.corrected_by, v.created_at AS "created_at!"
   FROM memory.turn_verdicts v
   JOIN sessions.sessions s ON s.id = v.session_id
   JOIN memory.operator_turns t ON t.id = v.operator_turn_id

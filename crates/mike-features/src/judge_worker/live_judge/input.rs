@@ -27,6 +27,7 @@ pub(crate) async fn process_input(
     let result = if let Some(decider) = judge.jev.as_ref()
         && let Some(judged) = super::super::jev_turn::judge_v2(
             decider,
+            judge.local.as_ref(),
             &llm,
             &judge.bundle.cfg,
             &ctx,

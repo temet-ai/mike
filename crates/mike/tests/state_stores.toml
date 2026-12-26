@@ -192,6 +192,18 @@ kind = "in_flight"
 reason = "blocks sent and not yet seen in the session's next forwarded request"
 
 [[store]]
+file = "crates/mike-features/src/local_judge/live.rs"
+name = "BREAKER"
+kind = "local"
+reason = "the pause after the local model gave no answer; a restart asks it again, and Jev decides meanwhile"
+
+[[store]]
+file = "crates/mike-features/src/local_judge/live.rs"
+name = "HTTP"
+kind = "local"
+reason = "client or handle set once at startup"
+
+[[store]]
 file = "crates/mike-features/src/pipeline/held.rs"
 name = "STARTED"
 kind = "in_flight"
