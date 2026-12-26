@@ -17,6 +17,7 @@ use crate::store::persistence::PersistHandle;
 pub const SKIPPED_PREFIX: &str = "left alone: ";
 
 pub const INLINE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1200);
+pub const OURS_INLINE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(2500);
 
 fn breaks(error: &crate::llm::LlmError) -> bool {
     matches!(
@@ -144,7 +145,7 @@ impl Decider {
 
     pub fn inline(mut self) -> Self {
         self.client = self.client.with_timeout(INLINE_TIMEOUT);
-        self.ours = self.ours.map(|ours| ours.inline(INLINE_TIMEOUT));
+        self.ours = self.ours.map(|ours| ours.inline(OURS_INLINE_TIMEOUT));
         self
     }
 
