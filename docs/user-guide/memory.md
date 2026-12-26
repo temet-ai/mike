@@ -237,6 +237,31 @@ exclude lessons assigned to another `machine_uuid`; unassigned lessons remain el
 across machines within their project or shared scope. A machine name written only in the
 lesson's text does not set that restriction.
 
+### Lessons that mike holds back
+
+With **Decisions** on and the **Lesson supply floor** point on **On**, mike asks its
+[decision model](decisions.md) about every lesson it picked for your prompt: does following it keep the
+work in line with what you asked? A lesson that gets a no is held back until Claude Code compacts the
+conversation or you start a new session. When the model gives no answer, plain lessons are sent as if
+it were off.
+
+**Topics are asked about too.** A line such as "Project memory topic relevant here: install-page" is
+sent only when the lesson behind it gets a yes, so not when the model gives no answer. Your prompt never waits for a
+topic alone: if there is no lesson to ask about, mike asks after your prompt has gone on, and the line
+can come with a later prompt. Topics whose lesson opens with a situation are asked about only together
+with a lesson.
+
+**Two lessons with the same rule.** With **lesson_relations.enabled** on, mike compares stored lessons.
+When it is at least 90% sure that one repeats or refines the other, only the newer one is sent. The
+older one also stays out while the session still has the newer one, or reads it in the project's rules
+file. Both stay in your list.
+
+**Some held lessons are sent anyway.** Otherwise mike could never learn that holding one was wrong. About
+5 in 100 go out, picked at random, and the judge then says whether the session used them. In your own
+sessions this leaves out every lesson whose situation has not come up. In sessions that a program runs,
+such as a fleet's, any held lesson can be picked. The two shares are **Held lessons sent anyway (%)** and
+**Held lessons sent anyway, program sessions (%)** in [Settings](settings.md); 0 sends none.
+
 ### Lessons that open with a situation
 
 Some lessons open with the situation they apply to: "When ...", "Before ...", "On a release
@@ -271,7 +296,11 @@ leaves its text as it was, again never one that you wrote yourself. The file cha
 the `learning_promote` job writes it. From then on the lesson is given only for prompts it fits,
 which needs **Inject lessons** on. A reworded lesson never goes into the file.
 
-A reworded lesson has a new id. The old one is archived as superseded, and its relation names
+The review can also join two lessons that state the same rule into one new text that replaces both, at
+most two pairs in one review. It never joins a lesson that you wrote yourself, one that is in the rules
+file, or two that are given to different sessions.
+
+A reworded or joined lesson has a new id. The old one is archived as superseded, and its relation names
 `project_review`. To see what the last review of a project decided, ask Claude, or read it from
 mike:
 
