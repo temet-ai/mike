@@ -22,9 +22,10 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-const pages: [string, () => Promise<AssistantsPageData | IntegrationsPageData>][] = [
-	['assistants', () => loadAssistants({} as Parameters<typeof loadAssistants>[0])],
-	['integrations', () => loadIntegrations({} as Parameters<typeof loadIntegrations>[0])]
+type PageData = AssistantsPageData | IntegrationsPageData;
+const pages: [string, () => Promise<PageData>][] = [
+	['assistants', async () => (await loadAssistants({} as never)) as AssistantsPageData],
+	['integrations', async () => (await loadIntegrations({} as never)) as IntegrationsPageData]
 ];
 
 it.each(pages)('the %s page does not wait for a slow model usage query', async (_name, load) => {
