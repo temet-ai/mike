@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -117,21 +117,37 @@ pub async fn seats_that_wait(persist: &PersistHandle, run: Option<&str>) -> Vec<
         .fleet_seat_rows(run)
         .await
         .unwrap_or_default();
+    let open: BTreeSet<Uuid> = rows
+        .iter()
+        .filter(|row| row.closed_at.is_none())
+        .filter_map(|row| row.session_uuid)
+        .collect();
     let seats: Seats = rows
         .into_iter()
         .filter_map(|row| Some((row.session_uuid?, row.seat?)))
         .collect();
     let waits = read(persist, &seats).await;
     waits
-        .into_iter()
-        .filter_map(|(session, waits)| {
-            let seat = seats.get(&session)?.clone();
+        .keys()
+        .filter_map(|session| {
+            let waits = of_session(&waits, *session, &open);
+            let seat = seats.get(session).filter(|_| !waits.is_empty())?.clone();
             Some(WaitingSeat {
                 seat,
-                session,
+                session: *session,
                 waits,
             })
         })
+        .collect()
+}
+
+fn of_session(waits: &Waits, session: Uuid, open: &BTreeSet<Uuid>) -> Vec<SeatWait> {
+    waits
+        .get(&session)
+        .into_iter()
+        .flatten()
+        .filter(|wait| open.contains(&session) || !wait.is_open())
+        .cloned()
         .collect()
 }
 
@@ -141,11 +157,17 @@ pub async fn add(persist: &PersistHandle, status: &mut FleetStatus) {
         .iter()
         .filter_map(|seat| Some((seat.session?, seat.seat.clone())))
         .collect();
-    let mut waits = read(persist, &seats).await;
+    let open: BTreeSet<Uuid> = status
+        .seats
+        .iter()
+        .filter(|seat| !seat.closed)
+        .filter_map(|seat| seat.session)
+        .collect();
+    let waits = read(persist, &seats).await;
     for seat in &mut status.seats {
         seat.waits = seat
             .session
-            .and_then(|session| waits.remove(&session))
+            .map(|session| of_session(&waits, session, &open))
             .unwrap_or_default();
     }
 }

@@ -102,6 +102,20 @@ async fn a_seat_that_waits_is_shown_with_its_deadline_and_one_that_does_not_is_l
     assert_eq!(told, Some(("not_yet", reason)));
     assert_eq!(seat.waits[1].waits_for, "worker-T2: the docs are done");
 
+    let pool = fx.handle.pool();
+    sqlx::query("UPDATE launch.launches SET closed_at = now()")
+        .execute(pool)
+        .await?;
+    let closed = seats_that_wait(&fx.handle, Some(&fx.run)).await;
+    assert!(
+        closed.is_empty(),
+        "a closed seat waits for nothing: {closed:?}"
+    );
+    relaunch_in_the_same_session(pool, fx.worker).await?;
+    let relaunched = seats_that_wait(&fx.handle, Some(&fx.run)).await;
+    let waits: Vec<_> = relaunched.iter().map(|seat| seat.waits.len()).collect();
+    assert_eq!(waits, [2], "the seat runs again: {relaunched:?}");
+
     sqlx::query("UPDATE launch.conditions SET state = 'fired', fired_at = now()")
         .execute(fx.handle.pool())
         .await?;
@@ -110,4 +124,16 @@ async fn a_seat_that_waits_is_shown_with_its_deadline_and_one_that_does_not_is_l
     assert_eq!(ended.len(), 1, "the last judged one stays to look up");
     assert!(!ended[0].is_open() && ended[0].last_verdict.is_some());
     fx.finish().await
+}
+
+async fn relaunch_in_the_same_session(pool: &sqlx::PgPool, session: Uuid) -> anyhow::Result<()> {
+    sqlx::query(
+        "INSERT INTO launch.launches (session_uuid, run_id, seat, backend, folder, opened, opened_at)
+         SELECT session_uuid, run_id, seat, backend, folder, true, now()
+           FROM launch.launches WHERE session_uuid = $1",
+    )
+    .bind(session)
+    .execute(pool)
+    .await?;
+    Ok(())
 }

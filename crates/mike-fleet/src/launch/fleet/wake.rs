@@ -15,6 +15,7 @@ use crate::store::persistence::workspace::QueuedLaunchBrief;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const SILENT_SECONDS: i64 = 300;
+const WAKE_AGAIN_SECONDS: i64 = 900;
 pub const SEAT_WOKEN: &str = "seat_woken";
 
 const WAKE_OPENING: &str = "You have been silent for five minutes with";
@@ -80,17 +81,15 @@ async fn wake_silent(
     if last.is_some_and(|step| step.is_working) || !silent(last_at, now) {
         return Ok(None);
     }
-    let keys = [
-        wake_key(session, unread.newest),
-        silence_key(session, last_at),
-    ];
-    for key in &keys {
-        if told::already(persist, run.id, key).await {
-            return Ok(None);
-        }
+    if just_woken(unread.last_wake, last_at, now) {
+        return Ok(None);
+    }
+    let key = wake_key(session, unread.newest);
+    if told::already(persist, run.id, &key).await {
+        return Ok(None);
     }
     let sent = mail(run, session, &wake_line(unread.count)).await?;
-    told::mark(persist, run.id, &keys).await;
+    told::mark(persist, run.id, &[key]).await;
     Ok(sent.then_some(unread.count))
 }
 
@@ -122,9 +121,14 @@ pub fn wake_key(session: Uuid, newest_unread: i64) -> String {
     format!("wake:{session}:{newest_unread}")
 }
 
-fn silence_key(session: Uuid, last: Option<DateTime<Utc>>) -> String {
-    let since = last.map_or(0, |at| at.timestamp_micros());
-    format!("wake:{session}:silent-since:{since}")
+fn just_woken(
+    woken: Option<DateTime<Utc>>,
+    last_step: Option<DateTime<Utc>>,
+    now: DateTime<Utc>,
+) -> bool {
+    woken.is_some_and(|at| {
+        last_step.is_none_or(|step| step <= at) && now - at < Duration::seconds(WAKE_AGAIN_SECONDS)
+    })
 }
 
 fn wake_line(unread: i64) -> String {

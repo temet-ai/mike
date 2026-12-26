@@ -20,6 +20,7 @@ pub struct LastStep {
 pub struct UnreadMail {
     pub count: i64,
     pub newest: i64,
+    pub last_wake: Option<DateTime<Utc>>,
 }
 
 impl crate::store::persistence::fleet_repo::FleetDb<'_> {

@@ -1,0 +1,39 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"count!\",\n       max(m.id) AS \"newest!\",\n       (SELECT max(w.queued_at)\n          FROM mailbox.messages w\n         WHERE w.to_session_id = $1\n           AND w.from_session_id IS NULL\n           AND starts_with(w.body, $2)) AS last_wake\n  FROM mailbox.messages m\n WHERE m.to_session_id = $1\n   AND LEAST(m.sent_at, m.channel_delivered_at) <= $3\n   AND m.consumed_at IS NULL\n   AND m.dead_lettered_at IS NULL\n   AND NOT (m.from_session_id IS NULL AND starts_with(m.body, $2))\n   AND NOT EXISTS (\n       SELECT 1 FROM responses.responses p WHERE p.request_id = m.sent_request_id)\nHAVING count(*) > 0\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "newest!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "last_wake",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "1bc023fa98bfb5005045d0974c95adf47b228a3e2af04387ebff75fdecd46be8"
+}

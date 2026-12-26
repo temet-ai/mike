@@ -73,10 +73,6 @@ fn git_calls_dash_c_relative_and_wrappers_resolve_the_folder() {
 
 #[test]
 fn git_calls_a_folder_that_cannot_be_read_is_unknown() {
-    let unknown = |subcommand: &str| GitCall {
-        dir: Dir::Unknown,
-        subcommand: subcommand.to_owned(),
-    };
     assert_eq!(
         git_calls(
             "cd $WT && git commit -m x; git --git-dir=/x/.git push",
@@ -158,5 +154,118 @@ fn git_calls_a_cd_in_a_loop_or_a_condition_counts() {
         "if [ -d /wt ]; then cd /wt; fi; cd -; git commit",
     ] {
         assert_eq!(last(command), unknown, "{command}");
+    }
+}
+
+fn unknown(subcommand: &str) -> GitCall {
+    GitCall {
+        dir: Dir::Unknown,
+        subcommand: subcommand.to_owned(),
+    }
+}
+
+#[test]
+fn git_calls_each_branch_starts_where_its_block_started() {
+    let here = |subcommand: &str| assumed("/w/a", subcommand);
+    let there = |subcommand: &str| said("/wt", subcommand);
+    for (command, calls) in [
+        (
+            "if [ -d /wt ]; then cd /wt; git pull; else git worktree add /wt; git commit; fi; git push",
+            vec![
+                there("pull"),
+                here("worktree"),
+                here("commit"),
+                unknown("push"),
+            ],
+        ),
+        (
+            "if a; then cd /wt; elif b; then git add .; fi",
+            vec![here("add")],
+        ),
+        (
+            "case $x in a) cd /wt; git add .;; b|cd) git commit;; esac; git push",
+            vec![there("add"), here("commit"), unknown("push")],
+        ),
+        (
+            "case $x in\n (a) cd /wt; git add .;;\n (b) git commit;;\nesac",
+            vec![there("add"), here("commit")],
+        ),
+        (
+            "if [ -d /wt ]; then cd /wt; else git worktree add /wt; cd /wt; fi; git commit",
+            vec![here("worktree"), there("commit")],
+        ),
+        (
+            "cd /w/a; if a; then cd /wt; else cd /w/a; fi; git commit",
+            vec![unknown("commit")],
+        ),
+        (
+            "for t in x y; do cd /w/a/$t; make; cd /w/a; done; git commit",
+            vec![here("commit")],
+        ),
+    ] {
+        assert_eq!(git_calls(command, Some("/w/a")), calls, "{command}");
+    }
+}
+
+#[test]
+fn git_calls_a_function_body_does_not_move_the_command_after_it() {
+    for command in [
+        "gc() { cd /wt && git status; }; git commit",
+        "gc() {\n  cd /wt\n  git status\n}\ngit commit",
+        "function gc { cd /wt; git status; }; git commit",
+        "function gc() { cd /wt; { git status; }; }; git commit",
+    ] {
+        assert_eq!(
+            git_calls(command, Some("/w/a")),
+            [said("/wt", "status"), assumed("/w/a", "commit")],
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn git_calls_a_case_inside_parentheses_does_not_end_them() {
+    assert_eq!(
+        git_calls(
+            "(cd /wt; case $x in a) git commit;; esac; git push); git status",
+            Some("/w/a")
+        ),
+        [
+            said("/wt", "commit"),
+            said("/wt", "push"),
+            assumed("/w/a", "status")
+        ]
+    );
+}
+
+#[test]
+fn git_calls_a_comment_hides_nothing_after_its_line() {
+    for command in [
+        "cd /wt\n# don't touch main\ngit commit -m 'x'",
+        "(cd /wt # 1) the stage\ngit commit -m 'fix #12')",
+        "cd /wt; echo a#b $# ${#x}; git commit",
+    ] {
+        assert_eq!(
+            git_calls(command, Some("/w/a")),
+            [said("/wt", "commit")],
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn git_calls_a_number_sign_in_nested_quotes_starts_no_comment() {
+    let calls = |command: &str| -> Vec<String> {
+        git_calls(command, Some("/w/a"))
+            .into_iter()
+            .map(|call| call.subcommand)
+            .collect()
+    };
+    for command in [
+        r#"git commit -m "$(echo "fix: thing #12")" && git push"#,
+        r#"git commit -m "$(printf '%s' "it's #1 (of 2)" $(date))" && git push"#,
+        r#"git commit -m "costs \$(5 #1" && git push"#,
+    ] {
+        assert_eq!(calls(command), ["commit", "push"], "{command}");
     }
 }
