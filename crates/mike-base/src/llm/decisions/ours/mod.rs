@@ -2,6 +2,7 @@ pub mod fit;
 pub mod local;
 pub mod prompt;
 pub mod routes;
+pub mod together;
 
 #[cfg(test)]
 mod local_tests;

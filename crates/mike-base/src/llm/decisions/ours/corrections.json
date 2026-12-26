@@ -162,6 +162,14 @@
     "situation_*": {
       "a": 0.5087,
       "b": 0.5603
+    },
+    "together_lesson_*": {
+      "a": 1.1597,
+      "b": 0.5401
+    },
+    "together_situation_*": {
+      "a": 0.8684,
+      "b": 0.7108
     }
   },
   "mail_reply_link": {

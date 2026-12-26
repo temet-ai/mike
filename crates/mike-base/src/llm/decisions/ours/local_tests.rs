@@ -327,3 +327,58 @@ async fn more_options_than_letters_are_asked_in_rounds_and_a_score_is_the_expect
             if (score - 0.8).abs() < 1e-9 && probabilities.len() == 3
     ));
 }
+
+#[tokio::test]
+async fn questions_about_a_prompts_lessons_go_out_in_one_request() {
+    let server = MockServer::start().await;
+    let token = |text: &str, yes: f64| {
+        json!({"token": text, "top_logprobs": [
+            {"token": " yes", "logprob": yes.ln()},
+            {"token": " no", "logprob": (1.0 - yes).ln()},
+        ]})
+    };
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .and(body_string_contains("grammar"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "model": "small-1",
+            "choices": [{"logprobs": {"content": [
+                {"token": "A", "top_logprobs": []},
+                token(" yes", 0.95),
+                {"token": " B", "top_logprobs": []},
+                token(" no", 0.01),
+            ]}}],
+            "usage": {"prompt_tokens": 500},
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let question = |id: &str| Question::Noul {
+        instructions: format!("Does the lesson at `lessons.{id}` fit?"),
+        criteria: NoulCriteria {
+            yes: "It does.".to_owned(),
+            no: "It does not.".to_owned(),
+        },
+    };
+    let request = DecisionRequest {
+        model: "local/small-1".to_owned(),
+        state: json!({"task": "fix it", "lessons": {"7": {"text": "one"}, "8": {"text": "two"}}}),
+        questions: BTreeMap::from([
+            ("lesson_7".to_owned(), question("7")),
+            ("lesson_8".to_owned(), question("8")),
+        ]),
+    };
+    let (_, call, result) = model(server.uri())
+        .answer("lesson_supply", &request, Lane::Waited, SOON_ENOUGH)
+        .await;
+    let answers = result.map(|response| response.answers).unwrap_or_default();
+    let yes = |key: &str| answers.get(key).and_then(Answer::noul).unwrap_or(0.5);
+    assert!(
+        yes("lesson_7") > 0.5 && yes("lesson_8") < 0.5,
+        "{answers:?}"
+    );
+    assert_eq!(
+        call.usage,
+        Some(json!({"input_tokens": 500, "output_tokens": 2}))
+    );
+}
