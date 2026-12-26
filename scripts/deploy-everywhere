@@ -22,9 +22,10 @@
 #      and one of them is left behind when it does not answer three looks in a row, its heartbeat
 #      is stale, deploy-infra failed, or it has missed a commit that changes the build for more
 #      than a day. So one that is stuck is named at the next deploy.
-# A deploy of a newer commit ends this one's builds as long as they have installed nothing
-# (scripts/lib/deploy-runs.sh). This run then starts nothing more on that machine, and waits as in
-# step 3 for the newer deploy to bring SHA with it.
+# A deploy of a newer commit ends this one's compile on a machine as long as it has installed nothing
+# there (scripts/lib/deploy-runs.sh). On omit this run then waits until omit runs that commit, and
+# takes the steps after it with that one, because the newer deploy may have been for omit alone. On
+# the Mac it waits in step 3 for the newer deploy.
 # It ends with one line per machine. Exit 0 when omit and mac run SHA or a later commit and no
 # machine is left behind; 1 otherwise, naming each machine left behind and why; 2 on a usage error
 # or a SHA not on origin/main. --dry-run prints the steps with the checkout and SHA and runs none.
@@ -55,8 +56,9 @@ done
 case "$timeout" in ''|*[!0-9]*) die "--timeout takes whole seconds, not $timeout" ;; esac
 poll="${DEPLOY_EVERYWHERE_POLL:-30}"
 
-# hand_to_omit: run this script on omit and follow it. The wait is --timeout plus 25 minutes for
-# omit's own build, so it ends before the deploy stage's 90; the unit goes on without us.
+# hand_to_omit: run this script on omit and follow it. The wait is --timeout plus 50 minutes: 10 for
+# a compile that a newer deploy ends, 25 for that deploy on omit and 15 for it on the Mac. So it ends
+# before the deploy stage's 90, and never before the run it follows; the unit goes on without us.
 hand_to_omit() {
   local on_omit="${checkout:-/mnt/data/projects/temet/temet-proxy}" run args remote deadline rc shown=0 tmp
   case "$on_omit$want" in *[!A-Za-z0-9/._~-]*) die "unexpected characters in $on_omit or $want" ;; esac
@@ -69,7 +71,7 @@ hand_to_omit() {
   ssh "${ssh_opts[@]}" omit "mkdir -p \"\$HOME/.local/state/mike/deploys\" && systemd-run --user --quiet --collect --expand-environment=no --unit=$run --setenv=PATH=\"\$PATH\" bash -c '$on_omit/scripts/deploy-everywhere $args >~/$remote.log 2>&1; echo \$? >~/$remote.rc'" ||
     { echo "deploy-everywhere: could not start the deploy on omit; nothing was deployed" >&2; exit 1; }
   tmp="$(mktemp "${TMPDIR:-/tmp}/deploy-everywhere.XXXXXX")"
-  deadline=$(( $(date +%s) + timeout + 1500 ))
+  deadline=$(( $(date +%s) + timeout + 3000 ))
   while :; do
     # The status first, then the log: once the status is there the log is complete.
     rc="$(ssh "${ssh_opts[@]}" omit "cat ~/$remote.rc 2>/dev/null || true" 2>/dev/null)" || rc=""
@@ -80,7 +82,7 @@ hand_to_omit() {
     fi
     if [ "$(date +%s)" -ge "$deadline" ]; then
       rm -f "$tmp"
-      echo "deploy-everywhere: no result from omit after $((timeout + 1500)) s; $run may still be running there (log omit:~/$remote.log)" >&2
+      echo "deploy-everywhere: no result from omit after $((timeout + 3000)) s; $run may still be running there (log omit:~/$remote.log)" >&2
       exit 1
     fi
     sleep "$poll"
@@ -120,9 +122,6 @@ omit_cmd="git -C $checkout fetch -q origin main && git -C $checkout merge -q --f
 mac_cmd() { echo "cd ~/projects/temet/mike && git fetch -q origin main && git merge -q --ff-only $1 && ./scripts/deploy-proxy.sh --release"; }
 infra_cmd="(cd $checkout && scripts/deploy-infra --sha $sha)"
 lock_pattern='lock timeout|55P03'
-
-# newer_took_over <log>: a deploy of a newer commit ended the build that wrote this log.
-newer_took_over() { grep -q '^==> Ended: a deploy of ' "$1" 2>/dev/null; }
 
 if [ "$dry" -eq 1 ]; then
   echo "deploy-everywhere: commit $sha from $checkout (dry run: nothing is run)"
@@ -179,93 +178,7 @@ summary() {
   exit 1
 }
 
-# ── 1. omit: migrations first ──────────────────────────────────────────────────
-smoke="$checkout/.deploy/smoke.log"
-# omit_once: one start-proxy.sh run, shown as it goes and kept in omit.attempt and omit.log.
-omit_once() {
-  local rc
-  touch "$logs/omit.mark"
-  (cd "$checkout" && ./scripts/start-proxy.sh) 2>&1 | tee "$logs/omit.attempt"
-  rc=$?
-  cat "$logs/omit.attempt" >>"$logs/omit.log"
-  return "$rc"
-}
-# lock_timed_out: the last attempt failed on a lock timeout, in its output or in the smoke
-# boot's log (deploy-proxy.sh rewrites .deploy/smoke.log on each run).
-lock_timed_out() {
-  grep -Eq "$lock_pattern" "$logs/omit.attempt" && return 0
-  [ -f "$smoke" ] && [ "$smoke" -nt "$logs/omit.mark" ] && grep -Eq "$lock_pattern" "$smoke"
-}
-# The tests of the last commit may still be compiling for omit's checkouts. They would slow this
-# deploy's own compile, and this commit's tests replace them.
-command -v systemctl >/dev/null 2>&1 && systemctl --user stop "$warm_unit" 2>/dev/null
-echo "==> omit: pulling $checkout and running scripts/start-proxy.sh"
-if ! { git -C "$checkout" fetch -q origin main && git -C "$checkout" merge -q --ff-only origin/main; } >"$logs/omit.log" 2>&1; then
-  state[0]=failed why[0]="fast-forward of $checkout to origin/main failed: $(tail -n 1 "$logs/omit.log")"
-else
-  pulled="$(git -C "$checkout" rev-parse HEAD)"
-  # Its result is not read: step 2 runs the same build again, which takes seconds when this one is
-  # done, waits for this one when it is not (deploy-proxy.sh's lock), and reports a failure.
-  echo "==> mac: compiling ${pulled:0:9} meanwhile (log $logs/mac-build.log)"
-  # shellcheck disable=SC2029 # mac_cmd is built here on purpose; ~ expands on the Mac
-  ssh "${ssh_opts[@]}" mac "$(mac_cmd "$pulled") --build-only" </dev/null >"$logs/mac-build.log" 2>&1 &
-  if omit_once; then
-    state[0]=deployed
-  elif newer_took_over "$logs/omit.attempt"; then
-    state[0]=replaced
-  elif lock_timed_out; then
-    echo "==> omit: the migration hit a lock timeout; retrying start-proxy.sh once"
-    if omit_once; then
-      state[0]=deployed
-    else
-      state[0]=failed why[0]="start-proxy.sh failed twice, the first time on a migration lock timeout"
-    fi
-  else
-    state[0]=failed why[0]="start-proxy.sh failed"
-  fi
-fi
-if [ "${state[0]}" = failed ]; then
-  echo "==> omit failed; the other machines are not started (their builds need omit's migrations). Last lines:" >&2
-  tail -n 20 "$logs/omit.log" >&2
-  for i in 1 2 3 4; do state[i]=skipped why[i]="the omit deploy failed"; done
-  summary
-fi
-# replaced: the newer deploy does the rest on every machine; this run only waits for it.
-replaced=0
-[ "${state[0]}" = replaced ] && replaced=1
-state[0]=pending
-if [ "$replaced" -eq 1 ]; then
-  echo "==> omit: a deploy of a newer commit goes first; it brings $short to every machine, and this run waits for that"
-else
-  # By day the first session that needs those tests compiles them: the checkouts share a disk with the
-  # capture database, this compile keeps that disk busy for a quarter of an hour, and mike's statements
-  # time out behind it (23 December 2026).
-  hour="${DEPLOY_HOUR:-$(date +%H)}"
-  if [ -x "$checkout/scripts/warm-checkouts" ] && (( 10#$hour >= 6 && 10#$hour < 22 )); then
-    echo "==> omit: by day the tests of ${pulled:0:9} are left to the first checkout that needs them"
-  elif [ -x "$checkout/scripts/warm-checkouts" ]; then
-    # In the builds' own slice a build gets no scope of its own (build-gate.sh), so it ends with the unit.
-    if systemd-run --user --quiet --collect --unit="$warm_unit" --slice=build-work.slice --setenv=PATH="$PATH" "$checkout/scripts/warm-checkouts" "$pulled"; then
-      echo "==> omit: compiling the tests of ${pulled:0:9} for its other checkouts (log ~/.local/state/mike/warm-checkouts.log)"
-    else
-      echo "==> omit: could not start compiling the tests of ${pulled:0:9}; the next new checkout compiles them itself"
-    fi
-  fi
-
-  # ── 2. the Mac in the background; deus, infra and ha through deus ─────────────
-  echo "==> mac: deploy-proxy.sh --release over ssh, in the background (log $logs/mac.log)"
-  # shellcheck disable=SC2029 # mac_cmd is built here on purpose; ~ expands on the Mac
-  ( ssh "${ssh_opts[@]}" mac "$(mac_cmd "$pulled")" >"$logs/mac.log" 2>&1; echo $? >"$logs/mac.rc" ) &
-  echo "==> deus, infra, ha: scripts/deploy-infra --sha $short"
-  if ! (cd "$checkout" && scripts/deploy-infra --sha "$sha") >"$logs/infra.log" 2>&1; then
-    for i in 2 3 4; do
-      state[i]=failed why[i]="scripts/deploy-infra failed: $(tail -n 1 "$logs/infra.log")"
-    done
-  fi
-  cat "$logs/infra.log"
-fi
-
-# ── 3. wait for omit and the Mac to report the commit ─────────────────────────
+# ── what a machine reports ─────────────────────────────────────────────────────
 health_of() {
   if [ "$1" = omit ]; then bounded curl -fsS -m 5 "$health_url"
   else bounded ssh "${ssh_opts[@]}" "$1" "curl -fsS -m 5 $health_url"; fi
@@ -307,13 +220,119 @@ check() {
   contains "$got" && [ -n "$age" ] && [ "$age" -lt 180 ]
 }
 
-# The newer deploy still has to build on omit.
-[ "$replaced" -eq 0 ] || [ "$timeout" -eq 0 ] || timeout=$(( timeout + 900 ))
+# newer_took_over <log>: a deploy of a newer commit ended the build that wrote this log.
+newer_took_over() { grep -q '^==> Ended: a deploy of ' "$1" 2>/dev/null; }
+
+# ── 1. omit: migrations first ──────────────────────────────────────────────────
+smoke="$checkout/.deploy/smoke.log"
+# omit_once: one start-proxy.sh run, shown as it goes and kept in omit.attempt and omit.log.
+omit_once() {
+  local rc
+  touch "$logs/omit.mark"
+  (cd "$checkout" && ./scripts/start-proxy.sh) 2>&1 | tee "$logs/omit.attempt"
+  rc=$?
+  cat "$logs/omit.attempt" >>"$logs/omit.log"
+  return "$rc"
+}
+# lock_timed_out: the last attempt failed on a lock timeout, in its output or in the smoke
+# boot's log (deploy-proxy.sh rewrites .deploy/smoke.log on each run).
+lock_timed_out() {
+  grep -Eq "$lock_pattern" "$logs/omit.attempt" && return 0
+  [ -f "$smoke" ] && [ "$smoke" -nt "$logs/omit.mark" ] && grep -Eq "$lock_pattern" "$smoke"
+}
+# The tests of the last commit may still be compiling for omit's checkouts. They would slow this
+# deploy's own compile, and this commit's tests replace them.
+command -v systemctl >/dev/null 2>&1 && systemctl --user stop "$warm_unit" 2>/dev/null
+echo "==> omit: pulling $checkout and running scripts/start-proxy.sh"
+if ! { git -C "$checkout" fetch -q origin main && git -C "$checkout" merge -q --ff-only origin/main; } >"$logs/omit.log" 2>&1; then
+  state[0]=failed why[0]="fast-forward of $checkout to origin/main failed: $(tail -n 1 "$logs/omit.log")"
+else
+  pulled="$(git -C "$checkout" rev-parse HEAD)"
+  # Its result is not read: step 2 runs the same build again, which takes seconds when this one is
+  # done, waits for this one when it is not (deploy-proxy.sh's lock), and reports a failure.
+  echo "==> mac: compiling ${pulled:0:9} meanwhile (log $logs/mac-build.log)"
+  # shellcheck disable=SC2029 # mac_cmd is built here on purpose; ~ expands on the Mac
+  ssh "${ssh_opts[@]}" mac "$(mac_cmd "$pulled") --build-only" </dev/null >"$logs/mac-build.log" 2>&1 &
+  if omit_once; then
+    state[0]=deployed
+  elif newer_took_over "$logs/omit.attempt"; then
+    state[0]=replaced
+  elif lock_timed_out; then
+    echo "==> omit: the migration hit a lock timeout; retrying start-proxy.sh once"
+    if omit_once; then
+      state[0]=deployed
+    elif newer_took_over "$logs/omit.attempt"; then
+      state[0]=replaced
+    else
+      state[0]=failed why[0]="start-proxy.sh failed twice, the first time on a migration lock timeout"
+    fi
+  else
+    state[0]=failed why[0]="start-proxy.sh failed"
+  fi
+fi
+infra_sha="$sha"
+if [ "${state[0]}" = replaced ]; then
+  echo "==> omit: a deploy of a newer commit goes first; waiting until omit runs $short or a later commit"
+  took_over=$(( $(date +%s) + (timeout > 0 ? timeout + 300 : 0) ))
+  until check 0; do
+    if [ "$(date +%s)" -ge "$took_over" ]; then
+      state[0]=failed why[0]="a newer deploy ended this one, and omit is not on $short yet: ${why[0]}"
+      break
+    fi
+    sleep "$poll"
+  done
+  if [ "${state[0]}" = replaced ]; then
+    pulled="$(git -C "$checkout" rev-parse "${seen[0]}")" infra_sha="$pulled"
+    echo "==> omit runs ${pulled:0:9}; the other machines get that commit"
+  fi
+fi
+if [ "${state[0]}" = failed ]; then
+  echo "==> omit failed; the other machines are not started (their builds need omit's migrations). Last lines:" >&2
+  tail -n 20 "$logs/omit.log" >&2
+  for i in 1 2 3 4; do state[i]=skipped why[i]="the omit deploy failed"; done
+  summary
+fi
+state[0]=pending
+# By day the first session that needs those tests compiles them: the checkouts share a disk with the
+# capture database, this compile keeps that disk busy for a quarter of an hour, and mike's statements
+# time out behind it (23 December 2026).
+hour="${DEPLOY_HOUR:-$(date +%H)}"
+if [ -x "$checkout/scripts/warm-checkouts" ] && (( 10#$hour >= 6 && 10#$hour < 22 )); then
+  echo "==> omit: by day the tests of ${pulled:0:9} are left to the first checkout that needs them"
+elif [ -x "$checkout/scripts/warm-checkouts" ]; then
+  # In the builds' own slice a build gets no scope of its own (build-gate.sh), so it ends with the unit.
+  if systemd-run --user --quiet --collect --unit="$warm_unit" --slice=build-work.slice --setenv=PATH="$PATH" "$checkout/scripts/warm-checkouts" "$pulled"; then
+    echo "==> omit: compiling the tests of ${pulled:0:9} for its other checkouts (log ~/.local/state/mike/warm-checkouts.log)"
+  else
+    echo "==> omit: could not start compiling the tests of ${pulled:0:9}; the next new checkout compiles them itself"
+  fi
+fi
+
+# ── 2. the Mac in the background; deus, infra and ha through deus ─────────────
+echo "==> mac: deploy-proxy.sh --release over ssh, in the background (log $logs/mac.log)"
+# shellcheck disable=SC2029 # mac_cmd is built here on purpose; ~ expands on the Mac
+( ssh "${ssh_opts[@]}" mac "$(mac_cmd "$pulled")" >"$logs/mac.log" 2>&1; echo $? >"$logs/mac.rc" ) &
+echo "==> deus, infra, ha: scripts/deploy-infra --sha ${infra_sha:0:9}"
+if ! (cd "$checkout" && scripts/deploy-infra --sha "$infra_sha") >"$logs/infra.log" 2>&1; then
+  for i in 2 3 4; do
+    state[i]=failed why[i]="scripts/deploy-infra failed: $(tail -n 1 "$logs/infra.log")"
+  done
+fi
+cat "$logs/infra.log"
+
+# ── 3. wait for omit and the Mac to report the commit ─────────────────────────
 deadline=$(( $(date +%s) + timeout ))
 echo "==> waiting up to $timeout s for omit and mac to report $short or a later commit"
 while :; do
-  if [ "${state[1]}" = pending ] && [ -s "$logs/mac.rc" ] && [ "$(cat "$logs/mac.rc")" != 0 ] && ! newer_took_over "$logs/mac.log"; then
-    state[1]=failed why[1]="deploy-proxy.sh on the Mac exited $(cat "$logs/mac.rc"): $(tail -n 1 "$logs/mac.log")"
+  if [ "${state[1]}" = pending ] && [ -s "$logs/mac.rc" ] && [ "$(cat "$logs/mac.rc")" != 0 ]; then
+    if newer_took_over "$logs/mac.log"; then
+      echo "==> mac: a deploy of a newer commit goes first; waiting for that one"
+      # It is still to be compiled there.
+      [ "$timeout" -eq 0 ] || deadline=$(( deadline + 900 ))
+      rm "$logs/mac.rc"
+    else
+      state[1]=failed why[1]="deploy-proxy.sh on the Mac exited $(cat "$logs/mac.rc"): $(tail -n 1 "$logs/mac.log")"
+    fi
   fi
   left=""
   for i in 0 1; do

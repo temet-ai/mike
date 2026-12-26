@@ -328,25 +328,33 @@ out="$(run "$B")"
 eq "lock timeout in smoke.log: exits 0" 0 "$?"
 eq "lock timeout in smoke.log: start-proxy.sh ran twice" 2 "$(count start-proxy)"
 
-# A deploy of a newer commit ended this one's compile on omit: it does the rest, and this run waits.
+# A deploy of a newer commit ended this one's compile on omit, perhaps for omit alone: once omit runs
+# it, this run takes the other machines to that commit.
 setup newer
 all_on "$C"; echo newer >"$STUB/start.fail"
 out="$(run "$B")"
-eq "a newer deploy goes first on omit: exits 0 once its commit is there" 0 "$?"
+eq "a newer deploy goes first on omit: exits 0" 0 "$?"
 eq "a newer deploy goes first on omit: start-proxy.sh is not run again" 1 "$(count start-proxy)"
-eq "a newer deploy goes first on omit: nothing else is started" "0 0" "$(count deploy-infra) $(in_order | grep -c 'deploy-proxy.sh --release$')"
+eq "a newer deploy goes first on omit: the others get the commit omit runs" "deploy-infra --sha $C 1" \
+    "$(grep '^deploy-infra' "$STUB/calls") $(in_order | grep -c "^ssh mac .*$C .*deploy-proxy.sh --release\$")"
 has "a newer deploy goes first on omit: says so" "a deploy of a newer commit goes first" "$out"
+
+setup newerretry
+all_on "$C"; printf 'lock\nnewer\n' >"$STUB/start.fail"
+out="$(run "$B")"
+eq "a newer deploy goes first during the retry: exits 0" "0 2" "$? $(count start-proxy)"
 
 setup newergone
 all_on "$A"; echo newer >"$STUB/start.fail"
 out="$(run --timeout 0 "$B")"
 eq "the newer deploy does not bring the commit: exits 1" 1 "$?"
-has "the newer deploy does not bring the commit: names omit" "not on ${B:0:9}" "$(line omit "$out")"
+has "the newer deploy does not bring the commit: omit's line says why" "failed: a newer deploy ended this one, and omit is not on ${B:0:9} yet" "$(line omit "$out")"
+eq "the newer deploy does not bring the commit: nothing else is started" "0 0" "$(count deploy-infra) $(in_order | grep -c 'deploy-proxy.sh --release$')"
 
 setup newermac
 all_on "$C"; machine mac "$A" 5; echo 75 >"$STUB/mac.deploy"
 echo "==> Ended: a deploy of 123456789, which contains 987654321, goes first. Nothing was installed." >"$STUB/mac.says"
-( until [ -s "$STUB/calls" ] && grep -q 'deploy-proxy.sh --release$' "$STUB/calls"; do sleep 0.1; done; sleep 1; machine mac "$C" 5 ) &
+( until grep -q 'deploy-proxy.sh --release$' "$STUB/calls" 2>/dev/null; do sleep 0.1; done; sleep 1; machine mac "$C" 5 ) &
 out="$(run "$B")"
 eq "a newer deploy goes first on the Mac: waits for it and exits 0" 0 "$?"
 wait

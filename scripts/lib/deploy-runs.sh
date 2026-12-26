@@ -4,72 +4,113 @@
 # Every run keeps one file, <pid>.<state>, in <checkout>/.deploy/runs. It holds the start time of
 # the process and, once known, the commit it builds:
 #
-#   ahead       compiles a pull request ahead of its merge (--ahead), or waits to
-#   trial       a --dry-run
-#   waiting     a deploy that has not read its commit yet
-#   compiling   a deploy that has changed nothing yet
-#   installing  a deploy past its build
-#   ended       another run has claimed this one; it stops, and its file says why
+#   ahead                 compiles a pull request ahead of its merge (--ahead), or waits to
+#   trial                 a --dry-run
+#   queued, building      a --build-only before and after it has read its commit
+#   waiting, compiling    a deploy before and after it has read its commit; it has changed nothing
+#   installing            a deploy past its build
+#   ended                 another run has claimed this one; it stops, and its file says why
 #
 # A state changes by renaming the file, and only one rename of a file succeeds. So a run that has
 # been claimed can never go on to install, and one that installs can never be claimed.
 #
-# A deploy ends every run ahead, and every compiling deploy of a commit that its own commit
-# contains. A run ahead steps aside for any deploy. Each writes its own file before it looks at
-# the others', so of two that start together at least one sees the other.
+# A deploy ends every run ahead, and every compile of a commit that its own commit contains. A
+# --build-only ends the same, but not a deploy, because it installs nothing in its place. A run
+# ahead steps aside for all of them. Each writes its own file before it looks at the others', so of
+# two that start together at least one sees the other.
 # Tested by scripts/test-deploy-build.
 
-# deploy_run_started <pid>: when that process started; tells it from a later one with its number.
+DEPLOY_RUN_STATES=(ahead trial queued building waiting compiling installing ended)
+DEPLOY_RUN_ENDED=75
+
+# deploy_run_started <pid>: when that process started, in UTC whatever TZ the caller has; tells it
+# from a later process with its number.
 deploy_run_started() {
     local at
-    at="$(LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null || true)"
+    at="$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$1" 2>/dev/null || true)"
     read -r at <<<"${at}" || true
     printf '%s' "${at}"
+}
+
+# deploy_run_write <runs> <pid> <state> <line…>: the file appears whole, never half written.
+deploy_run_write() {
+    local target="${1:?}/${2:?}.${3:?}" part="${1:?}/new.${2:?}.${RANDOM}"
+    shift 3
+    printf '%s\n' "$@" >"${part}" && mv "${part}" "${target}"
+}
+
+# deploy_run_forget <runs> <pid>: removes that run's file, whatever its state.
+deploy_run_forget() {
+    local state
+    for state in "${DEPLOY_RUN_STATES[@]}"; do
+        rm -f -- "${1:?}/${2:?}.${state}"
+    done
 }
 
 # deploy_run_enter <runs> <state>: this process is a run in that state.
 deploy_run_enter() {
     mkdir -p "$1"
-    rm -f "$1/$$".*
-    printf '%s\n' "$(deploy_run_started "$$")" >"$1/new.$$"
-    mv "$1/new.$$" "$1/$$.$2"
+    deploy_run_forget "$1" "$$"
+    deploy_run_write "$1" "$$" "$2" "$(deploy_run_started "$$")"
 }
 
-# deploy_run_move <runs> <from> <to>: returns 1 when another run has claimed this one.
-deploy_run_move() { mv "$1/$$.$2" "$1/$$.$3" 2>/dev/null; }
-
-# deploy_run_compiles <runs> <commit>: a waiting deploy has read its commit and compiles it.
+# deploy_run_compiles <runs> <from> <to> <commit>: this run has read its commit and compiles it.
 deploy_run_compiles() {
-    printf '%s\n%s\n' "$(deploy_run_started "$$")" "$2" >"$1/$$.waiting"
-    deploy_run_move "$1" waiting compiling
+    deploy_run_write "$1" "$$" "$3" "$(deploy_run_started "$$")" "$4"
+    rm -f -- "${1:?}/$$.${2:?}"
 }
 
-# deploy_run_ended <runs>: prints why another run ended this one; returns 1 when none did.
-deploy_run_ended() { [[ -f "$1/$$.ended" ]] && cat "$1/$$.ended"; }
+# deploy_run_installs <runs>: from here on no other run ends this one. Returns 1 when one has.
+deploy_run_installs() { mv "$1/$$.compiling" "$1/$$.installing" 2>/dev/null; }
 
-deploy_run_leave() { rm -f "$1/$$".*; }
+# deploy_run_leave <runs>: takes this run off the list. When another run ended it, says why and
+# returns 75; deploy-everywhere reads that line.
+deploy_run_leave() {
+    local runs="$1" why="" i
+    if [[ -f "${runs}/$$.ended" ]]; then
+        # The reason is written a moment after the claim.
+        for (( i = 0; i < 20; i++ )); do
+            why="$(cat "${runs}/$$.ended" 2>/dev/null || true)"
+            [[ "${why}" == "a deploy "* ]] && break
+            sleep 0.1
+        done
+        echo "==> Ended: ${why}. Nothing was installed." >&2
+        deploy_run_forget "${runs}" "$$"
+        return "${DEPLOY_RUN_ENDED}"
+    fi
+    deploy_run_forget "${runs}" "$$"
+}
+
+# deploy_run_exit <runs> <status>: the EXIT trap of a run that waits for the lock.
+deploy_run_exit() {
+    trap '' INT TERM
+    trap - EXIT
+    deploy_run_leave "$1" || exit $?
+    exit "$2"
+}
 
 # deploy_runs_in <runs> <state…>: one line, "<pid> <state> <commit>", for each other live run in one
 # of these states. The file of a run that is gone is removed.
 deploy_runs_in() {
-    local runs="$1" file pid state started commit
+    local runs="${1:?}" file pid state started now commit
     shift
     for state in "$@"; do
         for file in "${runs}"/*."${state}"; do
             [[ -f "${file}" ]] || continue
             pid="${file##*/}" pid="${pid%%.*}" started="" commit=""
             [[ "${pid}" != "$$" && "${pid}" != *[!0-9]* ]] || continue
-            { read -r started; read -r commit; } <"${file}" 2>/dev/null || true
-            if [[ -n "${started}" && "$(deploy_run_started "${pid}")" == "${started}" ]]; then
+            { read -r started; read -r commit; } 2>/dev/null <"${file}" || true
+            now="$(deploy_run_started "${pid}")"
+            if [[ -n "${now}" && "${now}" == "${started}" ]]; then
                 printf '%s %s %s\n' "${pid}" "${state}" "${commit}"
-            else
-                rm -f "${file}"
+            elif [[ -n "${now}" && -n "${started}" ]] || ! kill -0 "${pid}" 2>/dev/null; then
+                rm -f -- "${runs:?}/${pid:?}.${state:?}"
             fi
         done
     done
 }
 
-# deploy_run_tree <pid…>: these processes and everything they started.
+# deploy_run_tree <pid…>: these processes and everything they started, one per line.
 deploy_run_tree() {
     ps -axo pid=,ppid= | awk -v roots="$*" '
         { parent[$1] = $2 }
@@ -77,29 +118,7 @@ deploy_run_tree() {
             n = split(roots, r, " "); for (i = 1; i <= n; i++) if (r[i] in parent) mine[r[i]] = 1
             do { more = 0; for (p in parent) if (!(p in mine) && (parent[p] in mine)) { mine[p] = 1; more = 1 } } while (more)
             for (p in mine) print p
-        }'
-}
-
-# deploy_run_end <runs> <pid> <state> <why>: claims that run and stops it with everything it started.
-# A compiler outlives a script that is merely killed, and goes on holding the build folder, so the
-# whole tree is told to stop, and killed after DEPLOY_RUN_END_SECS (3). Returns 1, having touched
-# nothing, when the run has left that state in the meantime.
-deploy_run_end() {
-    local runs="$1" pid="$2" left tries="${DEPLOY_RUN_END_SECS:-3}"
-    mv "${runs}/${pid}.$3" "${runs}/${pid}.ended" 2>/dev/null || return 1
-    printf '%s\n' "$4" >"${runs}/${pid}.ended"
-    left="$(deploy_run_tree "${pid}")"
-    # shellcheck disable=SC2086 # one word per process
-    kill -TERM ${left} 2>/dev/null
-    for (( tries *= 5; tries > 0; tries-- )); do
-        # shellcheck disable=SC2086
-        left="$(deploy_run_alive ${left})"
-        [[ -n "${left}" ]] || break
-        sleep 0.2
-    done
-    # shellcheck disable=SC2046,SC2086
-    [[ -z "${left}" ]] || kill -KILL $(deploy_run_tree ${left}) 2>/dev/null
-    rm -f "${runs}/${pid}".*
+        }' | sort -n
 }
 
 # deploy_run_alive <pid…>: those that still run; one that only waits for its parent to notice is gone.
@@ -108,60 +127,81 @@ deploy_run_alive() {
     ps -o pid=,stat= -p "$(IFS=,; printf '%s' "$*")" 2>/dev/null | awk '$2 !~ /^Z/ { print $1 }'
 }
 
-# deploy_runs_go_first <runs> <repo> <commit>: what a deploy of <commit> does to the others, all at
-# the same time.
+# deploy_run_end <runs> <pid> <state> <why>: claims that run and stops it with everything it started.
+# A compiler outlives a script that is merely killed, and goes on writing to the build folder. So the
+# whole tree is halted first, until a second look finds nothing newly started, then told to stop, and
+# killed after DEPLOY_RUN_END_SECS (3). Returns 1, having touched nothing, when the run has left that
+# state in the meantime.
+# shellcheck disable=SC2046,SC2086 # one word per process
+deploy_run_end() {
+    local runs="${1:?}" pid="${2:?}" tree="" before tries
+    mv "${runs}/${pid}.$3" "${runs}/${pid}.ended" 2>/dev/null || return 1
+    deploy_run_write "${runs}" "${pid}" ended "$4"
+    for (( tries = 0; tries < 10; tries++ )); do
+        before="${tree}" tree="$(deploy_run_tree "${pid}")"
+        [[ "${tree}" != "${before}" ]] || break
+        kill -STOP ${tree} 2>/dev/null
+    done
+    kill -TERM ${tree} 2>/dev/null
+    kill -CONT ${tree} 2>/dev/null
+    for (( tries = ${DEPLOY_RUN_END_SECS:-3} * 5; tries > 0; tries-- )); do
+        tree="$(deploy_run_alive ${tree})"
+        [[ -n "${tree}" ]] || break
+        sleep 0.2
+    done
+    [[ -z "${tree}" ]] || kill -KILL $(deploy_run_tree ${tree}) 2>/dev/null
+    deploy_run_forget "${runs}" "${pid}"
+}
+
+# deploy_runs_go_first <runs> <state> <repo> <commit>: what a deploy (waiting) or a --build-only
+# (queued) of <commit> does to the others, all at the same time.
 deploy_runs_go_first() {
-    local runs="$1" repo="$2" commit="$3" pid state theirs ending=()
+    local runs="$1" mine="$2" repo="$3" commit="$4" pid state theirs ending=()
     while read -r pid state theirs; do
-        if [[ "${state}" == compiling ]]; then
+        if [[ "${state}" == ahead ]]; then
+            deploy_run_end "${runs}" "${pid}" "${state}" "a deploy goes first" \
+                && echo "==> Ended a build that only compiled ahead (pid ${pid}): a deploy goes first" &
+        else
+            [[ "${state}" == building || "${mine}" == waiting ]] || continue
             [[ -n "${theirs}" && "${theirs}" != "${commit}" ]] || continue
             git -C "${repo}" merge-base --is-ancestor "${theirs}" "${commit}" 2>/dev/null || continue
             deploy_run_end "${runs}" "${pid}" "${state}" "a deploy of ${commit:0:9}, which contains ${theirs:0:9}, goes first" \
-                && echo "==> Ended the deploy of ${theirs:0:9} (pid ${pid}), which had installed nothing: this one contains it" &
-        else
-            deploy_run_end "${runs}" "${pid}" "${state}" "a deploy goes first" \
-                && echo "==> Ended a build that only compiled ahead (pid ${pid}): a deploy goes first" &
+                && echo "==> Ended the compile of ${theirs:0:9} (pid ${pid}), which had installed nothing: this commit contains it" &
         fi
         ending+=("$!")
-    done < <(deploy_runs_in "${runs}" ahead compiling)
+    done < <(deploy_runs_in "${runs}" ahead building compiling)
     (( ${#ending[@]} == 0 )) || wait "${ending[@]}" 2>/dev/null || true
 }
 
-# deploy_lock_try <deploy folder>: takes the deploy lock if it is free. With flock it is a lock on
-# descriptor 9; without it (macOS) the folder deploy.lock.d with the owner's pid, which the caller
-# removes at its end (DEPLOY_LOCK_DIR), and which is taken over once that pid is gone.
+# deploy_lock_try: takes the lock on descriptor 9 if it is free, through flock(1), else perl (macOS
+# has no flock of its own). The lock belongs to the descriptor and outlives the helper.
 deploy_lock_try() {
-    local held="$1/deploy.lock.d" pid
-    if command -v flock >/dev/null 2>&1; then flock -n 9; return; fi
-    if ! mkdir "${held}" 2>/dev/null; then
-        pid="$(cat "${held}/pid" 2>/dev/null || true)"
-        [[ -n "${pid}" ]] && ! kill -0 "${pid}" 2>/dev/null || return 1
-        rm -rf "${held}"
-        mkdir "${held}" 2>/dev/null || return 1
+    if command -v flock >/dev/null 2>&1; then
+        # mike-keep: sh-flock the lock file is in this checkout's .deploy and is only ever locked by deploy-proxy.sh, on descriptor 9, so it ends with that script
+        flock -n 9
+    else
+        perl -MFcntl=:flock -e 'open(my $f, ">>&=", 9) or exit 2; exit(flock($f, LOCK_EX | LOCK_NB) ? 0 : 1)'
     fi
-    printf '%s\n' "$$" >"${held}/pid"
-    # shellcheck disable=SC2034 # the caller's cleanup reads it
-    DEPLOY_LOCK_DIR="${held}"
 }
 
 # deploy_lock_take <deploy folder> <state> <seconds> <repo> <commit>: enters this process as a run in
-# that state (ahead, trial or waiting) and waits for the lock. Returns 0 with the lock, 1 when it
-# was not free in time, 3 when a run ahead steps aside. The caller has opened descriptor 9 on
+# that state (ahead, trial, queued or waiting) and waits for the lock. Returns 0 with the lock, 1 when
+# it was not free in time, 3 when a run ahead steps aside. The caller has opened descriptor 9 on
 # <deploy folder>/deploy.lock.
 deploy_lock_take() {
     local folder="$1" state="$2" wait="$3" repo="$4" commit="$5" since="${SECONDS}" said="" other
     deploy_run_enter "${folder}/runs" "${state}"
     while :; do
-        if [[ "${state}" == ahead ]]; then
-            other="$(deploy_runs_in "${folder}/runs" waiting compiling installing)"
-            if [[ -n "${other}" ]]; then
-                echo "==> A deploy is under way (pid ${other%% *}): this build ahead steps aside. The deploy after the merge compiles it."
-                return 3
-            fi
-        elif [[ "${state}" == waiting ]]; then
-            deploy_runs_go_first "${folder}/runs" "${repo}" "${commit}"
-        fi
-        if deploy_lock_try "${folder}"; then
+        case "${state}" in
+            ahead)
+                other="$(deploy_runs_in "${folder}/runs" waiting queued compiling building installing)"
+                if [[ -n "${other}" ]]; then
+                    echo "==> A deploy is under way (pid ${other%% *}): this build ahead steps aside. The deploy after the merge compiles it."
+                    return 3
+                fi ;;
+            waiting | queued) deploy_runs_go_first "${folder}/runs" "${state}" "${repo}" "${commit}" ;;
+        esac
+        if deploy_lock_try; then
             [[ -z "${said}" ]] || echo "==> The other deploy finished — carrying on with this one."
             return 0
         fi
