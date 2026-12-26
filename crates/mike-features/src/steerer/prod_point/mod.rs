@@ -1,5 +1,6 @@
 pub mod cache;
 pub mod compose;
+mod own_failure;
 pub mod questions;
 
 #[cfg(test)]
@@ -12,6 +13,7 @@ use regex::Regex;
 use serde_json::{Value, json};
 
 pub use compose::{PROD_AT, Verdict, compose};
+pub use own_failure::about_this_call_only;
 pub use questions::{POINT, QUESTION_SET};
 
 use crate::llm::decisions::point::Decider;
@@ -118,7 +120,7 @@ pub async fn detect(
             cache::SHARED.put(key, verdict.is_prod, Instant::now());
             Nudge::Decided(verdict.is_prod)
         }
-        None if asked.error.is_none() || asked.this_item_only => Nudge::UnusableAnswer,
+        None if asked.error.is_none() || about_this_call_only(&asked) => Nudge::UnusableAnswer,
         None => Nudge::NoAnswer,
     }
 }
