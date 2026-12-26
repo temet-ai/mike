@@ -300,6 +300,7 @@ async fn more_options_than_letters_are_asked_in_rounds_and_a_score_is_the_expect
         instructions: "Which topic?".to_owned(),
         criteria: (0..80)
             .map(|n| (format!("topic-{n:02}"), "a topic".to_owned()))
+            .chain([("none".to_owned(), "no topic fits".to_owned())])
             .collect(),
     };
     let (_, call, result) = model
@@ -309,7 +310,8 @@ async fn more_options_than_letters_are_asked_in_rounds_and_a_score_is_the_expect
     assert!(matches!(
         result.as_ref().ok().and_then(|r| r.answers.get("q")),
         Some(Answer::Choice { choice, probabilities, .. })
-            if choice == "topic-53" && probabilities.len() == 2
+            if choice == "topic-00" && probabilities.contains_key("none")
+                && probabilities.len() == 3
     ));
 
     let score = Question::Score {

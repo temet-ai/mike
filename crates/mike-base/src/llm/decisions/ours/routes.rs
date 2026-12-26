@@ -266,7 +266,7 @@ mod tests {
                 "{point}"
             );
             assert!(
-                questions.values().all(|c| c.a.is_finite() && c.b >= 0.0),
+                questions.values().all(|c| c.a.is_finite() && c.b >= 0.2),
                 "{point}"
             );
         }

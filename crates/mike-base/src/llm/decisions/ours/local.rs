@@ -17,6 +17,7 @@ use crate::llm::{CallUsage, LlmError};
 use crate::settings::SettingsOverlay;
 
 pub const PROVIDER: &str = "local";
+const NEITHER: [&str; 3] = ["none", "new", "unknown"];
 const LEAST_FOR_THE_FACTS: usize = 1_500;
 
 static HTTP: LazyLock<Option<reqwest::Client>> = LazyLock::new(|| {
@@ -186,6 +187,12 @@ impl LocalModel {
                 {
                     winners.extend(
                         criteria
+                            .iter()
+                            .filter(|(key, _)| NEITHER.contains(&key.as_str()))
+                            .map(|(k, v)| (k.clone(), v.clone())),
+                    );
+                    winners.extend(
+                        criteria
                             .get_key_value(&choice)
                             .map(|(k, v)| (k.clone(), v.clone())),
                     );
@@ -302,18 +309,22 @@ fn in_rounds(question: &Question) -> Vec<Question> {
         Question::Choice {
             instructions,
             criteria,
-        } if criteria.len() > prompt::MOST_OPTIONS => criteria
-            .iter()
-            .collect::<Vec<_>>()
-            .chunks(prompt::MOST_OPTIONS)
-            .map(|part| Question::Choice {
-                instructions: instructions.clone(),
-                criteria: part
-                    .iter()
-                    .map(|(k, v)| ((*k).clone(), (*v).clone()))
-                    .collect(),
-            })
-            .collect(),
+        } if criteria.len() > prompt::MOST_OPTIONS => {
+            let (neither, options): (Vec<_>, Vec<_>) = criteria
+                .iter()
+                .partition(|(key, _)| NEITHER.contains(&key.as_str()));
+            options
+                .chunks(prompt::MOST_OPTIONS - neither.len())
+                .map(|part| Question::Choice {
+                    instructions: instructions.clone(),
+                    criteria: part
+                        .iter()
+                        .chain(&neither)
+                        .map(|(k, v)| ((*k).clone(), (*v).clone()))
+                        .collect(),
+                })
+                .collect()
+        }
         other => vec![other.clone()],
     }
 }

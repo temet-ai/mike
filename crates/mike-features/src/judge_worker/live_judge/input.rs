@@ -36,6 +36,8 @@ pub(crate) async fn process_input(
         .await
     {
         Ok(judged)
+    } else if waits_for_our_model(judge, &ctx) {
+        Err(JudgeOutcome::Refused)
     } else {
         judge_turn_v2(&llm, &judge.bundle.cfg, &ctx).await
     };
