@@ -8,7 +8,7 @@ fn key(code: KeyCode) -> KeyEvent {
 }
 
 fn test_config() -> ProxyConfig {
-    ProxyConfig::for_tests_in_memory()
+    ProxyConfig::for_tests_without_a_mike()
 }
 
 fn healthy_state() -> HomeState {

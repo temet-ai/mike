@@ -14,6 +14,8 @@ pub const OK: &str = "ok";
 pub const DEGRADED: &str = "degraded";
 
 pub const SESSION_LINKS: [&str; 1] = [crate::llm::link_state::STEERING];
+const OUR_MODEL_FIX: &str = "Check that the model's server runs and that this machine reaches the \
+                             address in the setting local_answers.url";
 pub const FLAGGED_ROLE_STATUSES: [&str; 6] = [
     "stopped",
     "holder_down",
@@ -151,11 +153,22 @@ fn link_facts(machine: &MikeNowRow, now: DateTime<Utc>) -> Vec<Fact> {
                 return None;
             }
             let session = SESSION_LINKS.contains(&name);
+            let (detail, fix) = if name == crate::llm::link_state::DECISIONS {
+                (
+                    "mike's own decision model does not answer".to_owned(),
+                    OUR_MODEL_FIX.to_owned(),
+                )
+            } else {
+                (
+                    format!("LLM link {name} is {}", condition.replace('_', " ")),
+                    link["detail"].as_str().unwrap_or_default().to_owned(),
+                )
+            };
             Some(Fact {
                 state: CapabilityState::Degraded,
                 affects_sessions: session,
-                detail: format!("LLM link {name} is {}", condition.replace('_', " ")),
-                fix: link["detail"].as_str().unwrap_or_default().to_owned(),
+                detail,
+                fix,
                 ..fact(
                     if session { "link:steering" } else { "link" },
                     "LLM link",

@@ -24,9 +24,10 @@ A label says whether one decision was right. It is a row in `decisions.outcomes`
 | `jev` | Jev, the outside model that answered the points until 26 December 2026, wrote it, at this point or at another |
 | `silence` | Nobody gave it: nothing happened in the days the source waits |
 | `mixed` | A row from before 25 Dec 2026 that was drawn from verdicts of several writers |
-| `unknown` | Its source has no row in `decisions.label_writers`, or it was drawn from a supply verdict of mike's own decision model |
+| `our_model` | mike's own decision model wrote it: it was drawn from a supply verdict the model gave. No right-rate counts it, because the model would be right for saying so itself |
+| `unknown` | Its source has no row in `decisions.label_writers` |
 
-A decision can have several labels. Where one is wanted, the operator's own label counts first, whenever it was written. After it come git, sessions and code, then Claude, then Jev, then silence, and the newest within each (`writer_rank` in the view).
+A decision can have several labels. Where one is wanted, the operator's own label counts first, whenever it was written. After it come git, sessions and code, then Claude, then Jev, then silence, then mike's own model, and the newest within each (`writer_rank` in the view).
 
 A source says nothing about a point as a whole when it can only say right, can only say wrong, or labels only calls that are harder or easier than the rest. `whole_point` is false for it, and the right-rates and label counts leave it out. These are the five:
 
@@ -38,15 +39,15 @@ A source says nothing about a point as a whole when it can only say right, can o
 | `operator_merge` | `project_merge` | Merging can only say right. Wrong comes from fourteen days of silence |
 | `sonnet_rejudge` | `turn_judge` | It labels only the turns the decision model was unsure about. The decisions page shows it on a line of its own |
 
-Labels drawn from supply verdicts carry the writer of those verdicts, and count as Jev's as soon as one of them is Jev's.
+Labels drawn from supply verdicts carry the writer of those verdicts. They count as our own model's as soon as one of them is, else as Jev's as soon as one is Jev's.
 
-This query selects a point's labels without the ones Jev wrote. Retired sources are left out of the view.
+This query selects a point's labels without the ones Jev or our own model wrote. Retired sources are left out of the view.
 
 ```sql
 SELECT * FROM decisions.labels WHERE point = 'lesson_supply' AND not_by_jev AND whole_point;
 ```
 
-A new decision model trains on these labels only. Jev's own labels are for comparison.
+A new decision model trains on these labels only. Jev's own labels are for comparison. The decisions page shows in each opened row how many labels each writer gave in a week, our own model's too.
 
 ## Who writes them, and when
 
@@ -72,7 +73,7 @@ mike second-answers --count 50 --point semantic_tag --from 2026-12-19T00:00:00Z 
 - It stops at the first refusal, such as Claude's usage limit, and after nine failed calls in a row. What it stored until then stays. The end of the output says for each point how many were stored, left undecided and failed.
 - The worker and the command can run at the same time, also on two machines. Each takes a database lock on a call before it asks about it (`claim.rs`), so no call is asked about twice.
 
-At `supply_verdict` the labels are the operator's own checks (`hand_verdict`). Until 26 December 2026 a Claude model also judged 25% of the lessons mike chose and every lesson that went out although it was held (`second_answer`).
+A lesson that was held and went out anyway is judged by the Claude model (`judge_lessons.model`) and never by the model that held it. While Claude is busy the lesson waits for a later pass. At `supply_verdict` the labels are the operator's own checks (`hand_verdict`). Until 26 December 2026 a Claude model also judged 25% of the lessons mike chose and every lesson that went out although it was held (`second_answer`).
 
 ## The points
 
@@ -239,15 +240,15 @@ A decision that holds something back leaves no outcome, so nobody learns when it
 - It applies to the lessons a client asks for with a prompt, which is all but one or two calls a week. Lessons from a recall and an agent's own lessons are not recorded as supplies, so they could not be scored.
 - A lesson tied to a situation is let through only when the decision model says its situation has come up.
 - The record keeps the model's answer in `hold`, and adds `let_through` and `let_through_chance`. The supply gets that chance in `memory.supplied_items.chance`, which is 1 for every other lesson.
-- The supply verdict says whether the session used it. Until 26 December 2026 claude/sonnet gave that verdict. Since then the decision model gives it itself, with the writer `unknown`, so the right-rate below is no longer independent of the model it scores.
+- The supply verdict says whether the session used it. claude/sonnet gives that verdict, not the model that held the lesson. A verdict of Jev's or of our own model is left out of the right-rate below.
 - A supply of this kind does not count towards retiring the lesson (`lessons/retire_by_outcome.sql`): the session got the lesson as an experiment.
 
 The weekly right-rate of the holds:
 
 ```sql
 SELECT date_trunc('week', supplied_at)::date AS week, count(*) AS let_through,
-       count(hold_was_right) FILTER (WHERE writer <> 'jev') AS judged,
-       count(*) FILTER (WHERE hold_was_right AND writer <> 'jev') AS right_to_hold
+       count(hold_was_right) FILTER (WHERE writer NOT IN ('jev', 'our_model', 'unknown')) AS judged,
+       count(*) FILTER (WHERE hold_was_right AND writer NOT IN ('jev', 'our_model', 'unknown')) AS right_to_hold
   FROM decisions.let_through_lessons GROUP BY 1 ORDER BY 1;
 ```
 

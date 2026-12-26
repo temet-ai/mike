@@ -158,5 +158,5 @@ fn q_quits_and_esc_returns_home() {
 }
 
 fn test_client() -> ApiClient {
-    ApiClient::new(&crate::config::ProxyConfig::for_tests_in_memory())
+    ApiClient::new(&crate::config::ProxyConfig::for_tests_without_a_mike())
 }

@@ -19,6 +19,7 @@ use super::backend::{
     TerminalBackend, ValidationReport,
 };
 use super::error::LaunchError;
+use super::herdr::prompt::blocked_remote;
 use cli::HcCli;
 
 pub struct HerdrCoreBackend {
@@ -54,6 +55,10 @@ impl HerdrCoreBackend {
 impl TerminalBackend for HerdrCoreBackend {
     fn id(&self) -> BackendId {
         BackendId::HerdrCore
+    }
+
+    fn set_inspect_addr(&mut self, address: &str) {
+        self.cli.inspect_url = blocked_remote::url_of(address);
     }
 
     fn capabilities(&self) -> Capabilities {

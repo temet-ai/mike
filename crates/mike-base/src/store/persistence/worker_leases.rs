@@ -111,6 +111,10 @@ impl LeaseMemo {
         self.decisions.insert(role, decision);
     }
 
+    fn forget(&self, role: &'static str) {
+        self.decisions.remove(role);
+    }
+
     #[cfg(test)]
     pub(super) fn forget_all(&self) {
         self.decisions.clear();
@@ -328,6 +332,18 @@ impl PersistHandle {
         }
     }
 
+    pub async fn give_role_back_unanswered(&self, spec: &'static RoleSpec) {
+        let failing = crate::llm::link_state::get(crate::llm::link_state::DECISIONS)
+            .is_some_and(|link| link.failures > 0);
+        if let Some(machine) = self.host_machine()
+            && failing
+        {
+            self.hand_back(spec.name, machine, HandBack::NoAnswers)
+                .await;
+            self.llm_leases.forget(spec.name);
+        }
+    }
+
     async fn hand_back(&self, role: &'static str, machine: Uuid, reason: HandBack) {
         if self.llm_leases.last_held(role) == Some(false) {
             return;
@@ -410,6 +426,7 @@ enum HandBack {
     Quota,
     CannotRun,
     NewerBuild,
+    NoAnswers,
 }
 
 impl HandBack {
@@ -418,6 +435,7 @@ impl HandBack {
             Self::Quota => "this machine is waiting for provider quota",
             Self::CannotRun => "this machine cannot run the role",
             Self::NewerBuild => "a newer build is running on another machine",
+            Self::NoAnswers => "mike's own model answered nothing in this machine's last pass",
         }
     }
 }

@@ -32,7 +32,7 @@ fn session() -> anyhow::Result<String> {
 pub async fn run(args: FindingsArgs, overrides: CliOverrides) -> anyhow::Result<i32> {
     let config = crate::config::load(overrides)?;
     let base = crate::config::endpoint::inspect_url(&config)?;
-    let client = reqwest::Client::new();
+    let client = mike_base::http_client::client("findings");
     let session = session()?;
     let (id, body) = match args.command {
         FindingsCommand::List => return list(&client, &base, &session).await,

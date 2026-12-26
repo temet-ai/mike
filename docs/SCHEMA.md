@@ -1188,11 +1188,12 @@ old, and `unknown` after.
 
 ### `state.machine_links` (view)
 
-`20261211100014_state_machine_links_view.sql`. One condition per machine and LLM link, listed when
+`20261211100014_state_machine_links_view.sql`, last rewritten by `20261231231310` (#1078). One condition per machine and LLM link, listed when
 the machine has a `state.llm_links` row for it or a capability the link needs. First match wins:
 `logged_out`, `no_key` or `unreachable` (a needed `projects.machine_capabilities` row is not ok),
-`out_of_credit` (an OpenRouter link whose scope is out of credit), `usage_limited`, `breaker_open`,
-`backing_off`, `answering` (no failures), `unknown`. Also carries `failed_capability`,
+`out_of_credit` (`provider:openrouter`, when its scope is out of credit), `usage_limited`,
+`breaker_open`, `backing_off`, `answering` (no failures), `unknown`. `decisions` is the link to mike's
+own decision model: it needs no capability, and its condition comes from the breaker in front of the model. Also carries `failed_capability`,
 `capability_detail` and the link's `failures`, `failing_since`, `open_until`, `hold_until`,
 `timeout_streak`, `updated_at`.
 
@@ -4232,7 +4233,7 @@ to it; one whose asking session is not known stays.
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
 | `caller_session_uuid` | `UUID NULL` | The session id the caller sent: the one its process started with, which is not the asking session after a resume (`20261231221000_search_events_keep_the_callers_id.sql`, #831) |
 | `session_id` | `BIGINT NULL` | FK → `sessions.sessions(id)` ON DELETE CASCADE; the session that asked, worked out by `search_events/attribute_callers.sql`; NULL while none is known |
-| `request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; the request whose response emitted the calling `tools.uses` row, else the newest request of the process's sessions that ran in the 10 minutes before the search |
+| `request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; the request whose response emitted the calling `tools.uses` row, else the newest request of the process's sessions that ran in the 10 minutes before the search, else one stamped up to 2 seconds after it, because two machines' clocks can differ (#1072) |
 | `tool` | `TEXT NOT NULL` | CHECK `IN ('search_project_knowledge', 'recall_similar_turns', 'search_session_content', 'find_text')` |
 | `query` | `TEXT NOT NULL` | The query as sent, `''` when browsing; the needle for `find_text` |
 | `kind_filter` | `TEXT NULL` | The `kind` argument of a knowledge search |
@@ -5874,17 +5875,17 @@ Labels for records, many per record and never overwritten. The hourly `decision_
 | `label_source` | `TEXT NOT NULL` | CHECK `btrim(label_source) <> ''`; for example `hand_verdict`, `message_anchor`, `second_answer` |
 | `evidence` | `JSONB NOT NULL DEFAULT '{}'` | |
 | `labelled_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Indexed |
-| `writer` | `TEXT NOT NULL` | Who wrote the label. CHECK `IN ('operator', 'git', 'session', 'code', 'claude', 'jev', 'silence', 'mixed', 'unknown')`. The trigger `trg_outcomes_label_writer` fills it from `decisions.label_writers` when an insert leaves it out: `silence` when the label is the source's `silent_label`, else its `writer` |
+| `writer` | `TEXT NOT NULL` | Who wrote the label. CHECK `IN ('operator', 'git', 'session', 'code', 'claude', 'jev', 'our_model', 'silence', 'mixed', 'unknown')`. The trigger `trg_outcomes_label_writer` fills it from `decisions.label_writers` when an insert leaves it out: `silence` when the label is the source's `silent_label`, else its `writer` |
 
 UNIQUE `(record_id, label_source, label)`, so sources that disagree are all kept.
 
 ### `decisions.label_writers`, `decisions.retired_labels` and the view `decisions.labels`
 
-`decisions.label_writers (label_source PRIMARY KEY, writer, whole_point, silent_label)` says who writes each source's labels; `mixed` means the SQL that copies verdicts writes the writer itself. `silent_label` is the label a source gives when nobody did anything in the days it waits (`right` for `lesson_operator_verdict`, `wrong` for `operator_merge` and `operator_status_change`), and a source that has one cannot be `whole_point` (`label_writers_silence_is_one_sided`). `decisions.retired_labels (point, label_source, reason)` lists the sources that are no longer read. `decisions.labels` is one row per label without the retired ones: `record_id`, `point`, `decided_at`, `is_right`, `label_source`, `writer`, `not_by_jev`, `whole_point`, `writer_rank`, `labelled_at`. `not_by_jev` is false for `jev`, `mixed` and `unknown`; `whole_point` is false for a source that can only say right, can only say wrong, or labels only calls that are harder or easier than the rest; `writer_rank` puts the operator first, Jev after the others and `silence` last.
+`decisions.label_writers (label_source PRIMARY KEY, writer, whole_point, silent_label)` says who writes each source's labels; `mixed` means the SQL that copies verdicts writes the writer itself. `silent_label` is the label a source gives when nobody did anything in the days it waits (`right` for `lesson_operator_verdict`, `wrong` for `operator_merge` and `operator_status_change`), and a source that has one cannot be `whole_point` (`label_writers_silence_is_one_sided`). `decisions.retired_labels (point, label_source, reason)` lists the sources that are no longer read. `decisions.labels` is one row per label without the retired ones: `record_id`, `point`, `decided_at`, `is_right`, `label_source`, `writer`, `not_by_jev`, `whole_point`, `writer_rank`, `labelled_at`. `not_by_jev` is true for a label that counts as proof: it is false for `jev`, `our_model`, `mixed` and `unknown`; `whole_point` is false for a source that can only say right, can only say wrong, or labels only calls that are harder or easier than the rest; `writer_rank` puts the operator first, Jev after the others, then `silence`, and `our_model` last (`20261231231300`, #1075).
 
 `decisions.let_through_lessons` is one row per lesson that was held and that went out anyway (`memory.supplied_items.chance` under 1): the supply, its `chance`, and once judged its `verdict`, `writer` and `hold_was_right` (the session did not use it).
 
-`decisions.verdict_writer(model, by_hand)` gives the writer of a supply verdict, and `decisions.one_writer(writers[])` the writer of a label drawn from several: `jev` as soon as one of them is Jev's.
+`decisions.verdict_writer(model, by_hand)` gives the writer of a supply verdict, and `decisions.one_writer(writers[])` the writer of a label drawn from several: `our_model` as soon as one of them is by a `local/` model, else `jev` as soon as one is Jev's.
 
 ### `decisions.local_answers`
 

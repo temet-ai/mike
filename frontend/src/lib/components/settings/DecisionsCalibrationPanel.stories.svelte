@@ -49,7 +49,7 @@
 
 		// The week header, and rows that say only what differs from the rest.
 		await expect(canvas.getAllByRole('columnheader').map((el) => el.textContent?.trim())).toEqual([
-			'Right, on labels Jev did not write',
+			"Right, without labels by Jev or mike's own model",
 			'Point',
 			...['2 Nov', '9 Nov', '16 Nov', '23 Nov', '30 Nov', '7 Dec', '14 Dec', '21 Dec']
 		]);

@@ -3,6 +3,8 @@ pub mod boot;
 pub mod boot_live;
 pub mod cache;
 pub mod credit;
+#[cfg(test)]
+mod decisions_link_db_tests;
 pub mod feed;
 pub mod in_force;
 pub mod listener;

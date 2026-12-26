@@ -99,13 +99,19 @@ impl Fixture {
         Ok(())
     }
 
+    pub async fn now(&self) -> anyhow::Result<DateTime<Utc>> {
+        Ok(sqlx::query_scalar("SELECT clock_timestamp()")
+            .fetch_one(self.handle.pool())
+            .await?)
+    }
+
     pub async fn record(
         &self,
         caller: Option<Uuid>,
         query: &str,
         references: &[&str],
     ) -> anyhow::Result<i64> {
-        self.record_asked((caller, Utc::now()), query, references)
+        self.record_asked((caller, self.now().await?), query, references)
             .await
     }
 
@@ -147,7 +153,7 @@ impl Fixture {
             .knowledge()
             .record_search_event(&NewSearchEvent {
                 caller: Some(self.session),
-                asked_at: Utc::now(),
+                asked_at: self.now().await?,
                 tool,
                 query,
                 kind_filter: None,

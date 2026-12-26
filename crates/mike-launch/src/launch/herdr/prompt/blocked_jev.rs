@@ -142,10 +142,10 @@ pub async fn dialog_via(
     found.or_else(|| super::blocked::dialog_name(screen))
 }
 
-pub async fn dialog(decider: Option<&Decider>, screen: &str) -> Option<String> {
+pub async fn dialog(decider: Option<&Decider>, inspect_url: &str, screen: &str) -> Option<String> {
     let in_serve = crate::llm::decisions::ambient::installed();
-    let serve = (!in_serve).then(super::blocked_remote::base_url);
-    dialog_via(decider, serve.as_deref(), screen).await
+    let serve = (!in_serve).then_some(inspect_url);
+    dialog_via(decider, serve, screen).await
 }
 
 #[cfg(test)]
