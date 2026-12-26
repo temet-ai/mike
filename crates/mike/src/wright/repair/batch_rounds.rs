@@ -121,7 +121,7 @@ where
         Ok(BatchEnd::Held)
     }
 
-    async fn parked_branches(&self) -> Vec<String> {
+    pub(super) async fn parked_branches(&self) -> Vec<String> {
         let (ctx, id) = (self.ctx, self.row.id);
         match worktree::park_held(&ctx.runner, &ctx.repo, id, &self.branches).await {
             Ok(parked) => parked,

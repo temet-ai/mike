@@ -313,6 +313,29 @@ pub(crate) async fn remove_batch<R: CommandRunner>(
     }
     Ok(())
 }
+
+pub(crate) async fn delete_remote<R: CommandRunner>(
+    runner: &R,
+    root: &Path,
+    branch: &str,
+    sha: &str,
+) -> Result<(), StepError> {
+    let reference = format!("refs/heads/{branch}");
+    let listed = git(runner, root, &["ls-remote", REMOTE, &reference]).await?;
+    if listed.split_whitespace().next() == Some(sha) {
+        let push = [
+            "push",
+            "--no-verify",
+            "--quiet",
+            REMOTE,
+            "--delete",
+            &reference,
+        ];
+        output(runner, &Cmd::new(Program::Git, root, &push)).await?;
+    }
+    Ok(())
+}
+
 async fn delete_branch<R: CommandRunner>(
     runner: &R,
     root: &Path,
@@ -322,20 +345,7 @@ async fn delete_branch<R: CommandRunner>(
     let verify = ["rev-parse", "--verify", "--quiet", reference.as_str()];
     let local = output(runner, &Cmd::new(Program::Git, root, &verify)).await?;
     if local.ok() {
-        let listed = ["ls-remote", REMOTE, reference.as_str()];
-        let remote = output(runner, &Cmd::new(Program::Git, root, &listed)).await?;
-        let ours = remote.stdout.split_whitespace().next() == Some(local.stdout.trim());
-        if remote.ok() && ours {
-            let push = [
-                "push",
-                "--no-verify",
-                "--quiet",
-                REMOTE,
-                "--delete",
-                reference.as_str(),
-            ];
-            output(runner, &Cmd::new(Program::Git, root, &push)).await?;
-        }
+        delete_remote(runner, root, branch, local.stdout.trim()).await?;
     }
     let delete = ["branch", "--quiet", "-D", branch];
     output(runner, &Cmd::new(Program::Git, root, &delete)).await?;

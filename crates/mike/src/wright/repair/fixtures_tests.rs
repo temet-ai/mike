@@ -17,7 +17,7 @@ use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db
 use crate::store::persistence::wright::{FixBatchRow, ProblemRow, RepairRow};
 use crate::wright::{CheckOutcome, CheckRun, Finding};
 
-pub(super) use super::scratch_tests::{BUGGY, FIXED, PrState, sh};
+pub(super) use super::scratch_tests::{BUGGY, Checks, FIXED, Github, PrState, sh};
 
 type Files = Vec<(String, String)>;
 

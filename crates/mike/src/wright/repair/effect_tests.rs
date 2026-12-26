@@ -18,6 +18,7 @@ async fn deployed_repair_whose_problem_comes_back_is_ineffective_and_looked_at_a
     tick(&bench.ctx, true, true).await?;
     let batch = bench.only_batch().await?;
     bench.backdate(batch.id).await?;
+    tick(&bench.ctx, true, true).await?;
     let report = tick(&bench.ctx, true, true).await?;
     assert_eq!(report.batches, vec![(batch.id, BatchEnd::Landed)]);
     bench.problems(&[]).await?;

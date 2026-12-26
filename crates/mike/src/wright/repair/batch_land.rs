@@ -2,10 +2,7 @@ use crate::store::persistence::web_repo::WebPersist as _;
 use std::path::PathBuf;
 
 use super::batch_git::{self, Commit, locate};
-use super::land::{
-    self, Candidate, LandError, Landed, MAX_GATES, Merge, close_pr, gate, kept_output,
-    merge_unless_moved, merged_commit, open_pr,
-};
+use super::land::{self, Candidate, Landed, gate, kept_output, open_pr};
 use super::port::RepairEngineer;
 use super::runner::CommandRunner;
 use super::worktree;
@@ -18,17 +15,12 @@ pub(crate) enum BatchEnd {
     Landed,
     Held,
     Interrupted,
+    Waiting,
 }
 
 pub(super) enum Gated {
     Passed(Candidate),
     Refused(Candidate, String),
-    Stop(BatchEnd),
-}
-
-pub(super) enum Cycle {
-    Merged(Landed),
-    MainMoved,
     Stop(BatchEnd),
 }
 
@@ -100,7 +92,7 @@ pub(super) fn split_fixes(
 
 fn pr_body(row: &FixBatchRow, fixes: &[BatchFix]) -> String {
     let mut body = format!(
-        "Wright's fixes for {}, gated once by the push hook on this branch.\n\n",
+        "Wright's fixes for {}. Wright merges this once every check has passed. If a check fails or none starts, it stays open.\n\n",
         row.day
     );
     for fix in fixes {
@@ -152,55 +144,28 @@ where
     }
 
     async fn run(&mut self) -> Result<BatchEnd, PersistError> {
-        if let Some(end) = self.settle_open_pr().await? {
-            return Ok(end);
+        if let Some(url) = self.row.pr_url.clone() {
+            return self.settle(&url).await;
         }
         if let Err(reason) = self.prepare().await {
             return self.stalled(&reason).await;
         }
-        for _ in 1..=MAX_GATES {
-            let main = match land::main_now(&self.ctx.runner, &self.path).await {
-                Ok(main) => main,
-                Err(LandError::Failed(reason) | LandError::Unsettled(reason)) => {
-                    return self.stalled(&reason).await;
-                }
-            };
-            let cand = match self.rebase(&main).await? {
-                Rebuilt::Ready(cand) => cand,
-                Rebuilt::Stop(end) => return Ok(end),
-            };
-            match self.cycle(cand).await? {
-                Cycle::Merged(landed) => return self.finish(landed).await,
-                Cycle::MainMoved => {}
-                Cycle::Stop(end) => return Ok(end),
-            }
-        }
-        let reason =
-            format!("main moved during each of {MAX_GATES} gates; the batch was not landed");
-        self.hold(batch_states::FAILED, reason).await
-    }
-
-    async fn settle_open_pr(&self) -> Result<Option<BatchEnd>, PersistError> {
-        let Some(url) = self.row.pr_url.clone() else {
-            return Ok(None);
+        let main = match land::main_now(&self.ctx.runner, &self.path).await {
+            Ok(main) => main,
+            Err(reason) => return self.stalled(&reason).await,
         };
-        match merged_commit(&self.ctx.runner, &self.ctx.repo.root, &url).await {
-            Ok(Some(merge_sha)) => {
-                let landed = Landed {
-                    merge_sha,
-                    note: None,
-                };
-                Ok(Some(self.finish(landed).await?))
-            }
-            Ok(None) => {
-                let comment = "Wright gates the batch again after a restart.";
-                close_pr(&self.ctx.runner, &self.path, &url, comment).await;
-                Ok(None)
-            }
-            Err(e) => {
-                tracing::warn!(error = %e, batch = self.row.id, "wright repair: the batch's earlier pull request could not be read");
-                Ok(None)
-            }
+        let cand = match self.rebase(&main).await? {
+            Rebuilt::Ready(cand) => cand,
+            Rebuilt::Stop(end) => return Ok(end),
+        };
+        let gated = match self.gate(cand).await? {
+            Gated::Refused(cand, output) => self.settle_refusal(cand, output).await?,
+            other => other,
+        };
+        match gated {
+            Gated::Passed(cand) => self.publish(cand).await,
+            Gated::Stop(end) => Ok(end),
+            Gated::Refused(..) => Ok(BatchEnd::Held),
         }
     }
 
@@ -384,20 +349,7 @@ where
         Ok(Gated::Refused(cand, result.output))
     }
 
-    async fn cycle(&mut self, cand: Candidate) -> Result<Cycle, PersistError> {
-        let passed = match self.gate(cand).await? {
-            Gated::Passed(cand) => cand,
-            Gated::Stop(end) => return Ok(Cycle::Stop(end)),
-            Gated::Refused(cand, output) => match self.settle_refusal(cand, output).await? {
-                Gated::Passed(cand) => cand,
-                Gated::Stop(end) => return Ok(Cycle::Stop(end)),
-                Gated::Refused(..) => return Ok(Cycle::Stop(BatchEnd::Held)),
-            },
-        };
-        self.publish(passed).await
-    }
-
-    async fn publish(&self, cand: Candidate) -> Result<Cycle, PersistError> {
+    async fn publish(&mut self, cand: Candidate) -> Result<BatchEnd, PersistError> {
         let fixes = self
             .ctx
             .persist
@@ -409,32 +361,19 @@ where
         let runner = &self.ctx.runner;
         let pr = match open_pr(runner, &self.path, &cand.branch, &title, &body).await {
             Ok(pr) => pr,
-            Err(LandError::Failed(reason) | LandError::Unsettled(reason)) => {
-                let end = self.hold(batch_states::FAILED, reason).await?;
-                return Ok(Cycle::Stop(end));
-            }
+            Err(reason) => return self.hold(batch_states::FAILED, reason).await,
         };
+        tracing::info!(batch = self.row.id, url = %pr, "wright repair: the day's pull request is open; it is merged once its checks have passed");
         self.advance(BatchUpdate {
             to: batch_states::GATING,
             from: &[batch_states::GATING],
-            pr_url: Some(pr.clone()),
+            pr_url: Some(pr),
+            reason: Some("no check has started yet".to_owned()),
             ..BatchUpdate::default()
         })
         .await?;
-        match merge_unless_moved(runner, &self.path, &cand, &pr).await {
-            Ok(Merge::Landed(landed)) => Ok(Cycle::Merged(landed)),
-            Ok(Merge::MainMoved(now)) => {
-                let comment = format!(
-                    "Main moved to {now} after this gate; Wright gates the batch again on a new branch."
-                );
-                close_pr(runner, &self.path, &pr, &comment).await;
-                Ok(Cycle::MainMoved)
-            }
-            Err(LandError::Unsettled(reason)) => Ok(Cycle::Stop(self.stalled(&reason).await?)),
-            Err(LandError::Failed(reason)) => {
-                Ok(Cycle::Stop(self.hold(batch_states::FAILED, reason).await?))
-            }
-        }
+        self.move_aside().await?;
+        Ok(BatchEnd::Waiting)
     }
 
     pub(super) async fn finish(&self, landed: Landed) -> Result<BatchEnd, PersistError> {
@@ -455,8 +394,13 @@ where
             return Ok(());
         };
         self.advance(BatchUpdate {
-            to: batch_states::GATING,
-            from: &[batch_states::CLOSED, batch_states::GATING],
+            to: "",
+            from: &[
+                batch_states::CLOSED,
+                batch_states::GATING,
+                batch_states::REFUSED,
+                batch_states::FAILED,
+            ],
             reason: Some(note.clone()),
             ..BatchUpdate::default()
         })

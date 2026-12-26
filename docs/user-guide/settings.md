@@ -244,8 +244,8 @@ curl -X PATCH http://localhost:9989/api/settings/features/wright \
 Send `false` to turn it off. One switch covers every machine that shares the database, and no
 restart is needed: work starts and stops within about 15 seconds, investigations start within a
 minute. Turning it off ends an engineer run that is under way and starts nothing new. **It is not an
-emergency stop.** A pass that has already begun finishes, so a batch that is being landed is still
-pushed and merged, and an issue being handed over still gets its fixer. A fixer session that has
+emergency stop.** A pass that has already begun finishes, so a batch may still be pushed, or merged
+if its checks have passed, and an issue being handed over still gets its fixer. A fixer session that has
 started carries on.
 
 There are distinct paths, not one universal sandbox:
@@ -269,15 +269,21 @@ The following behavior requires source containing PR #409, not every post-alpha.
 Internal repairs and follow-up fixers share the branch `wright/fixes` on the configured
 fix host; every day starts it again from `main`. A committed internal repair can be **batched**
 without being merged. After the UTC day ends, Wright waits for active editing and handed-off
-fixers, then closes the batch, pushes it, opens one pull request and merges it at once.
+fixers, then closes the batch, pushes it and opens one pull request.
 
-**Nothing runs your tests before that merge.** A repair that changes Rust files gets one compile
-check of those crates, with the project's `build` command (`mike project checks`). Other changes, and
-a follow-up fixer's commits, get no check from Wright, and the pull request's own checks are not waited
-for ([#1092](https://github.com/temet-ai/mike/issues/1092)). Requiring checks on GitHub does not
-solve this yet: GitHub then refuses the merge, the batch ends as `failed`, it is not tried again, and
-Wright does not notice when you merge it by hand. If a fix must pass its checks before it is merged,
-leave Wright off for now.
+**Wright merges that pull request only once every check on it has passed.** Before the push, a repair
+that changes Rust files gets one compile check of those crates, with the project's `build` command
+(`mike project checks`); everything else is tested by the pull request's checks alone, so a repository
+without checks gets no merge from Wright. The pull request stays open, with a comment that says why, when:
+
+- a check fails, or none starts within 30 minutes;
+- a check still runs after 6 hours;
+- it conflicts with `main`, or GitHub refuses the merge;
+- its last commit is not the one Wright pushed.
+
+`GET /api/wright/fix-batches` then shows the batch as `refused` with the reason, and the session with the role `wright` gets a message. Wright
+looks again every ten minutes. It merges the pull request when its checks have passed since, records
+it when you merge it, and drops its fixes when you close it. Meanwhile the next day's batch goes on.
 
 A push that is refused is tried again with corrective rounds. Inspect a failed or blocked batch
 rather than repeatedly launching the same repair. Preserve the shared worktree and its committed
@@ -285,7 +291,7 @@ fixes while investigating.
 
 `GET /api/wright/fix-batches` lists batch state. The operator-only
 `POST /api/wright/fix-batches/{id}/land` requests early closure of an eligible batch so a
-later fix-host tick can push and merge it. This can lead to publication and merge: it is
+later fix-host tick can push it and open the pull request. This can lead to publication and merge: it is
 not a status check, and a successful response does not prove the batch has merged.
 
 ### Check the internal engineer's instructions

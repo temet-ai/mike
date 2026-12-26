@@ -22,7 +22,8 @@ for [#781](https://github.com/temet-ai/mike/issues/781) and
   `pg_trgm` and `pg_stat_statements`. In the config file: its ports, `database_url`,
   `spa_enabled = false`, `db_fallback_enabled = false`, `launch_backend = "none"`.
 - **A clone whose `origin` is a bare folder** beside it. Start mike in the clone and set `MIKE_WRIGHT_REPO`.
-- **Stand-ins first in `PATH`:** `gh` (answers from files, records each call, merges into the bare folder),
+- **Stand-ins first in `PATH`:** `gh` (answers from files, also for a pull request's checks, records each
+  call, merges into the bare folder),
   `ssh` (refuses) and `mike` (answers `spawn open` for a follow-up fixer).
 - **A sandbox with a network of its own.** Run `mike serve` inside `bwrap` with only `/usr`, `/etc`, the
   folder and the `claude` program mounted, `--clearenv`, and a new network namespace. Two `socat` pairs over

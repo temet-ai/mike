@@ -13,6 +13,7 @@ const FIXES: &str = include_str!("sql/fix_batch_fixes.sql");
 const ONE: &str = include_str!("sql/fix_batch_one.sql");
 const LIST: &str = include_str!("sql/fix_batch_list.sql");
 const TO_LAND: &str = include_str!("sql/fix_batch_to_land.sql");
+const HELD: &str = include_str!("sql/fix_batch_held.sql");
 const OPEN: &str = include_str!("sql/fix_batch_open.sql");
 const REMAP_REPAIRS: &str = include_str!("sql/fix_batch_remap_repairs.sql");
 const REMAP_FOLLOWUPS: &str = include_str!("sql/fix_batch_remap_followups.sql");
@@ -215,6 +216,18 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
     ) -> Result<Vec<FixBatchRow>, PersistError> {
         Ok(
             sqlx::query_as(TO_LAND) // grader-allow: Wright's store runs its include_str! SQL at runtime; no .sqlx entry
+                .bind(machine)
+                .fetch_all(self.pool())
+                .await?,
+        )
+    }
+
+    pub(crate) async fn held_wright_fix_batches(
+        self,
+        machine: Option<Uuid>,
+    ) -> Result<Vec<FixBatchRow>, PersistError> {
+        Ok(
+            sqlx::query_as(HELD) // grader-allow: Wright's store runs its include_str! SQL at runtime; no .sqlx entry
                 .bind(machine)
                 .fetch_all(self.pool())
                 .await?,

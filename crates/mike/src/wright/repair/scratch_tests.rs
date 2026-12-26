@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 
+use serde_json::json;
 use tempfile::TempDir;
 
 use super::runner::{Cmd, CmdOutput, CommandRunner, ProcessRunner, Program};
@@ -210,6 +211,33 @@ pub(super) enum PrState {
     Closed,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Checks {
+    Passed,
+    Running,
+    Failed,
+    Never,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Github {
+    pub(super) checks: Checks,
+    pub(super) opened_minutes_ago: i64,
+    pub(super) conflict: bool,
+    pub(super) refuses_merge: bool,
+}
+
+impl Default for Github {
+    fn default() -> Self {
+        Self {
+            checks: Checks::Passed,
+            opened_minutes_ago: 40,
+            conflict: false,
+            refuses_merge: false,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct Pr {
     pub(super) url: String,
@@ -221,6 +249,7 @@ pub(super) struct ScratchGh {
     pub(super) scratch: Arc<Scratch>,
     pub(super) prs: Mutex<Vec<Pr>>,
     pub(super) commands: Mutex<Vec<Cmd>>,
+    pub(super) github: Mutex<Github>,
     pub(super) move_main_on_create: Mutex<u32>,
     pub(super) cx_exit: Mutex<i32>,
     pub(super) perf_exits: Mutex<std::collections::VecDeque<i32>>,
@@ -251,6 +280,7 @@ impl ScratchGh {
             scratch,
             prs: Mutex::new(Vec::new()),
             commands: Mutex::new(Vec::new()),
+            github: Mutex::new(Github::default()),
             move_main_on_create: Mutex::new(0),
             cx_exit: Mutex::new(0),
             perf_exits: Mutex::new(std::collections::VecDeque::new()),
@@ -354,6 +384,9 @@ impl ScratchGh {
 
     fn merge(&self, args: &[String]) -> io::Result<CmdOutput> {
         let url = args.get(2).cloned().unwrap_or_default();
+        if self.github().refuses_merge {
+            return reply(1, "the base branch policy prohibits the merge".to_owned());
+        }
         let head = arg_after(args, "--match-head-commit")
             .unwrap_or_default()
             .to_owned();
@@ -371,26 +404,68 @@ impl ScratchGh {
         reply(0, String::new())
     }
 
-    fn view(&self, args: &[String]) -> io::Result<CmdOutput> {
-        let url = args.get(2).cloned().unwrap_or_default();
-        let oid = self
-            .prs()
-            .into_iter()
-            .find_map(|pr| match pr.state {
-                PrState::Merged(sha) if pr.url == url => Some(sha),
-                _ => None,
-            })
-            .unwrap_or_default();
-        reply(0, format!("{oid}\n"))
+    pub(super) fn github(&self) -> Github {
+        self.github.lock().map(|now| *now).unwrap_or_default()
     }
 
-    fn close(&self, args: &[String]) -> io::Result<CmdOutput> {
-        let url = args.get(2).cloned().unwrap_or_default();
-        let mut prs = self.lock_prs()?;
-        for pr in prs.iter_mut().filter(|p| p.url == url) {
-            pr.state = PrState::Closed;
+    pub(super) fn set_github(&self, change: impl FnOnce(&mut Github)) {
+        if let Ok(mut now) = self.github.lock() {
+            change(&mut now);
         }
-        reply(0, String::new())
+    }
+
+    pub(super) fn end_pr(&self, state: PrState) {
+        if let Ok(mut prs) = self.prs.lock() {
+            for pr in prs.iter_mut() {
+                pr.state = state.clone();
+            }
+        }
+    }
+
+    pub(super) fn merge_by_hand(&self) -> anyhow::Result<String> {
+        let branch = self.prs().pop().map(|pr| pr.branch).unwrap_or_default();
+        let sha = self.scratch.squash(&branch, "merged by a person")?;
+        self.end_pr(PrState::Merged(sha.clone()));
+        Ok(sha)
+    }
+
+    fn rollup(&self) -> serde_json::Value {
+        let check = |name: &str, status: &str, conclusion: &str| {
+            json!({"__typename": "CheckRun", "name": name, "workflowName": "Tests",
+                   "status": status, "conclusion": conclusion, "startedAt": "2026-12-26T14:50:23Z"})
+        };
+        let lint = check("lint", "COMPLETED", "SUCCESS");
+        match self.github().checks {
+            Checks::Passed => json!([lint, check("units", "COMPLETED", "SUCCESS")]),
+            Checks::Running => json!([lint, check("units", "IN_PROGRESS", "")]),
+            Checks::Failed => json!([lint, check("units", "COMPLETED", "FAILURE")]),
+            Checks::Never => json!([]),
+        }
+    }
+
+    fn view(&self, args: &[String]) -> io::Result<CmdOutput> {
+        let url = args.get(2).cloned().unwrap_or_default();
+        let Some(pr) = self.prs().into_iter().find(|pr| pr.url == url) else {
+            return reply(1, format!("no pull request {url}"));
+        };
+        let github = self.github();
+        let (state, merged) = match &pr.state {
+            PrState::Open => ("OPEN", None),
+            PrState::Closed => ("CLOSED", None),
+            PrState::Merged(sha) => ("MERGED", Some(json!({"oid": sha}))),
+        };
+        let opened = chrono::Utc::now() - chrono::TimeDelta::minutes(github.opened_minutes_ago);
+        let mergeable = if github.conflict {
+            "CONFLICTING"
+        } else {
+            "MERGEABLE"
+        };
+        let answer = json!({
+            "state": state, "mergeCommit": merged, "mergeable": mergeable,
+            "headRefOid": self.scratch.remote_branch(&pr.branch).unwrap_or_default(),
+            "headRefName": pr.branch, "createdAt": opened, "statusCheckRollup": self.rollup(),
+        });
+        reply(0, answer.to_string())
     }
 
     fn gh(&self, cmd: &Cmd) -> io::Result<CmdOutput> {
@@ -399,7 +474,8 @@ impl ScratchGh {
             ["pr", "create"] => self.create(&cmd.args),
             ["pr", "merge"] => self.merge(&cmd.args),
             ["pr", "view"] => self.view(&cmd.args),
-            ["pr", "close"] => self.close(&cmd.args),
+            ["pr", "comment"] => reply(0, String::new()),
+            ["run", "list"] => reply(0, "[]".to_owned()),
             _ => reply(2, format!("scratch gh does not know `{}`", cmd.line())),
         }
     }
