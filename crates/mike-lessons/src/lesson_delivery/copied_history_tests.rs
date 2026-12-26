@@ -13,6 +13,7 @@ use crate::filter::FilterConfig;
 use crate::lesson_cache::supply_hold::{self, K_TURNS};
 use crate::lesson_cache::{InjectableLesson, LessonAudience, LessonRoute, LessonSnapshot};
 use crate::lesson_delivery::LESSONS_HEADING;
+use crate::lesson_delivery::copied_history;
 use crate::lesson_delivery::origin::TETHER_LESSON_PREFIX;
 use crate::lesson_delivery::supplied::{SupplyCapture, spawn_supply_records};
 use crate::llm::OpenRouterClient;
@@ -125,6 +126,13 @@ impl World {
         Ok(())
     }
 
+    async fn history_is_looked_up(&self) -> anyhow::Result<()> {
+        if let Some(lookup) = copied_history::look_up(&self.state, self.f.session) {
+            lookup.await?;
+        }
+        Ok(())
+    }
+
     fn sends(&self, own_lane: bool, messages: &[Value]) {
         self.captures(&whole(messages), own_lane, BindOutcome::default());
     }
@@ -220,6 +228,7 @@ async fn fork_is_not_sent_the_lessons_of_its_copied_history_until_their_hold_end
     let w = World::boot().await?;
     let parent = w.parent_with_two_lessons().await?;
     w.launched_as_a_fork_of(parent).await?;
+    w.history_is_looked_up().await?;
     let fork = w.f.session;
     assert_eq!(
         w.asks(w.new_session(), MATCHES_ALL).await?,
@@ -267,6 +276,7 @@ async fn fork_reads_the_hold_its_parent_left_in_the_database() -> anyhow::Result
     .execute(w.f.handle.pool())
     .await?;
     w.launched_as_a_fork_of(parent).await?;
+    w.history_is_looked_up().await?;
     assert_eq!(w.asks(w.f.session, MATCHES_ALL).await?, [w.lessons[2]]);
     Ok(())
 }
@@ -276,6 +286,7 @@ async fn fork_records_only_the_lesson_mike_sent_it() -> anyhow::Result<()> {
     let w = World::boot().await?;
     let parent = w.parent_with_two_lessons().await?;
     w.launched_as_a_fork_of(parent).await?;
+    w.history_is_looked_up().await?;
     assert_eq!(w.asks(w.f.session, MATCHES_ALL).await?, [w.lessons[2]]);
     w.sends(
         true,
@@ -319,6 +330,9 @@ async fn first_request_that_arrives_while_lessons_are_chosen_takes_its_lines_out
         Some(model.base.clone()),
         None,
     )?);
+    w.state
+        .steerer_openrouter_key
+        .store(Arc::new(Some(secrecy::SecretString::new("sk-test".into()))));
     let mut toggles = (*w.state.in_force.toggles()).clone();
     toggles.decisions = true;
     w.state.in_force.set_toggles(toggles);

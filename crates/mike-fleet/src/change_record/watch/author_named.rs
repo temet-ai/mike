@@ -8,6 +8,7 @@ use crate::change_record::ShellRun;
 use crate::launch::fleet::FleetDefinition;
 use crate::launch::fleet::checks::normal;
 use crate::launch::fleet::commit::covers;
+use crate::launch::fleet::seated::Seated;
 use crate::launch::seat_fact::is_fleet_seat;
 use crate::store::persistence::change_record::NamedShellCall;
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -27,11 +28,10 @@ pub fn from_named_calls(calls: &[NamedShellCall]) -> Option<Authorship> {
     })
 }
 
-pub fn owns(def: &FleetDefinition, session: Uuid, path: &str) -> bool {
+pub fn owns(def: &FleetDefinition, task: Option<&str>, path: &str) -> bool {
     let wanted = normal(path);
-    let session = session.to_string();
-    def.tasks.values().any(|task| {
-        task.session.as_deref().map(str::trim) == Some(session.as_str()) && {
+    task.and_then(|task| def.tasks.get(task))
+        .is_some_and(|task| {
             let owned: Vec<String> = task
                 .files
                 .iter()
@@ -39,8 +39,7 @@ pub fn owns(def: &FleetDefinition, session: Uuid, path: &str) -> bool {
                 .map(|file| normal(file))
                 .collect();
             covers(&owned, &wanted)
-        }
-    })
+        })
 }
 
 pub fn by_owner(candidates: &[(i64, bool)]) -> Option<i64> {
@@ -75,6 +74,27 @@ pub async fn named_shell(
     Ok(from_named_calls(&calls))
 }
 
+async fn owns_as_a_seat(
+    persist: &PersistHandle,
+    seat: Uuid,
+    path: &str,
+) -> Result<bool, PersistError> {
+    if !is_fleet_seat(persist, seat).await {
+        return Ok(false);
+    }
+    let Some(fleet) = persist.fleet().find_fleet_for_session(seat).await? else {
+        return Ok(false);
+    };
+    let Some((def, run)) = FleetDefinition::from_value(&fleet.definition)
+        .ok()
+        .zip(fleet.run_id)
+    else {
+        return Ok(false);
+    };
+    let seated = Seated::of_run(persist, &run, &def).await;
+    Ok(owns(&def, seated.task_of(seat), path))
+}
+
 pub async fn owner_among(
     persist: &PersistHandle,
     candidates: &[i64],
@@ -82,16 +102,7 @@ pub async fn owner_among(
 ) -> Result<Option<i64>, PersistError> {
     let mut owning = Vec::with_capacity(candidates.len());
     for identity in persist.session_identities(candidates).await? {
-        let def = if is_fleet_seat(persist, identity.uuid).await {
-            persist
-                .fleet()
-                .find_fleet_for_session(identity.uuid)
-                .await?
-                .and_then(|row| FleetDefinition::from_value(&row.definition).ok())
-        } else {
-            None
-        };
-        let owns = def.is_some_and(|def| owns(&def, identity.uuid, relative));
+        let owns = owns_as_a_seat(persist, identity.uuid, relative).await?;
         owning.push((identity.id, owns));
     }
     Ok(by_owner(&owning))

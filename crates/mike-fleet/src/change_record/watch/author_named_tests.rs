@@ -1,5 +1,4 @@
 use chrono::{DateTime, Duration, Utc};
-use uuid::Uuid;
 
 use super::{by_owner, could_name, from_named_calls, owns};
 use crate::change_record::ShellRun;
@@ -62,32 +61,23 @@ fn a_window_only_shell_attribution_is_marked_inferred() {
 
 #[test]
 fn the_task_that_owns_the_path_ranks_its_seat_first() {
-    let (t1, t4) = (Uuid::from_u128(1), Uuid::from_u128(4));
     let mut def = FleetDefinition::default();
-    for (id, session, file) in [
-        (
-            "T1",
-            t1,
-            "crates/mike/tests/integration/fleet_run_record.rs",
-        ),
-        (
-            "T4",
-            t4,
-            "crates/mike/src/launch/fleet/operation_admission.rs",
-        ),
+    for (id, file) in [
+        ("T1", "crates/mike/tests/integration/fleet_run_record.rs"),
+        ("T4", "crates/mike/src/launch/fleet/operation_admission.rs"),
     ] {
         def.tasks.insert(
             id.into(),
             TaskDefinition {
-                session: Some(session.to_string()),
                 files: vec![file.into()],
                 ..TaskDefinition::default()
             },
         );
     }
     let path = "crates/mike/tests/integration/fleet_run_record.rs";
-    assert!(owns(&def, t1, path));
-    assert!(!owns(&def, t4, path));
+    assert!(owns(&def, Some("T1"), path));
+    assert!(!owns(&def, Some("T4"), path));
+    assert!(!owns(&def, None, path));
     assert_eq!(by_owner(&[(10, true), (40, false)]), Some(10));
     assert_eq!(by_owner(&[(10, true), (40, true)]), None);
     assert_eq!(by_owner(&[(10, false)]), None);
