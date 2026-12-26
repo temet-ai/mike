@@ -806,8 +806,8 @@ sessions and rows expired more than an hour ago).
 | Column | Type | Purpose |
 |---|---|---|
 | `session_uuid` | `UUID NOT NULL` | |
-| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's), `lesson_decided`, `side_call_backoff` (#634, `20261216063404`), `lesson_choice` (#705, `20261231212403`: the rule that chose a lesson and its situation score, and since #736 its probability of use, fan and calibration), `supply_hold` (#737, `20261231227000`: the session's prompt count, the prompt at which each lesson and thread card was last supplied, and since #1053 whether a lesson's line was copied from the session this one was forked from or added by the proxy, and whether that history was read) |
-| `subkey` | `TEXT NOT NULL` | Per kind: lesson id, `<steerer_id>:<topic>`, item id, agent type, source kind, take id, `<context_id>:<lesson_id>` (`lesson_decided`), `roster` (`side_call_backoff`), `last_asked` (`notices_seen`: what had been seen before the last continuation that held a notice), or `''` (`supply_hold` among others) |
+| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's), `lesson_decided`, `side_call_backoff` (#634, `20261216063404`), `lesson_choice` (#705, `20261231212403`: the rule that chose a lesson and its situation score, and since #736 its probability of use, fan and calibration), `supply_hold` (#737, `20261231227000`: the session's prompt count, the prompt at which each lesson and thread card was last supplied, and since #1053 whether a lesson's line was copied from the session this one was forked from or added by the proxy, and whether that history was read), `codex_context` (#1066, `20261231231100`: the text mike gave a Codex session with one prompt, and the ids of its lessons) |
+| `subkey` | `TEXT NOT NULL` | Per kind: lesson id, `<steerer_id>:<topic>`, item id, agent type, source kind, take id, `<context_id>:<lesson_id>` (`lesson_decided`), `roster` (`side_call_backoff`), `last_asked` (`notices_seen`: what had been seen before the last continuation that held a notice), the id of the prompt's item (`codex_context`), or `''` (`supply_hold` among others) |
 | `value` | `JSONB NOT NULL` | |
 | `expires_at` | `TIMESTAMPTZ` | `wake` 5 min after the wake, `filter_replay` 1 h after last use, `verdict_deferred` the live item's lookback end (historical progress has no timer expiry) |
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
@@ -1225,7 +1225,7 @@ through `PersistHandle::read_mike_now` (`store/persistence/state/mike_now.sql`) 
 Added by `20261213100006_state_session_context_reports.sql` (#626). A client's report that a session's
 context was compacted or cleared, stored once. Written by `PersistHandle::record_context_start`
 (`store/persistence/session_state/contexts.rs`) with `ON CONFLICT (session_id, event_id) DO NOTHING`, so
-a resent report changes nothing. No production code calls it yet; tether's reports come with #631.
+a resent report changes nothing. tether reports for Claude Code sessions, and the proxy for Codex ones.
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -1234,7 +1234,7 @@ a resent report changes nothing. No production code calls it yet; tether's repor
 | `event_id` | `UUID NOT NULL` | The client's id for the event, kept across retries; unique with `session_id` (`session_context_reports_event_key`) |
 | `cause` | `TEXT NOT NULL` | CHECK `compacted`, `cleared` |
 | `at` | `TIMESTAMPTZ NOT NULL` | The client's time of the event |
-| `reporter` | `TEXT NOT NULL` | CHECK `tether` |
+| `reporter` | `TEXT NOT NULL` | CHECK `tether`, `proxy` (#1066, `20261231231200`: the proxy saw that a Codex history no longer holds a prompt it gave lessons with) |
 | `received_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 
 ### `state.session_contexts`

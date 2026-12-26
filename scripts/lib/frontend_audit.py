@@ -12,9 +12,11 @@ PROJECTS = ("frontend", "services/prompt-assistant")
 SEVERITIES = ("info", "low", "moderate", "high", "critical")
 BLOCKING = ("high", "critical")
 # No fix, ignored advisories, severity downgrade, or dependency-class exclusions.
+# Without a class flag pnpm audits production, development and optional packages;
+# --dev and --prod together audit production only.
 # Refuse pnpm's automatic package-manager download/version switch as well.
-AUDIT_ARGS = ["audit", "--json", "--audit-level=high", "--dev", "--prod",
-              "--optional", "--ignore-registry-errors=false", "--pm-on-fail=error"]
+AUDIT_ARGS = ["audit", "--json", "--audit-level=high",
+              "--ignore-registry-errors=false", "--pm-on-fail=error"]
 TIMEOUT_SECONDS = 120
 
 

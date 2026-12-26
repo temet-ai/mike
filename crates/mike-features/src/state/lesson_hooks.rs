@@ -48,6 +48,23 @@ pub struct LessonAttribution<'a> {
     pub request_id: RequestId,
 }
 
+pub struct PromptAsk<'a> {
+    pub session: uuid::Uuid,
+    pub cwd: &'a str,
+    pub prompt: &'a str,
+    pub last_answer: Option<&'a str>,
+    pub held: Vec<i64>,
+    pub request_id: RequestId,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PromptContext {
+    pub text: String,
+    pub lessons: Vec<i64>,
+    pub topics: Vec<String>,
+    pub cards: Vec<String>,
+}
+
 pub trait LessonHooks: Send + Sync {
     fn stage(&self, slot: LessonStage) -> Option<Box<dyn RequestStage>>;
 
@@ -64,6 +81,14 @@ pub trait LessonHooks: Send + Sync {
     fn spawn_supply_records(&self, state: &AppState, capture: SupplyCapture<'_>);
 
     fn attribute(&self, state: &AppState, attribution: LessonAttribution<'_>);
+
+    fn prompt_context<'a>(
+        &'a self,
+        _state: &'a AppState,
+        _ask: PromptAsk<'a>,
+    ) -> HookFuture<'a, Option<PromptContext>> {
+        Box::pin(async { None })
+    }
 
     fn proposer_tick<'a>(
         &'a self,

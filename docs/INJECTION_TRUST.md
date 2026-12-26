@@ -2,7 +2,7 @@
 title: "Injection trust in Claude Code and Codex"
 status: active
 created: 2026-09-29
-updated: 2026-12-04
+updated: 2026-12-26
 summary: Source framing, transcript persistence, and delivery evidence for Mike context in Claude Code and Codex.
 ---
 
@@ -48,6 +48,11 @@ and any embedded role tags remain quoted data within the session's existing task
 and permissions. This is request-local context; Mike does not write it into the
 native transcript. Existing reminder admission and mail redelivery policy govern
 subsequent requests.
+
+Lessons are the exception that has to stay in view. The proxy keeps what it gave with a prompt and
+puts the same bytes behind that prompt in every later request, so the prompt cache holds
+([Codex capture](CODEX_CAPTURE.md#lessons)). The text opens by saying that it comes from mike and that
+the person did not type it.
 
 The host stores the original and outgoing request separately, sharing unchanged
 chunks. A `mailbox.capture_deliveries` row records an accepted outgoing request.

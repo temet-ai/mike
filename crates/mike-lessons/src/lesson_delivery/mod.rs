@@ -10,6 +10,7 @@ pub mod hooks;
 pub mod new_messages;
 pub mod origin;
 pub mod prompt_context;
+pub mod proxied_prompt;
 pub mod select;
 #[cfg(test)]
 mod shared_withheld_tests;

@@ -1,6 +1,6 @@
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 
-use super::{InjectionError, InjectionOutcome, inject_context};
+use super::{InjectionError, InjectionOutcome, inject};
 
 #[test]
 fn large_file_request_uses_fixed_io_windows_and_preserves_every_original_byte() -> anyhow::Result<()>
@@ -19,7 +19,7 @@ fn large_file_request_uses_fixed_io_windows_and_preserves_every_original_byte() 
     source.rewind()?;
     let mut source = WindowedReader { source, reads: 0 };
     let mut output = tempfile::tempfile()?;
-    let outcome = inject_context(&mut source, &mut output, "Mike external context")?;
+    let outcome = inject(&mut source, &mut output, &[], Some("Mike external context"))?;
     let output_size = output.stream_position()?;
     assert_eq!(
         outcome,
@@ -81,7 +81,7 @@ fn split_utf8_and_escape_bytes_across_io_windows_remain_unchanged() -> anyhow::R
     let original = "{\"input\": [\"🦆\\u0070\\\"\"]}".as_bytes();
     let mut source = ShortReader(Cursor::new(original));
     let mut output = Vec::new();
-    inject_context(&mut source, &mut output, "Mike context")?;
+    inject(&mut source, &mut output, &[], Some("Mike context"))?;
     let value: serde_json::Value = serde_json::from_slice(&output)?;
     assert_eq!(value["input"][0], "🦆p\"");
     assert!(output.starts_with(&original[..original.len() - 2]));
@@ -107,7 +107,7 @@ impl<R: Seek> Seek for ShortReader<R> {
 fn output_failure_propagates_and_keeps_source_untouched() {
     let original = b"{\"input\":[]}";
     let mut source = Cursor::new(original.to_vec());
-    let result = inject_context(&mut source, &mut FailingWriter, "Mike context");
+    let result = inject(&mut source, &mut FailingWriter, &[], Some("Mike context"));
     assert!(matches!(result, Err(InjectionError::Io(_))));
     assert_eq!(source.into_inner(), original);
 }
@@ -132,7 +132,7 @@ fn source_shortened_after_validation_returns_error_without_output() {
     };
     let mut output = Vec::new();
     assert!(matches!(
-        inject_context(&mut source, &mut output, "Mike context"),
+        inject(&mut source, &mut output, &[], Some("Mike context")),
         Err(InjectionError::Io(_))
     ));
     assert!(output.is_empty());

@@ -195,6 +195,31 @@ SELECT a.record_id, a.model, a.yes AS local_says_corrected, a.probability,
  LIMIT 50;
 ```
 
+## How our own model is asked
+
+`crates/mike-base/src/llm/decisions/ours/` sends every question of a call in one request to `POST /v1/systemone` of llama-server: the stored facts as one text, and the questions with their options (`sheet.rs`). The model reads the facts once and all questions in the same batch, and writes nothing. A server that answers 404 or 501 runs a model without that endpoint, and gets the questions one by one through `/v1/chat/completions` (`one_by_one.rs`).
+
+`scripts/install-decision-model [--lan]` installs the model that has the endpoint: `d1-2b`, which is `d1-2B-Q4_K_M.gguf` of [Liquid AI](https://huggingface.co/LiquidAI/d1-2B-GGUF), under the LFM Open License v1.0, in llama.cpp's Vulkan release. Both are pinned by checksum. It listens on port 11439, beside the model of `scripts/install-local-judge` on 11437, so two settings move every machine from one to the other, and back:
+
+```bash
+curl -s -X PATCH localhost:9989/api/settings/local_answers.url -H 'content-type: application/json' -d '{"value": "http://omit:11439"}'
+curl -s -X PATCH localhost:9989/api/settings/local_answers.model -H 'content-type: application/json' -d '{"value": "d1-2b"}'
+```
+
+Back to the former model are the same two calls with `http://omit:11437` and `qwen3-4b-decisions-2`. Its server starts on the first question, which waits about five seconds for it.
+
+A changed setting reaches every machine within a second. In between, a call that meets the other model fails with `transport_error` instead of being stored under the wrong name.
+
+**Where the time of a call went** is in `usage.parts_ms` of its record. The parts add up to `latency_ms`:
+
+| Part | Meaning |
+|---|---|
+| `turn` | Waiting for the one background call that may run at a time |
+| `mike` | Building the text and reading the reply |
+| `between` | The network and the server. With `/v1/systemone` it includes the reading, which the server times in its journal only |
+| `read`, `write` | Reading the text and writing the answer, as `/v1/chat/completions` reports them |
+| `unanswered` | A request that was still open when the time was up |
+
 ## Holds that go through anyway
 
 A decision that holds something back leaves no outcome, so nobody learns when it was wrong. Each point that holds therefore has a share of its holds that goes through anyway, or a reason for none.

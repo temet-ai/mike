@@ -48,11 +48,15 @@ class FrontendAuditTests(unittest.TestCase):
         self.assertIn("frontend lockfile sha256:", output)
         command = run.call_args.args[0]
         self.assertEqual(command, ["/offline/pnpm", "audit", "--json", "--audit-level=high",
-                                   "--dev", "--prod", "--optional",
                                    "--ignore-registry-errors=false", "--pm-on-fail=error"])
         self.assertEqual([call.kwargs["cwd"] for call in run.call_args_list],
                          [self.root / name for name in AUDIT.PROJECTS])
         self.assertGreater(run.call_args.kwargs["timeout"], 0)
+
+    def test_no_flag_narrows_the_audit_to_one_dependency_class(self):
+        # pnpm 11 reads --dev with --prod as --prod alone and reports no development package.
+        narrowing = {"-D", "--dev", "-P", "--prod", "--no-optional"}
+        self.assertEqual(narrowing.intersection(AUDIT.AUDIT_ARGS), set())
 
     def test_one_project_failing_is_a_failure_and_the_rest_still_run(self):
         replies = [report(), report(critical=1), {}]

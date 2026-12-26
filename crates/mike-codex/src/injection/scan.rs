@@ -7,6 +7,7 @@ pub(super) enum Input {
         close: u64,
         nonempty: bool,
         last_input_is_tool_result: bool,
+        items: Vec<ItemEnd>,
     },
     String {
         start: u64,
@@ -14,19 +15,32 @@ pub(super) enum Input {
     },
 }
 
+pub(super) struct ItemEnd {
+    pub(super) id: String,
+    pub(super) end: u64,
+}
+
+struct Item {
+    tool_result: bool,
+    id: Option<String>,
+}
+
 impl Input {
     pub(super) fn info(&self) -> RequestInfo {
         match self {
             Self::Array {
                 last_input_is_tool_result,
+                items,
                 ..
             } => RequestInfo {
                 input: InputShape::Array,
                 last_input_is_tool_result: *last_input_is_tool_result,
+                item_ids: items.iter().map(|item| item.id.clone()).collect(),
             },
             Self::String { .. } => RequestInfo {
                 input: InputShape::String,
                 last_input_is_tool_result: false,
+                item_ids: Vec::new(),
             },
         }
     }
@@ -36,13 +50,17 @@ impl Input {
 enum Symbol {
     Input,
     Type,
+    Id,
     FunctionOutput,
     CustomOutput,
 }
 
-const SYMBOLS: [(&[u8], Symbol); 4] = [
+const MAX_ID_CHARACTERS: usize = 256;
+
+const SYMBOLS: [(&[u8], Symbol); 5] = [
     (b"input", Symbol::Input),
     (b"type", Symbol::Type),
+    (b"id", Symbol::Id),
     (b"function_call_output", Symbol::FunctionOutput),
     (b"custom_tool_call_output", Symbol::CustomOutput),
 ];
@@ -155,11 +173,12 @@ impl<R: Read> Cursor<R> {
                 self.next()?;
                 self.whitespace()?;
                 let nonempty = self.peek()? != Some(b']');
-                let last_input_is_tool_result = self.input_items()?;
+                let (last_input_is_tool_result, items) = self.input_items()?;
                 Ok(Some(Input::Array {
                     close: self.position - 1,
                     nonempty,
                     last_input_is_tool_result,
+                    items,
                 }))
             }
             Some(b'"') => {
@@ -177,11 +196,19 @@ impl<R: Read> Cursor<R> {
         }
     }
 
-    fn input_items(&mut self) -> Result<bool, InjectionError> {
+    fn input_items(&mut self) -> Result<(bool, Vec<ItemEnd>), InjectionError> {
         let mut last_tool_result = false;
+        let mut items = Vec::new();
         while self.required_peek()? != b']' {
             let start = self.position;
-            last_tool_result = self.input_item()?;
+            let item = self.input_item()?;
+            last_tool_result = item.tool_result;
+            if let Some(id) = item.id {
+                items.push(ItemEnd {
+                    id,
+                    end: self.position,
+                });
+            }
             if self.position == start {
                 return Err(InjectionError::InvalidString(
                     "input changed during inspection",
@@ -194,27 +221,30 @@ impl<R: Read> Cursor<R> {
             }
         }
         self.required()?;
-        Ok(last_tool_result)
+        Ok((last_tool_result, items))
     }
 
-    fn input_item(&mut self) -> Result<bool, InjectionError> {
+    fn input_item(&mut self) -> Result<Item, InjectionError> {
+        let mut item = Item {
+            tool_result: false,
+            id: None,
+        };
         if self.peek()? != Some(b'{') {
             self.skip_value()?;
-            return Ok(false);
+            return Ok(item);
         }
         self.next()?;
         self.whitespace()?;
-        let mut tool_result = false;
         while self.peek()? != Some(b'}') {
             self.required()?;
             let key = self.symbol()?;
             self.whitespace()?;
             self.required()?;
             self.whitespace()?;
-            if key == Some(Symbol::Type) {
-                tool_result = self.tool_result_type()?;
-            } else {
-                self.skip_value()?;
+            match key {
+                Some(Symbol::Type) => item.tool_result = self.tool_result_type()?,
+                Some(Symbol::Id) => item.id = self.short_text()?,
+                _ => self.skip_value()?,
             }
             self.whitespace()?;
             if self.peek()? == Some(b',') {
@@ -223,7 +253,26 @@ impl<R: Read> Cursor<R> {
             }
         }
         self.required()?;
-        Ok(tool_result)
+        Ok(item)
+    }
+
+    fn short_text(&mut self) -> Result<Option<String>, InjectionError> {
+        if self.peek()? != Some(b'"') {
+            self.skip_value()?;
+            return Ok(None);
+        }
+        self.next()?;
+        let mut text = String::new();
+        let mut characters = 0;
+        while let Some(character) = self.string_character()? {
+            characters += 1;
+            if characters <= MAX_ID_CHARACTERS {
+                text.extend(char::from_u32(character));
+            }
+        }
+        Ok((1..=MAX_ID_CHARACTERS)
+            .contains(&characters)
+            .then_some(text))
     }
 
     fn tool_result_type(&mut self) -> Result<bool, InjectionError> {
