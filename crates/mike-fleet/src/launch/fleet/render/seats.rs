@@ -1,7 +1,7 @@
-use super::clock::ago;
+use super::clock::{ago, day_and_time};
 use super::ink::{DIM, FAINT, GREEN, INK, PURPLE, RED, Rgb, YELLOW, pad, paint, role_colour};
 use crate::launch::fleet::status::label as cache_label;
-use crate::launch::fleet::status::{FleetStatus, SeatStatus};
+use crate::launch::fleet::status::{FleetStatus, SeatStatus, SeatWait};
 
 const WINDOW: i64 = 1_000_000;
 use crate::launch::fleet::tell_context::REPLACE_AT;
@@ -44,7 +44,10 @@ pub fn seats(status: &FleetStatus) -> Vec<String> {
             false
         )
     ));
-    lines.extend(shown.iter().map(|seat| row(seat, status)));
+    for seat in shown {
+        lines.push(row(seat, status));
+        lines.extend(seat.waits.iter().filter(|wait| wait.is_open()).map(wait));
+    }
     if hidden > 0 {
         let noun = if hidden == 1 { "seat" } else { "seats" };
         lines.push(format!(
@@ -85,6 +88,25 @@ fn row(seat: &SeatStatus, status: &FleetStatus) -> String {
         ),
         cache_start(seat)
     )
+}
+
+fn wait(wait: &SeatWait) -> String {
+    let from = (wait.kind == "time").then(|| format!(", {}", day_and_time(wait.not_before)));
+    let until = wait
+        .deadline
+        .map(|deadline| format!(", until {}", day_and_time(deadline)));
+    let verdict = wait.last_verdict.as_ref().map(|last| {
+        let answer = last.answer.replace('_', " ");
+        format!("; last answer: {answer}, {}", last.reason)
+    });
+    let line = format!(
+        "waits for {}{}{}{}",
+        wait.waits_for,
+        from.unwrap_or_default(),
+        until.unwrap_or_default(),
+        verdict.unwrap_or_default()
+    );
+    format!("    {}", paint(&line, DIM, false))
 }
 
 fn cache_start(seat: &SeatStatus) -> String {

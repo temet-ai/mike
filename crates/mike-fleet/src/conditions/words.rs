@@ -62,7 +62,7 @@ pub async fn judge(
     };
     persist
         .fleet()
-        .mark_condition_judged(row.id, through)
+        .mark_condition_judged(row.id, through, (answer.answer.code(), &answer.reason))
         .await
         .map_err(|e| e.to_string())?;
     if answer.answer == WordsVerdict::Unsure {

@@ -10,6 +10,7 @@
 	import SessionNotebook from '$lib/comms/SessionNotebook.svelte';
 	import FleetAcceptance from './FleetAcceptance.svelte';
 	import SeatDecisions from './SeatDecisions.svelte';
+	import SeatWaits from './SeatWaits.svelte';
 	import {
 		getFleetAcceptanceForSession,
 		getFleetDecisionModes,
@@ -69,6 +70,11 @@
 	function refreshAcceptance(): void {
 		if (node) void loadAcceptance(node.sessionId, ++acceptanceRequest);
 	}
+
+	const waits = $derived(
+		acceptanceStatus?.seats?.find((seat) => seat.session === acceptanceSessionId)?.waits ?? []
+	);
+	const stillWaits = $derived(waits.some((wait) => wait.state === 'armed'));
 
 	const decisionsFleet = $derived(acceptanceStatus?.fleet ?? null);
 	let decisionsFigures = $state<SeatDecisionFigures | null>(null);
@@ -213,6 +219,13 @@
 				<h4>Working on now</h4>
 				<div class="fleet-inspector__task">{node.workingOnNow ?? '—'}</div>
 			</div>
+
+			{#if waits.length > 0}
+				<div class="fleet-inspector__grp" data-slot="fleet-inspector-waits">
+					<h4>{stillWaits ? 'Waits for' : 'Last wait'}</h4>
+					<SeatWaits {waits} {now} />
+				</div>
+			{/if}
 
 			<div class="fleet-inspector__grp" data-slot="fleet-inspector-activity">
 				<h4>Recent activity</h4>

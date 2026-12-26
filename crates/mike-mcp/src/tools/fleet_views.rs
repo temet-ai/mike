@@ -54,7 +54,9 @@ pub(super) fn get_fleet_tool() -> Tool {
              criteria, files, seat, session, state) and each peer is a task with its name, seat, \
              session and state, and no briefs. mike mails the control seats this digest whenever \
              the fleet changes; `view: \"digest\"` reads it on demand: `{fleet: {tasks: [{task, \
-             seat, state, ready, accepted, idle_seconds, passes, fails}], accepted, criteria, obligations, waiting_for_slot, build_slots}}`. Without \
+             seat, state, ready, accepted, idle_seconds, passes, fails}], accepted, criteria, obligations, waiting_for_slot, build_slots}}`. \
+             `waits` lists what a seat waits for with its deadline and the last answer to a \
+             plain-words condition: on `you`, on a digest's task, and for every seat without `view`. Without \
              `view` it returns `{fleet: {...}}` with `state` (draft, ready, starting, running, \
              failed or done), the whole `definition` with every brief, `missing` [{`item`, \
              `problem`}], `ready` (true when nothing is missing), `run_id` and timestamps, and, \
