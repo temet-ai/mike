@@ -50,7 +50,6 @@ pub(super) fn catalog(snapshot: &LessonSnapshot, session: &str, prompt: &str) ->
         project_id: Some(PROJECT),
         prompt,
         limit: 3,
-        beside_lessons: true,
         audience: crate::lesson_cache::SessionAudience::Operator,
     })
     .into_iter()

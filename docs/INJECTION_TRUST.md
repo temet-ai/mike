@@ -306,7 +306,7 @@ leaves the request unchanged (`session_lessons_held_by_client` in the transforma
 manifest). The route declares the `lessons` client stage (`client_stages::LESSONS`) before it does
 anything that can wait; the stage list is written to `sessions.client_stages` and reloaded at
 startup for the last seven days, so a deploy does not send them back to proxy injection. tether waits 600 ms for the route, which asks mike's decision model the `lesson_supply`
-question about the lessons it picked, and in the same call about the lesson behind each topic pointer, and writes that decision's row after it
+question about the lessons it picked and writes that decision's row after it
 has answered (`llm/decisions/deferred.rs`: retried, and logged as an error when it cannot be
 written). An answer after the wait reaches the running turn through tether's push stream
 rather than the next prompt. The client sends `"card": false` (tether shows no memory-keeper
@@ -337,10 +337,9 @@ by many candidate lessons and accounts for lesson length. Both mechanisms are be
 delivery toggles; no session is held back from either.
 
 A topic pointer goes out only when the decision model passes the lesson behind it (#1055). A call
-that fails sends the plain lessons and no pointer. When no lesson has to be asked about, the route
-answers at once and asks about the pointers behind it. Their answer counts for later prompts of the
-same context, except for a lesson that opens with a situation: that one is asked about only beside a
-lesson question, because its answer holds for one prompt.
+that fails sends the plain lessons and no pointer. The route never waits for a pointer: it asks about
+them in a call of their own after it has answered, and a pointer that passed goes out with the next
+prompt of the same context it matches.
 
 Of two lessons that state the same rule only the newer reaches the session (#1056): a `refines` or
 `recurs` relation at 0.9 or more that is not contested. The older one also stays out while the session

@@ -370,17 +370,13 @@ fn lessons(
         content_only: toggles.recall_injector,
         audience: audience.clone(),
     });
-    let room = settings
-        .max_lessons_to_inject
-        .saturating_sub(selection.lessons.len());
     let memory_topics = toggles.recall_injector.then(|| {
         lesson_delivery::topics_for_prompt(PromptTopics {
             snapshot: &snapshot,
             session,
             project_id: request.project_id,
             prompt: &request.prompt,
-            limit: room.min(MOST_TOPICS),
-            beside_lessons: !selection.lessons.is_empty(),
+            limit: MOST_TOPICS,
             audience,
         })
     });

@@ -257,10 +257,9 @@ conversation or you start a new session. When the model gives no answer, plain l
 it were off.
 
 **Topics are asked about too.** A line such as "Project memory topic relevant here: install-page" is
-sent only when the lesson behind it gets a yes, so not when the model gives no answer. Your prompt never waits for a
-topic alone: if there is no lesson to ask about, mike asks after your prompt has gone on, and the line
-can come with a later prompt. Topics whose lesson opens with a situation are asked about only together
-with a lesson.
+sent only when the lesson behind it gets a yes, so not when the model gives no answer. Your prompt never waits for
+a topic: mike asks after your prompt has gone on, and the line comes with a later prompt that is about
+the same thing.
 
 **Two lessons with the same rule.** With **lesson_relations.enabled** on, mike compares stored lessons.
 When it is at least 90% sure that one repeats or refines the other, only the newer one is sent. The

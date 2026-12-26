@@ -9,7 +9,9 @@ use super::supply_calls_tests::{PROJECT_ID, interactive, judged_by, route_on, sn
 use super::{ForPromptRequest, let_through_share, post_for_prompt};
 use crate::lesson_cache::{LessonSnapshot, SessionAudience};
 use crate::reminders::supply_floor::let_through::Share;
-use crate::reminders::supply_floor::rows_tests::{asked_bodies, reply, stub};
+use crate::reminders::supply_floor::rows_tests::{
+    asked_bodies, reply, reply_with_situations, stub,
+};
 use crate::reminders::supply_floor::{background, decided};
 use crate::session_state::actors::{SessionView, calls};
 use crate::session_state::{Launcher, SessionKind};
@@ -61,31 +63,52 @@ async fn given_for(
     Ok((lessons, answer.memory_topics.len()))
 }
 
+async fn topics_answered(f: &Fixture) {
+    let session = f.session.to_string();
+    background::wait_for(&session, decided::context_of(&session)).await;
+}
+
 #[tokio::test]
-async fn topic_line_goes_out_only_when_its_lesson_passes_in_the_same_call() -> anyhow::Result<()> {
+async fn topic_lines_are_asked_about_behind_the_prompt_and_go_out_with_a_later_one()
+-> anyhow::Result<()> {
     for (fits, topics) in [(0.9, 1), (0.1, 0)] {
         let f = Fixture::shared().await?;
         let server = stub(200, reply(&[(f.lessons[0], 0.9), (f.lessons[1], fits)])).await;
         let state = world(&f, &server).await?;
         let share = "decision_labels.let_through_percent";
         state.in_force.set_shared_for_tests(share, json!(100));
-        assert_eq!(given(&state, &f).await?, (vec![f.lessons[0]], topics));
-        assert_eq!(asked_bodies(&server).await.len(), 1, "one call for both");
+        assert_eq!(given(&state, &f).await?, (vec![f.lessons[0]], 0));
+        topics_answered(&f).await;
+        let asked = asked_bodies(&server).await;
+        let keys = f.lessons[..2].iter().map(|id| format!("\"lesson_{id}\""));
+        let in_calls: Vec<Vec<bool>> = keys
+            .map(|key| asked.iter().map(|body| body.contains(&key)).collect())
+            .collect();
+        assert_eq!(in_calls, [[true, false], [false, true]], "two calls");
+        assert_eq!(given_for(&state, &f, "name the toggle").await?.1, topics);
+        assert_eq!(asked_bodies(&server).await.len(), 2, "asked once");
     }
     Ok(())
 }
 
 #[tokio::test]
-async fn topic_line_alone_is_asked_about_behind_the_prompt_and_goes_out_with_the_next()
+async fn topic_of_a_lesson_with_a_situation_goes_out_once_the_situation_has_come_up()
 -> anyhow::Result<()> {
-    let f = Fixture::shared().await?;
-    let server = stub(200, reply(&[(f.lessons[1], 0.9)])).await;
-    let state = world(&f, &server).await?;
-    let (session, prompt) = (f.session.to_string(), "name the toggle");
-    assert_eq!(given_for(&state, &f, prompt).await?, (Vec::new(), 0));
-    background::wait_for(&session, decided::context_of(&session)).await;
-    assert_eq!(given_for(&state, &f, prompt).await?, (Vec::new(), 1));
-    assert_eq!(asked_bodies(&server).await.len(), 1);
+    for (met, topics) in [(0.9, 1), (0.1, 0)] {
+        let f = Fixture::shared().await?;
+        let answer = reply_with_situations(&[(f.lessons[1], 0.9, Some(met))]);
+        let server = stub(200, answer).await;
+        let state = world(&f, &server).await?;
+        let mut lessons = one_lesson_and_one_topic(&f);
+        for lesson in lessons.by_project.values_mut().flatten() {
+            lesson.situational = lesson.id == f.lessons[1];
+        }
+        state.lesson_cache.store(Arc::new(lessons));
+        assert_eq!(given_for(&state, &f, "name the toggle").await?.1, 0);
+        topics_answered(&f).await;
+        let next = "now name that toggle";
+        assert_eq!(given_for(&state, &f, next).await?.1, topics);
+    }
     Ok(())
 }
 
@@ -95,6 +118,8 @@ async fn topic_line_stays_out_when_the_model_does_not_answer() -> anyhow::Result
     let server = stub(500, json!({})).await;
     let state = world(&f, &server).await?;
     assert_eq!(given(&state, &f).await?, (vec![f.lessons[0]], 0));
+    topics_answered(&f).await;
+    assert_eq!(given_for(&state, &f, "name the toggle").await?.1, 0);
     Ok(())
 }
 
