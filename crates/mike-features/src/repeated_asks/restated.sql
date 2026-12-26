@@ -34,22 +34,30 @@ WITH typed AS MATERIALIZED (
     SELECT p.*,
            count(*) FILTER (WHERE p.alike >= 0.6) OVER (PARTITION BY p.session_id) AS resent_in_session
       FROM pairs p
+), kept AS MATERIALIZED (
+    SELECT * FROM settled p
+     WHERE p.resent_in_session <= 4
+       AND ((p.adds AND p.apart = 1)
+            OR (p.alike >= 0.6 AND p.text_a <> p.text_b AND NOT p.adds))
+), prompt_vectors AS MATERIALIZED (
+    -- A turn can hold several copies of its first prompt chunk. Equal copies count as one, and a turn
+    -- whose copies differ in text, model or vector has no vector here.
+    SELECT c.turn_id, min(c.embedding_model) AS embedding_model,
+           any_value(c.chunk_embedding) AS embedding
+      FROM (SELECT turn_a AS turn_id FROM kept UNION SELECT turn_b FROM kept) named
+      JOIN memory.operator_turn_chunks c ON c.turn_id = named.turn_id AND c.chunk_idx = 0
+      JOIN memory.chunk_roles r ON r.id = c.chunk_role_id AND r.code = 'prompt'
+     GROUP BY c.turn_id
+    HAVING count(DISTINCT c.chunk_text) = 1
+       AND count(DISTINCT c.embedding_model) = 1
+       AND count(DISTINCT c.chunk_embedding) = 1
 )
 SELECT p.session_id, decisions.learning_group(p.session_id) AS family,
        p.turn_a, p.turn_b, p.text_a, p.text_b, p.at_a, p.at_b, p.adds, p.alike::float8 AS alike,
-       (ca.chunk_embedding <=> cb.chunk_embedding)::float8 AS distance,
+       (va.embedding <=> vb.embedding)::float8 AS distance,
        jsonb_build_array(decisions.learning_origin('turn', p.turn_a::text),
                          decisions.learning_origin('turn', p.turn_b::text)) AS origins
-  FROM settled p
-  JOIN LATERAL (SELECT c.chunk_embedding
-                  FROM memory.operator_turn_chunks c
-                  JOIN memory.chunk_roles r ON r.id = c.chunk_role_id AND r.code = 'prompt'
-                 WHERE c.turn_id = p.turn_a AND c.chunk_idx = 0) ca ON true
-  JOIN LATERAL (SELECT c.chunk_embedding
-                  FROM memory.operator_turn_chunks c
-                  JOIN memory.chunk_roles r ON r.id = c.chunk_role_id AND r.code = 'prompt'
-                 WHERE c.turn_id = p.turn_b AND c.chunk_idx = 0) cb ON true
- WHERE p.resent_in_session <= 4
-   AND ((p.adds AND p.apart = 1)
-        OR (p.alike >= 0.6 AND p.text_a <> p.text_b AND NOT p.adds))
+  FROM kept p
+  JOIN prompt_vectors va ON va.turn_id = p.turn_a
+  JOIN prompt_vectors vb ON vb.turn_id = p.turn_b AND vb.embedding_model = va.embedding_model
  ORDER BY p.turn_b, p.turn_a
