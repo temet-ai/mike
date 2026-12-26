@@ -5,7 +5,7 @@ use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 
-use super::decisions_moves::JEV;
+use super::decisions_moves::is_a_judge;
 use crate::llm::decisions::local_answers::LocalAnswerWeek;
 use crate::llm::decisions::loop_store::PointCounts;
 use crate::llm::decisions::moves::DecisionMove;
@@ -45,7 +45,7 @@ pub struct ShownMove {
 
 pub fn shown(moved: DecisionMove, settings: &LocalAnswerSettings) -> ShownMove {
     ShownMove {
-        in_force: (moved.to_answerer != JEV) == settings.decides_corrections(),
+        in_force: is_a_judge(&moved.to_answerer) != settings.decides_corrections(),
         moved,
     }
 }
@@ -244,7 +244,9 @@ pub async fn get_calibration(State(state): State<AppState>) -> Response {
             .into_response();
     };
     let toggle_on = state.in_force.toggles().decisions;
-    let has_key = state.decision_env().is_some();
+    let has_key = state
+        .decision_env()
+        .is_some_and(|env| env.somebody_answers());
     let overlay = state.in_force.settings();
     let since = Utc::now() - decisions_loop::WINDOW;
     let weeks = weeks_until(Utc::now());

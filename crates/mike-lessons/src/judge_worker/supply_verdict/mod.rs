@@ -313,7 +313,12 @@ async fn judge_with_model(
     find_or_open(Some(persist), WORKER).await.started();
     match decider {
         Some(decider) => {
-            let decided = jev::JevJudge::new(&judge, decider).checking(second::Share::LIVE);
+            let checked = if decider.is_claude() {
+                second::Share::NONE
+            } else {
+                second::Share::LIVE
+            };
+            let decided = jev::JevJudge::new(&judge, decider).checking(checked);
             Tick::Ran(judge_batch(persist, &decided, now).await)
         }
         None => Tick::Ran(judge_batch(persist, &judge, now).await),

@@ -1,0 +1,246 @@
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use wiremock::matchers::{body_partial_json, body_string_contains, method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use super::local::LocalModel;
+use super::routes::Lane;
+use crate::llm::decisions::outcome_sync_support_tests::Env;
+use crate::llm::decisions::point::Decider;
+use crate::llm::decisions::record::{DecisionMode, DecisionSubject};
+use crate::llm::decisions::{Answer, DecisionRequest, NoulCriteria, Question};
+use crate::llm::{LlmError, OpenRouterClient};
+use crate::settings::SettingsOverlay;
+
+fn reply(tokens: &[(&str, f64)]) -> ResponseTemplate {
+    let likely: Vec<Value> = tokens
+        .iter()
+        .map(|(token, share)| json!({"token": token, "logprob": share.ln()}))
+        .collect();
+    ResponseTemplate::new(200).set_body_json(json!({
+        "model": "small-1",
+        "choices": [{"logprobs": {"content": [{"top_logprobs": likely}]}}],
+        "usage": {"prompt_tokens": 40},
+    }))
+}
+
+fn asked() -> DecisionRequest {
+    DecisionRequest {
+        model: "local/small-1".to_owned(),
+        state: json!({"message": "do it"}),
+        questions: BTreeMap::from([
+            (
+                "done".to_owned(),
+                Question::Noul {
+                    instructions: "Is it done?".to_owned(),
+                    criteria: NoulCriteria {
+                        yes: "It is.".to_owned(),
+                        no: "It is not.".to_owned(),
+                    },
+                },
+            ),
+            (
+                "which".to_owned(),
+                Question::Choice {
+                    instructions: "Which one?".to_owned(),
+                    criteria: BTreeMap::from([
+                        ("new".to_owned(), "a new one".to_owned()),
+                        ("other".to_owned(), "another".to_owned()),
+                    ]),
+                },
+            ),
+        ]),
+    }
+}
+
+fn model(url: String) -> LocalModel {
+    LocalModel::of(&SettingsOverlay {
+        decisions_local_url: url,
+        decisions_local_model: "small-1".to_owned(),
+        ..SettingsOverlay::default()
+    })
+}
+
+async fn serve(server: &MockServer, question: &str, slot: u8, reply: ResponseTemplate) {
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .and(body_string_contains(question))
+        .and(body_partial_json(
+            json!({"id_slot": slot, "model": "small-1"}),
+        ))
+        .respond_with(reply)
+        .mount(server)
+        .await;
+}
+
+const SOON_ENOUGH: Duration = Duration::from_secs(30);
+
+#[tokio::test]
+async fn every_question_is_answered_from_the_likely_tokens_and_recorded_with_who_answered() {
+    let server = MockServer::start().await;
+    serve(
+        &server,
+        "Is it done?",
+        0,
+        reply(&[("yes", 0.6), (" No", 0.2)]),
+    )
+    .await;
+    serve(
+        &server,
+        "Which one?",
+        0,
+        reply(&[("B", 0.7), ("A", 0.1), ("b", 0.2)]),
+    )
+    .await;
+
+    let (_, call, result) = model(server.uri())
+        .answer(
+            "a_point_without_corrections",
+            &asked(),
+            Lane::Waited,
+            SOON_ENOUGH,
+        )
+        .await;
+
+    let answers = result.map(|response| response.answers).unwrap_or_default();
+    let done = answers.get("done").and_then(Answer::noul).unwrap_or(0.0);
+    assert!((done - 0.75).abs() < 1e-9, "{done}");
+    assert!(
+        matches!(answers.get("which"), Some(Answer::Choice { choice, probabilities, .. })
+            if choice == "other" && (probabilities["other"] - 0.875).abs() < 1e-9),
+        "{answers:?}"
+    );
+    assert_eq!(call.outcome, "ok");
+    assert_eq!(call.served_model.as_deref(), Some("local/small-1"));
+    assert_eq!(call.provider.as_deref(), Some("local"));
+    assert_eq!(
+        call.usage,
+        Some(json!({"input_tokens": 80, "output_tokens": 2}))
+    );
+}
+
+#[tokio::test]
+async fn a_failed_question_fails_the_call_and_says_whether_the_item_or_the_server_is_at_fault() {
+    let server = MockServer::start().await;
+    serve(&server, "Is it done?", 1, reply(&[("yes", 0.9)])).await;
+    serve(
+        &server,
+        "Which one?",
+        1,
+        ResponseTemplate::new(400).set_body_string("exceeds the available context size"),
+    )
+    .await;
+    let model = model(server.uri());
+    let (_, call, result) = model
+        .answer("p", &asked(), Lane::Background, SOON_ENOUGH)
+        .await;
+    assert!(matches!(result, Err(LlmError::Schema(_))), "{result:?}");
+    assert_eq!(call.outcome, "schema_error");
+    assert!(call.error.is_some_and(|e| e.contains("context size")));
+
+    server.reset().await;
+    let down = ResponseTemplate::new(503);
+    serve(&server, "Is it done?", 1, down).await;
+    let (_, call, result) = model
+        .answer("p", &asked(), Lane::Background, SOON_ENOUGH)
+        .await;
+    assert!(
+        matches!(result, Err(LlmError::Http { status: 503 })),
+        "{result:?}"
+    );
+    assert_eq!(call.outcome, "http_error");
+}
+
+#[tokio::test]
+async fn a_slow_answer_is_given_up_and_another_machine_is_not_asked_without_leave() {
+    let server = MockServer::start().await;
+    let slow = reply(&[("yes", 0.9)]).set_delay(Duration::from_secs(60));
+    serve(&server, "Is it done?", 0, slow).await;
+    let (_, call, result) = model(server.uri())
+        .answer("p", &asked(), Lane::Waited, Duration::from_millis(20))
+        .await;
+    assert!(matches!(result, Err(LlmError::Timeout)), "{result:?}");
+    assert_eq!(call.outcome, "timeout");
+
+    let (_, _, result) = model("http://omit.example:11437".to_owned())
+        .answer("p", &asked(), Lane::Waited, SOON_ENOUGH)
+        .await;
+    assert!(
+        matches!(&result, Err(LlmError::Transport(why)) if why.contains("allow_remote_embedding")),
+        "{result:?}"
+    );
+}
+
+#[tokio::test]
+async fn the_setting_moves_a_point_to_our_answerer_without_a_key_and_the_record_says_who_answered()
+-> anyhow::Result<()> {
+    let Some(env) = Env::boot(0).await? else {
+        return Ok(());
+    };
+    let server = MockServer::start().await;
+    serve(
+        &server,
+        "Is it done?",
+        0,
+        reply(&[("yes", 0.9), ("no", 0.1)]),
+    )
+    .await;
+    serve(&server, "Which one?", 0, reply(&[("A", 1.0)])).await;
+    let no_key = OpenRouterClient::new(String::new(), "typesafe/jev-1.14".to_owned(), None, None)?;
+    let decider = |jev_points: &str| {
+        let overlay = SettingsOverlay {
+            decisions_jev_points: jev_points.to_owned(),
+            decisions_local_url: server.uri(),
+            decisions_local_model: "small-1".to_owned(),
+            ..SettingsOverlay::default()
+        };
+        Decider::with_mode(
+            &no_key,
+            &env.handle,
+            &overlay,
+            "project_merge",
+            DecisionMode::On,
+        )
+    };
+    assert!(
+        decider("all").is_none(),
+        "Jev cannot be asked without a key"
+    );
+    assert!(decider("turn_judge, project_merge").is_none());
+
+    let ours = decider("turn_judge").ok_or_else(|| anyhow::anyhow!("no decider"))?;
+    let request = asked();
+    let answered = ours
+        .ask(
+            "test_v1",
+            request.state,
+            request.questions,
+            DecisionSubject::default(),
+            json!({}),
+        )
+        .await;
+
+    assert_eq!(answered.error, None);
+    assert_eq!(
+        answered.choice("which").map(|(choice, _)| choice),
+        Some("new")
+    );
+    let stored: (String, String, String, String) = sqlx::query_as(
+        "SELECT model_requested, served_model, provider, outcome FROM decisions.records WHERE id = $1",
+    )
+    .bind(answered.record_id)
+    .fetch_one(env.handle.pool())
+    .await?;
+    assert_eq!(
+        stored,
+        (
+            "local/small-1".to_owned(),
+            "local/small-1".to_owned(),
+            "local".to_owned(),
+            "ok".to_owned()
+        )
+    );
+    env.finish().await
+}

@@ -5,9 +5,12 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::llm::decisions::moves::{MoveFigures, NewMove};
+use crate::llm::decisions::ours::claude::MODEL as CLAUDE;
+use crate::llm::decisions::ours::routes::asks_jev;
 use crate::local_judge::LocalAnswerSettings;
 use crate::local_judge::ask::{may_leave_the_machine, refused_address};
 use crate::parts::PartSettings as _;
+use crate::settings::SettingsOverlay;
 use crate::state::AppState;
 
 pub const JEV: &str = "jev";
@@ -18,6 +21,7 @@ const DECIDES: &str = "local_answers.decides";
 #[serde(rename_all = "snake_case")]
 pub enum MoveTo {
     Local,
+    #[serde(alias = "claude")]
     Jev,
 }
 
@@ -59,6 +63,21 @@ fn plain_fault(request: &MoveRequest, settings: &LocalAnswerSettings) -> Option<
     request.figures.and_then(|figures| figures.fault())
 }
 
+fn judge_of_turns(overlay: &SettingsOverlay) -> &'static str {
+    if asks_jev(
+        &overlay.decisions_jev_points,
+        crate::analysis::judge::jev::POINT,
+    ) {
+        JEV
+    } else {
+        CLAUDE
+    }
+}
+
+pub fn is_a_judge(answerer: &str) -> bool {
+    answerer == JEV || answerer == CLAUDE
+}
+
 pub async fn post_move(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -75,10 +94,11 @@ pub async fn post_move(
         return Err(refuse(StatusCode::BAD_REQUEST, fault));
     }
     let to_local = request.to == MoveTo::Local;
+    let judge = judge_of_turns(&state.in_force.settings());
     let (from_answerer, to_answerer) = if to_local {
-        (JEV, settings.model.as_str())
+        (judge, settings.model.as_str())
     } else {
-        (settings.model.as_str(), JEV)
+        (settings.model.as_str(), judge)
     };
     let new = NewMove {
         point: crate::analysis::judge::jev::POINT,

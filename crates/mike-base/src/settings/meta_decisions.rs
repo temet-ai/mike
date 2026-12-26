@@ -11,6 +11,19 @@ pub const DEFAULT_RATE_PER_MINUTE: i64 = 120;
 pub const DEFAULT_MAX_CALLS_PER_HOUR: i64 = 3000;
 pub const DAILY_SPEND_KEY: &str = "decisions.daily_spend_ceiling_usd";
 pub const DEFAULT_DAILY_SPEND_CEILING_USD: f64 = 5.0;
+pub const JEV_POINTS_KEY: &str = "decisions.jev_points";
+pub const DEFAULT_JEV_POINTS: &str = "all";
+pub const CLAUDE_PLAN_SHARE_KEY: &str = "decisions.claude_plan_share_pct";
+pub const DEFAULT_CLAUDE_PLAN_SHARE_PCT: i64 = 80;
+pub const LOCAL_POINTS_KEY: &str = "decisions.local_points";
+pub const DEFAULT_LOCAL_POINTS: &str =
+    "correction_classifier, lesson_supply, project_merge, recall_topic";
+pub const LOCAL_CORRECTIONS_KEY: &str = "local_answers.corrections";
+pub const BUILT_IN_CORRECTIONS: &str = "built-in";
+pub const LOCAL_URL_KEY: &str = "local_answers.url";
+pub const DEFAULT_LOCAL_URL: &str = "http://127.0.0.1:11437";
+pub const LOCAL_MODEL_KEY: &str = "local_answers.model";
+pub const DEFAULT_LOCAL_MODEL: &str = "qwen3-4b-turn-judge-1";
 
 pub struct PointSetting {
     pub point: &'static str,
@@ -319,6 +332,44 @@ fn fixed_entries() -> Vec<SettingMeta> {
                 MODEL_KEY,
                 "Decisions model",
                 "The Jev model asked at every decision point, on OpenRouter's Decisions endpoint.",
+            )
+        },
+        SettingMeta {
+            default: serde_json::Value::String(DEFAULT_JEV_POINTS.to_owned()),
+            max_len: Some(1_000),
+            ..base(
+                JEV_POINTS_KEY,
+                "Points Jev answers",
+                "all: Jev answers every decision point. none: our own answerers do, which are the local model of local_answers.url and, at a few points, claude/sonnet. Or the names of the points Jev keeps, with commas between them, such as turn_judge, thread_pick.",
+            )
+        },
+        SettingMeta {
+            default: serde_json::Value::String(DEFAULT_LOCAL_POINTS.to_owned()),
+            max_len: Some(1_000),
+            ..base(
+                LOCAL_POINTS_KEY,
+                "Points the local model answers",
+                "Among the points Jev no longer answers, the ones that go to the local model, with commas between them. claude/sonnet answers the others.",
+            )
+        },
+        SettingMeta {
+            default: serde_json::Value::String(BUILT_IN_CORRECTIONS.to_owned()),
+            max_len: Some(40_000),
+            ..base(
+                LOCAL_CORRECTIONS_KEY,
+                "Corrections of the local model",
+                "How the local model's probabilities are read, per point and question, as JSON. They belong to one model: set them together with local_answers.model. built-in: the ones that came with mike.",
+            )
+        },
+        SettingMeta {
+            kind: SettingKind::Int,
+            default: serde_json::Value::from(DEFAULT_CLAUDE_PLAN_SHARE_PCT),
+            min_i64: Some(1),
+            max_i64: Some(100),
+            ..base(
+                CLAUDE_PLAN_SHARE_KEY,
+                "Claude plan left to sessions (percent used)",
+                "Decision points that claude/sonnet answers stop asking once this share of the plan's five-hour or weekly limit is used, and go on when it is lower again.",
             )
         },
         SettingMeta {

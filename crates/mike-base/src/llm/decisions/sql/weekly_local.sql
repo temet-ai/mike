@@ -1,9 +1,10 @@
--- Jev beside the local model on one question, was the turn corrected, over the turns both answered:
--- one row per point, answerer and week of the decision. Only the model of the newest answer counts,
--- so that both rows are over the same turns. The answers of earlier models stay in the table. The
--- `decided` counts the turns whose verdict took this answerer's word on it. The truth is a reaction that Jev did not write: the operator's own, else Claude's second answer. The
--- turns Jev was unsure about have Claude's answer from the time of judging, counted apart because it
--- covers no other turns.
+-- The judge that answers the turn's other questions, Jev or Claude, beside the local model on one
+-- question, was the turn corrected: one row per point, answerer and week of the decision, over the
+-- turns both answered. Only the model of the newest answer counts, so that the rows are over the same
+-- turns; the answers of earlier models stay in the table. `decided` counts the turns whose verdict took
+-- this answerer's word on it. The truth is a reaction that Jev did not write: the operator's own, else
+-- Claude's second answer. The turns Jev was unsure about have Claude's answer from the time of judging,
+-- counted apart because it covers no other turns.
 WITH newest AS (
     SELECT a.model
       FROM decisions.local_answers a
@@ -22,13 +23,15 @@ answers AS (
 judged AS (
     SELECT r.id, r.point, date_trunc('week', r.created_at)::date AS week, r.latency_ms,
            r.composed -> 'verdict' ->> 'reaction' = 'corrected' AS yes,
-           COALESCE(r.composed -> 'live' ->> 'corrected_by', 'jev') AS decider
+           asked.answerer, COALESCE(r.composed -> 'live' ->> 'corrected_by', asked.answerer) AS decider
       FROM decisions.records r
+      CROSS JOIN LATERAL (
+           SELECT CASE WHEN r.model_requested LIKE '%typesafe/%' THEN 'jev' ELSE r.model_requested END AS answerer) asked
      WHERE r.id IN (SELECT record_id FROM answers)
        AND r.composed -> 'verdict' ->> 'reaction' IS NOT NULL
 ),
 said AS (
-    SELECT j.id AS record_id, j.point, j.week, 'jev' AS answerer, j.yes, j.latency_ms, j.decider
+    SELECT j.id AS record_id, j.point, j.week, j.answerer, j.yes, j.latency_ms, j.decider
       FROM judged j
     UNION ALL
     SELECT j.id, j.point, j.week, a.model, a.yes, a.latency_ms, j.decider

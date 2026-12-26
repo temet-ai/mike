@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- The largest share of the Claude plan's limits that the newest captured reply reported, 0 to 1.\n-- Every reply to a session on the plan carries it. Older than an hour it says nothing about now.\nSELECT max((h ->> 1)::float8) AS \"share?\"\n  FROM (SELECT response_headers\n          FROM (SELECT id, response_headers, persisted_at\n                  FROM responses.responses\n                 ORDER BY id DESC\n                 LIMIT 300) recent\n         WHERE persisted_at > now() - interval '1 hour'\n           AND jsonb_typeof(response_headers) = 'array'\n           AND response_headers::text LIKE '%anthropic-ratelimit-unified-%-utilization%'\n         ORDER BY id DESC\n         LIMIT 1) newest\n CROSS JOIN LATERAL jsonb_array_elements(newest.response_headers) h\n WHERE h ->> 0 ~ '^anthropic-ratelimit-unified-(5h|7d)-utilization$'\n   AND h ->> 1 ~ '^[0-9]+(\\.[0-9]+)?$'\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "share?",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "eca8ae39864506aef54ba8787de471c9bbb2098d0e984d0676a631d7bd191938"
+}

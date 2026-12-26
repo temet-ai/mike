@@ -44,6 +44,12 @@ describe('moveLines', () => {
 		expect(line?.source).toEqual({ text: 'It fell behind for two weeks.', href: null });
 	});
 
+	it('names Claude where Claude decided before', () => {
+		const [line] = moveLines([{ ...MADE_UP_MOVE, from_answerer: 'claude/sonnet' }]);
+		expect(line?.what).toContain('before that by Claude sonnet.');
+		expect(line?.facts.map((fact) => fact.label)).toContain('Claude sonnet right');
+	});
+
 	it('does not say a model decides once the setting was switched back', () => {
 		const [line] = moveLines([{ ...MADE_UP_MOVE, in_force: false }]);
 		expect(line?.what).toBe(

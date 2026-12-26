@@ -38,7 +38,18 @@ export type DetailLine =
 export const JEV = 'jev';
 
 export function nameOf(answerer: string): string {
-	return answerer === JEV ? 'Jev' : (answerer.split('/').at(-1) ?? answerer);
+	if (answerer === JEV) return 'Jev';
+	const name = answerer.split('/').at(-1) ?? answerer;
+	return isClaude(answerer) ? `Claude ${name}` : name;
+}
+
+function isClaude(answerer: string): boolean {
+	return answerer.startsWith('claude/');
+}
+
+/** Jev or Claude, who judge the whole turn. The others are models on the operator's own machines. */
+export function isJudge(answerer: string): boolean {
+	return answerer === JEV || isClaude(answerer);
 }
 
 const WRITER_LINES: readonly { writer: LabelWriter; label: string; tip?: string }[] = [
@@ -222,11 +233,11 @@ function sharedRate(week: string, right: number, total: number, turns: number): 
 	return { right, total, asked: turns > 0, title: inWeek(week, words) };
 }
 
-/** Jev beside the local model on one question, over the turns both answered. */
+/** The judge of the turn beside the local model on one question, over the turns both answered. */
 function localLines(answers: readonly LocalAnswerWeek[], weeks: readonly string[]): DetailLine[] {
 	const local = answers.filter((a) => weeks.includes(a.week));
 	const named = answerersOf(local);
-	const models = named.filter((a) => a.id !== JEV);
+	const models = named.filter((a) => !isJudge(a.id));
 	const only = models.length === 1 ? models[0] : undefined;
 	const everyone = named.map((a) => (a === only ? { ...a, name: 'Local model' } : a));
 	const cellsOf = <T>(id: string, cell: (entry: LocalAnswerWeek | undefined, week: string) => T) =>
@@ -278,12 +289,12 @@ function localLines(answers: readonly LocalAnswerWeek[], weeks: readonly string[
 				rows: texts((a) => (a?.latency_p50_ms == null ? '' : formatMs(a.latency_p50_ms)))
 			}
 		);
-	if (local.some((a) => a.answerer !== JEV && (a.decided ?? 0) > 0))
+	if (local.some((a) => !isJudge(a.answerer) && (a.decided ?? 0) > 0))
 		lines.push({
 			key: 'local-decided',
 			kind: 'text',
 			label: 'Turns decided by the local model',
-			tip: "Turns whose verdict took the local model's answer to whether the turn was corrected. Jev decides when the local model gives no answer in time.",
+			tip: "Turns whose verdict took the local model's answer to whether the turn was corrected. The judge's own answer decides when the local model gives none in time.",
 			rows: texts((a) => countOrBlank(a?.decided))
 		});
 	return lines;

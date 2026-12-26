@@ -277,7 +277,7 @@ fn rationale(answers: Answers, verdict: &str, probability: f64) -> String {
         |c| format!("next message corrects it {c:.2}"),
     );
     format!(
-        "Jev: situation met {:.2}, acted on memory {:.2}, {corrects}, so {verdict} (probability {probability:.2})",
+        "situation met {:.2}, acted on memory {:.2}, {corrects}, so {verdict} (probability {probability:.2})",
         answers.situation, answers.acted
     )
 }
@@ -308,6 +308,28 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
     pub fn checking(mut self, checked: second::Share) -> Self {
         self.checked = checked;
         self
+    }
+
+    fn rubric_model(&self) -> &str {
+        if self.decider.asks_jev() {
+            &self.model
+        } else {
+            crate::settings::meta_decisions::DEFAULT_MODEL
+        }
+    }
+
+    async fn ask_the_model(
+        &self,
+        item: &PendingVerdict,
+        user: &str,
+        purpose: Purpose,
+    ) -> Result<Judgment, JudgeError> {
+        if self.decider.is_claude() && self.decider.applies() {
+            return Err(JudgeError::RateLimited(
+                "Claude gave no answer; the item waits for a later pass".to_owned(),
+            ));
+        }
+        self.ask_inner(item, user, purpose).await
     }
 
     async fn ask_inner(
@@ -406,7 +428,7 @@ impl<J: SupplyJudge + Sync> SupplyJudge for JevJudge<'_, J> {
         super::evaluation::fingerprint(&format!(
             "{QUESTION_SET}:{YES_AT}:{NO_AT}:{}:{}:{}",
             self.decider.applies(),
-            self.model,
+            self.rubric_model(),
             self.inner.rubric()
         ))
     }
@@ -437,7 +459,7 @@ impl<J: SupplyJudge + Sync> SupplyJudge for JevJudge<'_, J> {
     ) -> Result<Judgment, JudgeError> {
         self.last_was_jev.store(false, Ordering::Relaxed);
         if self.tripped.load(Ordering::Relaxed) {
-            return self.inner.judge(item, user, purpose).await;
+            return self.ask_the_model(item, user, purpose).await;
         }
         let (record, outcome) = self.ask(item, purpose).await;
         if !matches!(outcome, Outcome::Model)
@@ -454,7 +476,7 @@ impl<J: SupplyJudge + Sync> SupplyJudge for JevJudge<'_, J> {
                 Ok(Judgment::Label(answer))
             }
             Outcome::Unsure => Ok(Judgment::Unsure),
-            Outcome::Model => self.ask_inner(item, user, purpose).await,
+            Outcome::Model => self.ask_the_model(item, user, purpose).await,
         }
     }
 }

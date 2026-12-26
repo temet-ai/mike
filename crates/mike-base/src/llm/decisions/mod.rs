@@ -130,6 +130,20 @@ fn schema_error(message: String) -> LlmError {
     LlmError::Schema(<serde_json::Error as serde::de::Error>::custom(message))
 }
 
+fn off_the_list<'a>(
+    answers: &'a BTreeMap<String, Answer>,
+    asked: &DecisionRequest,
+) -> Option<&'a str> {
+    answers.iter().find_map(|(name, answer)| {
+        let (Answer::Choice { choice, .. }, Some(Question::Choice { criteria, .. })) =
+            (answer, asked.questions.get(name))
+        else {
+            return None;
+        };
+        (!criteria.contains_key(choice)).then_some(name.as_str())
+    })
+}
+
 pub fn parse_response(body: &str, asked: &DecisionRequest) -> Result<WireResponse, LlmError> {
     let wire: WireResponse = serde_json::from_str(body)?;
     if let Some(missing) = asked
@@ -139,6 +153,11 @@ pub fn parse_response(body: &str, asked: &DecisionRequest) -> Result<WireRespons
     {
         return Err(schema_error(format!(
             "decisions response has no answer for question `{missing}`"
+        )));
+    }
+    if let Some(name) = off_the_list(&wire.answers, asked) {
+        return Err(schema_error(format!(
+            "decisions answer `{name}` names an option that was not offered"
         )));
     }
     if let Some((name, _)) = wire.answers.iter().find(|(_, a)| match a {
@@ -190,6 +209,7 @@ pub mod local_answers;
 pub mod loop_store;
 pub mod moves;
 pub mod operator_text;
+pub mod ours;
 pub mod outcome_sync;
 mod outcome_sync_anchor;
 mod outcome_sync_events;

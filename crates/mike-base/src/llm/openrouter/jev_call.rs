@@ -95,13 +95,21 @@ impl OpenRouterClient {
     }
 
     pub async fn decide(&self, req: &DecisionRequest, ctx: &DecisionContext) -> DecisionOutcome {
+        self.recorded(req, ctx, self.decide_unrecorded(req)).await
+    }
+
+    pub async fn recorded(
+        &self,
+        req: &DecisionRequest,
+        ctx: &DecisionContext,
+        answer: impl Future<Output = (Value, CallResult, Result<DecisionResponse, LlmError>)>,
+    ) -> DecisionOutcome {
         let request = serde_json::to_value(req).unwrap_or(Value::Null);
         let asked = fingerprint(self.inner.role, &req.model, &request);
         if let Some(answered) = kept_decision(&asked) {
             return answered;
         }
-        let started = Instant::now();
-        let (call, result) = self.call_decision(req, &request, started).await;
+        let (_, call, result) = answer.await;
         let record_id = self.store_decision(req, &request, ctx, &call).await;
         let outcome = DecisionOutcome { record_id, result };
         keep_decision(&asked, &outcome);

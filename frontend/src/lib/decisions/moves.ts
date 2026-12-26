@@ -1,6 +1,6 @@
 import type { DecisionMove } from '$lib/api/decisions';
 import { formatCount } from './calibration';
-import { JEV, nameOf } from './weekly';
+import { isJudge, nameOf } from './weekly';
 
 export interface MoveFact {
 	label: string;
@@ -30,12 +30,11 @@ const points = (difference: number) => {
 	return difference > 0 && Number(rounded) !== 0 ? `+${rounded}` : rounded;
 };
 
-const isJev = (answerer: string) => answerer === JEV;
-
 const named = (answerer: string) =>
-	isJev(answerer) ? 'Jev' : `the local model (${nameOf(answerer)})`;
+	isJudge(answerer) ? nameOf(answerer) : `the local model (${nameOf(answerer)})`;
 
-const rightLabel = (answerer: string) => (isJev(answerer) ? 'Jev right' : 'Local model right');
+const rightLabel = (answerer: string) =>
+	isJudge(answerer) ? `${nameOf(answerer)} right` : 'Local model right';
 
 function factsOf(move: DecisionMove): MoveFact[] {
 	const { labels, from_right, to_right, difference_low, difference_high } = move;

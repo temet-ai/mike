@@ -87,6 +87,9 @@ async fn rejudge(
     jev: &JevVerdict,
 ) -> Option<V2Judged> {
     let second = judge_turn_v2(llm, cfg, ctx).await.ok()?;
+    if decider.is_claude() {
+        return Some(second);
+    }
     let (reaction, delivery) = (second.verdict.reaction, second.verdict.delivery);
     let label = if jev.composed.reaction == reaction {
         "right"

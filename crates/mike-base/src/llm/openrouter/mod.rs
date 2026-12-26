@@ -255,7 +255,6 @@ impl OpenRouterClient {
         }
     }
 
-    #[cfg(test)]
     pub fn call_context(&self) -> LlmCallContext {
         self.inner.call_context
     }

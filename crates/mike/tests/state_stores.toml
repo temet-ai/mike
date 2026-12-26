@@ -192,6 +192,24 @@ kind = "in_flight"
 reason = "blocks sent and not yet seen in the session's next forwarded request"
 
 [[store]]
+file = "crates/mike-base/src/llm/decisions/ours/local.rs"
+name = "HTTP"
+kind = "local"
+reason = "client or handle set once at startup"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/ours/plan_share.rs"
+name = "SEEN"
+kind = "local"
+reason = "the share of the Claude plan in use, read again from the captured replies after a minute"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/ours/routes.rs"
+name = "BUILT_IN"
+kind = "local"
+reason = "read once from corrections.json, which is compiled in"
+
+[[store]]
 file = "crates/mike-features/src/local_judge/live.rs"
 name = "BREAKER"
 kind = "local"

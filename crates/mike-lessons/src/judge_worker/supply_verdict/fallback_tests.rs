@@ -45,3 +45,44 @@ async fn fallback_refused_for_one_session_at_its_cap_is_still_asked_about_the_ne
     assert_eq!((pass.judged, pass.failed, pass.rate_limited), (1, 0, true));
     f._db.cleanup().await
 }
+
+#[tokio::test]
+async fn items_wait_while_the_plan_is_nearly_used_up_and_the_fallback_is_not_asked_either()
+-> anyhow::Result<()> {
+    let f = Fixture::boot().await?;
+    let supplied = [lesson(f.lessons[0], "proxy", None)];
+    f.handle
+        .lessons()
+        .record_supplied_lessons(f.requests[0], f.session, &supplied, Default::default())
+        .await?;
+    sqlx::query(
+        "INSERT INTO responses.responses
+             (request_id, response_status, response_headers, response_body, completed_at, persisted_at)
+         VALUES ($1, 200, $2, ''::bytea, now(), now())",
+    )
+    .bind(f.requests[0])
+    .bind(json!([["anthropic-ratelimit-unified-7d-utilization", "0.93"]]))
+    .execute(f.handle.pool())
+    .await?;
+    let client = OpenRouterClient::new(String::new(), "typesafe/jev-1.14".to_owned(), None, None)?;
+    let overlay = SettingsOverlay {
+        decisions_jev_points: "none".to_owned(),
+        ..SettingsOverlay::default()
+    };
+    let decider = Decider::for_point(&client, &f.handle, true, &overlay, jev::POINT)
+        .ok_or_else(|| anyhow::anyhow!("no supply decider"))?;
+    let fallback = FakeJudge::new(vec![answer("used")]);
+    let judge = jev::JevJudge::new(&fallback, decider);
+
+    let pass = judge_batch(&f.handle, &judge, Utc::now() + Duration::hours(1)).await;
+
+    assert_eq!((pass.judged, pass.failed, pass.rate_limited), (0, 0, true));
+    let outcome: String = sqlx::query_scalar(
+        "SELECT outcome FROM decisions.records WHERE point = $1 ORDER BY id DESC LIMIT 1",
+    )
+    .bind(jev::POINT)
+    .fetch_one(f.handle.pool())
+    .await?;
+    assert_eq!(outcome, "refused_ceiling");
+    f._db.cleanup().await
+}
