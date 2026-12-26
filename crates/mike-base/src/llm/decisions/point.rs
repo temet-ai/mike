@@ -1,23 +1,22 @@
 use std::collections::BTreeMap;
+use std::pin::Pin;
 
 use serde_json::{Value, json};
 
-use super::breaker::Breaker;
+use super::breaker::SHARED;
 use super::deferred::Unrecorded;
-use super::ours::Ours;
-use super::ours::routes::asks_jev;
-use super::record::CallResult;
+use super::ours::{Answered, Ours};
 use super::record::{Applied, DecisionContext, DecisionMode, DecisionSubject};
+use super::recorded::recorded;
 use super::{Answer, DecisionRequest, DecisionResponse, Question};
-use crate::llm::{LlmCallContext, LlmError, OpenRouterClient};
+use crate::llm::LlmError;
 use crate::session_state::actors::{self, Decision, Policy, Skip};
 use crate::settings::SettingsOverlay;
 use crate::store::persistence::PersistHandle;
 
 pub const SKIPPED_PREFIX: &str = "left alone: ";
 
-pub const INLINE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1200);
-pub const OURS_INLINE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(2500);
+pub const INLINE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(2500);
 
 fn breaks(error: &crate::llm::LlmError) -> bool {
     matches!(
@@ -35,15 +34,17 @@ fn concerns_this_item_only(error: &crate::llm::LlmError) -> bool {
     )
 }
 
+type Answering<'a> = Pin<Box<dyn Future<Output = Answered> + Send + 'a>>;
+
 #[derive(Clone)]
 pub struct Decider {
-    client: OpenRouterClient,
-    ours: Option<Ours>,
+    ours: Ours,
+    #[cfg(any(test, feature = "test-seams"))]
+    typed: Option<super::typed_stub::TypedStub>,
     persist: PersistHandle,
     pub point: &'static str,
     pub mode: DecisionMode,
     policy: Option<&'static Policy>,
-    actor: &'static str,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -73,52 +74,34 @@ pub fn point_mode(toggle_on: bool, overlay: &SettingsOverlay, point: &str) -> Op
 
 impl Decider {
     pub fn for_point(
-        base: &OpenRouterClient,
         persist: &PersistHandle,
         toggle_on: bool,
         overlay: &SettingsOverlay,
         point: &'static str,
     ) -> Option<Self> {
         let mode = point_mode(toggle_on, overlay, point)?;
-        Self::with_mode(base, persist, overlay, point, mode)
+        Some(Self::with_mode(persist, overlay, point, mode))
     }
 
     pub fn with_mode(
-        base: &OpenRouterClient,
         persist: &PersistHandle,
         overlay: &SettingsOverlay,
         point: &'static str,
         mode: DecisionMode,
-    ) -> Option<Self> {
-        let ours = if asks_jev(&overlay.decisions_jev_points, point) {
-            None
-        } else {
-            Some(Ours::at(point, overlay))
-        };
-        let client = super::decision_client(base, overlay)
-            .ok()?
-            .with_decision_store(persist.clone());
-        if ours.is_none() && !client.has_api_key() {
-            return None;
-        }
-        Some(Self {
-            client,
-            ours,
+    ) -> Self {
+        Self {
+            ours: Ours::at(point, overlay),
+            #[cfg(any(test, feature = "test-seams"))]
+            typed: super::typed_stub::TypedStub::of(overlay, point),
             persist: persist.clone(),
             point,
             mode,
             policy: None,
-            actor: point,
-        })
+        }
     }
 
     pub fn with_policy(mut self, policy: &'static Policy) -> Self {
         self.policy = Some(policy);
-        self
-    }
-
-    pub fn with_actor(mut self, actor: &'static str) -> Self {
-        self.actor = actor;
         self
     }
 
@@ -132,49 +115,29 @@ impl Decider {
         }
     }
 
-    fn client_for(&self, subject: &DecisionSubject) -> OpenRouterClient {
-        self.client.with_call_context(
-            LlmCallContext::for_session(subject.session_id, self.actor)
-                .with_turn(subject.operator_turn_id),
-        )
-    }
-
     pub fn applies(&self) -> bool {
         self.mode == DecisionMode::On
     }
 
     pub fn inline(mut self) -> Self {
-        self.client = self.client.with_timeout(INLINE_TIMEOUT);
-        self.ours = self.ours.map(|ours| ours.inline(OURS_INLINE_TIMEOUT));
+        self.ours = self.ours.inline(INLINE_TIMEOUT);
+        #[cfg(any(test, feature = "test-seams"))]
+        if let Some(typed) = &mut self.typed {
+            typed.within = INLINE_TIMEOUT;
+        }
         self
     }
 
     pub fn model(&self) -> &str {
-        self.ours
-            .as_ref()
-            .map_or_else(|| self.client.model(), Ours::model)
+        self.ours.model()
     }
 
-    pub fn asks_jev(&self) -> bool {
-        self.ours.is_none()
-    }
-
-    fn breaker(&self) -> &'static Breaker {
-        match self.ours {
-            None => &super::breaker::SHARED,
-            Some(_) => &super::breaker::LOCAL,
+    fn answer<'a>(&'a self, request: &'a DecisionRequest) -> Answering<'a> {
+        #[cfg(any(test, feature = "test-seams"))]
+        if let Some(typed) = &self.typed {
+            return Box::pin(typed.answer(request));
         }
-    }
-
-    async fn answer(
-        &self,
-        client: &OpenRouterClient,
-        request: &DecisionRequest,
-    ) -> (Value, CallResult, Result<DecisionResponse, LlmError>) {
-        match &self.ours {
-            None => Box::pin(client.decide_unrecorded(request)).await,
-            Some(ours) => Box::pin(ours.answer(request)).await,
-        }
+        Box::pin(self.ours.answer(request))
     }
 
     pub fn persist(&self) -> &PersistHandle {
@@ -192,17 +155,15 @@ impl Decider {
         if let Some(skip) = self.screen(&subject) {
             return Asked::skipped(skip, questions.len());
         }
-        let client = self.client_for(&subject);
         let (context, request) = self.prepare(question_set, state, questions, subject, thresholds);
         let expected = request.questions.len();
         let now = std::time::Instant::now();
-        let _trial = match breaker_gate(self.breaker(), now, expected) {
+        let _trial = match breaker_gate(now, expected) {
             Ok(trial) => trial,
             Err(refused) => return refused,
         };
-        let outcome = client
-            .recorded(&request, &context, Box::pin(self.answer(&client, &request)))
-            .await;
+        let answer = self.answer(&request);
+        let outcome = recorded(&self.persist, &request, &context, answer).await;
         self.settle(expected, outcome.record_id, outcome.result)
     }
 
@@ -217,16 +178,15 @@ impl Decider {
         if let Some(skip) = self.screen(&subject) {
             return (Asked::skipped(skip, questions.len()), None);
         }
-        let client = self.client_for(&subject);
         let (context, request) = self.prepare(question_set, state, questions, subject, thresholds);
         let expected = request.questions.len();
         let now = std::time::Instant::now();
-        let _trial = match breaker_gate(self.breaker(), now, expected) {
+        let _trial = match breaker_gate(now, expected) {
             Ok(trial) => trial,
             Err(refused) => return (refused, None),
         };
         let asked_at = chrono::Utc::now();
-        let (body, call, result) = self.answer(&client, &request).await;
+        let (body, call, result) = self.answer(&request).await;
         let asked = self.settle(expected, None, result);
         let pending = Unrecorded {
             persist: self.persist.clone(),
@@ -246,11 +206,10 @@ impl Decider {
         record_id: Option<i64>,
         result: Result<DecisionResponse, LlmError>,
     ) -> Asked {
-        let breaker = self.breaker();
         match &result {
-            Ok(_) => breaker.succeeded(),
-            Err(LlmError::Timeout) if self.ours.as_ref().is_some_and(Ours::is_waited_for) => {}
-            Err(e) if breaks(e) => breaker.failed(std::time::Instant::now()),
+            Ok(_) => SHARED.succeeded(),
+            Err(LlmError::Timeout) if self.ours.is_waited_for() => {}
+            Err(e) if breaks(e) => SHARED.failed(std::time::Instant::now()),
             Err(_) => {}
         }
         settled(expected, record_id, result)
@@ -300,16 +259,15 @@ impl Decider {
 }
 
 fn breaker_gate(
-    breaker: &'static Breaker,
     now: std::time::Instant,
     expected: usize,
 ) -> Result<Option<super::breaker::Trial<'static>>, Asked> {
-    match breaker.gate(now) {
+    match SHARED.gate(now) {
         super::breaker::Gate::Open { .. } => Err(Asked {
             expected,
             ..Asked::failed_with("decisions breaker open after repeated failures")
         }),
-        super::breaker::Gate::Probe => Ok(Some(breaker.trial())),
+        super::breaker::Gate::Probe => Ok(Some(SHARED.trial())),
         super::breaker::Gate::Closed => Ok(None),
     }
 }

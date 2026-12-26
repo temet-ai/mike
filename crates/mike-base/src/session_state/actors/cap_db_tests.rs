@@ -8,12 +8,12 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::*;
 use crate::llm::decisions::point::{Decider, noul};
 use crate::llm::decisions::record::{DecisionMode, DecisionSubject};
+use crate::llm::decisions::typed_stub;
 use crate::llm::openrouter::test_support::{
     TestSink, TestVerdict, client_for, test_schema, valid_response,
 };
 use crate::llm::side_call::SideCallChain;
 use crate::llm::{LlmCallContext, LlmCallOutcome, LlmError, LlmRole, LlmUsageSink};
-use crate::settings::SettingsOverlay;
 use crate::store::persistence::project_state::fixture::Fixture;
 
 async fn session_row(pool: &sqlx::PgPool, project: i64) -> anyhow::Result<i64> {
@@ -75,23 +75,6 @@ async fn session_over_cap_gets_no_new_call_from_any_counting_actor() -> anyhow::
     let server = answering_server().await;
     let sink = Arc::new(TestSink::default());
     let base = client_for(&server)?.with_usage_sink(sink.clone() as Arc<dyn LlmUsageSink>);
-    let decider = Decider::with_mode(
-        &base,
-        &fx.handle,
-        &SettingsOverlay::default(),
-        "turn_judge",
-        DecisionMode::On,
-    )
-    .ok_or_else(|| anyhow::anyhow!("no decider"))?;
-    let subject = DecisionSubject {
-        session_id: Some(session),
-        ..DecisionSubject::default()
-    };
-    let asked = decider
-        .ask("q_v1", json!({}), one_question(), subject, json!({}))
-        .await;
-    assert!(asked.error.is_some_and(|e| e.contains("daily_call_cap")));
-
     let judge = base
         .with_role(LlmRole::Steerer)
         .with_call_context(LlmCallContext::for_session(Some(session), "fleet_steerer"));
@@ -105,7 +88,7 @@ async fn session_over_cap_gets_no_new_call_from_any_counting_actor() -> anyhow::
     assert!(matches!(side, Err(LlmError::SessionCapReached { .. })));
 
     assert_eq!(server.received_requests().await.map_or(0, |r| r.len()), 0);
-    assert_eq!(refused_with_cap(&sink), 3);
+    assert_eq!(refused_with_cap(&sink), 2);
     let views = fx.handle.actor_views(&[session]).await?;
     assert_eq!(
         views.first().map(|view| view.calls_24h),
@@ -124,47 +107,6 @@ async fn session_over_cap_gets_no_new_call_from_any_counting_actor() -> anyhow::
 }
 
 #[tokio::test]
-async fn decider_call_record_carries_subject_session_and_point() -> anyhow::Result<()> {
-    calls::clear();
-    let fx = Fixture::new().await?;
-    let session = session_row(fx.handle.pool(), fx.sentinel).await?;
-    let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "gen-1", "model": "typesafe/jev-1.14", "provider": "TypeSafe",
-            "answers": {"q": {"type": "noul", "noul": 0.8}},
-            "usage": {"cost": 0.00001, "input_tokens": 10, "output_tokens": 2}
-        })))
-        .mount(&server)
-        .await;
-    let sink = Arc::new(TestSink::default());
-    let base = client_for(&server)?.with_usage_sink(sink.clone() as Arc<dyn LlmUsageSink>);
-    let decider = Decider::with_mode(
-        &base,
-        &fx.handle,
-        &SettingsOverlay::default(),
-        "correction_classifier",
-        DecisionMode::On,
-    )
-    .ok_or_else(|| anyhow::anyhow!("no decider"))?;
-    let subject = DecisionSubject {
-        session_id: Some(session),
-        operator_turn_id: Some(77),
-        ..DecisionSubject::default()
-    };
-    let asked = decider
-        .ask("q_v1", json!({}), one_question(), subject, json!({}))
-        .await;
-    assert!(asked.error.is_none(), "{asked:?}");
-    let recorded = sink.recorded();
-    assert_eq!(recorded.len(), 1);
-    assert_eq!(recorded[0].session_id, Some(session));
-    assert_eq!(recorded[0].operator_turn_id, Some(77));
-    assert_eq!(recorded[0].actor, Some("correction_classifier"));
-    fx.db.cleanup().await
-}
-
-#[tokio::test]
 async fn decider_with_policy_skips_print_session_without_call() -> anyhow::Result<()> {
     calls::clear();
     static PRODS: Policy = Policy::new("prod_detect", PEOPLE).within(DAY);
@@ -176,16 +118,12 @@ async fn decider_with_policy_skips_print_session_without_call() -> anyhow::Resul
         .await?;
     let _loaded = views_for(&fx.handle, &[session]).await;
     let server = answering_server().await;
-    let sink = Arc::new(TestSink::default());
-    let base = client_for(&server)?.with_usage_sink(sink.clone() as Arc<dyn LlmUsageSink>);
     let decider = Decider::with_mode(
-        &base,
         &fx.handle,
-        &SettingsOverlay::default(),
+        &typed_stub::overlay(&server.uri()),
         "prod_detect",
         DecisionMode::On,
     )
-    .ok_or_else(|| anyhow::anyhow!("no decider"))?
     .with_policy(&PRODS);
     let subject = DecisionSubject {
         session_id: Some(session),
@@ -201,7 +139,6 @@ async fn decider_with_policy_skips_print_session_without_call() -> anyhow::Resul
             .is_some_and(|e| e.starts_with(crate::llm::decisions::point::SKIPPED_PREFIX)),
         "{asked:?}"
     );
-    assert!(sink.recorded().is_empty());
     assert_eq!(server.received_requests().await.map_or(0, |r| r.len()), 0);
     fx.db.cleanup().await
 }

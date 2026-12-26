@@ -195,7 +195,7 @@ async fn asked_with(status: u16, body: serde_json::Value) -> anyhow::Result<Opti
     };
     let persist = db.persist().await?;
     let server = stub_jev(status, body).await;
-    let decider = jev_decider(&server, &persist, POINT, DecisionMode::On)?;
+    let decider = jev_decider(&server, &persist, POINT, DecisionMode::On);
     let facts = Facts {
         path: "a.rs",
         calls: &[],

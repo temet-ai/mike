@@ -51,7 +51,6 @@ pub async fn run_judge_once_with_breaker(
         backoff_max_secs: judge_cfg.backoff_max_secs,
         bundle_id: live_settings.bundles.turn_judge,
         decisions: crate::llm::decisions::point::Decider::for_point(
-            &effective_llm,
             &persist,
             state.in_force.toggles().decisions,
             &live_settings,

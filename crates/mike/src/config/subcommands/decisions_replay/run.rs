@@ -42,15 +42,7 @@ pub(super) async fn replay<P: ReplayPoint>(items: &[P::Item], jev: &impl Jev) ->
             state: prepared.state,
             questions: prepared.questions,
         };
-        let reply = match jev.ask(&request).await {
-            Reply::Stop(reason) => {
-                return Replayed {
-                    outcomes,
-                    stopped: Some(reason),
-                };
-            }
-            reply => reply,
-        };
+        let reply = jev.ask(&request).await;
         let outcome = outcome::<P>(item, &request, reply);
         failures = if outcome.failed { failures + 1 } else { 0 };
         outcomes.push(outcome);
@@ -105,7 +97,7 @@ fn outcome<P: ReplayPoint>(item: &P::Item, request: &DecisionRequest, reply: Rep
             line["latency_ms"] = json!(latency_ms);
             answered::<P>(item, request, line, answers)
         }
-        Reply::Failed(error) | Reply::Stop(error) => {
+        Reply::Failed(error) => {
             line["error"] = json!(error);
             Outcome {
                 line,

@@ -216,8 +216,11 @@ mod outcome_sync_events;
 pub mod point;
 pub mod proposal_queue;
 pub mod record;
+mod recorded;
 pub mod reuse;
 pub mod text;
+#[cfg(any(test, feature = "test-seams"))]
+pub mod typed_stub;
 pub mod weekly;
 
 #[cfg(test)]

@@ -7,9 +7,9 @@ use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate, matchers};
 
 use crate::change_record::watch::Decide;
 use crate::change_record::watch::author_jev::POINT;
-use crate::launch::fleet::decisions::test_support::jev_decider_with;
+use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionMode;
-use crate::settings::SettingsOverlay;
+use crate::llm::decisions::typed_stub;
 use crate::store::persistence::PersistHandle;
 
 #[derive(Clone, Default)]
@@ -84,7 +84,7 @@ impl Respond for Script {
         ResponseTemplate::new(200)
             .set_delay(delay)
             .set_body_json(json!({
-                "model": "typesafe/jev-1.14",
+                "model": "small-1",
                 "answers": answers,
                 "usage": {"input_tokens": 10, "output_tokens": 1, "cost": 0.00001}
             }))
@@ -116,15 +116,17 @@ impl Model {
     }
 
     pub fn decide(&self, persist: &PersistHandle) -> anyhow::Result<Decide> {
-        self.decide_within(persist, 30_000)
+        self.decide_within(persist, Duration::from_secs(30))
     }
 
-    pub fn decide_within(&self, persist: &PersistHandle, limit_ms: i64) -> anyhow::Result<Decide> {
-        let overlay = SettingsOverlay {
-            decisions_timeout_ms: limit_ms,
-            ..SettingsOverlay::default()
-        };
-        let decider = jev_decider_with(&self.server, persist, POINT, DecisionMode::On, &overlay)?;
+    pub fn decide_within(
+        &self,
+        persist: &PersistHandle,
+        limit: Duration,
+    ) -> anyhow::Result<Decide> {
+        let mut overlay = typed_stub::overlay(&self.server.uri());
+        typed_stub::answer_within(&mut overlay, limit);
+        let decider = Decider::with_mode(persist, &overlay, POINT, DecisionMode::On);
         Ok(Arc::new(move || Some(decider.clone())))
     }
 

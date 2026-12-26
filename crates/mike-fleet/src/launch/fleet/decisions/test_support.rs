@@ -3,6 +3,7 @@ use uuid::Uuid;
 
 use crate::launch::fleet::definition::merge;
 use crate::launch::fleet::events::{EventPayload, NewFleetEvent, SeatLaunchConfirmed};
+use crate::llm::decisions::typed_stub;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::fleet::NewFleet;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
@@ -128,7 +129,7 @@ pub async fn stub_jev(status: u16, body: Value) -> wiremock::MockServer {
     use wiremock::{Mock, MockServer, ResponseTemplate};
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/alpha/decisions"))
+        .and(path(typed_stub::PATH))
         .respond_with(ResponseTemplate::new(status).set_body_json(body))
         .mount(&server)
         .await;
@@ -140,7 +141,7 @@ pub fn jev_decider(
     persist: &PersistHandle,
     point: &'static str,
     mode: crate::llm::decisions::record::DecisionMode,
-) -> anyhow::Result<crate::llm::decisions::point::Decider> {
+) -> crate::llm::decisions::point::Decider {
     let overlay = crate::settings::SettingsOverlay::default();
     jev_decider_with(server, persist, point, mode, &overlay)
 }
@@ -151,15 +152,10 @@ pub fn jev_decider_with(
     point: &'static str,
     mode: crate::llm::decisions::record::DecisionMode,
     overlay: &crate::settings::SettingsOverlay,
-) -> anyhow::Result<crate::llm::decisions::point::Decider> {
-    let client = crate::llm::OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(server.uri()),
-        None,
-    )?;
-    crate::llm::decisions::point::Decider::with_mode(&client, persist, overlay, point, mode)
-        .ok_or_else(|| anyhow::anyhow!("no decider"))
+) -> crate::llm::decisions::point::Decider {
+    let mut overlay = overlay.clone();
+    typed_stub::answer_from(&mut overlay, &server.uri());
+    crate::llm::decisions::point::Decider::with_mode(persist, &overlay, point, mode)
 }
 
 pub fn choice_body(question: &str, key: &str, others: &[&str]) -> Value {
@@ -169,7 +165,7 @@ pub fn choice_body(question: &str, key: &str, others: &[&str]) -> Value {
     }
     probabilities.insert(key.to_owned(), json!(0.8));
     json!({
-        "model": "typesafe/jev-1.14",
+        "model": "small-1",
         "answers": {question: {"type": "choice", "choice": key, "probabilities": probabilities}},
         "usage": {"input_tokens": 10, "output_tokens": 1, "cost": 0.00001}
     })
@@ -181,7 +177,7 @@ pub fn noul_body(answers: &[(&str, f64)]) -> Value {
         map.insert((*name).to_owned(), json!({"type": "noul", "noul": p}));
     }
     json!({
-        "model": "typesafe/jev-1.14",
+        "model": "small-1",
         "answers": map,
         "usage": {"input_tokens": 10, "output_tokens": 1, "cost": 0.00001}
     })

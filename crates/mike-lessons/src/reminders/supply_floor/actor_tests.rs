@@ -1,71 +1,18 @@
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use chrono::Utc;
 use uuid::Uuid;
 
-use super::rows_tests::{asked_bodies, reply, shared_db, stub};
-use super::{Candidate, Context, POINT, apply, is_held};
-use crate::llm::decisions::point::Decider;
-use crate::llm::decisions::record::DecisionMode;
-use crate::llm::{LlmCallRecord, LlmUsageSink, OpenRouterClient, RoleSpend};
+use super::rows_tests::{asked_bodies, decider, reply, shared_db, stub};
+use super::{Candidate, Context, apply, is_held};
 use crate::session_state::actors::calls;
 use crate::session_state::actors::{DEFAULT_DAILY_CALL_CAP, SessionView};
 use crate::session_state::{ContextCause, ContextRow, SessionKind, current};
-use crate::settings::SettingsOverlay;
 use crate::state_store::writer::flush_once;
 use crate::state_store::{queue, session_memos};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::state::PgStateSink;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
-
-#[derive(Default)]
-struct Recording {
-    calls: Mutex<Vec<LlmCallRecord>>,
-}
-
-impl Recording {
-    fn recorded(&self) -> Vec<LlmCallRecord> {
-        self.calls
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-    }
-}
-
-impl LlmUsageSink for Recording {
-    fn record(&self, call: LlmCallRecord) {
-        self.calls
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(call);
-    }
-
-    fn spent_today(&self) -> RoleSpend {
-        RoleSpend::default()
-    }
-}
-
-fn recording_decider(
-    server: &wiremock::MockServer,
-    persist: &PersistHandle,
-    sink: Arc<Recording>,
-) -> anyhow::Result<Decider> {
-    let client = OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(server.uri()),
-        None,
-    )?
-    .with_usage_sink(sink as Arc<dyn LlmUsageSink>);
-    Decider::with_mode(
-        &client,
-        persist,
-        &SettingsOverlay::default(),
-        POINT,
-        DecisionMode::On,
-    )
-    .ok_or_else(|| anyhow::anyhow!("no decider"))
-}
 
 fn lessons() -> Vec<Candidate<'static>> {
     [
@@ -136,8 +83,7 @@ async fn lesson_supply_skips_print_session_and_adds_no_lessons() -> anyhow::Resu
     let db = shared_db().await?;
     let persist = db.persist().await?;
     let server = stub(200, reply(&[(1, 0.9), (2, 0.9), (3, 0.9)])).await;
-    let sink = Arc::new(Recording::default());
-    let decider = recording_decider(&server, &persist, sink.clone())?;
+    let decider = decider(&server, &persist);
     let session = known_session(&persist, 990_001, SessionKind::Print, 0)
         .await?
         .to_string();
@@ -146,30 +92,6 @@ async fn lesson_supply_skips_print_session_and_adds_no_lessons() -> anyhow::Resu
 
     assert!(kept.is_empty(), "{kept:?}");
     assert!(asked_bodies(&server).await.is_empty());
-    assert!(sink.recorded().is_empty());
-    persist.pool().close().await;
-    db.cleanup().await
-}
-
-#[tokio::test]
-async fn lesson_supply_call_record_carries_session() -> anyhow::Result<()> {
-    calls::clear();
-    let db = shared_db().await?;
-    let persist = db.persist().await?;
-    let server = stub(200, reply(&[(1, 0.9), (2, 0.2), (3, 0.9)])).await;
-    let sink = Arc::new(Recording::default());
-    let decider = recording_decider(&server, &persist, sink.clone())?;
-    let session = known_session(&persist, 990_002, SessionKind::Interactive, 0)
-        .await?
-        .to_string();
-
-    let kept = apply(&decider, &context(&session), &lessons()).await;
-
-    assert_eq!(kept, vec![1, 3]);
-    let recorded = sink.recorded();
-    assert_eq!(recorded.len(), 1);
-    assert_eq!(recorded[0].session_id, Some(990_002));
-    assert_eq!(recorded[0].actor, Some("lesson_supply"));
     persist.pool().close().await;
     db.cleanup().await
 }
@@ -182,15 +104,18 @@ async fn lesson_supply_over_cap_keeps_held_lessons_and_asks_nothing() -> anyhow:
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
     let persist = db.persist().await?;
     let server = stub(200, reply(&[(1, 0.9), (2, 0.2)])).await;
-    let sink = Arc::new(Recording::default());
-    let decider = recording_decider(&server, &persist, sink)?;
+    let decider = decider(&server, &persist);
     let uuid = known_session(&persist, 990_003, SessionKind::Interactive, 0).await?;
     let session = uuid.to_string();
     let first = apply(&decider, &context(&session), &lessons()[..2]).await;
     assert_eq!(first, vec![1]);
 
-    sqlx::query("INSERT INTO llm.calls (role, model, outcome, session_id, actor) SELECT 'decision', 'test/model', 'ok', 990003, 'lesson_supply' FROM generate_series(1, $1)")
-        .bind(DEFAULT_DAILY_CALL_CAP).execute(persist.pool()).await?;
+    seen(
+        990_003,
+        uuid,
+        SessionKind::Interactive,
+        DEFAULT_DAILY_CALL_CAP,
+    );
     let over = apply(&decider, &context(&session), &lessons()).await;
 
     assert_eq!(
@@ -213,8 +138,7 @@ async fn lesson_decided_once_per_context_survives_restart() -> anyhow::Result<()
     let persist = db.persist().await?;
     queue().set_accepting(true);
     let server = stub(200, reply(&[(1, 0.9), (2, 0.2)])).await;
-    let sink = Arc::new(Recording::default());
-    let decider = recording_decider(&server, &persist, sink)?;
+    let decider = decider(&server, &persist);
     let session = super::rows_tests::ready_session(&persist).await?;
     let asked = &lessons()[..2];
     enter_context(&session, 11);
@@ -254,8 +178,7 @@ async fn lesson_supply_cold_state_makes_no_model_call() -> anyhow::Result<()> {
     let db = shared_db().await?;
     let persist = db.persist().await?;
     let server = stub(200, reply(&[(1, 0.9)])).await;
-    let sink = Arc::new(Recording::default());
-    let decider = recording_decider(&server, &persist, sink)?;
+    let decider = decider(&server, &persist);
     let session = Uuid::new_v4().to_string();
     let kept = apply(&decider, &context(&session), &lessons()).await;
     assert!(kept.is_empty());
@@ -268,8 +191,7 @@ async fn deferred_supply_is_consumed_by_the_next_request_without_reasking() -> a
     let db = shared_db().await?;
     let persist = db.persist().await?;
     let server = stub(200, reply(&[(1, 0.9), (2, 0.2)])).await;
-    let sink = Arc::new(Recording::default());
-    let decider = recording_decider(&server, &persist, sink)?;
+    let decider = decider(&server, &persist);
     let session = super::rows_tests::ready_session(&persist).await?;
     let context = Context {
         defer: true,

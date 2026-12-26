@@ -59,6 +59,21 @@ pub enum ReplayPointArg {
     LessonSupply,
 }
 
+impl ReplayPointArg {
+    fn asked_at(self) -> &'static str {
+        match self {
+            Self::TurnJudge => turn_judge::TurnJudge::POINT,
+            Self::Correction => correction::Correction::POINT,
+            Self::Directive => directive::Directive::POINT,
+            Self::TurnJudgeReview => turn_review::TurnReview::POINT,
+            Self::LeafJudge => leaf_judge::LeafJudge::POINT,
+            Self::DiagnosticPhrase => phrase::Phrase::POINT,
+            Self::SessionJudge => session::Session::POINT,
+            Self::LessonSupply => crate::reminders::supply_floor::questions::POINT,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Args)]
 pub struct DecisionsReplayArgs {
     #[arg(long, value_enum)]
@@ -146,8 +161,8 @@ async fn execute_reviewed(
 }
 
 pub(super) async fn run(args: DecisionsReplayArgs, cli: CliOverrides) -> Result<()> {
-    let persist = super::eval::connect(cli.clone(), false).await?;
-    let jev = LiveJev::connect(cli, &persist).await?;
+    let persist = super::eval::connect(cli, false).await?;
+    let jev = LiveJev::connect(&persist, args.point.asked_at()).await?;
     if matches!(args.point, ReplayPointArg::LessonSupply) {
         return lesson_supply::run(&persist, &jev, args.since, &args.out).await;
     }

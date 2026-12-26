@@ -1,7 +1,6 @@
 use anyhow::Result;
 
 use super::InterjectionsBackfillArgs;
-use super::decisions::RecordingClient;
 use crate::config::CliOverrides;
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionMode;
@@ -12,7 +11,7 @@ pub(super) async fn interjections_backfill(
     args: InterjectionsBackfillArgs,
     cli: CliOverrides,
 ) -> Result<()> {
-    let persist = super::eval::connect(cli.clone(), args.execute).await?;
+    let persist = super::eval::connect(cli, args.execute).await?;
     if !args.execute {
         let tally = interjection_backfill::run(&persist, args.from, None).await?;
         println!(
@@ -21,20 +20,14 @@ pub(super) async fn interjections_backfill(
         );
         return Ok(());
     }
-    let recording = RecordingClient::connect(cli, &persist).await?;
-    let Some(decider) = Decider::with_mode(
-        &recording.client,
+    let overlay = super::decisions::overlay(&persist).await?;
+    let decider = Decider::with_mode(
         &persist,
-        &recording.overlay,
+        &overlay,
         correction_classifier::POINT,
         DecisionMode::On,
-    ) else {
-        anyhow::bail!("interjections-backfill: the decision model could not be set up");
-    };
-    let done = interjection_backfill::run(&persist, args.from, Some(&decider)).await;
-    drop(decider);
-    recording.flush().await;
-    let tally = done?;
+    );
+    let tally = interjection_backfill::run(&persist, args.from, Some(&decider)).await?;
     println!(
         "interjections-backfill (execute): {} interjections since {}, {} recorded, {} classified",
         tally.found, args.from, tally.recorded, tally.classified

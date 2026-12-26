@@ -6,6 +6,7 @@ use super::supply_calls_tests::{PROJECT_ID, ask, interactive, judged_by, route_o
 use super::{ForPromptRequest, above_floor};
 use crate::lesson_delivery::DeliveredLesson;
 use crate::lesson_delivery::prompt_context::PromptContext;
+use crate::llm::decisions::typed_stub;
 use crate::reminders::supply_floor::POINT;
 use crate::reminders::supply_floor::rows_tests::reply_with_situations;
 use crate::state::AppState;
@@ -13,7 +14,7 @@ use crate::store::persistence::supplied_items::tests::Fixture;
 
 async fn answers(server: &MockServer, prompt: &str, status: u16, body: Value) {
     Mock::given(method("POST"))
-        .and(path("/alpha/decisions"))
+        .and(path(typed_stub::PATH))
         .and(body_string_contains(prompt))
         .respond_with(ResponseTemplate::new(status).set_body_json(body))
         .mount(server)
@@ -26,8 +27,8 @@ async fn world(server: &MockServer) -> anyhow::Result<(Fixture, AppState)> {
     for lesson in lessons.by_project.values_mut().flatten() {
         lesson.situational = lesson.id == f.lessons[1];
     }
-    let mut state = route_on(&f, lessons).await?;
-    judged_by(&mut state, server)?;
+    let state = route_on(&f, lessons).await?;
+    judged_by(&state, server)?;
     interactive(&f).await?;
     Ok((f, state))
 }

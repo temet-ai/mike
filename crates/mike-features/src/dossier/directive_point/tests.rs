@@ -10,11 +10,10 @@ use super::compose::{Answer as Said, Decision, compose, entries};
 use super::questions::{key, questions};
 use super::state::{Unit, sentence_around, state, units};
 use super::{MEMO, POINT, QUESTION_SET, entries_for, refine};
-use crate::llm::OpenRouterClient;
 use crate::llm::decisions::Answer;
 use crate::llm::decisions::env::DecisionEnv;
 use crate::llm::decisions::point::Asked;
-use crate::settings::SettingsOverlay;
+use crate::llm::decisions::typed_stub;
 use crate::store::persistence::dossier_entries::DirectiveSourceRow;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
@@ -253,7 +252,7 @@ fn sentence_around_keeps_an_ellipsis_inside_the_sentence() {
 
 fn forbids_reply() -> serde_json::Value {
     json!({
-        "model": "typesafe/jev-1.14",
+        "model": "small-1",
         "answers": {
             "unit_0": {
                 "type": "choice", "choice": "forbids",
@@ -272,21 +271,14 @@ async fn refine_asks_once_and_reuses_the_stored_answers_in_a_fresh_process() -> 
     let persist = db.persist().await?;
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/alpha/decisions"))
+        .and(path(typed_stub::PATH))
         .respond_with(ResponseTemplate::new(200).set_body_json(forbids_reply()))
         .mount(&server)
         .await;
-    let client = OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(server.uri()),
-        None,
-    )?;
     let env = DecisionEnv::new(
-        client,
         persist.clone(),
         true,
-        Arc::new(SettingsOverlay::default()),
+        Arc::new(typed_stub::overlay(&server.uri())),
     );
     let row = source("Don't commit yet.");
     sqlx::query(

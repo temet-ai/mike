@@ -6,7 +6,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
 use crate::llm::decisions::env::DecisionEnv;
-use crate::settings::SettingsOverlay;
+use crate::llm::decisions::typed_stub;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
@@ -17,12 +17,12 @@ fn answer(skill: &str) -> Value {
 async fn stub(first: &str, second: &str) -> MockServer {
     let server = MockServer::start().await;
     let body = json!({
-        "model": "typesafe/jev-1.14",
+        "model": "small-1",
         "answers": {"message_1": answer(first), "message_2": answer(second)},
         "usage": {"input_tokens": 10, "output_tokens": 1, "cost": 0.00001}
     });
     Mock::given(method("POST"))
-        .and(path("/alpha/decisions"))
+        .and(path(typed_stub::PATH))
         .respond_with(ResponseTemplate::new(200).set_body_json(body))
         .mount(&server)
         .await;
@@ -62,18 +62,17 @@ async fn run(first: &str, second: &str) -> anyhow::Result<Option<Vec<(String, St
     };
     let persist = db.persist().await?;
     let server = stub(first, second).await;
+    let env = DecisionEnv::new(
+        persist.clone(),
+        true,
+        Arc::new(typed_stub::overlay(&server.uri())),
+    );
     let client = OpenRouterClient::new(
         "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
+        "test/model".to_owned(),
         Some(server.uri()),
         None,
     )?;
-    let env = DecisionEnv::new(
-        client.clone(),
-        persist.clone(),
-        true,
-        Arc::new(SettingsOverlay::default()),
-    );
     let jev = JevTrigger::new(Some(&env)).ok_or_else(|| anyhow::anyhow!("no decider"))?;
     let entries = vec![
         ("deploy-proxy".to_owned(), "Deploy the proxy".to_owned()),

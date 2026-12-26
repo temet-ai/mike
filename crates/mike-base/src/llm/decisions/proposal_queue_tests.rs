@@ -3,42 +3,33 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
-use crate::llm::OpenRouterClient;
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionMode;
-use crate::settings::SettingsOverlay;
+use crate::llm::decisions::typed_stub;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
 async fn stub(status: u16, body: serde_json::Value) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/alpha/decisions"))
+        .and(path(typed_stub::PATH))
         .respond_with(ResponseTemplate::new(status).set_body_json(body))
         .mount(&server)
         .await;
     server
 }
 
-fn decider_for(server: &MockServer, persist: &PersistHandle) -> anyhow::Result<Decider> {
-    let client = OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(server.uri()),
-        None,
-    )?;
+fn decider_for(server: &MockServer, persist: &PersistHandle) -> Decider {
     Decider::with_mode(
-        &client,
         persist,
-        &SettingsOverlay::default(),
+        &typed_stub::overlay(&server.uri()),
         POINT,
         DecisionMode::On,
     )
-    .ok_or_else(|| anyhow::anyhow!("no decider"))
 }
 
 fn reply(first: i64, second: i64) -> serde_json::Value {
     json!({
-        "model": "typesafe/jev-1.14",
+        "model": "small-1",
         "answers": {
             format!("proposal_{first}"): {
                 "type": "choice", "choice": "accept",
@@ -72,7 +63,7 @@ async fn fill_on_stores_the_accept_chances_and_orders_the_likely_accept_first() 
     let persist = db.persist().await?;
     let (rejected, accepted) = (900_021, 900_022);
     let server = stub(200, reply(accepted, rejected)).await;
-    let decider = decider_for(&server, &persist)?;
+    let decider = decider_for(&server, &persist);
     let items = [
         candidate(rejected, "proposal"),
         candidate(accepted, "proposal"),
@@ -106,7 +97,7 @@ async fn fill_failing_call_stores_no_guess_keeps_the_order_and_records_the_failu
     let persist = db.persist().await?;
     let (first, second) = (900_023, 900_024);
     let server = stub(500, json!({"error": {"code": 500}})).await;
-    let decider = decider_for(&server, &persist)?;
+    let decider = decider_for(&server, &persist);
     let items = [candidate(first, "proposal"), candidate(second, "proposal")];
     fill(&decider, &items).await;
     let stored = cached(keys(&[first, second]).iter().map(String::as_str));

@@ -99,20 +99,10 @@ pub struct Calibration {
     pub points: Vec<PointRow>,
 }
 
-pub fn layer_state(toggle_on: bool, has_key: bool) -> LayerState {
-    match (toggle_on, has_key) {
-        (false, _) => LayerState {
-            on: false,
-            reason: Some("off: the decisions toggle is off"),
-        },
-        (true, false) => LayerState {
-            on: false,
-            reason: Some("off: no OpenRouter key"),
-        },
-        (true, true) => LayerState {
-            on: true,
-            reason: None,
-        },
+pub fn layer_state(toggle_on: bool) -> LayerState {
+    LayerState {
+        on: toggle_on,
+        reason: (!toggle_on).then_some("off: the decisions toggle is off"),
     }
 }
 
@@ -251,9 +241,6 @@ pub async fn get_calibration(State(state): State<AppState>) -> Response {
             .into_response();
     };
     let toggle_on = state.in_force.toggles().decisions;
-    let has_key = state
-        .decision_env()
-        .is_some_and(|env| env.somebody_answers());
     let overlay = state.in_force.settings();
     let since = Utc::now() - decisions_loop::WINDOW;
     let weeks = weeks_until(Utc::now());
@@ -267,7 +254,7 @@ pub async fn get_calibration(State(state): State<AppState>) -> Response {
                 .map(|m| shown(m, &settings, &judge))
                 .collect();
             Json(Calibration {
-                layer: layer_state(toggle_on, has_key),
+                layer: layer_state(toggle_on),
                 spend: spend_state(read.spent, overlay.decisions_daily_spend_ceiling_usd),
                 window_days: decisions_loop::WINDOW.num_days(),
                 last_loop_at: read.last_loop_at,
@@ -299,14 +286,10 @@ mod tests {
     #[test]
     fn layer_state_names_why_it_is_off() {
         assert_eq!(
-            layer_state(false, true).reason,
+            layer_state(false).reason,
             Some("off: the decisions toggle is off")
         );
-        assert_eq!(
-            layer_state(true, false).reason,
-            Some("off: no OpenRouter key")
-        );
-        assert!(layer_state(true, true).on);
+        assert!(layer_state(true).on);
     }
 
     #[test]

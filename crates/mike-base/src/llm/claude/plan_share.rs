@@ -6,7 +6,6 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 
 use crate::environment::{Environment as _, ProcessEnvironment};
-use crate::llm::decisions::ours::routes::{EVERY_POINT, asks_jev};
 use crate::llm::{LlmError, LlmRole};
 use crate::store::persistence::{PersistError, PersistHandle};
 
@@ -108,7 +107,7 @@ pub async fn left_to_mike(persist: &PersistHandle, role: LlmRole) -> Result<(), 
         return Ok(());
     };
     let settings = in_force.settings();
-    if !waits_for_sessions(role) || asks_jev(&settings.decisions_jev_points, EVERY_POINT) {
+    if !waits_for_sessions(role) {
         return Ok(());
     }
     refusal(

@@ -1,3 +1,4 @@
+use crate::llm::decisions::typed_stub;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use crate::store::persistence::test_support::seed_fleet_running;
@@ -41,7 +42,7 @@ struct Seat {
 }
 
 impl Env {
-    async fn boot_with(jev_base_url: Option<&str>) -> anyhow::Result<Option<Self>> {
+    async fn boot_with(answers_at: Option<&str>) -> anyhow::Result<Option<Self>> {
         let Some(db) = acquire_ephemeral_db().await? else {
             eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
             return Ok(None);
@@ -60,11 +61,12 @@ impl Env {
             &db.database_url,
         ])?;
         patient(&mut config);
-        if let Some(url) = jev_base_url {
-            config.set_openrouter_base_url(url.to_owned());
-            config.set_openrouter_api_key("sk-test".to_owned());
-        }
         let state = AppState::new(config).await?;
+        if let Some(server) = answers_at {
+            state
+                .in_force
+                .update_settings(|settings| typed_stub::answer_from(settings, server));
+        }
         let persist = state
             .persist()
             .cloned()
@@ -264,8 +266,8 @@ async fn fleet() -> anyhow::Result<Option<Fleet>> {
     fleet_with(None).await
 }
 
-async fn fleet_with(jev_base_url: Option<&str>) -> anyhow::Result<Option<Fleet>> {
-    let Some(env) = Env::boot_with(jev_base_url).await? else {
+async fn fleet_with(answers_at: Option<&str>) -> anyhow::Result<Option<Fleet>> {
+    let Some(env) = Env::boot_with(answers_at).await? else {
         return Ok(None);
     };
     let lead = env.seat("coordinator").await?;

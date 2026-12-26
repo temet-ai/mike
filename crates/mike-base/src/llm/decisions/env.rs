@@ -1,32 +1,20 @@
-use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::sync::Arc;
 
 use super::point::{Asked, Decider};
 use crate::base_state::BaseState;
-use crate::llm::key::effective_client;
-use crate::llm::{LlmRole, OpenRouterClient};
 use crate::settings::SettingsOverlay;
 use crate::store::persistence::PersistHandle;
 
-static BASE_CLIENT: OnceLock<Option<OpenRouterClient>> = OnceLock::new();
-
 #[derive(Clone)]
 pub struct DecisionEnv {
-    client: OpenRouterClient,
     persist: PersistHandle,
     toggle_on: bool,
     overlay: Arc<SettingsOverlay>,
 }
 
 impl DecisionEnv {
-    pub fn new(
-        client: OpenRouterClient,
-        persist: PersistHandle,
-        toggle_on: bool,
-        overlay: Arc<SettingsOverlay>,
-    ) -> Self {
+    pub fn new(persist: PersistHandle, toggle_on: bool, overlay: Arc<SettingsOverlay>) -> Self {
         Self {
-            client,
             persist,
             toggle_on,
             overlay,
@@ -34,43 +22,12 @@ impl DecisionEnv {
     }
 
     pub fn decider(&self, point: &'static str) -> Option<Decider> {
-        Decider::for_point(
-            &self.client,
-            &self.persist,
-            self.toggle_on,
-            &self.overlay,
-            point,
-        )
-    }
-
-    pub fn somebody_answers(&self) -> bool {
-        self.client.has_api_key()
-            || self.overlay.decisions_jev_points
-                != crate::settings::meta_decisions::DEFAULT_JEV_POINTS
+        Decider::for_point(&self.persist, self.toggle_on, &self.overlay, point)
     }
 
     pub fn persist(&self) -> &PersistHandle {
         &self.persist
     }
-
-    pub fn model(&self) -> String {
-        self.overlay.decisions_model.clone()
-    }
-}
-
-fn shared_client(base: &BaseState) -> Option<&'static OpenRouterClient> {
-    BASE_CLIENT
-        .get_or_init(|| {
-            let steerer = &base.config.steerer;
-            OpenRouterClient::new(
-                String::new(),
-                crate::settings::meta_decisions::DEFAULT_MODEL.to_owned(),
-                Some(steerer.openrouter_base_url.clone()),
-                Some(Duration::from_secs(steerer.request_timeout_secs)),
-            )
-            .ok()
-        })
-        .as_ref()
 }
 
 impl BaseState {
@@ -79,15 +36,7 @@ impl BaseState {
             return None;
         }
         let persist = self.persist.clone()?;
-        let shared = shared_client(self)?;
-        let tagged = shared.with_attribution(LlmRole::Decision, self.llm_usage_sink.as_ref());
-        let client = effective_client(&tagged, &self.steerer_openrouter_key).unwrap_or(tagged);
-        Some(DecisionEnv::new(
-            client,
-            persist,
-            true,
-            self.in_force.settings(),
-        ))
+        Some(DecisionEnv::new(persist, true, self.in_force.settings()))
     }
 }
 
@@ -148,7 +97,7 @@ mod tests {
     fn pace_stops_early_on_a_failed_answer() {
         let mut pace = Pace::new(5);
         pace.spent(&Asked::failed_with(
-            "OpenRouter call rate limit exceeded (120/min)",
+            "the local model did not answer in time",
         ));
         assert!(!pace.may_ask());
         assert!(pace.stopped);

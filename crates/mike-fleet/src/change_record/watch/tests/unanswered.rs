@@ -248,7 +248,7 @@ async fn a_question_that_runs_out_of_time_counts_for_itself_and_holds_up_no_othe
         ..Script::picking(scene.editor)
     })
     .await;
-    let decide = model.decide_within(&scene.db.persist, 300)?;
+    let decide = model.decide_within(&scene.db.persist, std::time::Duration::from_millis(300))?;
     scene
         .files_changed(&["src/a.txt", "src/b.txt"], decide.clone())
         .await?;
