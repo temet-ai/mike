@@ -109,9 +109,6 @@ fn require_tests_changed(named: Option<&[String]>) -> Result<(), String> {
 }
 
 pub fn require_typed(req: &ReportRequest) -> Result<(), String> {
-    if req.sha.as_deref().is_none_or(|sha| sha.trim().is_empty()) {
-        return Err(incomplete("commit", "name the commit you report"));
-    }
     if req.criteria.is_empty() {
         return Err(incomplete(
             "criteria",

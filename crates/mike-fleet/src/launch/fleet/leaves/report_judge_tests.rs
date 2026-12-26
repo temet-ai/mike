@@ -30,18 +30,18 @@ use crate::store::persistence::test_support::{
     TestDbHandle, acquire_ephemeral_db, seed_fleet_running,
 };
 
-struct Fixture {
-    db: TestDbHandle,
-    persist: PersistHandle,
-    def: FleetDefinition,
-    seat: Uuid,
-    run: String,
-    fleet: Uuid,
-    sha: String,
+pub struct Fixture {
+    pub db: TestDbHandle,
+    pub persist: PersistHandle,
+    pub def: FleetDefinition,
+    pub seat: Uuid,
+    pub run: String,
+    pub fleet: Uuid,
+    pub sha: String,
     _dir: tempfile::TempDir,
 }
 
-async fn fixture() -> anyhow::Result<Option<Fixture>> {
+pub async fn fixture() -> anyhow::Result<Option<Fixture>> {
     let Some(db) = acquire_ephemeral_db().await? else {
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(None);
@@ -143,7 +143,7 @@ impl Fixture {
         })
     }
 
-    async fn receipt(
+    pub async fn receipt(
         &self,
         run: &str,
         (command, commit): (&str, Option<&str>),
@@ -255,7 +255,7 @@ async fn a_passing_judge_verdict_is_recorded_against_the_report_and_accepts_the_
     Ok(())
 }
 
-async fn commit_file(repo: &str, path: &str, subject: &str) -> anyhow::Result<String> {
+pub async fn commit_file(repo: &str, path: &str, subject: &str) -> anyhow::Result<String> {
     std::fs::write(
         std::path::Path::new(repo).join(path),
         format!("{subject}\n"),

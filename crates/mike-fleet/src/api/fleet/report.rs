@@ -305,19 +305,29 @@ fn refused(session: Option<Uuid>, reason: String) -> DefinitionError {
 pub async fn report_slice(
     State(state): State<BaseState>,
     Path(key): Path<String>,
-    Json(mut req): Json<ReportRequest>,
+    Json(req): Json<ReportRequest>,
 ) -> Result<Json<ReportAnswer>, DefinitionError> {
     let (row, def, run) = running(&state, &key).await?;
     let persist = state.persist().ok_or(DefinitionError::Unavailable)?;
-    let seated = Seated::of_run(persist, &run, &def).await;
-    fill_seat_defaults(&mut req, &def, &seated).map_err(|reason| refused(req.session, reason))?;
-    let (task, criteria) =
-        check_report(&def, &seated, &req).map_err(|reason| refused(req.session, reason))?;
-    let session = req.session.ok_or(DefinitionError::Unavailable)?;
     let fleet = row.fleet_uuid.to_string();
+    file_report(persist, (&def, &fleet, &run), req)
+        .await
+        .map(Json)
+}
+
+async fn file_report(
+    persist: &PersistHandle,
+    (def, fleet, run): (&FleetDefinition, &str, &str),
+    mut req: ReportRequest,
+) -> Result<ReportAnswer, DefinitionError> {
+    let seated = Seated::of_run(persist, run, def).await;
+    fill_seat_defaults(&mut req, def, &seated).map_err(|reason| refused(req.session, reason))?;
+    let (task, criteria) =
+        check_report(def, &seated, &req).map_err(|reason| refused(req.session, reason))?;
+    let session = req.session.ok_or(DefinitionError::Unavailable)?;
     let facts = commit_facts(
         persist,
-        (&def, &fleet, &run),
+        (def, fleet, run),
         session,
         (&req.task, req.sha.as_deref()),
     )
@@ -332,7 +342,7 @@ pub async fn report_slice(
         facts.proof.body()
     );
     let tags = vec![
-        fleet_tag(&fleet),
+        fleet_tag(fleet),
         REPORT_TAG.to_string(),
         task_tag(&req.task),
     ];
@@ -353,7 +363,7 @@ pub async fn report_slice(
     record(persist, session, &note).await;
     append_all(
         persist,
-        vec![filed_event(&run, &req.task, session, note.note_uuid)],
+        vec![filed_event(run, &req.task, session, note.note_uuid)],
         "report_filed",
     )
     .await;
@@ -361,11 +371,11 @@ pub async fn report_slice(
     let shown = acceptance_mail(&seat, &req, &criteria, &facts, note.note_uuid);
     let sha = facts.commit.as_deref().unwrap_or_default();
     let declared_floor = task.done_when.is_some();
-    let route = route(&def, &seated, sha, declared_floor);
+    let route = route(def, &seated, sha, declared_floor);
     let told_acceptance = dispatch(
         persist,
-        (&def, route),
-        (&run, &req.task, session, sha),
+        (def, route),
+        (run, &req.task, session, sha),
         (declared_floor, &shown),
     )
     .await;
@@ -375,9 +385,13 @@ pub async fn report_slice(
         declared_floor,
         told_acceptance,
     };
-    Ok(Json(answer(session, &req, criteria, facts, &outcome)))
+    Ok(answer(session, &req, criteria, facts, &outcome))
 }
 
 #[cfg(test)]
 #[path = "report_events_tests.rs"]
 pub mod event_tests;
+
+#[cfg(test)]
+#[path = "report_filed_tests.rs"]
+mod filed_tests;
