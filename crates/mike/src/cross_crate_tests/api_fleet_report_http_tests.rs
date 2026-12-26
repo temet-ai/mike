@@ -317,3 +317,6 @@ mod ruling_tests;
 
 #[path = "api_fleet_report_http_tests_more.rs"]
 mod more_tests;
+
+#[path = "api_fleet_report_answer_http_tests.rs"]
+mod answer_tests;

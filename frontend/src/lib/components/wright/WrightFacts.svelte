@@ -1,6 +1,9 @@
 <script lang="ts">
+	import InlineMarkdown from '$lib/components/shared/InlineMarkdown.svelte';
+	import { splitCode } from '$lib/wright/present';
+
 	interface Props {
-		/** A JSON object whose fields are shown whole: scalars as text, nested values as JSON. */
+		/** A JSON object whose fields are shown whole: scalars as text with code as code, nested values as JSON. */
 		facts: unknown;
 		label: string;
 	}
@@ -21,22 +24,25 @@
 	}
 </script>
 
+<!-- prettier-ignore -->
+{#snippet value(text: string)}{#each splitCode(text) as part, i (i)}{#if part.code}<InlineMarkdown text={part.text} />{:else}{part.text}{/if}{/each}{/snippet}
+
 {#if entries.length > 0}
 	<dl class="facts" aria-label={label} data-slot="wright-facts">
-		{#each entries as [key, value] (key)}
-			{@const text = scalar(value)}
+		{#each entries as [key, fact] (key)}
+			{@const text = scalar(fact)}
 			<dt>{key}</dt>
 			<dd>
 				{#if text !== null}
-					{text}
+					{@render value(text)}
 				{:else}
-					<pre>{JSON.stringify(value, null, 2)}</pre>
+					<pre>{JSON.stringify(fact, null, 2)}</pre>
 				{/if}
 			</dd>
 		{/each}
 	</dl>
 {:else if facts !== null && facts !== undefined && typeof facts !== 'object'}
-	<p class="facts__plain" aria-label={label}>{String(facts)}</p>
+	<p class="facts__plain" aria-label={label}>{@render value(String(facts))}</p>
 {/if}
 
 <style>

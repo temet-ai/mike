@@ -3,14 +3,15 @@
 One standing-directive proposal: an instruction the operator had to give more than once, or a
 step he confirmed was already authorised. Approve (with the text editable first) turns it into
 a lesson that reaches later sessions the same way a judge-sourced lesson does; Reject archives
-it with an optional note. See PLAN.md §2.2 and design-spec.md §9. One plain `band-body` band —
-`DirectiveProposalsSection` is the `.edge.mech-group` card, matching how `LessonCandidateCard`
-sits inside `LessonCandidateList`, so this reads as one family with those cards inside the
-"Waiting for you" grid.
+it with an optional note. It has no frame of its own: `DirectiveProposalsSection` gives it one,
+and the line and the room between two proposals.
 -->
 <script lang="ts">
+	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
+	import { scrollsItsText } from '$lib/scroll-utils';
 	import { untrack } from 'svelte';
 	import { Button } from '$lib/components/ui/button';
+	import * as Field from '$lib/components/ui/field';
 	import {
 		approveProposal,
 		getProposal,
@@ -99,11 +100,7 @@ sits inside `LessonCandidateList`, so this reads as one family with those cards 
 	}
 </script>
 
-<article
-	class="dpc band-body"
-	data-proposal-id={proposal.id}
-	aria-label="Standing directive proposal"
->
+<article class="dpc" data-proposal-id={proposal.id} aria-label="Standing directive proposal">
 	<div class="dpc-body">
 		<div class="dpc-meta-row">
 			<p class="dpc-meta">
@@ -113,21 +110,29 @@ sits inside `LessonCandidateList`, so this reads as one family with those cards 
 			</p>
 			<AcceptChance {chance} show={showChance} />
 		</div>
-		<p class="dpc-text" data-proposal-text>{proposal.proposed_text}</p>
+		<div class="dpc-text" data-proposal-text {@attach scrollsItsText}>
+			<MarkdownText text={proposal.proposed_text} />
+		</div>
 
-		<button
-			type="button"
-			class="dpc-evidence-toggle"
+		<Button
+			variant="outline"
+			size="sm"
+			class="self-start aria-expanded:bg-[var(--interactive-active-bg)] aria-expanded:text-[var(--interactive-active-fg)]"
 			aria-expanded={detail !== null}
 			onclick={() => void toggleEvidence()}
 		>
 			Every piece of evidence
-		</button>
+		</Button>
 		{#if detail}
 			<ol class="dpc-evidence">
 				{#each detail.evidence as ev (ev.kind + ev.ref_id)}
 					<li class="dpc-evidence-item" data-evidence-ref={ev.ref_id}>
-						{ev.gone ? `${ev.kind} ${ev.ref_id} is gone` : (ev.message_text ?? '')}
+						{#if ev.gone}
+							{ev.kind}
+							{ev.ref_id} is gone
+						{:else}
+							<MarkdownText text={ev.message_text ?? ''} />
+						{/if}
 					</li>
 				{/each}
 			</ol>
@@ -138,32 +143,29 @@ sits inside `LessonCandidateList`, so this reads as one family with those cards 
 				<label class="dpc-approve-label" for={`dpc-approve-${proposal.id}`}>
 					Approve this as a lesson (edit the text if you want):
 				</label>
-				<textarea
+				<Field.Root
 					id={`dpc-approve-${proposal.id}`}
 					class="dpc-approve-text"
+					multiline
 					bind:value={approveText}
-					rows={3}></textarea>
+				/>
 				<div class="dpc-actions">
-					<Button size="sm" disabled={busy} onclick={() => void confirmApprove()}>
+					<Button disabled={busy} onclick={() => void confirmApprove()}>
 						{busy ? 'Saving' : 'Confirm approve'}
 					</Button>
-					<Button variant="outline" size="sm" disabled={busy} onclick={cancelApprove}>
-						Cancel
-					</Button>
+					<Button variant="outline" disabled={busy} onclick={cancelApprove}>Cancel</Button>
 				</div>
 			</div>
 		{:else}
 			<div class="dpc-actions">
-				<Button size="sm" onclick={startApprove}>Approve</Button>
-				<input
+				<Button onclick={startApprove}>Approve</Button>
+				<Field.Root
 					class="dpc-note"
 					placeholder="Why not (optional)"
 					aria-label="Why not (optional)"
 					bind:value={note}
 				/>
-				<Button variant="outline" size="sm" disabled={busy} onclick={() => void reject()}>
-					Reject
-				</Button>
+				<Button variant="outline" disabled={busy} onclick={() => void reject()}>Reject</Button>
 			</div>
 		{/if}
 
@@ -191,31 +193,22 @@ sits inside `LessonCandidateList`, so this reads as one family with those cards 
 	.dpc-body {
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-2);
+		gap: var(--space-3);
 	}
+	/* Some directives are pages long; they scroll here so the decision stays within reach. The last
+	   lines fade while there is more below, and come back with the focus, whose ring a mask would cut. */
 	.dpc-text {
-		margin: 0;
-		font-family: var(--font-display);
-		font-size: var(--text-lg);
-		font-weight: var(--weight-display);
-		color: var(--text-1);
-		white-space: pre-wrap;
-		overflow-wrap: anywhere;
+		max-block-size: 9.5lh;
+		overflow-y: auto;
+		scrollbar-width: thin;
+		scrollbar-color: var(--border-strong) transparent;
+		font-size: var(--text-sm);
+		line-height: 1.6;
 	}
-	.dpc-evidence-toggle {
-		align-self: flex-start;
-		padding: 0;
-		border: 0;
-		background: none;
-		font: inherit;
-		font-size: var(--text-xs);
-		color: var(--text-faint);
-		cursor: pointer;
+	.dpc-text:global([data-more]):not(:focus-visible) {
+		mask-image: linear-gradient(#000 calc(100% - 2lh), transparent);
 	}
-	.dpc-evidence-toggle:hover {
-		color: var(--text-strong);
-	}
-	.dpc-evidence-toggle:focus-visible {
+	.dpc-text:focus-visible {
 		outline: 2px solid var(--interactive-focus-ring);
 		outline-offset: 2px;
 	}
@@ -224,9 +217,11 @@ sits inside `LessonCandidateList`, so this reads as one family with those cards 
 		padding: 0;
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-2);
+		gap: var(--space-3);
 	}
 	.dpc-evidence-item {
+		padding-top: var(--space-3);
+		border-top: var(--hairline) solid var(--border-subtle);
 		list-style: none;
 		font-size: var(--text-xs);
 		color: var(--text-2);
@@ -241,15 +236,11 @@ sits inside `LessonCandidateList`, so this reads as one family with those cards 
 		font-size: var(--text-xs);
 		color: var(--text-2);
 	}
-	.dpc-approve-text {
-		width: 100%;
-		padding: var(--space-2);
-		border: var(--hairline) solid var(--border-default);
-		background: var(--surface-bg);
-		color: var(--text-1);
-		font: inherit;
-		font-size: var(--text-sm);
-		resize: vertical;
+	/* As tall as its text, from three lines to about a third of the window, and it scrolls beyond that. */
+	.dpc-approve :global(.dpc-approve-text textarea) {
+		field-sizing: content;
+		min-block-size: calc(3lh + 2 * var(--space-2));
+		max-block-size: 20rem;
 	}
 	.dpc-actions {
 		display: flex;
@@ -257,15 +248,8 @@ sits inside `LessonCandidateList`, so this reads as one family with those cards 
 		align-items: center;
 		gap: var(--space-2);
 	}
-	.dpc-note {
-		min-width: 14rem;
-		flex: 1 1 auto;
-		padding: var(--space-1) var(--space-2);
-		border: var(--hairline) solid var(--border-subtle);
-		background: var(--surface-bg);
-		color: var(--text-1);
-		font: inherit;
-		font-size: var(--text-xs);
+	.dpc-actions :global(.dpc-note) {
+		flex: 1 1 14rem;
 	}
 	.dpc-error {
 		margin: 0;

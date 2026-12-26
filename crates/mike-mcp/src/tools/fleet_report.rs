@@ -146,9 +146,13 @@ fn report_tool() -> Tool {
              exercised command, and up to four checks cited as `receipt <id>` in `output_ref` or \
              `unestablished`, never your summary, `look_at` or evidence files. Also refused, naming the \
              problem, when your session does not hold the task, a criterion is not the \
-             task's, or `slice` is empty. Returns `{report: {note, task, slice, criteria, commit, check, \
-             checked_after_last_change, brief_version, evidence, told_acceptance, \
-             acceptance_was_shown}}`: `acceptance_was_shown` is the mail text word for word. \
+             task's, or `slice` is empty. Returns `{report: {note, status, task, slice, criteria, \
+             commit, check, checked_after_last_change, brief_version, refused, refused_total, \
+             unestablished, unestablished_total, shortened, earlier_commands, told_acceptance, \
+             full_report}}`: `status` says who reads the report next; `refused` lists what keeps \
+             it from being accepted (no commit, a required ruling without a pass); \
+             `earlier_commands` only counts your task's recorded commands, null when they could not be read. `shortened` is true \
+             when a long entry or list was cut here; the note named by `note` holds everything. \
              The verdict comes back to you as a `[mike verdict]` message. `select` roots at \
              `/report`.",
         ),

@@ -27,6 +27,8 @@
 		sharedFigures?: readonly string[];
 		/** A link to this row (`#problem-id`) asks for its detail to be open. */
 		requestOpen?: boolean;
+		/** The link names the row itself, so the row is marked; false when it names a part of the detail. */
+		requestMark?: boolean;
 		/** Called the first time the detail opens, so the page can load it. */
 		onOpen?: (id: number) => void;
 		/** The detail: findings, repairs, actions, evidence and episodes. */
@@ -41,6 +43,7 @@
 		bare = false,
 		sharedFigures = [],
 		requestOpen = false,
+		requestMark = true,
 		onOpen,
 		children
 	}: Props = $props();
@@ -88,7 +91,7 @@
 
 <li
 	class="problem"
-	class:problem--requested={requestOpen}
+	class:problem--requested={requestOpen && requestMark}
 	id="problem-{problem.id}"
 	data-slot="wright-problem-row"
 >

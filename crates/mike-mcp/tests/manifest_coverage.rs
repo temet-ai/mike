@@ -1,3 +1,8 @@
+#[path = "common/mcp_program.rs"]
+mod mcp_program;
+#[path = "manifest_coverage/retrospective_reads.rs"]
+mod retrospective_reads;
+
 use std::collections::HashSet;
 
 use mike::api::manifest::{Coverage, inspect_route_manifest};

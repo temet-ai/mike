@@ -84,6 +84,12 @@ pub fn code_step(facts: &StopFacts, request: &StopRequest) -> Step {
             "a check passed after the last change".to_owned(),
         );
     }
+    if facts.own_check_running {
+        return Step::Settled(
+            Decision::LetThrough,
+            "the seat's own check is queued or running and its result arrives by mail".to_owned(),
+        );
+    }
     if facts.unchecked_changes() {
         if facts.check_running {
             return Step::Settled(

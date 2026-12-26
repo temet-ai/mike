@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
-	import { within, expect } from 'storybook/test';
+	import { within, expect, screen, userEvent, waitFor } from 'storybook/test';
 	import RunsStrip from './RunsStrip.svelte';
 	import type { ConsolidationRun } from '$lib/api/memoryDecisions';
 	import { formatClockAbsolute } from '$lib/time';
@@ -37,11 +37,11 @@
 			uuid: '018f7000-0000-7000-8000-000000000003',
 			kind: 'session',
 			trigger: 'schedule',
-			status: 'completed',
+			status: 'failed',
 			started_at: '2026-07-29T13:40:00Z',
 			finished_at: '2026-07-29T13:40:04Z',
-			error: null,
-			action_count: 2
+			error: 'mike stopped before it finished',
+			action_count: 0
 		},
 		{
 			id: 4,
@@ -91,13 +91,21 @@
 		// newer run of one project's nightly work with another status.
 		await expect(within(upkeepLabel.parentElement!).getByText('completed')).toBeInTheDocument();
 		await expect(canvas.queryByText('Last nightly run')).not.toBeInTheDocument();
-		await expect(canvas.queryByText('failed')).not.toBeInTheDocument();
+		await expect(within(upkeepLabel.parentElement!).queryByText('failed')).toBeNull();
 		await expect(canvas.getByText('Last GC pass')).toBeInTheDocument();
-		await expect(canvas.getAllByText('completed')).toHaveLength(2);
+		await expect(canvas.getAllByText('completed')).toHaveLength(1);
+		const failedBadge = canvas.getByText('failed');
+		await expect(canvas.getByText('Last session run').parentElement!).toContainElement(failedBadge);
+		await userEvent.hover(failedBadge);
+		const why = await screen.findByText('mike stopped before it finished', {
+			selector: '[data-slot="tooltip-text"]'
+		});
+		await waitFor(() => expect(why).toBeVisible());
+		await userEvent.unhover(failedBadge);
 		const gcBadge = canvas.getByText('partial');
 		const gcCell = canvas.getByText('Last GC pass').parentElement!;
 		await expect(gcCell).toContainElement(gcBadge);
-		for (const badge of [...canvas.getAllByText('completed'), gcBadge]) {
+		for (const badge of [canvas.getByText('completed'), failedBadge, gcBadge]) {
 			await expect(Math.abs(emptyWidthBeside(badge))).toBeLessThan(1);
 		}
 		// The cells reach from one inner edge of the strip to the other.

@@ -5,7 +5,7 @@ description: "Work as a worker or template seat of a Mike fleet: finish one task
 
 # Working in a fleet
 
-Read the project's fleet file first when your brief names one. Your task's open obligations are notes tagged `acceptance-obligation` and `fleet:<fleet id>`.
+Read the project's fleet file first when your brief names one.
 
 ## Working
 
@@ -14,8 +14,6 @@ Read the project's fleet file first when your brief names one. Your task's open 
 - Do not repair peers' work: send an outside failure's command and output to its owner.
 
 ## Reporting
-
-Report with `fleet_report` when your task's work is in.
 
 Address a received FAIL before new work, then end the turn.
 

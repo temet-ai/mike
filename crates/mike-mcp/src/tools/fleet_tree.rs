@@ -86,6 +86,14 @@ fn results_tool() -> Tool {
                 json!({"type": "integer", "description": "How many commands, newest first. Default 20, at most 200."}),
             ),
             (
+                "offset",
+                json!({"type": "integer", "minimum": 0, "description": "Commands to skip, for paging past `limit`. Default 0."}),
+            ),
+            (
+                "command_chars",
+                json!({"type": "integer", "minimum": 1, "description": "Show at most this many characters of each command; `command_truncated` marks the ones cut. Default: whole commands. To read one whole, ask again without it, with `command` naming text of that command."}),
+            ),
+            (
                 "include_output",
                 json!({"type": "boolean", "description": "true adds output tail, use_id, session, times and tool error flag. For full command/output use list_session_tool_uses with that session, include_results true, and find the use_id. Default false keeps rows lean."}),
             ),
@@ -177,6 +185,10 @@ struct ResultsArgs {
     since: Option<String>,
     #[serde(default)]
     limit: Option<i64>,
+    #[serde(default)]
+    offset: Option<u64>,
+    #[serde(default)]
+    command_chars: Option<u64>,
     #[serde(default)]
     include_output: Option<bool>,
 }
@@ -333,6 +345,8 @@ pub(crate) async fn call_tool(
                 ("paths", args.paths),
                 ("since", args.since),
                 ("limit", args.limit.map(|l| l.to_string())),
+                ("offset", args.offset.map(|o| o.to_string())),
+                ("command_chars", args.command_chars.map(|c| c.to_string())),
                 (
                     "include_output",
                     args.include_output

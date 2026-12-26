@@ -464,7 +464,26 @@ export function createWrightStore() {
 		]);
 	}
 
-	async function loadDetail(id: number): Promise<void> {
+	/** The detail reads on their way: a link that waits for one does not start it again. */
+	const detailReads: Record<number, Promise<void>> = {};
+
+	function loadDetail(id: number): Promise<void> {
+		return (detailReads[id] ??= readDetail(id).finally(() => delete detailReads[id]));
+	}
+
+	/** The problem a finding is about: a detail already read names it, else it is asked for. */
+	async function problemOfFinding(id: number): Promise<number> {
+		const read = Object.values(details).flatMap((d) => d.findings.rows);
+		// The list is newest first, so the row below `id + 1` is the finding itself.
+		const rows = read.some((f) => f.id === id)
+			? read
+			: (await api.listFindings({ before: id + 1, limit: 1 })).findings;
+		const finding = rows.find((f) => f.id === id);
+		if (finding === undefined) throw new Error(`Wright has no finding ${id}.`);
+		return finding.problem_id;
+	}
+
+	async function readDetail(id: number): Promise<void> {
 		const d = detailFor(id);
 		await Promise.all([
 			fillFeed(d.episodes, async () => {
@@ -698,6 +717,7 @@ export function createWrightStore() {
 		loadAll,
 		refresh,
 		loadDetail,
+		problemOfFinding,
 		loadCauseProblems,
 		showHeldCauseProblems,
 		clearTriageError,

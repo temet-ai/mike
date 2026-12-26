@@ -74,6 +74,10 @@ pub struct ResultsQuery {
     #[serde(default)]
     limit: Option<i64>,
     #[serde(default)]
+    offset: Option<i64>,
+    #[serde(default)]
+    command_chars: Option<usize>,
+    #[serde(default)]
     include_output: bool,
 }
 
@@ -81,6 +85,8 @@ pub struct ResultsQuery {
 pub struct ResultView {
     seat: Option<String>,
     command: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    command_truncated: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     running: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -124,10 +130,11 @@ pub async fn get_fleet_results(
     let window = now - Duration::hours(DEFAULT_WINDOW_HOURS);
     let since = query.since.unwrap_or(window);
     let limit = query.limit.unwrap_or(20).clamp(1, 200);
+    let offset = query.offset.unwrap_or_default().max(0);
     let persist = state.persist().ok_or(DefinitionError::Unavailable)?;
     let rows = persist
         .fleet()
-        .tree_results(&run, query.command.as_deref(), since, limit)
+        .tree_results_page(&run, query.command.as_deref(), since, (limit, offset))
         .await?;
     let earliest = rows.iter().filter_map(|r| r.started_at).min();
     let changed = match earliest {
@@ -156,7 +163,9 @@ pub async fn get_fleet_results(
                 row.started_at
                     .map_or(0, |at| (now - at).num_seconds().max(0))
             });
-            result_view(row, &changed, &paths, query.include_output).waited(waited)
+            result_view(row, &changed, &paths, query.include_output)
+                .waited(waited)
+                .with_command_cut_to(query.command_chars)
         })
         .collect();
     Ok(Json(ResultsView {
@@ -192,6 +201,17 @@ impl ResultView {
         }
         self
     }
+
+    pub fn with_command_cut_to(mut self, chars: Option<usize>) -> Self {
+        let cut_at = chars
+            .zip(self.command.as_deref())
+            .and_then(|(most, text)| text.char_indices().nth(most).map(|(at, _)| at));
+        if let (Some(at), Some(command)) = (cut_at, self.command.as_mut()) {
+            command.truncate(at);
+            self.command_truncated = true;
+        }
+        self
+    }
 }
 
 pub fn result_view(
@@ -221,6 +241,7 @@ pub fn result_view(
     ResultView {
         seat: row.seat,
         command: row.command,
+        command_truncated: false,
         running,
         completion_unknown,
         waiting: false,

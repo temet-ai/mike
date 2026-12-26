@@ -52,8 +52,11 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 
 	/** A row a link can ask for, by the id it has on the page: `#cause-18`, `#problem-703`. */
 	type Item = { kind: 'cause' | 'problem'; id: number };
-	/** What a link names: a row, or the cause of a problem that is not loaded: `#cause-of-694`. */
-	type Target = Item | { kind: 'cause-of'; id: number };
+	/**
+	 * What a link names: a row, the cause of a problem that is not loaded (`#cause-of-694`), or a
+	 * finding, which is in the detail of the problem it is about (`#finding-40`).
+	 */
+	type Target = Item | { kind: 'cause-of' | 'finding'; id: number };
 
 	type ProblemBand = 'open' | 'earlier';
 	const bandOf = (problem: WrightProblem): ProblemBand =>
@@ -61,6 +64,8 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 
 	/** The item on show because a link asked for it. */
 	let requested = $state.raw<Item | null>(null);
+	/** The finding a link asked for, in the detail of the problem on show. */
+	let requestedFinding = $state<number | null>(null);
 	/** The problem a link asked for, when the lists do not reach it: older than the rows loaded. */
 	let linked = $state.raw<WrightProblem | null>(null);
 	let linkError = $state.raw<{ target: Target; detail: string } | null>(null);
@@ -140,7 +145,7 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	const actionDays = $derived(groupByDay(store.actions.rows, (a) => a.created_at));
 
 	function targetFromHash(hash: string): Target | null {
-		const match = /^#(cause-of|cause|problem)-(\d+)$/.exec(hash);
+		const match = /^#(cause-of|cause|problem|finding)-(\d+)$/.exec(hash);
 		return match === null ? null : { kind: match[1] as Target['kind'], id: Number(match[2]) };
 	}
 
@@ -149,42 +154,58 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	/** What was asked for last, so an answer that comes after a newer request is dropped. */
 	let asked: Target | null = null;
 
-	/** Opens the band and the row of what a link names, and brings the row to the top. */
+	/** Reads the problem a target needs, if the page does not hold it, and gives the row to open. */
+	async function rowOf(target: Target): Promise<Item> {
+		if (target.kind === 'cause') return target;
+		if (target.kind === 'cause-of' && causeOf(target.id) !== undefined) return causeRow(target.id);
+		const id = target.kind === 'finding' ? await store.problemOfFinding(target.id) : target.id;
+		if (problemById(id) === undefined && linked?.id !== id) {
+			const { problem } = await getProblem(id, { episode_limit: 1 });
+			if (asked === target) linked = problem;
+		}
+		return target.kind === 'cause-of' ? causeRow(id) : { kind: 'problem', id };
+	}
+
+	/** Brings a part of the requested band to the top; its toggle, or else the part, takes the focus. */
+	function show(id: string): void {
+		const part = document.querySelector<HTMLElement>(`#wright-band-${requestedBand} [id="${id}"]`);
+		part?.scrollIntoView({ block: 'start' });
+		(part?.querySelector<HTMLElement>('button[aria-expanded]') ?? part)?.focus({
+			preventScroll: true
+		});
+	}
+
+	/** Opens the band and the row of what a link names, and brings the row or its finding to the top. */
 	async function openTarget(target: Target): Promise<void> {
 		asked = target;
 		requested = null;
+		requestedFinding = null;
 		linkError = null;
 		await loaded;
-		const isRead =
-			target.kind === 'cause' ||
-			(target.kind === 'cause-of' && causeOf(target.id) !== undefined) ||
-			problemById(target.id) !== undefined ||
-			linked?.id === target.id;
-		if (!isRead) {
-			try {
-				const { problem } = await getProblem(target.id, { episode_limit: 1 });
-				if (asked === target) linked = problem;
-			} catch (err) {
-				if (asked !== target) return;
-				linkError = { target, detail: errorMessage(err) };
-				await tick();
-				document.querySelector('.wr-link-error')?.scrollIntoView({ block: 'nearest' });
-				return;
-			}
+		let row: Item;
+		try {
+			row = await rowOf(target);
+		} catch (err) {
+			if (asked !== target) return;
+			linkError = { target, detail: errorMessage(err) };
+			await tick();
+			document.querySelector('.wr-link-error')?.scrollIntoView({ block: 'nearest' });
+			return;
 		}
 		await tick();
 		if (asked !== target) return;
-		const item = target.kind === 'cause-of' ? causeRow(target.id) : target;
-		requested = item;
+		requested = row;
+		if (target.kind === 'finding') requestedFinding = target.id;
 		await tick();
 		// After the browser's own jump to the fragment, which can land on another row of the problem.
-		setTimeout(() => {
-			const row = document.querySelector<HTMLElement>(
-				`#wright-band-${requestedBand} [id="${item.kind}-${item.id}"]`
-			);
-			row?.scrollIntoView({ block: 'start' });
-			row?.querySelector<HTMLElement>('button[aria-expanded]')?.focus({ preventScroll: true });
-		});
+		await new Promise((done) => setTimeout(done));
+		if (asked !== target) return;
+		show(`${row.kind}-${row.id}`);
+		if (target.kind !== 'finding') return;
+		const read = store.details[row.id]?.findings.rows ?? [];
+		if (!read.some((f) => f.id === target.id)) await store.loadDetail(row.id);
+		await tick();
+		if (asked === target) show(`finding-${target.id}`);
 	}
 
 	function readHash(): void {
@@ -296,12 +317,14 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 						grouped={group !== null}
 						sharedFigures={group?.shared ?? []}
 						requestOpen={requestedProblem === problem.id}
+						requestMark={requestedFinding === null}
 						onOpen={(id) => void store.loadDetail(id)}
 					>
 						<WrightProblemDetail
 							{problem}
 							detail={store.details[problem.id]}
 							undo={store.undo}
+							{requestedFinding}
 							onUndo={(id) => void store.undoAction(id)}
 							onMore={(which) => void store.moreDetail(problem.id, which)}
 							onRetry={() => void store.loadDetail(problem.id)}
@@ -441,7 +464,7 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 					{@const { target, detail } = linkError}
 					<div class="wr-link-error">
 						<LoadErrorBanner
-							title={`Could not open problem ${target.id}`}
+							title={`Could not open ${target.kind === 'finding' ? 'finding' : 'problem'} ${target.id}`}
 							{detail}
 							onRetry={() => void openTarget(target)}
 						/>

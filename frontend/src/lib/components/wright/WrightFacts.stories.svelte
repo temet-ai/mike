@@ -10,6 +10,10 @@
 	});
 
 	const LONG = `{"timestamp":"2026-11-14T19:27:02Z","level":"WARN","fields":{"message":"slow statement: execution time exceeded alert threshold"}}`;
+
+	/** Two lines of a tool's own words: a list mark and an indent, which are evidence and not markdown. */
+	const REFUSED =
+		'- refused: `credential_hold.rs` touches credentials, which a repair may not change\n  (see `CREDENTIAL_PATHS`), so src/**/*.rs stays as it is';
 </script>
 
 <Story
@@ -20,6 +24,14 @@
 		await expect(canvas.getByText('3')).toBeVisible();
 		await expect(canvas.getByText(LONG)).toBeVisible();
 		await expect(canvas.getByText(/"mean_ms": 1448/)).toBeVisible();
+
+		// Code in backticks shows as code, and every other character of the value is there.
+		const reason = canvas.getByText('reason').nextElementSibling as HTMLElement;
+		await expect([...reason.querySelectorAll('code')].map((el) => el.textContent)).toEqual([
+			'credential_hold.rs',
+			'CREDENTIAL_PATHS'
+		]);
+		await expect(reason.textContent?.trim()).toBe(REFUSED.replaceAll('`', ''));
 	}}
 >
 	{#snippet template()}
@@ -29,6 +41,7 @@
 				facts={{
 					failures: 3,
 					window: '168 hours',
+					reason: REFUSED,
 					sample_line: LONG,
 					thresholds: { mean_ms: 1448, calls: 9 }
 				}}

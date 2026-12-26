@@ -22,6 +22,7 @@ import {
 	problemTitle,
 	repairSteps,
 	resourceDisplay,
+	splitCode,
 	groupProblemsByKind
 } from './present';
 
@@ -441,5 +442,33 @@ describe('evidenceFigures windows and lessons', () => {
 
 	it('says lessons and of_lessons as one figure', () => {
 		expect(evidenceFigures({ lessons: 53, of_lessons: 267 })).toEqual(['53 of 267 lessons']);
+	});
+});
+
+describe('code in evidence', () => {
+	const code = (text: string): string[] =>
+		splitCode(text)
+			.filter((part) => part.code)
+			.map((part) => part.text);
+
+	it('cuts out the code and keeps every character of the text', () => {
+		const text = '- refused: `a.rs` touches\n  **/*.rs and `b.rs`\n\n# end';
+		expect(code(text)).toEqual(['`a.rs`', '`b.rs`']);
+		expect(
+			splitCode(text)
+				.map((part) => part.text)
+				.join('')
+		).toBe(text);
+	});
+
+	it('keeps a quoted message with code of its own whole, and leaves a stray backtick alone', () => {
+		expect(code('an earlier `needs `slug`` refusal of `mcp__%`')).toEqual([
+			'`needs `slug``',
+			'`mcp__%`'
+		]);
+		expect(splitCode('one ` here\nand ` there')).toEqual([
+			{ text: 'one ` here\nand ` there', code: false }
+		]);
+		expect(splitCode('')).toEqual([]);
 	});
 });

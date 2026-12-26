@@ -1,4 +1,5 @@
 <script lang="ts">
+	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import { onMount } from 'svelte';
 	import {
 		dismissCandidate,
@@ -8,10 +9,15 @@
 		validSlug
 	} from '$lib/api/semantic';
 	import type { CandidateEntry } from '$lib/api/semantic';
+	import { Button } from '$lib/components/ui/button';
+	import * as Field from '$lib/components/ui/field';
+	import PartPlaceholder from '$lib/components/improvement/PartPlaceholder.svelte';
+	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import MemorySection from './MemorySection.svelte';
 	import { CANDIDATES_PER_PAGE, readListPage } from './listPages';
 
-	let entries = $state<CandidateEntry[]>([]);
+	/** `null` until the first answer. */
+	let entries = $state<CandidateEntry[] | null>(null);
 	let total = $state(0);
 	let page = $state(1);
 	let loadError = $state<string | null>(null);
@@ -20,6 +26,7 @@
 	let description = $state<Record<number, string>>({});
 	let note = $state<Record<number, string>>({});
 	let rowError = $state<Record<number, string | null>>({});
+	let savingId = $state<number | null>(null);
 
 	async function show(next: number): Promise<void> {
 		const read = await readListPage(
@@ -36,37 +43,41 @@
 	}
 
 	async function load(): Promise<void> {
+		loadError = null;
 		try {
 			await show(page);
-			loadError = null;
 		} catch (e) {
 			loadError = e instanceof Error ? e.message : String(e);
 		}
 	}
 
-	async function name(id: number): Promise<void> {
-		const s = slug[id] ?? '';
-		if (!validSlug(s) || !(description[id] ?? '').trim()) {
-			rowError[id] = 'A name is 3 to 64 lowercase letters, digits or dashes, with a description.';
-			return;
-		}
+	async function decide(id: number, save: () => Promise<unknown>): Promise<void> {
+		savingId = id;
 		try {
-			await nameCandidate(id, s, (description[id] ?? '').trim());
+			await save();
 			rowError[id] = null;
 			await load();
 		} catch (e) {
 			rowError[id] = e instanceof Error ? e.message : String(e);
+		} finally {
+			savingId = null;
 		}
 	}
 
-	async function dismiss(id: number): Promise<void> {
-		try {
-			await dismissCandidate(id, note[id] ?? '');
-			rowError[id] = null;
-			await load();
-		} catch (e) {
-			rowError[id] = e instanceof Error ? e.message : String(e);
+	function name(event: SubmitEvent, id: number): void {
+		event.preventDefault();
+		const pattern = slug[id] ?? '';
+		const meaning = (description[id] ?? '').trim();
+		if (!validSlug(pattern) || !meaning) {
+			rowError[id] = 'A name is 3 to 64 lowercase letters, digits or dashes, with a description.';
+			return;
 		}
+		void decide(id, () => nameCandidate(id, pattern, meaning));
+	}
+
+	function dismiss(event: SubmitEvent, id: number): void {
+		event.preventDefault();
+		void decide(id, () => dismissCandidate(id, note[id] ?? ''));
 	}
 
 	onMount(() => {
@@ -83,73 +94,108 @@
 	testId="pattern-candidates"
 >
 	{#if loadError}
-		<p class="text-micro text-[var(--text-3)]" role="alert">
-			Could not load candidates: {loadError}
-		</p>
+		<LoadErrorBanner
+			title="Could not load the possible patterns."
+			detail={loadError}
+			onRetry={load}
+		/>
+	{:else if entries === null}
+		<PartPlaceholder label="Loading possible patterns…" />
 	{:else if entries.length === 0}
-		<p class="text-micro text-[var(--text-3)]">No open candidates.</p>
+		<p class="text-sm text-[var(--text-2)]">No open candidates.</p>
 	{:else}
 		{#each entries as entry (entry.candidate.id)}
 			{@const c = entry.candidate}
 			<article
-				class="flex flex-col gap-2 border border-[var(--border-subtle)] p-3"
+				class="flex flex-col gap-3 border border-[var(--border-subtle)] p-3"
 				data-candidate-id={c.id}
 			>
-				<p class="text-micro text-[var(--text-3)]">
+				<p class="text-xs text-[var(--text-3)]">
 					{c.member_count} corrections in {c.session_count} sessions, {c.window_start.split('T')[0]} to
 					{c.window_end.split('T')[0]}
 				</p>
-				<p class="whitespace-pre-wrap text-sm text-[var(--text-strong)]">{medoidText(entry)}</p>
-				<button
-					type="button"
-					class="self-start text-micro text-[var(--text-faint)] hover:text-[var(--text-strong)]"
+				<div class="text-sm"><MarkdownText text={medoidText(entry)} /></div>
+				<Button
+					variant="outline"
+					size="sm"
+					class="self-start aria-expanded:bg-[var(--interactive-active-bg)] aria-expanded:text-[var(--interactive-active-fg)]"
 					aria-expanded={expanded[c.id] ?? false}
 					onclick={() => (expanded[c.id] = !(expanded[c.id] ?? false))}
 				>
 					Every member
-				</button>
+				</Button>
 				{#if expanded[c.id]}
-					<ol class="flex flex-col gap-2">
+					<ol class="flex flex-col gap-3">
 						{#each entry.members as m (m.item_id)}
 							<li
-								class="whitespace-pre-wrap text-micro text-[var(--text-2)]"
+								class="border-t border-[var(--border-subtle)] pt-3 text-xs text-[var(--text-2)]"
 								data-member-id={m.item_id}
 							>
-								{m.status === 'gone' ? `item ${m.item_id} is gone` : m.text}
+								{#if m.status === 'gone'}
+									item {m.item_id} is gone
+								{:else}
+									<MarkdownText text={m.text ?? ''} />
+								{/if}
 							</li>
 						{/each}
 					</ol>
 				{/if}
-				<div class="flex flex-wrap items-center gap-2">
-					<input
-						class="border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-2 py-1 text-micro"
-						placeholder="pattern-name"
-						aria-label={`Pattern name for candidate ${c.id}`}
-						bind:value={slug[c.id]}
-					/>
-					<input
-						class="min-w-64 border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-2 py-1 text-micro"
-						placeholder="What the pattern is"
-						aria-label={`Description for candidate ${c.id}`}
-						bind:value={description[c.id]}
-					/>
-					<button type="button" class="text-micro font-semibold" onclick={() => void name(c.id)}>
-						Name
-					</button>
-					<input
-						class="border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-2 py-1 text-micro"
-						placeholder="Why not"
-						aria-label={`Dismissal note for candidate ${c.id}`}
-						bind:value={note[c.id]}
-					/>
-					<button type="button" class="text-micro" onclick={() => void dismiss(c.id)}>
-						Dismiss
-					</button>
+				<div class="pc-decide">
+					<form class="pc-form pc-form--name" onsubmit={(event) => name(event, c.id)}>
+						<Field.Root
+							class="pc-slug"
+							placeholder="pattern-name"
+							aria-label={`Pattern name for candidate ${c.id}`}
+							bind:value={() => slug[c.id] ?? '', (typed) => (slug[c.id] = typed ?? '')}
+						/>
+						<Field.Root
+							class="pc-text"
+							placeholder="What the pattern is"
+							aria-label={`Description for candidate ${c.id}`}
+							bind:value={
+								() => description[c.id] ?? '', (typed) => (description[c.id] = typed ?? '')
+							}
+						/>
+						<Button type="submit" disabled={savingId === c.id}>Name</Button>
+					</form>
+					<form class="pc-form" onsubmit={(event) => dismiss(event, c.id)}>
+						<Field.Root
+							class="pc-text"
+							placeholder="Why not"
+							aria-label={`Dismissal note for candidate ${c.id}`}
+							bind:value={() => note[c.id] ?? '', (typed) => (note[c.id] = typed ?? '')}
+						/>
+						<Button type="submit" variant="outline" disabled={savingId === c.id}>Dismiss</Button>
+					</form>
 				</div>
 				{#if rowError[c.id]}
-					<p class="text-micro text-[var(--text-3)]" role="alert">{rowError[c.id]}</p>
+					<p class="text-xs text-[var(--status-danger-fg)]" role="alert">{rowError[c.id]}</p>
 				{/if}
 			</article>
 		{/each}
 	{/if}
 </MemorySection>
+
+<style>
+	.pc-decide {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2) var(--space-5);
+	}
+	.pc-form {
+		display: flex;
+		flex: 2 1 16rem;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2);
+	}
+	.pc-form--name {
+		flex: 3 1 28rem;
+	}
+	.pc-form :global(.pc-slug) {
+		flex: 1 1 9rem;
+	}
+	.pc-form :global(.pc-text) {
+		flex: 2 1 10rem;
+	}
+</style>

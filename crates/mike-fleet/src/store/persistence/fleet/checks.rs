@@ -17,6 +17,15 @@ pub struct TreeCheckRow {
     pub told: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeatCheckRow {
+    pub run_id: String,
+    pub started_at: DateTime<Utc>,
+    pub executing_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<DateTime<Utc>>,
+    pub exit_code: Option<i32>,
+}
+
 impl TreeCheckRow {
     pub fn passed(&self) -> bool {
         self.exit_code == Some(0)
@@ -172,6 +181,41 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
             .fetch_optional(&self.pool)
             .await?;
             Ok(row)
+        })
+        .await
+    }
+
+    pub async fn seat_tree_checks(
+        self,
+        run_id: &str,
+        seat: &str,
+    ) -> Result<Vec<SeatCheckRow>, PersistError> {
+        crate::metrics::time_db("launch_seat_tree_checks", async move {
+            Ok(sqlx::query_file_as!(
+                SeatCheckRow,
+                "src/store/persistence/fleet/seat_tree_checks.sql",
+                run_id,
+                seat,
+            )
+            .fetch_all(&self.pool)
+            .await?)
+        })
+        .await
+    }
+
+    pub async fn newest_tree_change(
+        self,
+        run_id: &str,
+        paths: &[String],
+    ) -> Result<Option<DateTime<Utc>>, PersistError> {
+        crate::metrics::time_db("launch_newest_tree_change", async move {
+            Ok(sqlx::query_file_scalar!(
+                "src/store/persistence/fleet/newest_tree_change.sql",
+                run_id,
+                paths,
+            )
+            .fetch_one(&self.pool)
+            .await?)
         })
         .await
     }

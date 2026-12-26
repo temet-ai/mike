@@ -10,7 +10,7 @@ would add, and accepts or declines it.
 	import PageIntro from '$lib/components/shared/PageIntro.svelte';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import EmptyStateOnboarding from '$lib/components/shared/EmptyStateOnboarding.svelte';
-	import * as Tabs from '$lib/components/ui/tabs';
+	import ProjectTabs from '$lib/components/shared/ProjectTabs.svelte';
 	import ProposalRow from '$lib/components/proposals/ProposalRow.svelte';
 	import ListOrderSelect from '$lib/components/shared/ListOrderSelect.svelte';
 	import { chanceFor, sortQuery } from '$lib/suggestedOrder';
@@ -50,7 +50,7 @@ would add, and accepts or declines it.
 		}
 	}
 
-	function projectMeta(proposals: number, undecided: number): string {
+	function projectNote(proposals: number, undecided: number): string {
 		const total = `${proposals} ${proposals === 1 ? 'proposal' : 'proposals'}`;
 		return undecided > 0 ? `${total}, ${undecided} waiting on you` : total;
 	}
@@ -60,126 +60,78 @@ would add, and accepts or declines it.
 	<title>Proposals — mike</title>
 </svelte:head>
 
-<section class="pp-scroll" aria-label="Proposals">
-	<div class="pp">
-		<PageIntro
-			title="Proposals"
-			level="h1"
-			description="Some lessons are short standing rules for certain files, or say how one of your agents should work. mike never writes those into your project; it lists them here for you to accept or decline."
-		/>
+<section class="pp" aria-label="Proposals">
+	<PageIntro
+		title="Proposals"
+		level="h1"
+		description="Some lessons are short standing rules for certain files, or say how one of your agents should work. mike never writes those into your project; it lists them here for you to accept or decline."
+	/>
 
-		{#if data.projectsError}
-			<LoadErrorBanner
-				title="Could not load the projects"
-				detail={data.projectsError}
-				onRetry={() => void invalidateAll()}
-			/>
-		{:else if !data.projects || data.projects.length === 0}
-			<EmptyStateOnboarding
-				headline="No proposals yet"
-				body="A proposal appears when mike decides a lesson belongs in a rule or an agent definition rather than in a skill or memory."
-				command={null}
-				confirmation="Nothing is added to your project until you accept it."
-			/>
-		{:else}
-			<Tabs.Root
-				bind:value={() => data.selected ?? '', choose}
-				orientation="vertical"
-				class="pp-work"
-			>
-				<Tabs.List aria-label="Projects" class="pp-list">
-					{#each data.projects as p (p.project_uuid)}
-						<Tabs.Trigger value={p.project_uuid} class="pp-proj">
-							<span>{projectNames.label(p.project_path)}</span>
-							<span>{projectMeta(p.proposals, p.undecided)}</span>
-						</Tabs.Trigger>
-					{/each}
-				</Tabs.List>
-				{#each data.projects as p (p.project_uuid)}
-					<Tabs.Content value={p.project_uuid} class="pp-main">
-						{#if project && p.project_uuid === project.project_uuid}
-							<PageIntro
-								title={projectNames.name(project.project_path)}
-								level="h2"
-								description={projectNames.place(project.project_path) ?? undefined}
+	{#if data.projectsError}
+		<LoadErrorBanner
+			title="Could not load the projects"
+			detail={data.projectsError}
+			onRetry={() => void invalidateAll()}
+		/>
+	{:else if !data.projects || data.projects.length === 0}
+		<EmptyStateOnboarding
+			headline="No proposals yet"
+			body="A proposal appears when mike decides a lesson belongs in a rule or an agent definition rather than in a skill or memory."
+			command={null}
+			confirmation="Nothing is added to your project until you accept it."
+		/>
+	{:else}
+		<ProjectTabs
+			projects={data.projects.map((p) => ({
+				uuid: p.project_uuid,
+				path: p.project_path,
+				note: projectNote(p.proposals, p.undecided)
+			}))}
+			selected={data.selected}
+			onSelect={choose}
+		>
+			{#if project}
+				<PageIntro
+					title={projectNames.name(project.project_path)}
+					level="h2"
+					description={projectNames.place(project.project_path) ?? undefined}
+				/>
+				{#if data.proposalsError}
+					<LoadErrorBanner
+						title="Could not load this project's proposals"
+						detail={data.proposalsError}
+						onRetry={() => void invalidateAll()}
+					/>
+				{:else if data.proposals}
+					<ListOrderSelect
+						order={data.order}
+						onChange={(order) => go(project.project_uuid, order)}
+					/>
+					<div class="pp-rows">
+						{#each data.proposals.proposals as proposal (proposal.lesson_id)}
+							<ProposalRow
+								{proposal}
+								showChance={data.order === 'suggested'}
+								chance={chanceFor(data.proposals.suggested_accept, proposal.lesson_id)}
+								busy={busy === proposal.lesson_id}
+								error={failed?.id === proposal.lesson_id ? failed.message : null}
+								onDecide={(d) => void decide(proposal.lesson_id, d)}
 							/>
-							{#if data.proposalsError}
-								<LoadErrorBanner
-									title="Could not load this project's proposals"
-									detail={data.proposalsError}
-									onRetry={() => void invalidateAll()}
-								/>
-							{:else if data.proposals}
-								<ListOrderSelect
-									order={data.order}
-									onChange={(order) => go(project.project_uuid, order)}
-								/>
-								<div class="pp-rows">
-									{#each data.proposals.proposals as proposal (proposal.lesson_id)}
-										<ProposalRow
-											{proposal}
-											showChance={data.order === 'suggested'}
-											chance={chanceFor(data.proposals.suggested_accept, proposal.lesson_id)}
-											busy={busy === proposal.lesson_id}
-											error={failed?.id === proposal.lesson_id ? failed.message : null}
-											onDecide={(d) => void decide(proposal.lesson_id, d)}
-										/>
-									{/each}
-								</div>
-							{/if}
-						{/if}
-					</Tabs.Content>
-				{/each}
-			</Tabs.Root>
-		{/if}
-	</div>
+						{/each}
+					</div>
+				{/if}
+			{/if}
+		</ProjectTabs>
+	{/if}
 </section>
 
 <style>
-	.pp-scroll {
-		height: 100%;
-		min-height: 0;
-		overflow-y: auto;
-	}
 	.pp {
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-5);
 		max-width: 1600px;
 		padding: var(--space-5) var(--space-6) var(--space-8);
-	}
-	:global(.pp-work) {
-		display: grid;
-		grid-template-columns: 20rem minmax(0, 1fr);
-		gap: var(--space-5);
-		align-items: start;
-	}
-	:global(.pp-list.pp-list) {
-		position: sticky;
-		top: var(--space-4);
-		display: flex;
-		flex-direction: column;
-		align-items: stretch;
-		gap: var(--space-1);
-		width: auto;
-		height: auto;
-	}
-	:global(.pp-proj.pp-proj) {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
-		gap: var(--space-1);
-		height: auto;
-		padding-block: var(--space-2);
-		text-align: start;
-		white-space: normal;
-		overflow-wrap: anywhere;
-	}
-	:global(.pp-main) {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-4);
-		min-width: 0;
 	}
 	.pp-rows {
 		display: flex;

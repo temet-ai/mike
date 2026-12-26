@@ -186,3 +186,20 @@ fn raw_bash_update_mode_is_invalid_without_relying_on_change_events() -> anyhow:
     assert_eq!(value["still_valid"], false);
     Ok(())
 }
+
+#[test]
+fn a_command_is_cut_only_when_it_is_longer_than_asked_and_says_so() -> anyhow::Result<()> {
+    let shown = |command: &str, chars: Option<usize>| {
+        let mut row = forty_commands().remove(0);
+        row.command = Some(command.to_string());
+        serde_json::to_value(result_view(row, &[], &[], false).with_command_cut_to(chars))
+    };
+    let cut = shown("écho naïve", Some(7))?;
+    assert_eq!(cut["command"], "écho na");
+    assert_eq!(cut["command_truncated"], true);
+    for whole in [shown("écho na", Some(7))?, shown("écho na", None)?] {
+        assert_eq!(whole["command"], "écho na");
+        assert!(whole.get("command_truncated").is_none(), "{whole}");
+    }
+    Ok(())
+}

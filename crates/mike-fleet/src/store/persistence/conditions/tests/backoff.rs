@@ -8,7 +8,7 @@ use crate::store::persistence::fleet_repo::FleetPersist as _;
 
 fn minutes_from_now(at: Option<DateTime<Utc>>) -> anyhow::Result<i64> {
     let at = at.ok_or_else(|| anyhow::anyhow!("next_attempt_at is not set"))?;
-    Ok((at - Utc::now()).num_minutes())
+    Ok((at - Utc::now()).num_seconds().saturating_add(30) / 60)
 }
 
 #[tokio::test]
@@ -24,21 +24,21 @@ async fn failed_attempts_back_off_one_five_thirty_minutes_then_fail() -> anyhow:
         .await?
         .ok_or_else(|| anyhow::anyhow!("armed row not updated"))?;
     assert_eq!((first.attempts, first.state.as_str()), (1, "armed"));
-    assert_eq!(minutes_from_now(first.next_attempt_at)?, 0);
+    assert_eq!(minutes_from_now(first.next_attempt_at)?, 1);
 
     let second = fleet
         .mark_condition_failed_attempt(row.id, "launch refused")
         .await?
         .ok_or_else(|| anyhow::anyhow!("armed row not updated"))?;
     assert_eq!((second.attempts, second.state.as_str()), (2, "armed"));
-    assert_eq!(minutes_from_now(second.next_attempt_at)?, 4);
+    assert_eq!(minutes_from_now(second.next_attempt_at)?, 5);
 
     let third = fleet
         .mark_condition_failed_attempt(row.id, "launch refused")
         .await?
         .ok_or_else(|| anyhow::anyhow!("armed row not updated"))?;
     assert_eq!((third.attempts, third.state.as_str()), (3, "armed"));
-    assert_eq!(minutes_from_now(third.next_attempt_at)?, 29);
+    assert_eq!(minutes_from_now(third.next_attempt_at)?, 30);
 
     let fourth = fleet
         .mark_condition_failed_attempt(row.id, "last words")

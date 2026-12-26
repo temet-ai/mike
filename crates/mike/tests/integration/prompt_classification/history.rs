@@ -17,6 +17,7 @@ struct Past<'a> {
     text: &'a str,
     opened_by: &'a str,
     in_loop: bool,
+    labelled: bool,
 }
 
 impl<'a> Past<'a> {
@@ -28,6 +29,7 @@ impl<'a> Past<'a> {
             text,
             opened_by: "operator",
             in_loop: false,
+            labelled: true,
         }
     }
 
@@ -70,7 +72,7 @@ impl<'a> Past<'a> {
             at,
         )
         .await?;
-        if !self.in_loop {
+        if self.labelled {
             f.handle
                 .write_classification_row(&ClassificationWrite {
                     request_id: self.request_id,
@@ -126,15 +128,25 @@ async fn seed_history(f: &Fixture) -> anyhow::Result<()> {
         Past::typed(stage, 9011, "no, keep the old name for that column"),
         Past {
             in_loop: true,
+            labelled: false,
             ..Past::typed(stage, 9012, "TemeT: CI check rust failed")
         },
         Past {
             in_loop: true,
+            labelled: false,
             ..Past::typed(stage, 9013, "stop, that is the wrong file")
         },
         Past {
             opened_by: "agent",
             ..Past::typed(stage, 9014, "TemeT: a prompt an agent opened a turn with")
+        },
+        Past {
+            in_loop: true,
+            ..Past::typed(
+                stage,
+                9015,
+                "From session b8e75c9b: push now, without waiting",
+            )
         },
     ];
     for prompt in &past {
@@ -158,11 +170,11 @@ async fn dossier_backfill_moves_program_prompts_off_the_operator() -> anyhow::Re
     let before = openers(&f).await?;
 
     let dry = run_backfill(&f.handle, &backfill(&f, false), |_| {}).await?;
-    assert_eq!(dry.opened_by_filled, 3, "dry run: {dry:?}");
+    assert_eq!(dry.opened_by_filled, 4, "dry run: {dry:?}");
     assert_eq!(openers(&f).await?, before, "a dry run writes nothing");
 
     let done = run_backfill(&f.handle, &backfill(&f, true), |_| {}).await?;
-    assert_eq!(done.opened_by_filled, 3, "backfill: {done:?}");
+    assert_eq!(done.opened_by_filled, 4, "backfill: {done:?}");
     assert_eq!(
         openers(&f).await?,
         expected(&[
@@ -172,11 +184,18 @@ async fn dossier_backfill_moves_program_prompts_off_the_operator() -> anyhow::Re
             (9012, "launcher"),
             (9013, "operator"),
             (9014, "agent"),
+            (9015, "machine"),
         ])
     );
     assert_eq!(kind_of(&f, 9001).await?.as_deref(), Some("launcher-prompt"));
     assert_eq!(kind_of(&f, 9010).await?.as_deref(), Some("launcher-prompt"));
     assert_eq!(kind_of(&f, 9011).await?.as_deref(), Some("operator"));
+    assert_eq!(kind_of(&f, 9012).await?.as_deref(), Some("launcher-prompt"));
+    assert_eq!(kind_of(&f, 9013).await?.as_deref(), Some("operator"));
+    assert_eq!(
+        kind_of(&f, 9015).await?.as_deref(),
+        Some("teammate-message")
+    );
 
     let again = run_backfill(&f.handle, &backfill(&f, true), |_| {}).await?;
     assert_eq!((again.classified, again.opened_by_filled), (0, 0));

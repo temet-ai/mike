@@ -5,6 +5,7 @@
 		type RunStripKind
 	} from '$lib/api/memoryDecisions';
 	import { formatRelative, formatClockAbsolute } from '$lib/time';
+	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 
 	interface Props {
 		runs: ConsolidationRun[];
@@ -50,7 +51,23 @@
 			<span class="rs-item__label">{item.label}</span>
 			<span class="rs-item__value">
 				{#if item.run}
-					<span class="badge-nx badge-{statusTone(item.run.status)}">{item.run.status}</span>
+					{@const { status, error } = item.run}
+					{#if error}
+						<Tooltip text={error}>
+							{#snippet child({ props })}
+								<button
+									type="button"
+									{...props}
+									class="badge-nx badge-{statusTone(status)} rs-item__why"
+									aria-label="{status}: {error}"
+								>
+									{status}
+								</button>
+							{/snippet}
+						</Tooltip>
+					{:else}
+						<span class="badge-nx badge-{statusTone(status)}">{status}</span>
+					{/if}
 					<span
 						class="rs-item__when font-mono text-micro tabular-nums"
 						title={formatClockAbsolute(item.run.started_at)}
@@ -109,6 +126,14 @@
 		color: var(--text-3);
 		text-transform: uppercase;
 		letter-spacing: var(--track-display);
+	}
+
+	.rs-item__why {
+		cursor: help;
+	}
+	.rs-item__why:focus-visible {
+		outline: 2px solid var(--interactive-focus-ring);
+		outline-offset: 2px;
 	}
 
 	.rs-item__when {

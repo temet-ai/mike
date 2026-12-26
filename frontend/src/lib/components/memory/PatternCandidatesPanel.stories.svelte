@@ -7,6 +7,7 @@
 	import type { PatternCandidateNamedDto } from '$lib/types';
 
 	let status = 'open';
+	let sendFirstAnswer = (): void => {};
 
 	const CANDIDATE: CandidateEntry = {
 		candidate: {
@@ -85,11 +86,20 @@
 		async () => {
 			status = 'open';
 			stubFetchJsonRouter(router);
+			const answer = globalThis.fetch;
+			const held = new Promise<void>((resolve) => (sendFirstAnswer = resolve));
+			globalThis.fetch = async (...request) => {
+				await held;
+				return answer(...request);
+			};
 			return {};
 		}
 	]}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
+		await expect(canvas.queryByText('No open candidates.')).toBeNull();
+		await expect(canvas.getByText('Loading possible patterns…')).toBeVisible();
+		sendFirstAnswer();
 		await waitFor(() =>
 			expect(canvas.getByText(/4 corrections in 3 sessions/)).toBeInTheDocument()
 		);
@@ -107,6 +117,18 @@
 		).toBeInTheDocument();
 
 		const first = within(canvasElement.querySelector<HTMLElement>('[data-candidate-id="7"]')!);
+		const buttons = [...first.getAllByRole('button')];
+		await expect(buttons.map((button) => button.textContent?.trim())).toEqual([
+			'Every member',
+			'Name',
+			'Dismiss'
+		]);
+		for (const button of buttons) {
+			await expect(button).toHaveAttribute('data-slot', 'button');
+		}
+		for (const input of first.getAllByRole('textbox')) {
+			await expect(input.closest('[data-slot="field"]')).not.toBeNull();
+		}
 		await userEvent.click(first.getByRole('button', { name: 'Every member' }));
 		await expect(first.getByText('item 14 is gone')).toBeInTheDocument();
 		await userEvent.click(first.getByRole('button', { name: 'Name' }));

@@ -1,5 +1,6 @@
-/** How many items each list of the memory page shows at a time. A relation card is about five times as tall as the others. */
+/** How many items each list of the memory page shows at a time: fewer of the two whose items are tall. */
 export const RELATIONS_PER_PAGE = 5;
+export const DIRECTIVES_PER_PAGE = 5;
 export const OUTCOMES_PER_PAGE = 10;
 export const CANDIDATES_PER_PAGE = 10;
 export const DECISIONS_PER_PAGE = 10;

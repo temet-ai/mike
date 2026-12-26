@@ -10,8 +10,10 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 	import { openDialog } from '$lib/components/__fixtures__/dialogs';
 	import {
 		ago,
+		causeFixture,
 		CONFLICT_REASON,
 		emptyScenario,
+		findingFixture,
 		installWrightFetch,
 		messageFixture,
 		messages,
@@ -100,6 +102,35 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 	/** What an older mike sends: the field is not in the answer at all. */
 	const withoutCause = (problem: WrightProblem): WrightProblem =>
 		({ ...problem, cause_id: undefined }) as unknown as WrightProblem;
+
+	/**
+	 * Cause 18 leads problem 703, and its finding 5 is about 707. Cause 30's finding 40 is about 694,
+	 * which has healed and is past the loaded rows. Wright's reply links finding 5, and 99, which is gone.
+	 */
+	const FINDINGS_LINKED: WrightScenario = {
+		...CAUSES_NAMED,
+		causes: [
+			...(normalScenario().causes ?? []),
+			causeFixture({ cause_id: 30, problem_id: 720, check_name: 'idle_polls', finding_id: 40 })
+		],
+		findings: [
+			findingFixture(),
+			{ ...findingFixture(), id: 40, problem_id: 694, symptom: '`find_text` is sent `query`' }
+		],
+		messages: [
+			messageFixture(),
+			messageFixture({
+				id: 2,
+				author: 'wright',
+				reply_to: 1,
+				body: 'The checkpoint tool and one older fault.',
+				links: [
+					{ kind: 'finding', id: 5 },
+					{ kind: 'finding', id: 99 }
+				]
+			})
+		]
+	};
 
 	/** The problem lists of a cause and the single problems the page read, in order. */
 	let reads: string[] = [];
@@ -276,6 +307,63 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 		);
 		await userEvent.click(band);
 		await expect(band).toHaveAttribute('aria-expanded', 'false');
+	}}
+/>
+
+<Story
+	name="Finding link"
+	loaders={[setup(FINDINGS_LINKED, true)]}
+	play={async ({ canvas }) => {
+		const queue = await canvas.findByRole('region', { name: 'Triage queue' });
+		const linkOf = (cause: number): HTMLElement =>
+			within(queue.querySelector<HTMLElement>(`#cause-${cause}`)!).getByRole('link', {
+				name: /Finding/
+			});
+		const toggleOf = (band: string, problem: number): HTMLElement | null =>
+			document.querySelector(`#wright-band-${band} #problem-${problem} .problem__toggle`);
+		/** The problem's row is open and the finding in it starts in the window, marked, with the focus. */
+		const onShow = async (band: string, problem: number, finding: number): Promise<void> => {
+			await waitFor(() => expect(toggleOf(band, problem)).toHaveAttribute('aria-expanded', 'true'));
+			const card = await waitFor(() => {
+				const el = document.querySelector<HTMLElement>(
+					`#wright-band-${band} #problem-${problem} #finding-${finding}`
+				);
+				expect(el).not.toBeNull();
+				return el!;
+			});
+			await waitFor(() => {
+				expect(card).toHaveFocus();
+				const { top, bottom } = card.getBoundingClientRect();
+				expect(top).toBeGreaterThanOrEqual(0);
+				expect(Math.min(bottom, top + 80)).toBeLessThanOrEqual(window.innerHeight);
+			});
+			await expect(card).toHaveClass('detail__card--requested');
+		};
+
+		// The finding opens the problem it is about, not the one its cause leads.
+		await waitFor(() => expect(queue.querySelector('#cause-18')).not.toBeNull());
+		await userEvent.click(linkOf(18));
+		await onShow('open', 707, 5);
+		await expect(toggleOf('open', 703)).toHaveAttribute('aria-expanded', 'false');
+
+		// It opens again after the row was closed, this time from Wright's reply.
+		await userEvent.click(toggleOf('open', 707)!);
+		await expect(toggleOf('open', 707)).toHaveAttribute('aria-expanded', 'false');
+		const reply = canvas.getByRole('region', { name: 'Conversation' });
+		await userEvent.click(within(reply).getByRole('link', { name: /Finding 5/ }));
+		await onShow('open', 707, 5);
+
+		// One whose problem has healed and is not loaded: its band opens, and its row in it.
+		const band = canvas.getByRole('button', { name: /Healthy again/ });
+		await expect(band).toHaveAttribute('aria-expanded', 'false');
+		await userEvent.click(linkOf(30));
+		await onShow('earlier', 694, 40);
+		await userEvent.click(band);
+
+		// One that is gone says so.
+		await userEvent.click(within(reply).getByRole('link', { name: /Finding 99/ }));
+		await expect(await canvas.findByText('Could not open finding 99')).toBeVisible();
+		await expect(canvas.getByText('Wright has no finding 99.')).toBeVisible();
 	}}
 />
 

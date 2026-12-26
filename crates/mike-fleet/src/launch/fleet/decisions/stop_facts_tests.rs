@@ -1,6 +1,7 @@
 use chrono::{Duration, Utc};
 
 use super::*;
+use crate::launch::fleet::check::flight_tests;
 use crate::store::persistence::mailbox::MailboxMessageRow;
 
 fn base_facts() -> StopFacts {
@@ -13,6 +14,7 @@ fn base_facts() -> StopFacts {
         last_check: None,
         open_asks: Vec::new(),
         check_running: false,
+        own_check_running: false,
         done_when: None,
         last_commit_sha: None,
         last_commit_at: None,
@@ -62,6 +64,7 @@ fn unchecked_changes_needs_uncommitted_files_and_no_passing_check() {
         last_check: None,
         open_asks: Vec::new(),
         check_running: false,
+        own_check_running: false,
         done_when: None,
         last_commit_sha: None,
         last_commit_at: None,
@@ -273,4 +276,87 @@ fn worked_since_needs_an_event_after_the_given_time() {
         ..base_facts()
     };
     assert!(committed.worked_since(since));
+}
+
+fn asked(ledger: &str, minutes_ago: i64, exit: Option<i32>) -> SeatCheckRow {
+    let started_at = Utc::now() - Duration::minutes(minutes_ago);
+    SeatCheckRow {
+        run_id: ledger.to_owned(),
+        started_at,
+        executing_at: None,
+        finished_at: exit.map(|_| started_at + Duration::seconds(30)),
+        exit_code: exit,
+    }
+}
+
+fn command(name: &str, minutes_ago: i64, exit: i32) -> SeatCheckRow {
+    asked(&format!("run#command:{name}"), minutes_ago, Some(exit))
+}
+
+#[test]
+fn own_checks_an_unfinished_check_is_waited_for_only_while_mike_runs_it() {
+    let run = format!("own-{}", Uuid::new_v4());
+    let ledger = format!("{run}#command:abc");
+    let waiting = |exit| own_checks(&[asked(&ledger, 1, exit)], &run, None).waiting;
+    assert!(
+        !waiting(None),
+        "a check that a restart cut off sends no result"
+    );
+    flight_tests::take_off(&ledger, 1);
+    assert!(waiting(None));
+    assert!(!waiting(Some(0)));
+    flight_tests::land(1);
+}
+
+#[test]
+fn own_checks_the_newest_finished_check_of_the_files_is_the_last_one() {
+    let passed = |rows: &[SeatCheckRow]| own_checks(rows, "run", None).last.map(|c| c.passed);
+    assert_eq!(
+        passed(&[command("a", 5, 1), command("a", 9, 0)]),
+        Some(false)
+    );
+    assert_eq!(
+        passed(&[command("a", 9, 1), command("a", 5, 0)]),
+        Some(true)
+    );
+    assert_eq!(passed(&[asked("run", 5, Some(0))]), Some(true));
+    for of_a_commit in [
+        "run#command:abc#baseline:def:abc",
+        "run#test:abc",
+        "run#gate",
+        "run#ruling:1:a",
+    ] {
+        assert_eq!(
+            passed(&[asked(of_a_commit, 1, Some(0))]),
+            None,
+            "{of_a_commit}"
+        );
+    }
+}
+
+#[test]
+fn own_checks_a_pass_covers_a_change_unless_another_command_failed_since() {
+    let change = Some(Utc::now() - Duration::minutes(6));
+    let proves = |rows: &[SeatCheckRow]| own_checks(rows, "run", change).passed_after_change;
+    assert!(proves(&[command("test", 5, 0)]));
+    assert!(
+        !proves(&[command("test", 7, 0)]),
+        "it ran before the change"
+    );
+    assert!(!proves(&[command("fmt", 4, 0), command("test", 5, 1)]));
+    assert!(proves(&[
+        command("test", 3, 0),
+        command("fmt", 4, 0),
+        command("test", 5, 1)
+    ]));
+    assert!(
+        proves(&[command("test", 5, 0), command("fmt", 8, 1)]),
+        "a failure before the change says nothing about it"
+    );
+    let overtaken = SeatCheckRow {
+        finished_at: Some(Utc::now()),
+        ..command("test", 7, 0)
+    };
+    assert!(!proves(&[overtaken]), "it began before the change");
+    assert!(!proves(&[]));
 }

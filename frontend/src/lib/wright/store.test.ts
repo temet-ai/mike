@@ -234,3 +234,25 @@ describe('the conversation', () => {
 		expect(store.pendingReply).toBe(true);
 	});
 });
+
+describe('the problem of a finding', () => {
+	it('is named by the finding, not by the cause that shows it', async () => {
+		const { store } = await loaded();
+		expect(store.causes.rows.find((c) => c.finding_id === 5)?.problem_id).toBe(703);
+		expect(await store.problemOfFinding(5)).toBe(707);
+		await expect(store.problemOfFinding(99)).rejects.toThrow('Wright has no finding 99.');
+	});
+
+	it('comes from a detail the page holds, which is read once when asked for twice', async () => {
+		const { store } = await loaded();
+		const answer = globalThis.fetch;
+		const reads: string[] = [];
+		globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+			if (String(input).startsWith('/api/wright/findings')) reads.push(String(input));
+			return answer(input, init);
+		}) as typeof fetch;
+		await Promise.all([store.loadDetail(707), store.loadDetail(707)]);
+		expect(await store.problemOfFinding(5)).toBe(707);
+		expect(reads).toEqual(['/api/wright/findings?problem_id=707&limit=50']);
+	});
+});

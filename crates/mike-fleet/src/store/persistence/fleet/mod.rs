@@ -28,7 +28,7 @@ pub mod write;
 pub mod tests;
 
 pub use carry::{CarryNote, CarryOutcome, NewCarry};
-pub use checks::TreeCheckRow;
+pub use checks::{SeatCheckRow, TreeCheckRow};
 pub use folder::FleetFolderError;
 pub use introductions::SlowCommandRow;
 pub use retrospective::FleetCheckoutUser;

@@ -76,6 +76,10 @@
 		]);
 
 		await expect(canvas.getByRole('list', { name: 'Repair 2 progress' })).toBeVisible();
+		const repair = canvasElement.querySelector('#repair-2') as HTMLElement;
+		await expect(repair.textContent).toContain('Landed · branch wright/repair-5 · ');
+		// No dot between two facts, here or in another section, has lost a space.
+		await expect(canvasElement.textContent).not.toMatch(/\S·|·\S/);
 		await expect(canvas.getByRole('link', { name: /Commit afc42e23c4d1/ })).toHaveAttribute(
 			'href',
 			'https://github.com/temet-ai/mike/commit/afc42e23c4d1'

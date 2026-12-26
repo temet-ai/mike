@@ -15,7 +15,7 @@ fn compile(source: &str) -> Regex {
 
 pub const TOOL_PROMPT_PATTERN: &str = r"^\s*(A session-scoped Stop hook is now active with condition:|The [A-Za-z0-9_.-]+ plugin sent a message:|Perform a web search for the query:|You score how well a stand-in predicted|Coordinator wake for fleet )";
 
-const PROGRAM_SOURCES: [(&str, PromptKind); 21] = [
+const PROGRAM_SOURCES: [(&str, PromptKind); 23] = [
     (r"^\s*<hc[ >]", PromptKind::PeerMessage),
     (
         r"^\s*From session [0-9a-f]{8}(-[0-9a-f-]{27})?: ",
@@ -76,7 +76,15 @@ const PROGRAM_SOURCES: [(&str, PromptKind); 21] = [
         PromptKind::LauncherPrompt,
     ),
     (
-        r"^\s*Round \d+, stage (tend|adopt)\. ",
+        r"^\s*Round \d+, stage (tend|adopt)\.\s",
+        PromptKind::LauncherPrompt,
+    ),
+    (
+        r"^\s*(Work on|Refine) \S+#\d+: [^\n]+ It is issue \d+ of \S+ in its tracker\.",
+        PromptKind::LauncherPrompt,
+    ),
+    (
+        r"^\s*GitHub issue \S+/\S+#\d+: [^\n]+\n+\s*https://github\.com/",
         PromptKind::LauncherPrompt,
     ),
     (

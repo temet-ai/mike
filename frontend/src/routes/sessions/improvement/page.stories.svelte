@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import { PAGE_VIEWPORT } from '../__harness__/PageBesideNav.svelte';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 	import ImprovementPage from './+page.svelte';
@@ -144,7 +145,7 @@
 		const directivesTab = canvas.getByRole('tab', { name: /Directives/ });
 		await expect(directivesTab).toHaveAttribute('aria-selected', 'true');
 		await expect(
-			await canvas.findByText(/Never run `scripts\/gate` in a working tree/)
+			await canvas.findByText('scripts/gate', { selector: '[data-proposal-text] code' })
 		).toBeVisible();
 
 		await userEvent.click(lessonsTab);
@@ -214,7 +215,8 @@
 		}
 	]}
 	args={{ data: { ...answered(ANSWERS), trend: never(), actions: never(), repeats: never() } }}
-	parameters={LESSONS_PAGE}
+	parameters={{ ...LESSONS_PAGE, ...PAGE_VIEWPORT.parameters }}
+	globals={PAGE_VIEWPORT.globals}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(await canvas.findByRole('button', { name: /^Lessons: 4\./ })).toBeVisible();
@@ -232,6 +234,14 @@
 		await expect(canvas.queryByText(/No lessons or directives are active/)).not.toBeInTheDocument();
 		await expect(canvas.queryByText(/Nothing you have said three times/)).not.toBeInTheDocument();
 		await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
+
+		// Nothing in the rail takes the focus yet, so the rail does, and the arrow keys scroll it. The
+		// window has a width of its own here, because below 1200 px the rail stands under the lists.
+		const rail = canvas.getByRole('complementary', { name: 'Is it getting better' });
+		await expect(getComputedStyle(rail).overflowY).toBe('auto');
+		rail.focus();
+		await expect(rail).toHaveFocus();
+		rail.blur();
 	}}
 />
 

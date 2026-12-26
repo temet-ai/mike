@@ -66,6 +66,7 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
     pub async fn load_operator_prompts_typed_in_loops(
         self,
         session_ids: &[i64],
+        classifier_version: &str,
     ) -> Result<Vec<PromptToClassify>, PersistError> {
         if session_ids.is_empty() {
             return Ok(Vec::new());
@@ -75,6 +76,7 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
                 PromptToClassify,
                 "src/store/persistence/turn_facts/prompts_typed_in_loops.sql",
                 session_ids,
+                classifier_version,
             )
             .fetch_all(&self.pool)
             .await?)

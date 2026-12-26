@@ -37,7 +37,7 @@ pub fn is_command(run: &str) -> bool {
     run.contains(COMMAND_MARK)
 }
 
-fn is_focused(run: &str) -> bool {
+pub fn is_focused(run: &str) -> bool {
     run.contains(FOCUS_MARK) || run.contains(COMMAND_MARK)
 }
 

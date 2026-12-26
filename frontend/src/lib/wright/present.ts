@@ -683,6 +683,17 @@ export interface EvidenceRef {
 	external?: boolean;
 }
 
+/** Code in backticks, on one line. The first form is a quoted message with code of its own (`needs `slug``). */
+const CODE_RE = /(`[^`\s][^`\n]*\s`[^`\s]+`[^`\s]*`|`[^`\n]+`)/;
+
+/** Text cut where its code in backticks starts and ends. Every character stays, in order: evidence is not markdown. */
+export function splitCode(text: string): { text: string; code: boolean }[] {
+	return text
+		.split(CODE_RE)
+		.map((part, i) => ({ text: part, code: i % 2 === 1 }))
+		.filter((part) => part.text !== '');
+}
+
 /** Where a piece of a finding's evidence lives: a session, a request or another problem link; the rest are labels. */
 export function findingEvidenceRef(kind: string, ref: string): EvidenceRef {
 	const text = `${humanise(kind)} ${ref}`;

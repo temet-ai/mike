@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::check_blank::{blank, refused, withdrawn};
 use super::check_report::{answer, report};
-use super::check_run::{Started, baseline, requested, start_run, target};
+use super::check_run::{Started, base_run, baseline, requested, start_run, target};
 pub use super::check_state::head;
 pub use super::check_state::{
     found_in, parse_tree, short, short_commit, state_at, state_for, state_of,
@@ -169,6 +169,14 @@ pub fn mark_running(run: &str) {
 
 pub fn is_running(run: &str) -> bool {
     in_flight().contains_key(run)
+}
+
+pub fn awaits(run: &str, session: Uuid) -> bool {
+    waiting().iter().any(|held| {
+        base_run(held.key()) == run
+            && held.contains(&session)
+            && super::check_run::completion::alive(held.key())
+    })
 }
 
 pub async fn landed(run: &str, receipt: i64) -> Vec<Uuid> {

@@ -64,6 +64,7 @@
 		if (!expandAll || !collapseAll) throw new Error('Expected the bulk expand/collapse controls');
 
 		expect(canvasElement.querySelector('.fc-file-tree')).not.toBeNull();
+		expect(canvasElement.querySelectorAll('.fc-column')).toHaveLength(2);
 		expect(getComputedStyle(canvasElement.querySelector('.fc-file-tree')!).overflowY).toBe(
 			'visible'
 		);
@@ -121,3 +122,21 @@
 		</div>
 	{/snippet}
 </Story>
+
+<!-- Two columns would leave a hole under the shorter folder, so the folders stand under each other. -->
+<Story
+	name="Uneven folders"
+	args={{
+		files: [
+			...['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((name) => `frontend/src/routes/${name}.svelte`),
+			'docs/ROUTES.md'
+		],
+		loading: false,
+		error: null,
+		onRetry: () => {}
+	}}
+	play={async ({ canvasElement }) => {
+		await waitFor(() => expect(canvasElement.querySelectorAll('[data-path]')).toHaveLength(8));
+		expect(canvasElement.querySelector('.fc-column')).toBeNull();
+	}}
+/>
