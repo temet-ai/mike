@@ -26,15 +26,21 @@ fn header<'a>(req: &'a InterceptedRequest, wanted: &str) -> Option<&'a str> {
 }
 
 impl FirstSight {
-    pub fn of_request(req: &InterceptedRequest) -> Self {
-        let facts = client_facts(header(req, "user-agent"), None);
+    pub fn of_user_agent(user_agent: Option<&str>) -> Self {
+        let facts = client_facts(user_agent, None);
         FirstSight {
             client: facts.client,
             client_version: facts.client_version,
             entrypoint: facts.entrypoint,
+            ..FirstSight::default()
+        }
+    }
+
+    pub fn of_request(req: &InterceptedRequest) -> Self {
+        FirstSight {
             request_body: req.request_body.clone(),
             origin_header: header(req, SESSION_ORIGIN_HEADER).map(str::to_owned),
-            ..FirstSight::default()
+            ..Self::of_user_agent(header(req, "user-agent"))
         }
     }
 

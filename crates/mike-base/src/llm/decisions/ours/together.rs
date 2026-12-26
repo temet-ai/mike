@@ -134,6 +134,8 @@ impl Together {
 mod tests {
     use super::*;
 
+    const QWEN: &str = "qwen3-4b-decisions-2";
+
     fn question(id: &str) -> Question {
         Question::Noul {
             instructions: format!("Does the lesson at `lessons.{id}` fit `task`?"),
@@ -222,9 +224,9 @@ mod tests {
         let Some(asked) = Together::of(POINT, &request()) else {
             panic!("the lessons can be asked together");
         };
-        assert!(asked.measured_in(&Corrections::of_setting("built-in")));
+        assert!(asked.measured_in(&Corrections::of_setting("built-in", QWEN)));
         let without = r#"{"lesson_supply":{"lesson_*":{"b":0.5},"situation_*":{"b":0.5}}}"#;
-        assert!(!asked.measured_in(&Corrections::of_setting(without)));
+        assert!(!asked.measured_in(&Corrections::of_setting(without, QWEN)));
     }
 
     #[test]

@@ -7,7 +7,8 @@ use crate::quiescence_worker::sweep::SweepContext;
 use crate::rerank_nightly::PairsPhase;
 use crate::state::AppState;
 use crate::state::lesson_hooks::{
-    HookFuture, LessonAttribution, LessonHooks, LessonStage, SupplyCapture,
+    HookFuture, LessonAttribution, LessonHooks, LessonStage, PromptAsk, PromptContext,
+    SupplyCapture,
 };
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::proposal_claim::ProposalAllowance;
@@ -60,6 +61,14 @@ impl LessonHooks for Lessons {
 
     fn attribute(&self, state: &AppState, attribution: LessonAttribution<'_>) {
         super::attribution::spawn_attribution(state, attribution);
+    }
+
+    fn prompt_context<'a>(
+        &'a self,
+        state: &'a AppState,
+        ask: PromptAsk<'a>,
+    ) -> HookFuture<'a, Option<PromptContext>> {
+        Box::pin(super::proxied_prompt::context(state, ask))
     }
 
     fn proposer_tick<'a>(

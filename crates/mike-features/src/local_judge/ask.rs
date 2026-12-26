@@ -90,7 +90,7 @@ pub async fn ask(
         }),
         _ => Ok(reply::answer(
             &body,
-            &Corrections::of_setting(&settings.corrections),
+            &Corrections::of_setting(&settings.corrections, &settings.model),
         )),
     }
 }

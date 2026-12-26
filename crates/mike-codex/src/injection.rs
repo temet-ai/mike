@@ -17,16 +17,23 @@ pub enum InjectionOutcome {
     Unchanged(InjectionRefusal),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RequestInspection {
     Supported(RequestInfo),
     Unsupported(InjectionRefusal),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequestInfo {
     pub input: InputShape,
     pub last_input_is_tool_result: bool,
+    pub item_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Insert {
+    pub after_item: String,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,12 +84,14 @@ pub fn inspect_request(
     })
 }
 
-pub fn inject_context(
+pub fn inject(
     input: &mut (impl Read + Seek),
     output: &mut impl Write,
-    context: &str,
+    inserts: &[Insert],
+    last: Option<&str>,
 ) -> Result<InjectionOutcome, InjectionError> {
-    if context.trim().is_empty() {
+    let last = last.filter(|text| !text.trim().is_empty());
+    if last.is_none() && inserts.iter().all(|insert| insert.text.trim().is_empty()) {
         return Ok(InjectionOutcome::Unchanged(InjectionRefusal::EmptyContext));
     }
     let selected = match plan(input)? {
@@ -90,7 +99,7 @@ pub fn inject_context(
         Err(refusal) => return Ok(InjectionOutcome::Unchanged(refusal)),
     };
     let mut output = CountedWriter { output, written: 0 };
-    splice(input, &mut output, selected, context)?;
+    splice(input, &mut output, selected, (inserts, last))?;
     output.flush()?;
     Ok(InjectionOutcome::Injected {
         bytes_written: output.written,
@@ -110,17 +119,31 @@ fn splice(
     input: &mut (impl Read + Seek),
     output: &mut impl Write,
     selected: Input,
-    context: &str,
+    (inserts, last): (&[Insert], Option<&str>),
 ) -> Result<(), InjectionError> {
     let tail = match selected {
         Input::Array {
-            close, nonempty, ..
+            close,
+            nonempty,
+            items,
+            ..
         } => {
-            copy_range(input, output, 0, close)?;
-            if nonempty {
-                output.write_all(b",")?;
+            let mut copied = 0;
+            for item in &items {
+                for insert in inserts.iter().filter(|insert| insert.after_item == item.id) {
+                    copy_range(input, output, copied, item.end - copied)?;
+                    copied = item.end;
+                    output.write_all(b",")?;
+                    write_message(output, &insert.text)?;
+                }
             }
-            write_message(output, context)?;
+            copy_range(input, output, copied, close - copied)?;
+            if let Some(last) = last {
+                if nonempty {
+                    output.write_all(b",")?;
+                }
+                write_message(output, last)?;
+            }
             close
         }
         Input::String { start, end } => {
@@ -129,8 +152,10 @@ fn splice(
             output.write_all(MESSAGE_START)?;
             copy_range(input, output, start, end - start)?;
             output.write_all(MESSAGE_END)?;
-            output.write_all(b",")?;
-            write_message(output, context)?;
+            if let Some(last) = last {
+                output.write_all(b",")?;
+                write_message(output, last)?;
+            }
             output.write_all(b"]")?;
             end
         }
