@@ -229,7 +229,7 @@ async fn every_prompt_of_a_job_is_the_programs_until_a_person_resumes_the_sessio
         return Ok(());
     };
     let handle = db.persist().await?;
-    for (launcher, first_id) in [("mike_job", 1088_100), ("nightly-script", 1088_200)] {
+    for (launcher, first_id) in [("mike_job", 1_088_100), ("nightly-script", 1_088_200)] {
         let job = Session::new(&handle, TYPED_INTO).launched_by(launcher);
         let by_the_job = job
             .opened_by(&[

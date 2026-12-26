@@ -66,7 +66,7 @@ async fn counts(handle: &PersistHandle, session: Uuid) -> anyhow::Result<[i64; 5
                 (SELECT count(*) FROM memory.interjections i JOIN own ON own.start_request_id = i.request_id),
                 (SELECT count(*) FROM memory.ask_ledger_entries a JOIN own ON own.id = a.operator_turn_id),
                 (SELECT count(*) FROM memory.turn_verdicts v JOIN own ON own.id = v.operator_turn_id),
-                (SELECT count(*) FROM decisions.outcomes o JOIN decisions.records r ON r.id = o.record_id
+                (SELECT count(*) FROM decisions.labels l JOIN decisions.records r ON r.id = l.record_id
                    JOIN own ON own.start_request_id = r.request_id)",
     )
     .bind(session)
@@ -109,9 +109,9 @@ async fn an_origin_that_becomes_known_late_takes_back_what_was_concluded() -> an
     let handle = db.persist().await?;
     let (program, person) = (Uuid::new_v4(), Uuid::new_v4());
     let prompts = [
-        typed(program, 1088_301, "Say the single word: ready"),
-        typed(program, 1088_302, "stop it"),
-        typed(person, 1088_303, "continue"),
+        typed(program, 1_088_301, "Say the single word: ready"),
+        typed(program, 1_088_302, "stop it"),
+        typed(person, 1_088_303, "continue"),
     ];
     for prompt in &prompts {
         handle.record_request(prompt, HeldPolicy::WriteNow).await?;

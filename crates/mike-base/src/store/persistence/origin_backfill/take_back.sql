@@ -1,6 +1,7 @@
 -- Files turns ($1) as a program's and removes what was concluded from them as if the operator had
--- typed them: interjections, asks, verdicts, open promises and directives, search rows and labels on
--- decisions. The decisions themselves stay: they say what the model answered.
+-- typed them: interjections, asks, verdicts, open promises and directives, and search rows. Decisions
+-- and their labels are never deleted; the view decisions.labels leaves out those that say nothing about
+-- the operator.
 WITH turns AS (
     UPDATE memory.operator_turns t
        SET opened_by = 'launcher', live_verdict_id = NULL, reaction = NULL, delivery = NULL,
@@ -32,9 +33,5 @@ WITH turns AS (
     DELETE FROM memory.semantic_items m USING turns WHERE m.operator_turn_id = turns.id
 ), chunks AS (
     DELETE FROM memory.operator_turn_chunks c USING turns WHERE c.turn_id = turns.id
-), labels AS (
-    DELETE FROM decisions.outcomes o USING decisions.records r, turns
-     WHERE r.id = o.record_id
-       AND (r.operator_turn_id = turns.id OR r.request_id = turns.start_request_id)
 )
 SELECT id AS "id!" FROM turns
