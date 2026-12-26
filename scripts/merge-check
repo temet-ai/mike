@@ -15,6 +15,7 @@ cd "$(git rev-parse --show-toplevel)" || exit 1
 
 scripts/build-ahead || true
 git fetch -q origin main || exit 1
+scripts/check-migration-order origin/main HEAD || exit 1
 checked="$(gh pr view --json headRefOid --jq .headRefOid 2>/dev/null)"
 if [ "$checked" = "$(git rev-parse HEAD)" ] && git merge-base --is-ancestor origin/main HEAD; then
   echo "merge-check: GitHub checked ${checked:0:9} on top of main as it is now; nothing to compile"

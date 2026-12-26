@@ -91,6 +91,10 @@ jobs:
           git fetch --no-tags --depth=1 origin "$GITHUB_BASE_REF"
           scripts/check-migration-order FETCH_HEAD HEAD
 
+      - name: No two migrations on main have one number
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        run: scripts/check-migration-order HEAD HEAD
+
       - name: Migration guard self-test
         if: ${{ !cancelled() }}
         run: ./scripts/test-migration-guard
