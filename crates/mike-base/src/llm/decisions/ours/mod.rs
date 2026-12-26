@@ -1,5 +1,6 @@
 pub mod fit;
 pub mod local;
+mod parts;
 pub mod prompt;
 pub mod routes;
 pub mod together;

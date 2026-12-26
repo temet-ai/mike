@@ -2,7 +2,8 @@
 # Started only through mike-stack-local-judge-proxy; ExecStartPost holds the first connection
 # until the model has loaded. Slot 0 is for calls somebody waits for, slot 1 for the rest, with 4,096
 # tokens each. A loaded model holds about 3 GB of the GPU and is unloaded after 30 idle minutes, even
-# while a client keeps a connection open.
+# while a client keeps a connection open. --cache-ram 0: with a cache in main memory the server copied the
+# last prompt there before it read a new one, 30 to 240 ms of a call (#1067).
 [Unit]
 Description=mike local judge (llama-server, @MODEL_NAME@, 127.0.0.1:11438)
 StopWhenUnneeded=yes
@@ -10,7 +11,7 @@ StopWhenUnneeded=yes
 [Service]
 Type=simple
 WorkingDirectory=@LLAMA_DIR@
-ExecStart="@LLAMA_DIR@/llama-server" -m "@MODEL@" --alias @MODEL_NAME@ --host 127.0.0.1 --port 11438 -ngl 99 -c 8192 -np 2 -fa on -ctk q8_0 -ctv q8_0 --jinja --sleep-idle-seconds 1800 --no-slots --cache-ram 256
+ExecStart="@LLAMA_DIR@/llama-server" -m "@MODEL@" --alias @MODEL_NAME@ --host 127.0.0.1 --port 11438 -ngl 99 -c 8192 -np 2 -fa on -ctk q8_0 -ctv q8_0 --jinja --sleep-idle-seconds 1800 --no-slots --cache-ram 0
 ExecStartPost=/bin/sh -c 'until curl -sf -o /dev/null http://127.0.0.1:11438/health; do sleep 0.2; done'
 TimeoutStartSec=150
 Restart=no
