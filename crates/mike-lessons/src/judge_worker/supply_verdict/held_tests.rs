@@ -194,9 +194,57 @@ async fn a_held_lesson_sent_anyway_is_still_judged_after_the_others_are_given_up
     f._db.cleanup().await
 }
 
-fn decider_of_verdicts(server: &MockServer, f: &Fixture) -> Decider {
+fn decider_of_verdicts(server: &MockServer, f: &Fixture, mode: DecisionMode) -> Decider {
     let overlay = typed_stub::overlay(&server.uri());
-    Decider::with_mode(&f.handle, &overlay, jev::POINT, DecisionMode::On)
+    Decider::with_mode(&f.handle, &overlay, jev::POINT, mode)
+}
+
+async fn credited(f: &Fixture) -> anyhow::Result<Vec<(bool, Option<String>)>> {
+    trace::settled(&f.handle).await;
+    Ok(sqlx::query_as(
+        "SELECT v.decision_attempt IS NOT NULL, a.role FROM memory.supplied_item_verdicts v
+           JOIN memory.supplied_items i ON i.id = v.supplied_item_id
+           LEFT JOIN decisions.attempts a ON a.id = v.decision_attempt ORDER BY i.lesson_id",
+    )
+    .fetch_all(f.handle.pool())
+    .await?)
+}
+
+async fn comparisons_kept(f: &Fixture) -> anyhow::Result<(i64, bool)> {
+    Ok(sqlx::query_as(
+        "SELECT count(DISTINCT a.id),
+                bool_and(coalesce(e.status = 'no_action' AND e.destination = '', false))
+           FROM decisions.attempts a LEFT JOIN decisions.effects e ON e.attempt_id = a.id
+          WHERE a.role = 'comparison' AND a.outcome = 'answered'",
+    )
+    .fetch_one(f.handle.pool())
+    .await?)
+}
+
+async fn compared_verdicts_credit_no_attempt(
+    f: &Fixture,
+    server: &MockServer,
+) -> anyhow::Result<()> {
+    let active = (true, Some("active".to_owned()));
+    assert_eq!(credited(f).await?, [active.clone(), active]);
+    let claude = FakeJudge::new(vec![answer("ignored")]);
+    let shadow = decider_of_verdicts(server, f, DecisionMode::Shadow);
+    let judge = jev::JevJudge::new(&claude, shadow);
+
+    let pass = judge_batch(&f.handle, &judge, Utc::now() + Duration::hours(1)).await;
+
+    assert_eq!((pass.judged, pass.rate_limited), (2, false));
+    let by = |lesson, verdict: &str, model: &str| (lesson, verdict.to_owned(), model.to_owned());
+    assert_eq!(
+        verdicts(f).await?,
+        [
+            by(f.lessons[0], "used", "lesson_receipt"),
+            by(f.lessons[1], "ignored", "fake-judge"),
+        ]
+    );
+    assert_eq!(credited(f).await?, [(false, None), (false, None)]);
+    assert_eq!(comparisons_kept(f).await?, (2, true));
+    Ok(())
 }
 
 const REPLY: &str = "No, check only the crate you changed.";
@@ -282,7 +330,7 @@ async fn a_held_lesson_settled_by_the_sessions_own_call_needs_no_model() -> anyh
     bash(&f, f.requests[0], "tool check --all").await?;
     let server = stub(200, our_model_says_used()).await;
     let claude = FakeJudge::new(vec![Err(JudgeError::RateLimited("limit".to_owned()))]);
-    let judge = jev::JevJudge::new(&claude, decider_of_verdicts(&server, &f));
+    let judge = jev::JevJudge::new(&claude, decider_of_verdicts(&server, &f, DecisionMode::On));
 
     let pass = judge_batch(&f.handle, &judge, Utc::now() + Duration::hours(1)).await;
 
@@ -297,6 +345,7 @@ async fn a_held_lesson_settled_by_the_sessions_own_call_needs_no_model() -> anyh
         ("lesson_receipt".to_owned(), REPLY.to_owned(), true, true),
         "whether his reply corrects it can still be asked, about this very message"
     );
+    compared_verdicts_credit_no_attempt(&f, &server).await?;
     assert!(!is_left_out(&f).await?);
     leave_out_where_it_was_written(&f).await?;
     assert!(
