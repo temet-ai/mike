@@ -102,3 +102,47 @@ fn a_round_about_several_messages_is_read_for_the_message_it_was_kept_for() {
     assert_eq!(effective_skill(&round, &ask).as_deref(), Some("skill-07"));
     assert_eq!(effective_skill(&round, &json!({})), None);
 }
+
+type Marked = (String, Option<Value>, Option<String>);
+
+fn marked(asked: &Asked, applies: bool) -> (&'static str, Vec<Marked>) {
+    let offered = Offered::from([(1, entries()), (2, entries())]);
+    let items = effects(asked, &offered, Some(7), applies)
+        .into_iter()
+        .map(|effect| (effect.action, effect.effective, effect.destination))
+        .collect();
+    (applied_mark(asked, applies), items)
+}
+
+#[test]
+fn answers_only_compared_are_kept_and_count_in_no_draft_test() {
+    let asked = Asked::answered(BTreeMap::from([
+        (question_key(1), pick("deploy-proxy", 0.9)),
+        (question_key(2), pick(NONE_KEY, 0.8)),
+    ]));
+    let skills = [json!("deploy-proxy"), json!(NONE_KEY)];
+    let counted = "counted_in_the_draft_test";
+    let all = |action: &str, place: Option<String>| -> Vec<Marked> {
+        skills
+            .iter()
+            .map(|skill| (action.to_owned(), Some(skill.clone()), place.clone()))
+            .collect()
+    };
+
+    assert_eq!(marked(&asked, false), ("none", all("none", None)));
+    assert_eq!(
+        marked(&asked, true),
+        ("chosen", all(counted, Some(destination(7))))
+    );
+}
+
+#[test]
+fn a_failed_round_counts_in_no_draft_test_even_when_it_applies() {
+    let failed = Asked {
+        answers: BTreeMap::from([(question_key(1), pick("deploy-proxy", 0.9))]),
+        ..Asked::failed_with("timeout")
+    };
+    let kept = ("none".to_owned(), Some(json!("deploy-proxy")), None);
+    let unanswered = ("none".to_owned(), None, None);
+    assert_eq!(marked(&failed, true), ("none", vec![kept, unanswered]));
+}

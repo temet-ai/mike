@@ -213,6 +213,39 @@ pub async fn label_against_expected(
 
 type Offered = BTreeMap<usize, Vec<Skill>>;
 
+fn applied_mark(asked: &Asked, applies: bool) -> &'static str {
+    let picks_any = asked.answers.keys().any(|key| loaded(asked, key).is_some());
+    if applies && picks_any && !asked.failed() {
+        "chosen"
+    } else {
+        "none"
+    }
+}
+
+fn effects(
+    asked: &Asked,
+    offered: &Offered,
+    draft_id: Option<i64>,
+    applies: bool,
+) -> Vec<ItemEffect> {
+    let counted = applies && !asked.failed();
+    offered
+        .keys()
+        .map(|number| {
+            let key = question_key(*number);
+            let answer = effective(asked, &key).map(|skill| json!(skill));
+            let action = match answer {
+                Some(_) if counted => "counted_in_the_draft_test",
+                _ => "none",
+            };
+            let mut effect = ItemEffect::new(key, CONSUMER, action);
+            effect.effective = answer;
+            effect.destination = draft_id.filter(|_| action != "none").map(destination);
+            effect
+        })
+        .collect()
+}
+
 struct Asking<'a> {
     jev: &'a JevTrigger,
     offer: &'a Offer<'a>,
@@ -265,28 +298,6 @@ impl Asking<'_> {
         }
     }
 
-    fn effects(&self, asked: &Asked, offered: &Offered) -> Vec<ItemEffect> {
-        offered
-            .keys()
-            .map(|number| {
-                let key = question_key(*number);
-                let answer = effective(asked, &key).map(|skill| json!(skill));
-                let action = match (&answer, asked.failed()) {
-                    (Some(_), false) => "counted_in_the_draft_test",
-                    _ => "none",
-                };
-                let mut effect = ItemEffect::new(key, CONSUMER, action);
-                effect.effective = answer;
-                effect.destination = self
-                    .offer
-                    .draft_id
-                    .filter(|_| action != "none")
-                    .map(destination);
-                effect
-            })
-            .collect()
-    }
-
     async fn put(&self, round: usize, offered: Offered) -> Option<Asked> {
         let state = with_numbers(
             state(self.offer.project, self.messages),
@@ -316,21 +327,13 @@ impl Asking<'_> {
         if asked.failed() {
             self.jev.tripped.store(true, Ordering::Relaxed);
         }
-        let picks_any = asked
-            .answers
-            .keys()
-            .any(|key| loaded(&asked, key).is_some());
-        let applied = if picks_any && !asked.failed() {
-            "chosen"
-        } else {
-            "none"
-        };
+        let applies = decider.applies();
         decider
             .mark_items(
                 &asked,
                 asked.composed(json!({ "score": mean_score(&asked) })),
-                applied,
-                &self.effects(&asked, &offered),
+                applied_mark(&asked, applies),
+                &effects(&asked, &offered, self.offer.draft_id, applies),
             )
             .await;
         (!asked.failed()).then_some(asked)
