@@ -81,10 +81,11 @@ SELECT t.session_id,e.lesson_id,e.revision,e.text,t.start_request_id AS request_
           FROM memory.operator_turns reply WHERE reply.id = ANY(t.reply)) reply_end
   CROSS JOIN LATERAL (
         SELECT min(g.exposed_at) AS at FROM memory.supplied_items i
-        JOIN requests.requests r ON r.id=i.request_id AND r.operator_turn_id=t.id
+        JOIN requests.requests r ON r.id=i.request_id
+         AND (r.operator_turn_id=t.id OR r.operator_turn_id=ANY(t.reply))
         JOIN decisions.lesson_receipts g ON g.supplied_item_id=i.id AND g.exposed_at < $1 AND g.recorded_at < $1 AND g.available_at < $1
         WHERE i.session_id=t.session_id AND i.lesson_id=e.lesson_id
-          AND i.route <> 'standing' AND i.supplied_at < t.closed_at
+          AND i.route <> 'standing' AND i.supplied_at < greatest(t.closed_at,reply_end.at)
           AND e.revision=coalesce(i.lesson_revision,1)
           AND e.text=trim(i.item_text)) shown
  WHERE reply_end.pending IS NOT TRUE AND greatest(t.closed_at,reply_end.at)<$1

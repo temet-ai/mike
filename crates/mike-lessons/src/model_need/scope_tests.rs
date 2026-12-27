@@ -124,3 +124,52 @@ async fn read_names_the_receiving_model_and_the_work_within_its_window() -> anyh
     assert!(seen(&f, until).await?.is_empty(), "an alias is no model");
     Ok(())
 }
+
+#[tokio::test]
+async fn correction_after_a_hint_in_a_continuation_restores_delivery() -> anyhow::Result<()> {
+    let f = worked().await?;
+    let text = "When refining a ticket, name the files it touches.";
+    let hint = lesson(&f, text).await?;
+    change(
+        &f,
+        "UPDATE memory.lessons SET source_id=(SELECT id FROM memory.lesson_sources WHERE code='judge'),
+                audience='any' WHERE id=$1",
+        hint,
+    ).await?;
+    sqlx::query("UPDATE sessions.sessions SET kind='stage' WHERE session_uuid=$1")
+        .bind(f.session)
+        .execute(f.handle.pool())
+        .await?;
+    sqlx::query(
+        "WITH launch AS (
+            UPDATE memory.operator_turns SET opened_by='launcher', user_prompt=$3
+             WHERE start_request_id=$1 RETURNING id
+         ), reply AS (
+            UPDATE memory.operator_turns SET closed_at=now()+interval '1 minute',
+                   reaction='corrected',outcome_projected_at=now()
+             WHERE start_request_id=$2 RETURNING id
+         )
+         UPDATE memory.turn_facts SET reply_window_segment_ids=ARRAY[reply.id]
+           FROM launch,reply WHERE operator_turn_id=launch.id",
+    )
+    .bind(f.requests[PROVEN])
+    .bind(f.requests[UNCHECKED])
+    .bind("Work on app#27: Fix a lamp.\nYou are the author of app#27. Its refiner, reviewer and arbiter are the other agents of this issue.")
+    .execute(f.handle.pool())
+    .await?;
+    let item = supply(&f, UNCHECKED, hint, text).await?;
+    receipt(&f, item, "already_doing", "scripts/check").await?;
+    let until = soon();
+    let rows = seen(&f, until).await?;
+    let row = rows
+        .iter()
+        .find(|r| r.lesson_id == hint && r.cohort.ends_with("/role/author"))
+        .ok_or_else(|| anyhow::anyhow!("missing role observation {rows:?}"))?;
+    assert_eq!(
+        (row.basis, row.outcome),
+        (Basis::OtherGiven, Outcome::Missed)
+    );
+    let report = crate::model_need::policy::assess(vec![row.clone()], until);
+    assert!(matches!(&report[..], [(r, None)] if r.action == "restore"));
+    Ok(())
+}
