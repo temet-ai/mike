@@ -20,6 +20,13 @@ PAST_HOLDS = r"""SELECT to_regclass('decisions.past_lesson_holds') IS NOT NULL A
 \set past_holds 'SELECT NULL::bigint, NULL::bigint WHERE false'
 \endif
 """
+AUDIENCE_TURNS = r"""SELECT to_regclass('decisions.audience_source_turns') IS NOT NULL AS has_audience_links \gset
+\if :has_audience_links
+\set audience_turns 'SELECT item_id, session_id, turn_id, record_id FROM decisions.audience_source_turns'
+\else
+\set audience_turns 'SELECT NULL::bigint AS item_id, NULL::bigint AS session_id, NULL::bigint AS turn_id, NULL::bigint AS record_id WHERE false'
+\endif
+"""
 QUERIES = pathlib.Path(__file__).parent
 PLACE = re.compile(r"\$\(([a-z_]+)\)")
 
@@ -62,8 +69,11 @@ def command():
 def ask(name, **values):
     """The rows of observing/<name>.sql, each one JSON object."""
     sql = bind((QUERIES / f"{name}.sql").read_text(), values)
+    opening = OPENING + PAST_HOLDS
+    if ":audience_turns" in sql:
+        opening += AUDIENCE_TURNS
     try:
-        done = subprocess.run(command(), input=OPENING + PAST_HOLDS + sql, text=True, capture_output=True, timeout=30)
+        done = subprocess.run(command(), input=opening + sql, text=True, capture_output=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise Unreadable(f"the capture database cannot be asked: {type(error).__name__}") from None
     if done.returncode:

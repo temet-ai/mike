@@ -2,13 +2,20 @@ WITH past (item_id, turn_id) AS MATERIALIZED (
     :past_holds
 ), given AS MATERIALIZED (
     SELECT DISTINCT (g.one #>> '{}')::bigint AS id FROM jsonb_array_elements($(items)) g (one)
+), selected AS MATERIALIZED (
+    SELECT i.* FROM decisions.items i WHERE i.id IN (SELECT id FROM given)
 ), items AS MATERIALIZED (
     SELECT i.id, o.id AS opportunity_id, o.point, o.variant, i.axis, i.question_key, i.item_revision, i.target_type,
            i.options, o.first_asked_at AS decided_at, p.sources, p.text_withdrawn_at IS NULL AS text_kept,
            coalesce(p.questions -> i.question_key, asked.questions -> i.question_key) AS question,
-           coalesce(p.state, nullif(asked.state, '{}')) AS state,
-           coalesce(i.session_id, o.session_id, q.session_id, t.session_id) AS session_id,
-           array_remove(ARRAY[i.operator_turn_id, o.operator_turn_id, q.operator_turn_id], NULL)
+           CASE WHEN o.point = 'lesson_audience' THEN
+                    jsonb_build_object('lessons', jsonb_build_object(split_part(i.question_key, '_', 2),
+                        jsonb_build_object('text', original.lesson -> 'text', 'kind', original.lesson -> 'kind',
+                                           'topic', original.lesson -> 'topic')))
+                ELSE coalesce(p.state, nullif(asked.state, '{}')) END AS state,
+           coalesce(i.session_id, o.session_id, q.session_id, t.session_id, audience.session_id) AS session_id,
+           CASE WHEN o.point = 'lesson_audience' THEN ARRAY[audience.turn_id]
+           ELSE array_remove(ARRAY[i.operator_turn_id, o.operator_turn_id, q.operator_turn_id], NULL)
              || ARRAY(SELECT asked.operator_turn_id
                         FROM decisions.attempts a
                         JOIN decisions.attempt_requests l ON l.attempt_id = a.id
@@ -21,19 +28,22 @@ WITH past (item_id, turn_id) AS MATERIALIZED (
                         JOIN requests.requests sent ON sent.id = s.request_id
                        WHERE e.item_id = i.id AND e.status = 'delivered' AND sent.operator_turn_id IS NOT NULL)
              || ARRAY(SELECT h.turn_id FROM past h WHERE h.item_id = i.id AND o.point = 'lesson_supply')
-             AS recorded_turns,
-           CASE WHEN i.question_key ~ '^(lesson|situation|step)_[0-9]{1,18}$'
+           END AS recorded_turns,
+           CASE WHEN i.question_key ~ '^(lesson|situation|step|audience)_[0-9]{1,18}$'
                 THEN split_part(i.question_key, '_', 2)::bigint END AS lesson_id
-      FROM decisions.items i
+      FROM selected i
       JOIN decisions.opportunities o ON o.id = i.opportunity_id
       LEFT JOIN decisions.snapshots p ON p.opportunity_id = o.id
       LEFT JOIN requests.requests q ON q.id = coalesce(i.request_id, o.request_id)
+      LEFT JOIN (:audience_turns) audience ON o.point = 'lesson_audience' AND audience.item_id = i.id
+      LEFT JOIN decisions.records batch ON batch.id = audience.record_id
+      LEFT JOIN LATERAL (SELECT batch.state -> 'lessons' -> split_part(i.question_key, '_', 2) AS lesson) original ON true
       LEFT JOIN memory.operator_turns t ON t.id = coalesce(i.operator_turn_id, o.operator_turn_id)
       LEFT JOIN LATERAL (
            SELECT r.questions, r.state
              FROM decisions.attempts a JOIN decisions.records r ON r.id = coalesce(a.record_id, a.reused_record_id)
             WHERE a.opportunity_id = o.id AND a.role = 'active' ORDER BY a.asked_at LIMIT 1) asked ON true
-     WHERE i.id IN (SELECT id FROM given)
+     WHERE (o.point <> 'lesson_audience' OR audience.turn_id IS NOT NULL)
        AND NOT decisions.holds_left_out_text(o.id)
 ), around AS MATERIALIZED (
     SELECT i.id AS item_id, near.id AS turn_id, near.relation

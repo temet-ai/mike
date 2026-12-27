@@ -41,6 +41,8 @@ def author_faults(facts):
 
 
 def belongs(one, facts):
+    if facts["point"] == "lesson_audience":
+        return facts["is_recorded"]
     if facts["point"] == "turn_judge" and facts["axis"] in ("reaction", "finds_fault"):
         return facts["is_the_reply"] and one["basis"] == "prompt"
     return facts["is_recorded"] or facts["starts_later"] or facts["was_at_work"]
@@ -67,6 +69,8 @@ def item_faults(one, facts):
     elif facts["turn_found"] and not belongs(one, facts):
         if facts["point"] == "turn_judge" and facts["axis"] in ("reaction", "finds_fault"):
             faults.append("only a unique next operator message can establish the reaction")
+        elif facts["point"] == "lesson_audience":
+            faults.append("cite the turn that supplied this revision of the lesson")
         else:
             faults.append("the turn is neither recorded for the decision nor later than it")
     return faults
