@@ -49,6 +49,7 @@ fn ask(snapshot: &LessonSnapshot, content_only: bool) -> PromptLessons<'_> {
         now: worked_example::Now::default(),
         held: &[],
         held_versions: None,
+        placed_versions: None,
         held_tags: &[],
         limit: 5,
         content_only,

@@ -74,6 +74,7 @@ fn select_in(
         now,
         held: &[],
         held_versions: None,
+        placed_versions: None,
         held_tags: &[],
         limit,
         content_only: true,

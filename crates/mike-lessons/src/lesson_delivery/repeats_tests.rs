@@ -38,6 +38,7 @@ fn given_at_most(limit: usize, snapshot: &LessonSnapshot, session: &str) -> Vec<
         now: crate::lesson_delivery::worked_example::Now::default(),
         held: &[],
         held_versions: None,
+        placed_versions: None,
         held_tags: &[],
         limit,
         content_only: true,

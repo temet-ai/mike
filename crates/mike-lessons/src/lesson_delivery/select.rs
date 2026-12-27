@@ -46,6 +46,7 @@ pub struct PromptLessons<'a> {
     pub now: Now<'a>,
     pub held: &'a [i64],
     pub held_versions: Option<&'a HashMap<i64, String>>,
+    pub placed_versions: Option<&'a HashMap<i64, String>>,
     pub held_tags: &'a [HeldTag],
     pub limit: usize,
     pub content_only: bool,
@@ -136,6 +137,7 @@ pub fn select_counted(request: PromptLessons<'_>) -> PromptSelection {
         snapshot: request.snapshot,
         session_id: request.session_id,
         project_id: request.project_id,
+        placed_versions: request.placed_versions,
         client: ClientHeld {
             ids: request.held,
             versions: request.held_versions,

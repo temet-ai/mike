@@ -100,6 +100,7 @@ pub(super) async fn ask(state: &AppState, session: Uuid, prompt: &str) -> anyhow
         prompt: prompt.to_owned(),
         held: Vec::new(),
         held_versions: None,
+        placed_versions: None,
         _refresh: false,
         cwd: None,
         card: false,
