@@ -282,10 +282,10 @@ The hourly `behavior` pass (`crates/mike-features/src/point_evidence/`) uses ord
 
 | Point, question | Source | What settles a case | Answers it can give |
 |---|---|---|---|
-| `session_judge`, outcome | `session_went_on_alone_v1` | a background task of the session's own woke it up after it had stopped, and it went on with tools. One session in eight, by its number, and only the first such stop | in_progress |
-| | `operator_on_return_v1` | the operator’s first message after the stop says that it works, doesn't work or has a gap | success, failure, partial |
-| `session_judge`, quality | `operator_scored_session_v1` | that message gives a score, such as 8/10 | 0 to 4 |
-| | `operator_named_share_v1` | the operator says the session finished half, most or all of the work. This only approximates a score | 2, 3, 4 |
+| `session_judge`, outcome | `session_went_on_alone_v1` (version 2) | a background task of the session's own woke it up after it had stopped, and it went on with tools. One session in eight, by its number, and only the first such stop | in_progress |
+| | `operator_on_return_v1` (version 2) | the operator’s first message after the stop says that it works, doesn't work or has a gap | success, failure, partial |
+| `session_judge`, quality | `operator_scored_session_v1` (version 2) | that message gives a score, such as 8/10 | 0 to 4 |
+| | `operator_named_share_v1` (version 2) | the operator says the session finished half, most or all of the work. This only approximates a score | 2, 3, 4 |
 | `prod_detect` | `operator_meant_v1` | a later message says what one earlier message had asked for ("I said use the container"), or that the one before was only a request to go on | both |
 | `label_prelabel` | `reply_carried_out_v1` | the operator’s reply orders the work to be landed or undone, or finds it wrong, and the turn it opened did the same thing. Neither the words nor the act count alone | accepted, corrected |
 | `directive` | `operator_restated` (version 2) | a later message says what the only earlier instruction about that action meant, without a condition | all three |
@@ -295,6 +295,7 @@ The hourly `behavior` pass (`crates/mike-features/src/point_evidence/`) uses ord
 
 - "It works" and "it doesn't work" are about the last thing asked. They count for a whole session only when it held one ask. "Everything works" and "you missed the footer" count for any session.
 - The model sees the session one minute after the stop, including each message and each turn’s final reply. It sees neither the words between tool calls nor the later message that settles the outcome. A session over 28,000 characters keeps its numbers and a digest only.
+- A `session_judge` example keeps both questions of the live call and names the one its label is about. Version 1 kept only that one. Mike drops the quality when the outcome is `in_progress`, `unknown` or unsure, or when a success ended on a question or with work still running. It caps the quality of a success that left failed checks, an open promise or a turn cut short. A replay has to do the same, so one that lacks an answer or the record of what was left open is not compared.
 - These sources can train a candidate. Only versions registered for the [live test](#when-a-session-outcome-counts-in-the-test) count there. An explicit score can settle a live quality question. A statement about the share completed cannot.
 
 There are limits to what these events can show.

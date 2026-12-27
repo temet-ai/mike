@@ -32,7 +32,8 @@ use natural::Natural;
 
 const HISTORY: Duration = Duration::days(45);
 const LOOKED_AT_AGAIN: Duration = Duration::days(3);
-const TURNS_AT_ONCE: usize = 200;
+const CANDIDATES_AT_ONCE: usize = 500;
+const TURNS_AT_ONCE: usize = 50;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Turn {
@@ -121,12 +122,14 @@ pub async fn sync_at(
     let mut gathered = Gathered::default();
     let mut after = 0;
     loop {
-        let batch = turns_after(persist, since, after).await?;
-        let Some((last, _)) = batch.last() else {
+        let page = candidates_after(persist, since, after, CANDIDATES_AT_ONCE).await?;
+        let Some(last) = page.last else {
             break;
         };
-        after = *last;
-        look_at(persist, batch, &mut gathered, &mut report).await?;
+        after = last;
+        for batch in page.standing.chunks(TURNS_AT_ONCE) {
+            look_at(persist, batch.to_vec(), &mut gathered, &mut report).await?;
+        }
     }
     let pointed = links::pointed(persist, since, now).await?;
     report.observed += trace::observe(persist, &pointed.observations).await?;
@@ -213,18 +216,38 @@ async fn facts_since(
     .await
 }
 
-async fn turns_after(
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Candidates {
+    last: Option<i64>,
+    standing: Vec<(i64, String)>,
+}
+
+impl Candidates {
+    fn of(page: Vec<(i64, Option<String>)>) -> Self {
+        Self {
+            last: page.last().map(|(turn, _)| *turn),
+            standing: page
+                .into_iter()
+                .filter_map(|(turn, group_key)| Some((turn, group_key?)))
+                .collect(),
+        }
+    }
+}
+
+async fn candidates_after(
     persist: &PersistHandle,
     since: DateTime<Utc>,
     after: i64,
-) -> Result<Vec<(i64, String)>, PersistError> {
+    at_once: usize,
+) -> Result<Candidates, PersistError> {
     crate::metrics::time_db("turn_examples_turns", async move {
-        Ok(sqlx::query_as(include_str!("turns.sql"))
+        let page = sqlx::query_as(include_str!("turns.sql"))
             .bind(since)
             .bind(after)
-            .bind(i64::try_from(TURNS_AT_ONCE).unwrap_or(200))
+            .bind(i64::try_from(at_once).unwrap_or(i64::MAX))
             .fetch_all(persist.pool())
-            .await?)
+            .await?;
+        Ok(Candidates::of(page))
     })
     .await
 }
@@ -256,6 +279,8 @@ async fn read(
         .collect())
 }
 
+#[cfg(test)]
+mod candidates_tests;
 #[cfg(test)]
 mod effects_tests;
 #[cfg(test)]

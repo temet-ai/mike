@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 
 use super::composers::{SETTLED_BY_RULE, composers};
 use crate::llm::decisions::Answer;
+use crate::llm::decisions::learning::replay::Composer;
 
 fn acted(point: &str, question: &str, answer: Answer, ask: &Value) -> Option<String> {
     let asks = |axis: &str| axis == question || axis.ends_with('*');
@@ -107,35 +108,53 @@ fn level(at: &str, p: f64, rest_at: &str) -> Answer {
     }
 }
 
+fn judged(question: &str, outcome: Answer, quality: Answer, left_open: &[&str]) -> String {
+    let answers = BTreeMap::from([
+        ("outcome".to_owned(), outcome),
+        ("quality".to_owned(), quality),
+    ]);
+    let ask = json!({
+        "question_key": question,
+        "state": { "ledger": { "left_open": left_open } },
+    });
+    let of_question = |c: &Composer| c.point == "session_judge" && c.axis == question;
+    composers()
+        .into_iter()
+        .find(of_question)
+        .and_then(|composer| (composer.effective)(&answers, &ask))
+        .unwrap_or_default()
+}
+
 #[test]
 fn session_judge_reads_the_outcome_as_the_record_keeps_it() {
-    let read = |option, p, ask| {
-        acted("session_judge", "outcome", pick(option, p), &ask).unwrap_or_default()
-    };
-    assert_eq!(read("success", 0.51, json!({})), "success");
+    let read =
+        |option, p, open: &[&str]| judged("outcome", pick(option, p), level("4", 1.0, "0"), open);
+    assert_eq!(read("success", 0.51, &[]), "success");
     for (left_to_the_full_judge, p) in [("success", 0.49), ("in_progress", 0.9), ("unknown", 0.9)] {
-        assert_eq!(read(left_to_the_full_judge, p, json!({})), "");
+        assert_eq!(read(left_to_the_full_judge, p, &[]), "");
     }
-    let left = |open: &str| json!({ "state": { "ledger": { "left_open": [open] } } });
-    assert_eq!(
-        read("success", 0.9, left("the last checks failed")),
-        "partial"
-    );
-    assert_eq!(
-        read(
-            "success",
-            0.9,
-            left("it ends on a question to the operator")
-        ),
-        "unknown"
-    );
+    let failed = ["the last checks failed"];
+    assert_eq!(read("success", 0.9, &failed), "partial");
+    let asks = ["it ends on a question to the operator"];
+    assert_eq!(read("success", 0.9, &asks), "unknown");
 }
 
 #[test]
 fn session_judge_reads_quality_as_the_mean_and_not_as_the_likeliest_level() {
-    let read = |answer| acted("session_judge", "quality", answer, &json!({})).unwrap_or_default();
+    let read = |quality| judged("quality", pick("success", 0.9), quality, &[]);
     assert_eq!(read(level("4", 0.6, "0")), "2");
     assert_eq!(read(level("4", 0.88, "0")), "4");
+}
+
+#[test]
+fn session_judge_reads_no_quality_without_the_outcome_asked_beside_it() {
+    let ask = json!({ "state": { "ledger": { "left_open": [] } } });
+    let alone = acted("session_judge", "quality", level("4", 1.0, "0"), &ask);
+    assert_eq!(alone, None);
+    let of_sessions = composers()
+        .into_iter()
+        .filter(|c| c.point == "session_judge");
+    assert!(of_sessions.map(|c| c.version).eq([2_u32, 2]));
 }
 
 #[test]

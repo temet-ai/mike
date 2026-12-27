@@ -54,15 +54,26 @@ pub const CALLED_AN_EXCUSE: Source = second(source(
     "operator_called_excuse",
     "operator",
 ));
-pub const WENT_ON_ALONE: Source =
-    source(session_judge::POINT, "session_went_on_alone_v1", "session");
-pub const ON_RETURN: Source = source(session_judge::POINT, "operator_on_return_v1", "operator");
-pub const SCORED: Source = source(
+pub const WENT_ON_ALONE: Source = second(source(
+    session_judge::POINT,
+    "session_went_on_alone_v1",
+    "session",
+));
+pub const ON_RETURN: Source = second(source(
+    session_judge::POINT,
+    "operator_on_return_v1",
+    "operator",
+));
+pub const SCORED: Source = second(source(
     session_judge::POINT,
     "operator_scored_session_v1",
     "operator",
-);
-pub const SHARE_NAMED: Source = source(session_judge::POINT, "operator_named_share_v1", "operator");
+));
+pub const SHARE_NAMED: Source = second(source(
+    session_judge::POINT,
+    "operator_named_share_v1",
+    "operator",
+));
 pub const MEANT: Source = source(prod_point::POINT, "operator_meant_v1", "operator");
 const SET_SCOPE: &str = "operator_set_scope_v1";
 const ASSIGNED_SCOPE: &str = "assignment_set_scope_v1";

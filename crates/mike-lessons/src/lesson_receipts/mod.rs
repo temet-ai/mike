@@ -20,6 +20,8 @@ mod corrected_tests;
 #[cfg(test)]
 mod draws_tests;
 #[cfg(test)]
+mod overlap_tests;
+#[cfg(test)]
 pub(crate) mod sweep_tests;
 
 pub use draw_report::draw_report;

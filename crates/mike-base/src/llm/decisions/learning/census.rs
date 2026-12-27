@@ -108,7 +108,7 @@ fn baseline(item: &Opportunity, reader: Reader) -> Option<&str> {
 }
 
 fn can_read(case: &Case, setting: &Setting<'_>, fitted: &Model) -> bool {
-    let known = |model| setting.reader.read(model, case).is_some();
+    let known = |model| setting.reader.applied(model, case).is_some();
     known(fitted) && setting.in_force.is_none_or(known)
 }
 
