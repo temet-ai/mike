@@ -108,7 +108,7 @@ async fn for_model<'a>(
         floor,
         tally,
         &mut all_lessons,
-        |lesson| Some(crate::lesson_delivery::DeliveredLesson::of(lesson)),
+        |lesson| Some((*lesson).into()),
     )
     .await;
     all_lessons

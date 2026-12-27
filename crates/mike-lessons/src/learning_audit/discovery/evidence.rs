@@ -40,6 +40,10 @@ impl Turn {
             .then_some(answered_at?.max(self.judged_at?))
     }
 
+    fn success_judged_since(&self, since: DateTime<Utc>) -> bool {
+        self.verified_success() && self.judged_at.is_some_and(|at| at >= since)
+    }
+
     fn verified_success(&self) -> bool {
         let reaction = self.reaction.as_deref();
         let delivered = matches!(self.delivery.as_deref(), Some("shipped" | "delivered"));
@@ -69,6 +73,14 @@ pub(super) struct Span {
     pub(super) session_id: i64,
     pub(super) since: DateTime<Utc>,
     pub(super) until: DateTime<Utc>,
+    pub(super) finds_since: Option<DateTime<Utc>>,
+}
+
+impl Span {
+    pub(super) fn answered_since(&self, turns: &[Turn]) -> Option<DateTime<Utc>> {
+        self.finds_since
+            .filter(|since| !turns.iter().any(|turn| turn.success_judged_since(*since)))
+    }
 }
 
 #[derive(Debug, Clone, Copy, FromRow)]
@@ -100,6 +112,7 @@ pub(super) async fn active_spans(pool: &PgPool, window: &Window) -> Result<Vec<S
             session_id,
             since: window.start - TimeDelta::days(LOOKBACK_DAYS),
             until: window.end,
+            finds_since: Some(window.start),
         })
         .collect())
 }
@@ -109,15 +122,29 @@ pub(super) async fn read(pool: &PgPool, spans: &[Span]) -> Result<BTreeMap<i64, 
     let since: Vec<DateTime<Utc>> = spans.iter().map(|span| span.since).collect();
     let until: Vec<DateTime<Utc>> = spans.iter().map(|span| span.until).collect();
     let mut tx = read_only(pool).await?;
+    let turns: Vec<Turn> = sqlx::query_as(include_str!("turns.sql"))
+        .bind(&sessions)
+        .bind(&until)
+        .fetch_all(&mut *tx)
+        .await?;
+    let mut out: BTreeMap<i64, SessionEvidence> = BTreeMap::new();
+    for turn in turns {
+        out.entry(turn.session_id).or_default().turns.push(turn);
+    }
+    let answered_since: Vec<Option<DateTime<Utc>>> = spans
+        .iter()
+        .map(|span| {
+            let turns = out
+                .get(&span.session_id)
+                .map(|found| found.turns.as_slice());
+            span.answered_since(turns.unwrap_or_default())
+        })
+        .collect();
     let steps: Vec<Step> = sqlx::query_as(include_str!("steps.sql"))
         .bind(&sessions)
         .bind(&since)
         .bind(&until)
-        .fetch_all(&mut *tx)
-        .await?;
-    let turns: Vec<Turn> = sqlx::query_as(include_str!("turns.sql"))
-        .bind(&sessions)
-        .bind(&until)
+        .bind(&answered_since)
         .fetch_all(&mut *tx)
         .await?;
     let lessons: Vec<SavedLesson> = sqlx::query_as(include_str!("lessons.sql"))
@@ -126,12 +153,8 @@ pub(super) async fn read(pool: &PgPool, spans: &[Span]) -> Result<BTreeMap<i64, 
         .fetch_all(&mut *tx)
         .await?;
     tx.rollback().await?;
-    let mut out: BTreeMap<i64, SessionEvidence> = BTreeMap::new();
     for step in steps {
         out.entry(step.session_id).or_default().steps.push(step);
-    }
-    for turn in turns {
-        out.entry(turn.session_id).or_default().turns.push(turn);
     }
     for lesson in lessons {
         out.entry(lesson.session_id)

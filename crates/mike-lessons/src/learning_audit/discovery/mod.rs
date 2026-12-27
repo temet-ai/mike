@@ -26,6 +26,8 @@ mod db_tests;
 #[cfg(test)]
 mod detours_tests;
 #[cfg(test)]
+mod evidence_tests;
+#[cfg(test)]
 mod overtaken_tests;
 #[cfg(test)]
 mod recoveries_tests;

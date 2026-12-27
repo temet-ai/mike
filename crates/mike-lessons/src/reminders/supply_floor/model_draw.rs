@@ -5,6 +5,7 @@ use super::asking::{CONSUMER, spawn_draws};
 use super::decided::context_of;
 use super::questions::{key, questions};
 use super::{Candidate, POLICY};
+use crate::lesson_cache::InjectableLesson;
 use crate::lesson_delivery::DeliveredLesson;
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionSubject;
@@ -14,6 +15,38 @@ use crate::session_state::actors::{self, Decision};
 use crate::store::persistence::lesson_injections::draws::DrawRow;
 
 const STAGE: &str = "model_need";
+
+// The draw needs a numeric revision and the words as delivered. Building the
+// client payload would also allocate its strings and hash a revision for the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Lesson<'a> {
+    pub id: i64,
+    pub rev: i32,
+    pub kind: &'a str,
+    pub text: &'a str,
+}
+
+impl<'a> From<&'a DeliveredLesson> for Lesson<'a> {
+    fn from(row: &'a DeliveredLesson) -> Self {
+        Self {
+            id: row.id,
+            rev: row.rev,
+            kind: &row.kind,
+            text: &row.text,
+        }
+    }
+}
+
+impl<'a> From<&'a InjectableLesson> for Lesson<'a> {
+    fn from(row: &'a InjectableLesson) -> Self {
+        Self {
+            id: row.id,
+            rev: row.revision,
+            kind: &row.kind,
+            text: row.text.trim(),
+        }
+    }
+}
 
 pub(crate) fn acting(decider: &Decider, session: &str) -> Option<i64> {
     if asked_for::now() == asked_for::AskedFor::Nothing {
@@ -28,15 +61,15 @@ pub(crate) fn record(
     decider: &Decider,
     (session, session_id): (&str, i64),
     model: &str,
-    lesson: &DeliveredLesson,
+    lesson: Lesson<'_>,
     chance: f64,
     drawn: bool,
 ) -> Option<Uuid> {
     let id = lesson.id;
     let question = Candidate {
         id,
-        kind: &lesson.kind,
-        text: &lesson.text,
+        kind: lesson.kind,
+        text: lesson.text,
         situational: false,
         topic_line: false,
     };
@@ -90,4 +123,29 @@ pub(crate) fn record(
             .await;
     });
     Some(attempt_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lesson_cache::snapshot::LessonSnapshot;
+
+    #[test]
+    fn a_proxy_draw_sees_the_same_words_and_revision_as_a_client_draw() {
+        let project = 3;
+        let snapshot = LessonSnapshot::from_pairs([(
+            project,
+            vec![(
+                "correction".to_owned(),
+                "  Check the test tiers.\n".to_owned(),
+            )],
+        )]);
+        let row = &snapshot.for_project(Some(project))[0];
+        let delivered = DeliveredLesson::of(row);
+        let lesson = Lesson::from(row);
+        assert_eq!(lesson, Lesson::from(&delivered));
+        assert_eq!(lesson.text, "Check the test tiers.");
+        assert!(std::ptr::eq(lesson.kind, row.kind.as_str()));
+        assert!(std::ptr::eq(lesson.text, row.text.trim()));
+    }
 }

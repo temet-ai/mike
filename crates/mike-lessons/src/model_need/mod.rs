@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use crate::lesson_cache::snapshot::{LessonCache, ModelGuidance};
 use crate::store::persistence::PersistHandle;
 use chrono::{DateTime, Utc};
+use futures::TryStreamExt;
 
 pub(crate) use offer::filter;
 pub(crate) use policy::Assessment;
@@ -114,10 +115,12 @@ pub(crate) async fn refresh(persist: &PersistHandle, cache: &LessonCache) {
 
 async fn families(
     pool: &sqlx::PgPool,
-    projects: Vec<i64>,
+    mut projects: Vec<i64>,
     until: DateTime<Utc>,
 ) -> Result<std::collections::HashMap<i64, (String, String)>, sqlx::Error> {
-    let rows: Vec<(i64, String, String)> = sqlx::query_as(
+    projects.sort_unstable();
+    projects.dedup();
+    sqlx::query_as::<_, (i64, String, String)>(
         "SELECT session_id, family, cohort FROM decisions.lesson_task_families(ARRAY(
              SELECT id FROM sessions.sessions
               WHERE project_id = ANY($1) AND last_seen >= $2::timestamptz - interval '24 hours'
@@ -125,12 +128,10 @@ async fn families(
     )
     .bind(projects)
     .bind(until)
-    .fetch_all(pool)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(|(id, family, cohort)| (id, (family, cohort)))
-        .collect())
+    .fetch(pool)
+    .map_ok(|(id, family, cohort)| (id, (family, cohort)))
+    .try_collect()
+    .await
 }
 
 async fn checked(persist: &PersistHandle) -> ModelGuidance {

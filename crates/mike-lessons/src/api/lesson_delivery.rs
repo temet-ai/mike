@@ -225,7 +225,7 @@ async fn chosen(
         state.decider(supply_floor::POINT).as_ref(),
         &mut lessons.outcome.tally,
         &mut lessons.lessons,
-        |lesson| Some(lesson.clone()),
+        |lesson| Some(lesson.into()),
     )
     .await;
     lessons

@@ -154,6 +154,12 @@ Only generated project corrections and conventions with observable outcomes can 
 comparison. The selector leaves standing instructions, approvals, safety constraints, preferences,
 warnings, worked examples, explicit recall and skills alone. It changes no lesson text or placement.
 
+A placement suggestion can name mike's generated rules file even if the reminder never went
+into that file. A prompt reminder with that suggestion can enter a comparison. To count work
+as unaided, mike checks the recorded file for the session and its predecessors. Missing or
+late records, a linked copy or matching wording leave the result unknown. A failure or a
+correction can still stop the comparison.
+
 The audit separates three kinds of evidence.
 
 * **Actions.** A successful call by the same agent earlier in the turn counts even if it ran only
@@ -179,7 +185,14 @@ a success without help. A failed final check in a task comparison, a known miss 
 restores ordinary delivery on refresh. Redirections leave the result unknown. A client that
 omits the model at the start of a turn gets ordinary delivery. After a tool call mike can use the
 model it saw on the main request. No estimate here establishes time saved or why work succeeded.
-See `model_need/` in `mike-lessons`.
+For a prompt, the client sends the exact model in the optional `model` field of
+`/api/lessons/for-prompt`. A name like `opus` cannot identify a version. Mike records
+each comparison in `decisions.lesson_draws` with stage `model_need`. A comparison listed
+in the audit needs a matching delivery opportunity before the first draw appears.
+
+In `mike-lessons/src/model_need/`, `eligible.sql` selects optional guidance, `events.sql`
+collects observations, and `evidence.sql` checks outcomes and exclusions. Both the weekly
+report and the delivery cache use the result.
 
 ### Learning from a successful step
 
@@ -202,9 +215,13 @@ Offering it at a prompt requires independent corroboration, a matching situation
 existing allowance. The selector can leave it out if the method is already present. A worked
 example describes prior work and conveys no permission to act.
 
-The code is `lesson_proposer/techniques/`. It searches the last three days once an hour and drafts at
-most four finds a search, one per session, while less than half of the day's
-`judge_lessons.max_per_day` calls are used, so corrections always come first. Calls that open a
+The code is `lesson_proposer/techniques/`. Once an hour it searches the last three days first.
+Spare places go to one older three-day window, rotating back through 180 days. Both searches
+share four places, one per session. Recent work can use up to half the day's call allowance
+for drafting. Older work gets a turn while less than a quarter has been used. Its search
+times out after a minute. The pass reports `older_found` and `older_drafted` separately.
+Mike leaves out redirected or corrected turns, excluded sessions and held-out evaluation
+examples. Calls that open a
 credential store never reach the model, and keys, addresses, accounts and home folders are taken out of
 the rest. A draft is kept only when it quotes the call that carried out the method and a later result that
 shows it worked, both found word for word in what was captured. A draft that gives an order, claims a
@@ -216,7 +233,17 @@ method backs the example that exists, and one already covered is turned down. Wh
 proposed `contradicts` relation records it. The example is offered only
 after two independent sessions, or `judge_lessons.auto_promote_min_evidence` when that is higher; `0`
 offers none. A session is not independent when it continues a session already behind the example, shares
-its run or issue, or was shown the example. A turn the operator later corrected stops counting.
+its run or issue, or was shown the example. Mike also looks for a handoff through a project
+memory note. A successful write followed by a read in the other session before its proof
+can link the two. A resumed session inherits earlier reads up to the time it resumed.
+Clearing the context breaks this link. This covers native file tools and some explicit shell
+calls. A shared index or two reads alone do not establish a handoff.
+
+The same database function, `memory.worked_proof`, checks the evidence when Mike finds,
+retries, saves and uses an example. A held-out turn anywhere in the range disqualifies
+that proof. A correction or redirection matters when it concerns a step the example used.
+If the source loses its proof, the example leaves delivery and skill drafts. If a supporting
+session loses its proof, only that session stops counting.
 
 A worked example can support a skill draft but never start or reopen one. When
 a topic with at least two lessons of its own is drafted, the author and the reviewer also read up

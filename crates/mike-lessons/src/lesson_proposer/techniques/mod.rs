@@ -1,21 +1,23 @@
 mod compare;
 pub mod draft;
 mod evidence;
+mod older;
 mod place;
 mod private_text;
 mod refusal;
+mod room;
 mod wording;
 
-use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use chrono::Utc;
+use chrono::{DateTime, TimeDelta, Utc};
 use serde::Serialize;
 
 use self::draft::Draft;
 use self::evidence::Evidence;
 use self::refusal::Refusal;
+use self::room::Room;
 use super::{ProposerDeps, worker_lock};
 use crate::learning_audit::discovery::{self, Discovery, Signal};
 use crate::llm::LlmError;
@@ -27,15 +29,15 @@ use crate::store::persistence::lessons_repo::LessonsPersist as _;
 
 const LOOKBACK_DAYS: i64 = 3;
 const SEARCH_EVERY: Duration = Duration::from_secs(3_600);
-const DRAFTS_PER_SEARCH: usize = 4;
-const SHARE_OF_DAILY_CALLS: i64 = 2;
 
 static LAST_SEARCH: Mutex<Option<Instant>> = Mutex::new(None);
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
 pub struct TechniqueReport {
     pub found: usize,
+    pub older_found: usize,
     pub drafted: u64,
+    pub older_drafted: u64,
     pub created: u64,
     pub backed: u64,
     pub turned_down: u64,
@@ -62,21 +64,30 @@ pub async fn run_pass(deps: &ProposerDeps<'_>) -> TechniqueReport {
     if !deps.embedding.is_available() {
         return report;
     }
-    let lock = match worker_lock::take(deps.persist).await {
-        Ok(Some(lock)) => lock,
-        Ok(None) => return report,
-        Err(_) => {
-            report.errors += 1;
-            return report;
-        }
+    let Some(lock) = lock(deps, &mut report).await else {
+        return report;
     };
+    let now = Utc::now();
+    let mut room = None;
     if place::waiting(deps, &mut report).await == Next::Continue && search_is_due(Instant::now()) {
-        let finds = search(deps, &mut report).await;
-        read(deps, &mut report, finds).await;
+        room = learn_from_recent(deps, &mut report, now).await;
     }
     promote_corroborated(deps, &mut report).await;
     worker_lock::give_up(lock).await;
+    if let Some(room) = room {
+        older::learn(deps, &mut report, room, now).await;
+    }
     report
+}
+
+async fn lock(
+    deps: &ProposerDeps<'_>,
+    report: &mut TechniqueReport,
+) -> Option<sqlx::Transaction<'static, sqlx::Postgres>> {
+    worker_lock::take(deps.persist).await.unwrap_or_else(|_| {
+        report.errors += 1;
+        None
+    })
 }
 
 fn due(last: Option<Instant>, now: Instant) -> bool {
@@ -112,48 +123,47 @@ fn worked_find(found: Discovery) -> WorkedFind {
     }
 }
 
-async fn search(deps: &ProposerDeps<'_>, report: &mut TechniqueReport) -> Vec<WorkedFind> {
-    let now = Utc::now();
-    let since = now - chrono::Duration::days(LOOKBACK_DAYS);
-    match discovery::discover(deps.persist, since, now).await {
-        Ok(found) => found.into_iter().map(worked_find).collect(),
+async fn learn_from_recent(
+    deps: &ProposerDeps<'_>,
+    report: &mut TechniqueReport,
+    now: DateTime<Utc>,
+) -> Option<Room> {
+    let since = now - TimeDelta::days(LOOKBACK_DAYS);
+    let found = match discovery::discover(deps.persist, since, now).await {
+        Ok(found) => found,
         Err(error) => {
             report.failed(error, "searching for verified work");
-            Vec::new()
+            return None;
         }
+    };
+    report.found += found.len();
+    let finds = found.into_iter().map(worked_find).collect();
+    let mut room = Room::for_recent();
+    match read(deps, report, finds, &mut room).await {
+        Next::Continue => room.left_for_older(),
+        Next::Stop => None,
     }
 }
 
-fn pick(finds: Vec<WorkedFind>, most: usize) -> Vec<WorkedFind> {
-    let mut sessions = HashSet::new();
-    let mut taken: HashMap<String, usize> = HashMap::new();
-    let mut ranked: Vec<(usize, WorkedFind)> = Vec::new();
-    for find in finds {
-        if sessions.insert(find.session_id) {
-            let rank = taken.entry(find.signal.clone()).or_default();
-            ranked.push((*rank, find));
-            *rank += 1;
-        }
-    }
-    ranked.sort_by_key(|(rank, _)| *rank);
-    ranked
-        .into_iter()
-        .take(most)
-        .map(|(_, find)| find)
-        .collect()
-}
-
-async fn read(deps: &ProposerDeps<'_>, report: &mut TechniqueReport, finds: Vec<WorkedFind>) {
-    report.found += finds.len();
+async fn read(
+    deps: &ProposerDeps<'_>,
+    report: &mut TechniqueReport,
+    finds: Vec<WorkedFind>,
+    room: &mut Room,
+) -> Next {
     let unread = match deps.persist.lessons().unread_worked_finds(finds).await {
         Ok(unread) => unread,
-        Err(error) => return report.failed(error, "leaving out finds that were read before"),
+        Err(error) => {
+            report.failed(error, "leaving out finds that were read before");
+            return Next::Stop;
+        }
     };
-    for find in pick(unread, DRAFTS_PER_SEARCH) {
-        if read_one(deps, report, find).await == Next::Stop {
-            break;
+    for find in room.pick(unread) {
+        if read_one(deps, report, find, room.share_of_daily_calls).await == Next::Stop {
+            return Next::Stop;
         }
     }
+    Next::Continue
 }
 
 async fn reserve(deps: &ProposerDeps<'_>, share: i64) -> Result<bool, PersistError> {
@@ -180,7 +190,12 @@ async fn gather(deps: &ProposerDeps<'_>, find: &WorkedFind) -> Result<Evidence, 
     ))
 }
 
-async fn read_one(deps: &ProposerDeps<'_>, report: &mut TechniqueReport, find: WorkedFind) -> Next {
+async fn read_one(
+    deps: &ProposerDeps<'_>,
+    report: &mut TechniqueReport,
+    find: WorkedFind,
+    share: i64,
+) -> Next {
     let evidence = match gather(deps, &find).await {
         Ok(evidence) => evidence,
         Err(error) => {
@@ -198,7 +213,7 @@ async fn read_one(deps: &ProposerDeps<'_>, report: &mut TechniqueReport, find: W
     if evidence.steps.is_empty() {
         return turn_down(deps, report, &saved, &Refusal::NoStepsLeft).await;
     }
-    match reserve(deps, SHARE_OF_DAILY_CALLS).await {
+    match reserve(deps, share).await {
         Ok(true) => {}
         Ok(false) => {
             report.budget_exhausted = true;

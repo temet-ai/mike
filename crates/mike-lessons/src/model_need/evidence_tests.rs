@@ -1,157 +1,29 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Duration, Utc};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::{Basis, Observation, Outcome, read};
+use crate::lesson_promotion::STANDING_FILE;
 use crate::store::persistence::supplied_items::tests::Fixture;
 use crate::store::persistence::test_support::seed_corrections;
+use fixture::*;
 
-const TEXT: &str = "Before pushing, run `scripts/check`.";
-const PROVEN: usize = 0;
-const FAILED: usize = 1;
-const UNCHECKED: usize = 2;
+#[path = "excluded_tests.rs"]
+mod excluded;
+#[path = "evidence_fixture.rs"]
+mod fixture;
+#[path = "scope_tests.rs"]
+mod scope_tests;
 
 type Found = BTreeMap<i64, Vec<(Basis, Outcome)>>;
-
-async fn worked() -> anyhow::Result<Fixture> {
-    let f = Fixture::shared().await?;
-    sqlx::query("UPDATE requests.requests SET model = 'Example-Model-9[1m]' WHERE id = ANY($1)")
-        .bind(&f.requests)
-        .execute(f.handle.pool())
-        .await?;
-    sqlx::query(
-        "UPDATE memory.turn_facts f
-            SET last_change_use_id = 1, last_change_at = now() - interval '1 minute',
-                checks_run = jsonb_build_array(
-                    jsonb_build_object('at', now() - interval '2 minutes', 'exit_code', 1 - ran.code),
-                    jsonb_build_object('at', now(), 'exit_code', ran.code))
-           FROM (VALUES ($1::bigint, 0), ($2::bigint, 1)) ran(request_id, code)
-           JOIN memory.operator_turns t ON t.start_request_id = ran.request_id
-          WHERE f.operator_turn_id = t.id",
-    )
-    .bind(f.requests[PROVEN])
-    .bind(f.requests[FAILED])
-    .execute(f.handle.pool())
-    .await?;
-    Ok(f)
-}
-
-async fn lesson(f: &Fixture, text: &str) -> anyhow::Result<i64> {
-    Ok(sqlx::query_scalar(
-        "INSERT INTO memory.lessons (project_id, kind_id, text, stage_id, created_at)
-         SELECT project_id, kind_id, $2, stage_id, now() - interval '1 day'
-           FROM memory.lessons WHERE id = $1
-         RETURNING id",
-    )
-    .bind(f.lessons[0])
-    .bind(text)
-    .fetch_one(f.handle.pool())
-    .await?)
-}
-
-async fn draw(f: &Fixture, turn: usize, drawn: bool, changed: Value) -> anyhow::Result<i64> {
-    let mut seen = json!({
-        "stage": "model", "orders": true, "bans": false, "did": true, "came_up": true, "worked": true,
-        "did_before": false, "told": false, "delivered": drawn, "reached_otherwise": false,
-    });
-    if let (Some(seen), Value::Object(changed)) = (seen.as_object_mut(), changed) {
-        seen.extend(changed);
-    }
-    let text = seen["text"].as_str().unwrap_or(TEXT);
-    let lesson = lesson(f, text).await?;
-    sqlx::query(
-        "WITH seen AS (
-             SELECT * FROM jsonb_to_record($1) AS s(
-                 stage text, orders boolean, bans boolean, did boolean, broke boolean, came_up boolean, worked boolean,
-                 did_before boolean, told boolean, delivered boolean, reached_otherwise boolean)),
-         draw AS (
-             INSERT INTO decisions.lesson_draws
-                    (attempt_id, lesson_id, session_id, lesson_revision, context_id, stage, chance, drawn)
-             SELECT gen_random_uuid(), $2, r.session_id, 1, 1, seen.stage, 0.5, $3
-               FROM seen, requests.requests r WHERE r.id = $4
-             RETURNING id)
-         INSERT INTO decisions.lesson_draw_outcomes
-                (draw_id, revision, orders, bans, names_moment, request_id, began_at, closed_at, did, action_succeeded, broke,
-                 came_up, did_before, told, delivered, reached_otherwise, available_at, recorded_at,
-                 checked_at)
-         SELECT draw.id, 3, seen.orders, seen.bans, true, $4, now(), now(), seen.did, seen.worked, seen.broke,
-                seen.came_up, seen.did_before, seen.told, seen.delivered, seen.reached_otherwise, now(),
-                now(), now()
-           FROM draw, seen",
-    )
-    .bind(seen)
-    .bind(lesson)
-    .bind(drawn)
-    .bind(f.requests[turn])
-    .execute(f.handle.pool())
-    .await?;
-    Ok(lesson)
-}
-
-async fn supply(f: &Fixture, turn: usize, lesson: i64, text: &str) -> anyhow::Result<i64> {
-    Ok(sqlx::query_scalar(
-        "INSERT INTO memory.supplied_items
-                (session_id, request_id, item_kind, lesson_id, route, item_text)
-         SELECT session_id, id, 'lesson', $2, 'tether', $3 FROM requests.requests WHERE id = $1
-         RETURNING id",
-    )
-    .bind(f.requests[turn])
-    .bind(lesson)
-    .bind(text)
-    .fetch_one(f.handle.pool())
-    .await?)
-}
-
-async fn moved(f: &Fixture, item: i64, by: Duration) -> anyhow::Result<()> {
-    sqlx::query("UPDATE memory.supplied_items SET supplied_at = $2 WHERE id = $1")
-        .bind(item)
-        .bind(Utc::now() + by)
-        .execute(f.handle.pool())
-        .await?;
-    Ok(())
-}
-
-async fn receipt(f: &Fixture, item: i64, says: &str, action: &str) -> anyhow::Result<()> {
-    sqlx::query(
-        "INSERT INTO decisions.lesson_receipts
-                (supplied_item_id, revision, verdict, unsettled, available_at, writer, source, source_key,
-                 exposed_at, before_supply, action_failed, evidence)
-         SELECT $1, 1, CASE WHEN NOT doing.already THEN $2 END, CASE WHEN doing.already THEN $2 END, now(),
-                'session', 'lesson_action_v1', 'tool:1', now(), doing.already, false,
-                jsonb_build_object('action', $3::text)
-           FROM (SELECT $2::text = 'already_doing') doing(already)",
-    )
-    .bind(item)
-    .bind(says)
-    .bind(action)
-    .execute(f.handle.pool())
-    .await?;
-    Ok(())
-}
-
-async fn settled(f: &Fixture, turn: usize, says: &str) -> anyhow::Result<(i64, i64)> {
-    let lesson = lesson(f, TEXT).await?;
-    let item = supply(f, turn, lesson, "Before pushing,\nrun `scripts/check`.").await?;
-    receipt(f, item, says, "scripts/check").await?;
-    Ok((lesson, item))
-}
-
-async fn change(f: &Fixture, sql: &'static str, id: i64) -> anyhow::Result<()> {
-    let changed = sqlx::query(sql).bind(id).execute(f.handle.pool()).await?;
-    anyhow::ensure!(changed.rows_affected() == 1, "{sql}");
-    Ok(())
-}
 
 fn soon() -> DateTime<Utc> {
     Utc::now() + Duration::hours(1)
 }
 
 async fn seen(f: &Fixture, until: DateTime<Utc>) -> anyhow::Result<Vec<Observation>> {
-    let project: i64 = sqlx::query_scalar("SELECT project_id FROM memory.lessons WHERE id = $1")
-        .bind(f.lessons[0])
-        .fetch_one(f.handle.pool())
-        .await?;
+    let project = project(f).await?;
     let mut seen = read(f.handle.pool(), until).await?;
     seen.retain(|observation| observation.project_id == project);
     Ok(seen)
@@ -166,6 +38,16 @@ async fn found(f: &Fixture) -> anyhow::Result<Found> {
             .push((observation.basis, observation.outcome));
     }
     Ok(found)
+}
+
+fn settled(turn: usize, lesson: i64, says: &str) -> Given<'_> {
+    Given {
+        turn,
+        lesson,
+        text: "Before pushing,\nrun `scripts/check`.",
+        says,
+        action: "scripts/check",
+    }
 }
 
 fn only(found: &Found, lesson: i64) -> Option<(Basis, Outcome)> {
@@ -209,28 +91,52 @@ async fn read_draw_counts_only_a_known_opportunity_with_a_proven_result() -> any
         ("had it", PROVEN, json!({"reached_otherwise": true}), None),
         ("may have had it", PROVEN, reach_unknown, None),
     ];
+    let mut cases = Vec::new();
     let mut expected = Vec::new();
     for (why, turn, changed, wanted) in kept_back {
-        expected.push((why, draw(&f, turn, false, changed).await?, wanted));
+        cases.push(held(turn, changed));
+        expected.push((why, wanted));
     }
-    let sent = draw(&f, PROVEN, true, json!({})).await?;
-    let lost = draw(&f, PROVEN, true, json!({"delivered": false})).await?;
-    expected.push(("sent", sent, Some((Basis::Sent, Outcome::Did))));
-    expected.push(("sent, never arrived", lost, None));
+    let given = Some((Basis::Sent, Outcome::Did));
     let held_work = Some((Basis::CheckedAbsent, Outcome::Did));
     let given_work = Some((Basis::CheckedGiven, Outcome::Did));
     let failed_work = Some((Basis::CheckedAbsent, Outcome::Missed));
-    for (case, turn, shown, reached, result) in [
-        ("no named action, sent", PROVEN, true, false, given_work),
-        ("no named action, held", PROVEN, false, false, held_work),
-        ("no named action, failed", FAILED, false, false, failed_work),
-        ("no named action or result", UNCHECKED, false, false, None),
-        ("no named action, leaked", PROVEN, false, true, None),
+    let lost = json!({"delivered": false});
+    for (why, case, wanted) in [
+        ("sent", sent(PROVEN, json!({})), given),
+        ("sent, never arrived", sent(PROVEN, lost), None),
+        (
+            "no named action, sent",
+            compared(PROVEN, true, false),
+            given_work,
+        ),
+        (
+            "no named action, held",
+            compared(PROVEN, false, false),
+            held_work,
+        ),
+        (
+            "no named action, failed",
+            compared(FAILED, false, false),
+            failed_work,
+        ),
+        (
+            "no named action or result",
+            compared(UNCHECKED, false, false),
+            None,
+        ),
+        (
+            "no named action, leaked",
+            compared(PROVEN, false, true),
+            None,
+        ),
     ] {
-        expected.push((case, compared(&f, turn, shown, reached).await?, result));
+        cases.push(case);
+        expected.push((why, wanted));
     }
+    let lessons = draws(&f, &cases).await?;
     let found = found(&f).await?;
-    for (why, lesson, wanted) in expected {
+    for ((why, wanted), lesson) in expected.into_iter().zip(lessons) {
         assert_eq!(only(&found, lesson), wanted, "{why}");
     }
     Ok(())
@@ -242,32 +148,23 @@ async fn read_withheld_lesson_that_the_session_knew_from_elsewhere_gives_nothing
     let f = worked().await?;
     let later = "Before pushing, run `scripts/compare`.";
     let parent_hint = "Before pushing, run `scripts/verify`.";
-    let given = draw(&f, PROVEN, false, json!({})).await?;
-    let after = draw(&f, PROVEN, false, json!({"text":later})).await?;
-    let copied = draw(&f, PROVEN, false, json!({"text":"Run `scripts/lint`."})).await?;
-    let own = draw(&f, PROVEN, false, json!({"text":"Run `scripts/format`."})).await?;
-    let from_parent = draw(&f, PROVEN, false, json!({"text":parent_hint})).await?;
-    let unlinked = draw(&f, PROVEN, false, json!({})).await?;
-    assert_ne!(unlinked, given);
-    let before = Duration::minutes(-10);
-    moved(&f, supply(&f, PROVEN, given, TEXT).await?, before).await?;
-    moved(&f, supply(&f, PROVEN, after, later).await?, -before).await?;
-    let copy = lesson(&f, "Run the check before a push.").await?;
-    sqlx::query(
-        "UPDATE memory.lessons
-            SET duplicate_of_id = $2, archived_reason_id = 1, archived_at = now(), stage_id = 4
-          WHERE id = $1",
-    )
-    .bind(copy)
-    .bind(copied)
-    .execute(f.handle.pool())
-    .await?;
-    moved(
-        &f,
-        supply(&f, PROVEN, copy, "Run the check before a push.").await?,
-        before,
-    )
-    .await?;
+    let cases = [
+        TEXT,
+        later,
+        "Run `scripts/lint`.",
+        "Run `scripts/format`.",
+        parent_hint,
+        TEXT,
+    ]
+    .map(|text| held(PROVEN, json!({"text": text})));
+    let lessons = draws(&f, &cases).await?;
+    let [given, after, copied, own, from_parent, _unlinked] = lessons[..] else {
+        anyhow::bail!("expected six lessons, got {lessons:?}");
+    };
+    supplied(&f, PROVEN, given, TEXT, -10).await?;
+    supplied(&f, PROVEN, after, later, 10).await?;
+    let copy = copy_of(&f, copied, "Run the check before a push.").await?;
+    supplied(&f, PROVEN, copy, "Run the check before a push.", -10).await?;
     sqlx::query(
         "UPDATE memory.lessons SET session_id = (SELECT session_id FROM requests.requests WHERE id = $2)
           WHERE id = $1",
@@ -276,8 +173,7 @@ async fn read_withheld_lesson_that_the_session_knew_from_elsewhere_gives_nothing
     .bind(f.requests[PROVEN])
     .execute(f.handle.pool())
     .await?;
-    let parents = supply(&f, PROVEN, from_parent, parent_hint).await?;
-    moved(&f, parents, before).await?;
+    let parents = supplied(&f, PROVEN, from_parent, parent_hint, -10).await?;
     let parent: i64 = sqlx::query_scalar(
         "WITH parent AS (
              INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
@@ -309,12 +205,35 @@ async fn read_withheld_lesson_that_the_session_knew_from_elsewhere_gives_nothing
 #[tokio::test]
 async fn read_receipt_counts_only_for_the_words_the_lesson_has_now() -> anyhow::Result<()> {
     let f = worked().await?;
-    let (used, _) = settled(&f, PROVEN, "used").await?;
-    let (unproven, _) = settled(&f, FAILED, "used").await?;
-    let (ignored, _) = settled(&f, FAILED, "ignored").await?;
-    let (not_applicable, _) = settled(&f, PROVEN, "not_applicable").await?;
-    let (reworded, _) = settled(&f, PROVEN, "used").await?;
-    let (corrected, item) = settled(&f, PROVEN, "used").await?;
+    let supplied = |outcome| Some((Basis::Supplied, outcome));
+    let cases = [
+        ("used", PROVEN, "used", supplied(Outcome::Did)),
+        ("its last check failed", FAILED, "used", None),
+        ("ignored", FAILED, "ignored", supplied(Outcome::Missed)),
+        ("not applicable", PROVEN, "not_applicable", None),
+        (
+            "the same words, not known to be that revision",
+            PROVEN,
+            "used",
+            None,
+        ),
+        (
+            "corrected",
+            PROVEN,
+            "used",
+            supplied(Outcome::DidThenCorrected),
+        ),
+    ];
+    let lessons = lessons(&f, &[TEXT; 6]).await?;
+    let given: Vec<Given<'_>> = cases
+        .iter()
+        .zip(&lessons)
+        .map(|((_, turn, says, _), lesson)| settled(*turn, *lesson, says))
+        .collect();
+    let items = receipts(&f, &given).await?;
+    let [.., reworded, corrected] = lessons[..] else {
+        anyhow::bail!("expected six lessons, got {lessons:?}");
+    };
     for text in ["Run `scripts/check`.", TEXT] {
         sqlx::query("UPDATE memory.lessons SET text = $2 WHERE id = $1")
             .bind(reworded)
@@ -322,83 +241,100 @@ async fn read_receipt_counts_only_for_the_words_the_lesson_has_now() -> anyhow::
             .execute(f.handle.pool())
             .await?;
     }
-    seed_corrections(f.handle.pool(), &[item]).await?;
+    seed_corrections(f.handle.pool(), &[items[&corrected]]).await?;
 
     let found = found(&f).await?;
-    let supplied = |outcome| Some((Basis::Supplied, outcome));
-    assert_eq!(only(&found, used), supplied(Outcome::Did));
-    assert_eq!(only(&found, unproven), None, "its last check failed");
-    assert_eq!(only(&found, ignored), supplied(Outcome::Missed));
-    assert_eq!(only(&found, not_applicable), None);
-    assert_eq!(
-        only(&found, reworded),
-        None,
-        "the same words, not known to be that revision"
-    );
-    assert_eq!(only(&found, corrected), supplied(Outcome::DidThenCorrected));
-    Ok(())
-}
-
-async fn called(f: &Fixture, command: &str, failed: bool) -> anyhow::Result<()> {
-    sqlx::query(
-        "WITH used AS (
-             INSERT INTO tools.uses (wire_tool_use_id, request_id, ord, tool_name, input, session_id)
-             SELECT 'toolu_' || gen_random_uuid(), r.id,
-                    (SELECT count(*) FROM tools.uses u WHERE u.request_id = r.id), 'Bash',
-                    jsonb_build_object('command', $2::text), r.session_id
-               FROM requests.requests r WHERE r.id = $1
-             RETURNING id, request_id, session_id, ord)
-         INSERT INTO tools.results
-                (request_id, tool_use_id, ord, is_error, content, content_sha256, content_bytes, session_id)
-         SELECT request_id, id, ord, $3, '\"done\"', 'sha', 4, session_id FROM used",
-    )
-    .bind(f.requests[PROVEN])
-    .bind(command)
-    .bind(failed)
-    .execute(f.handle.pool())
-    .await?;
+    for ((why, _, _, wanted), lesson) in cases.into_iter().zip(lessons) {
+        assert_eq!(only(&found, lesson), wanted, "{why}");
+    }
     Ok(())
 }
 
 #[tokio::test]
 async fn read_earlier_work_counts_only_when_it_worked_and_nothing_named_it() -> anyhow::Result<()> {
-    let f = worked().await?;
-    sqlx::query(
-        "UPDATE requests.requests later SET operator_turn_id = earlier.operator_turn_id
-                 FROM requests.requests earlier WHERE later.id=$1 AND earlier.id=$2",
+    let f = worked_in(4).await?;
+    end_in_the_first_turn(&f).await?;
+    let alone = "cd /tmp && scripts/alone --all";
+    calls(
+        &f,
+        &[
+            (PROVEN, alone, false),
+            (PROVEN, "scripts/broken --all", true),
+            (PROVEN, "scripts/asked --all", false),
+            (PROVEN, "scripts/noted --all", false),
+            (PROVEN, "scripts/other", false),
+            (turn_in(1, PROVEN), alone, false),
+            (turn_in(2, PROVEN), alone, false),
+            (turn_in(3, PROVEN), alone, false),
+        ],
     )
-    .bind(f.requests[UNCHECKED])
-    .bind(f.requests[PROVEN])
-    .execute(f.handle.pool())
     .await?;
-    called(&f, "cd /tmp && scripts/alone --all", false).await?;
-    called(&f, "scripts/broken --all", true).await?;
-    called(&f, "scripts/asked --all", false).await?;
-    called(&f, "scripts/noted --all", false).await?;
-    called(&f, "scripts/other", false).await?;
     sqlx::query(
         "UPDATE memory.operator_turns SET user_prompt = 'Run Scripts/Asked.' WHERE start_request_id = $1",
     )
     .bind(f.requests[PROVEN])
     .execute(f.handle.pool())
     .await?;
-    let note = supply(&f, PROVEN, f.lessons[1], "Start with scripts/noted here.").await?;
-    moved(&f, note, Duration::minutes(-10)).await?;
-    let mut lessons = BTreeMap::new();
-    for script in ["alone", "broken", "asked", "noted", "other"] {
-        let action = format!("scripts/{script} --all");
-        let text = format!("Before pushing, run `{action}`.");
-        let lesson = lesson(&f, &text).await?;
-        let item = supply(&f, UNCHECKED, lesson, &text).await?;
-        receipt(&f, item, "already_doing", &action).await?;
-        lessons.insert(script, lesson);
+    supplied(
+        &f,
+        PROVEN,
+        f.lessons[1],
+        "Start with scripts/noted here.",
+        -10,
+    )
+    .await?;
+
+    let earlier = Some((Basis::Earlier, Outcome::Did));
+    let cases = [
+        ("alone", 0, earlier),
+        ("broken", 0, None),
+        ("asked", 0, None),
+        ("noted", 0, None),
+        ("other", 0, None),
+        ("alone", 1, None),
+        ("alone", 2, earlier),
+        ("alone", 3, None),
+    ];
+    let actions = cases.map(|(script, _, _)| format!("scripts/{script} --all"));
+    let texts = actions
+        .each_ref()
+        .map(|action| format!("Before pushing, run `{action}`."));
+    let lessons = lessons(&f, &texts.each_ref().map(String::as_str)).await?;
+    let mut given = Vec::new();
+    for (at, (_, session, _)) in cases.iter().enumerate() {
+        given.push(Given {
+            turn: turn_in(*session, UNCHECKED),
+            lesson: lessons[at],
+            text: &texts[at],
+            says: "already_doing",
+            action: &actions[at],
+        });
     }
+    receipts(&f, &given).await?;
+    let carried = fixture::lessons(
+        &f,
+        &[
+            "Start with scripts/other here.",
+            "Start with Scripts/Alone here.",
+        ],
+    )
+    .await?;
+    let [unrelated, named] = carried[..] else {
+        anyhow::bail!("expected two lessons, got {carried:?}");
+    };
+    let beside = [5, 6, 7].map(|at| (lessons[at], Some("memory"), STANDING_FILE));
+    placed(&f, &beside).await?;
+    rules_file(&f, turn_in(1, UNCHECKED), &[unrelated]).await?;
+    rules_file(&f, turn_in(2, PROVEN), &[unrelated]).await?;
+    rules_file(&f, turn_in(3, PROVEN), &[named]).await?;
 
     let found = found(&f).await?;
-    let earlier = Some((Basis::Earlier, Outcome::Did));
-    assert_eq!(only(&found, lessons["alone"]), earlier);
-    for script in ["broken", "asked", "noted", "other"] {
-        assert_eq!(only(&found, lessons[script]), None, "{script}");
+    for ((script, session, wanted), lesson) in cases.into_iter().zip(lessons) {
+        assert_eq!(
+            only(&found, lesson),
+            wanted,
+            "{script} in session {session}"
+        );
     }
     Ok(())
 }
@@ -406,50 +342,27 @@ async fn read_earlier_work_counts_only_when_it_worked_and_nothing_named_it() -> 
 #[tokio::test]
 async fn read_repeated_correction_is_a_loss_on_the_side_the_session_was_on() -> anyhow::Result<()> {
     let f = worked().await?;
-    let without = lesson(&f, "Before pushing, run `scripts/lint`.").await?;
-    let with = lesson(&f, TEXT).await?;
-    moved(
-        &f,
-        supply(&f, FAILED, with, TEXT).await?,
-        Duration::minutes(-10),
+    let lessons = lessons(&f, &["Before pushing, run `scripts/lint`.", TEXT]).await?;
+    let [without, with] = lessons[..] else {
+        anyhow::bail!("expected two lessons, got {lessons:?}");
+    };
+    supplied(&f, FAILED, with, TEXT, -10).await?;
+    sqlx::query(
+        "INSERT INTO memory.lesson_proposal_evidence
+                (lesson_id, operator_turn_id, finish_check_turn_id, model)
+         SELECT said.lesson_id, t.id, t.id, 'test'
+           FROM (VALUES ($1::bigint, $2::bigint), ($3::bigint, $4::bigint)) said(lesson_id, request_id)
+           JOIN memory.operator_turns t ON t.start_request_id = said.request_id",
     )
+    .bind(without)
+    .bind(f.requests[PROVEN])
+    .bind(with)
+    .bind(f.requests[FAILED])
+    .execute(f.handle.pool())
     .await?;
-    for (lesson, turn) in [(without, PROVEN), (with, FAILED)] {
-        sqlx::query(
-            "INSERT INTO memory.lesson_proposal_evidence
-                    (lesson_id, operator_turn_id, finish_check_turn_id, model)
-             SELECT $1, id, id, 'test' FROM memory.operator_turns WHERE start_request_id = $2",
-        )
-        .bind(lesson)
-        .bind(f.requests[turn])
-        .execute(f.handle.pool())
-        .await?;
-    }
     let found = found(&f).await?;
     let lost = Outcome::MissedThenCorrected;
     assert_eq!(only(&found, without), Some((Basis::Withheld, lost)));
     assert_eq!(only(&found, with), Some((Basis::Supplied, lost)));
     Ok(())
-}
-
-#[path = "scope_tests.rs"]
-mod scope_tests;
-
-async fn compared(f: &Fixture, turn: usize, shown: bool, reached: bool) -> anyhow::Result<i64> {
-    let id = draw(
-        f,
-        turn,
-        shown,
-        json!({"stage":"model_need","reached_otherwise":reached}),
-    )
-    .await?;
-    change(
-        f,
-        "UPDATE decisions.lesson_draw_outcomes o SET censored='nothing_to_check',
-                orders=false, did=NULL, action_succeeded=NULL
-              FROM decisions.lesson_draws d WHERE d.id=o.draw_id AND d.lesson_id=$1",
-        id,
-    )
-    .await?;
-    Ok(id)
 }

@@ -87,6 +87,7 @@ async fn take_draft(conn: &mut PgConnection, find: &WorkedFind) -> Result<bool, 
         .bind(find.turn_id)
         .bind(&find.kind)
         .bind(find.project_id)
+        .bind(&find.request_ids)
         .execute(conn)
         .await?;
     Ok(taken.rows_affected() == 1)
@@ -160,11 +161,22 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             let turns: Vec<i64> = finds.iter().map(|find| find.turn_id).collect();
             let kinds: Vec<&str> = finds.iter().map(|find| find.kind.as_str()).collect();
             let projects: Vec<i64> = finds.iter().map(|find| find.project_id).collect();
+            let mut steps = Vec::new();
+            let mut first = Vec::with_capacity(finds.len());
+            let mut last = Vec::with_capacity(finds.len());
+            for find in &finds {
+                first.push(steps.len() as i64 + 1);
+                steps.extend_from_slice(&find.request_ids);
+                last.push(steps.len() as i64);
+            }
             let unread: HashSet<(i64, String)> =
                 sqlx::query_as(include_str!("worked_examples/unread.sql"))
                     .bind(&turns)
                     .bind(&kinds)
                     .bind(&projects)
+                    .bind(&first)
+                    .bind(&last)
+                    .bind(&steps)
                     .fetch_all(&self.pool)
                     .await?
                     .into_iter()
@@ -183,6 +195,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 sqlx::query_scalar(include_str!("worked_examples/stands.sql"))
                     .bind(find.turn_id)
                     .bind(find.project_id)
+                    .bind(&find.request_ids)
                     .fetch_one(&self.pool)
                     .await?,
             )
@@ -361,6 +374,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 sqlx::query_scalar(include_str!("worked_examples/independent.sql"))
                     .bind(lesson_id)
                     .bind(saved.find.session_id)
+                    .bind(saved.find.request_id)
                     .fetch_one(&mut *tx)
                     .await?;
             insert_proof(&mut tx, saved, lesson_id, reason, independent).await?;

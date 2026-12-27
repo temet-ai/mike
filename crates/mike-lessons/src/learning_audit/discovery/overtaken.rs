@@ -143,6 +143,7 @@ fn source_spans(given: &[GivenLesson], end: DateTime<Utc>) -> Vec<Span> {
                 session_id,
                 since,
                 until,
+                finds_since: None,
             });
     }
     spans.into_values().collect()

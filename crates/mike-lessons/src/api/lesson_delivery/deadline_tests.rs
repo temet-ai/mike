@@ -93,3 +93,116 @@ async fn prompt_that_stalls_during_decode_keeps_one_deadline_and_releases_its_sl
     assert_eq!(admission.available_permits(), 1);
     Ok(())
 }
+
+const MODEL: &str = "claude-opus-5-6";
+
+fn comparison(session_id: i64, id: i64) -> anyhow::Result<crate::lesson_cache::LessonSnapshot> {
+    use crate::api::lesson_delivery::supply_calls_tests::{PROJECT_ID, snapshot};
+    use crate::lesson_cache::snapshot::{ModelGuidance, ModelOffer};
+    use crate::reminders::supply_floor::let_through::dice;
+
+    let mut snap = snapshot(&[id], None);
+    let lesson = &snap.for_project(Some(PROJECT_ID))[0];
+    let family = (0..200)
+        .map(|n| format!("run:{n}"))
+        .find(|family| {
+            dice(&format!(
+                "model_need:{family}:{MODEL}:{id}:{}",
+                lesson.revision
+            )) >= 0.2
+        })
+        .ok_or_else(|| anyhow::anyhow!("no family for a withheld draw"))?;
+    let offer = ModelOffer {
+        project_id: PROJECT_ID,
+        revision: lesson.revision,
+        text: lesson.text.clone(),
+        kind: lesson.kind.clone(),
+        audience: lesson.audience.clone(),
+        chance: 0.2,
+    };
+    snap.model_guidance = std::sync::Arc::new(ModelGuidance {
+        read_at: Some(std::time::Instant::now()),
+        families: [(session_id, (family, "interactive".into()))].into(),
+        offers: [((id, MODEL.into(), "interactive".into()), offer)].into(),
+    });
+    Ok(snap)
+}
+
+#[tokio::test]
+async fn tether_prompts_draw_only_for_the_exact_model_on_that_request() -> anyhow::Result<()> {
+    use crate::api::lesson_delivery::supply_calls_tests::{interactive, judged_by, route_on};
+    use crate::reminders::supply_floor::rows_tests::{reply, stub};
+    use crate::store::persistence::supplied_items::tests::Fixture;
+    use mike_base::extract::request::TurnOrigin;
+
+    let f = Fixture::shared().await?;
+    let session_id: i64 =
+        sqlx::query_scalar("SELECT id FROM sessions.sessions WHERE session_uuid = $1")
+            .bind(f.session)
+            .fetch_one(f.handle.pool())
+            .await?;
+    let id = f.lessons[0];
+    let snap = comparison(session_id, id)?;
+    let state = route_on(&f, snap).await?;
+    let server = stub(200, reply(&[(id, 0.9)])).await;
+    interactive(&f).await?;
+    judged_by(&state, &server)?;
+    let persist = state
+        .persist()
+        .ok_or_else(|| anyhow::anyhow!("no persistence"))?;
+    persist
+        .id_cache
+        .remember_session(persist.id_cache.session_epoch(), f.session, session_id);
+    let session = f.session.to_string();
+    client_model::seen(&session, (&TurnOrigin::Primary, false), Some(MODEL));
+    for (model, held) in [
+        (Some("claude-opus-5-6[1m]"), true),
+        (Some("claude-opus-5-5"), false),
+        (Some("opus"), false),
+        (None, false),
+    ] {
+        let mut body = json!({
+            "session": session, "project": "/srv/project", "prompt": "make fmt before committing",
+            "card": false, "held": [], "held_versions": {}, "placed_versions": {}
+        });
+        if let Some(name) = model {
+            body["model"] = json!(name);
+        }
+        let mut request = post(Body::from(body.to_string()))?;
+        request
+            .headers_mut()
+            .insert("x-mike-client", HeaderValue::from_static("tether"));
+        let answer = post_for_prompt(State(state.clone()), request).await;
+        assert_eq!(answer.headers()["x-mike-outcome"], "ok", "{model:?}");
+        let body: Value = serde_json::from_slice(&to_bytes(answer.into_body(), 65_536).await?)?;
+        if held {
+            assert_eq!(body["lessons"], json!([]), "{model:?}");
+        } else {
+            assert_eq!(body["lessons"][0]["id"], id, "{model:?}");
+        }
+    }
+    state.tracker.close();
+    state.tracker.wait().await;
+    crate::llm::decisions::trace::settled(persist).await;
+    let draws = async {
+        loop {
+            let rows: Vec<bool> = sqlx::query_scalar(
+                "SELECT drawn FROM decisions.lesson_draws
+                  WHERE session_id = $1 AND lesson_id = $2 AND stage = 'model_need'",
+            )
+            .bind(session_id)
+            .bind(id)
+            .fetch_all(persist.pool())
+            .await?;
+            if !rows.is_empty() {
+                return anyhow::Ok(rows);
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(5), draws).await??,
+        [false]
+    );
+    f._db.cleanup().await
+}

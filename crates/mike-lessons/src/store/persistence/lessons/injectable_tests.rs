@@ -77,13 +77,17 @@ async fn proved(
     .await?;
     seed_session_turns(pool, &session.to_string(), project, 1).await?;
     sqlx::query(
-        "INSERT INTO memory.lesson_proposal_evidence
-                (lesson_id, operator_turn_id, model, worked_turn_id, worked_kind,
-                 worked_request_ids, worked_independent)
-         SELECT $1, t.id, 'test', t.id, 'recovery', ARRAY[t.start_request_id], $3
-           FROM memory.operator_turns t
-           JOIN sessions.sessions s ON s.id = t.session_id
-          WHERE s.session_uuid = $2",
+        "WITH proof AS (
+             INSERT INTO memory.lesson_proposal_evidence
+                    (lesson_id, operator_turn_id, model, worked_turn_id, worked_kind,
+                     worked_request_ids, worked_independent)
+             SELECT $1, t.id, 'test', t.id, 'recovery', ARRAY[t.start_request_id], $3
+               FROM memory.operator_turns t
+               JOIN sessions.sessions s ON s.id = t.session_id
+              WHERE s.session_uuid = $2
+             RETURNING worked_turn_id)
+         UPDATE memory.lessons SET source_turn_id = proof.worked_turn_id FROM proof
+          WHERE id = $1 AND source_turn_id IS NULL",
     )
     .bind(lesson)
     .bind(session)

@@ -178,7 +178,7 @@ async fn an_offer_can_stay_back_for_one_model_and_still_go_to_the_next() -> anyh
                 Some(&decider),
                 &mut tally,
                 &mut rows,
-                |l| Some(l.clone()),
+                |l| Some(l.into()),
             )
             .await;
         };
@@ -215,7 +215,7 @@ async fn an_offer_can_stay_back_for_one_model_and_still_go_to_the_next() -> anyh
 fn task_for(lesson: &DeliveredLesson, drawn: bool) -> anyhow::Result<String> {
     (0..200)
         .map(|n| format!("run:{n}"))
-        .find(|family| offer::send(family, MODEL, lesson, 0.2) == drawn)
+        .find(|family| offer::send(family, MODEL, lesson.into(), 0.2) == drawn)
         .ok_or_else(|| anyhow::anyhow!("missing task"))
 }
 
@@ -362,7 +362,7 @@ async fn test_role(
         .insert((id, model, roles::key(&cohort, "refiner")), entry);
     let issue = (1..100)
         .map(|n| format!("app#{n}"))
-        .find(|name| !offer::send(&format!("issue:{name}"), MODEL, &lesson, 0.2))
+        .find(|name| !offer::send(&format!("issue:{name}"), MODEL, (&lesson).into(), 0.2))
         .ok_or_else(|| anyhow::anyhow!("no hold"))?;
     let asked = format!(
         "Refine the issue {issue}: Fix a lamp.\nYou are the refiner of {issue}. Its author, reviewer and arbiter are the other agents of this issue."
@@ -384,7 +384,7 @@ async fn test_role(
             Some(decider),
             &mut tally,
             &mut lessons,
-            |l| Some(l.clone()),
+            |l| Some(l.into()),
         );
         let call = client_model::within(session, Some(MODEL), future);
         asked_for::within(AskedFor::Prompt(Uuid::new_v4()), call).await;
