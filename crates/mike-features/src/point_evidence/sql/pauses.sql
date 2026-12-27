@@ -1,10 +1,10 @@
 WITH active AS MATERIALIZED (
-        SELECT DISTINCT t.session_id
-          FROM memory.operator_turns t
-         WHERE t.created_at >= $1
-           AND NOT sessions.a_program_drives(t.session_id)
+        SELECT s.id AS session_id
+          FROM (SELECT DISTINCT session_id FROM memory.operator_turns WHERE created_at >= $1) t
+          JOIN sessions.sessions s ON s.id = t.session_id
+         WHERE NOT sessions.is_driven_by_a_program(s.launcher, s.cwd)
            AND NOT EXISTS (SELECT 1 FROM eval.population_exclusions x
-                            WHERE x.session_id = t.session_id AND x.withdrawn_at IS NULL)
+                            WHERE x.session_id = s.id AND x.withdrawn_at IS NULL)
     ), stops AS (
         SELECT t.id, t.session_id, lead(t.id) OVER in_order AS next_id
           FROM active a
@@ -20,7 +20,6 @@ WITH active AS MATERIALIZED (
           JOIN memory.operator_turns n ON n.id = s.next_id
           JOIN memory.turn_facts f ON f.operator_turn_id = n.id
          WHERE r.completed_at + interval '1 minute' < n.created_at
-           AND NOT eval.is_excluded(n.session_id, n.id)
            AND ((f.prompt_kind = 'genuine' AND n.opened_by = 'operator')
                 OR (f.prompt_kind = 'task-notification'
                     AND n.opened_by = 'machine'
@@ -30,11 +29,17 @@ WITH active AS MATERIALIZED (
         SELECT e.*, row_number() OVER (PARTITION BY e.session_id, e.by_the_operator
                                        ORDER BY e.next_turn_id) AS nth
           FROM ended e
+    ), kept AS MATERIALIZED (
+        SELECT * FROM numbered n
+         WHERE n.decided_at >= $1
+           AND ((n.by_the_operator AND char_length(n.next_message) BETWEEN 1 AND 600)
+                OR (NOT n.by_the_operator AND n.nth = 1 AND n.session_id % 8 = 0))
+    ), families AS MATERIALIZED (
+        SELECT k.session_id, decisions.learning_group(k.session_id) AS group_key
+          FROM (SELECT DISTINCT session_id FROM kept) k
     )
 SELECT n.session_id, n.decided_at, n.next_turn_id, n.next_at, n.next_closed_at, n.next_message,
-       n.by_the_operator, decisions.learning_group(n.session_id) AS group_key
-  FROM numbered n
- WHERE n.decided_at >= $1
-   AND ((n.by_the_operator AND char_length(n.next_message) BETWEEN 1 AND 600)
-        OR (NOT n.by_the_operator AND n.nth = 1 AND n.session_id % 8 = 0))
+       n.by_the_operator, f.group_key
+  FROM kept n
+  JOIN families f ON f.session_id = n.session_id
  ORDER BY n.next_turn_id

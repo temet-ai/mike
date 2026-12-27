@@ -7,6 +7,18 @@ use super::text::KEPT_DAYS;
 use crate::llm::decisions::DecisionStore;
 use crate::store::persistence::{PersistError, PersistHandle};
 
+const UPSERT_WHAT_STANDS: &str = concat!(
+    include_str!("sql/upsert_origins.sql"),
+    include_str!("sql/origins_now.sql"),
+    include_str!("sql/upsert_examples.sql"),
+);
+
+const WITHDRAW_WHAT_NO_LONGER_STANDS: &str = concat!(
+    include_str!("sql/withdraw_origins.sql"),
+    include_str!("sql/origins_now.sql"),
+    include_str!("sql/withdraw_what_no_longer_stands.sql"),
+);
+
 pub async fn upsert_examples(
     persist: &PersistHandle,
     examples: &[NewExample],
@@ -64,12 +76,11 @@ async fn upserted(
         .iter()
         .map(NewExample::as_stored)
         .collect::<Result<_, _>>()?;
-    let (added, revised, refused): (i64, i64, i64) =
-        sqlx::query_as(include_str!("sql/upsert_examples.sql"))
-            .bind(Value::Array(stored))
-            .bind(KEPT_DAYS)
-            .fetch_one(&mut *connection)
-            .await?;
+    let (added, revised, refused): (i64, i64, i64) = sqlx::query_as(UPSERT_WHAT_STANDS)
+        .bind(Value::Array(stored))
+        .bind(KEPT_DAYS)
+        .fetch_one(&mut *connection)
+        .await?;
     erase_texts(connection).await?;
     let (added, revised) = (added.unsigned_abs(), revised.unsigned_abs());
     let refused = refused.unsigned_abs();
@@ -126,13 +137,12 @@ pub async fn withdraw_what_no_longer_stands(
 ) -> Result<usize, PersistError> {
     crate::metrics::time_db("learning_withdraw_what_no_longer_stands", async move {
         let mut tx = persist.pool().begin().await?;
-        let gone: Vec<i64> =
-            sqlx::query_scalar(include_str!("sql/withdraw_what_no_longer_stands.sql"))
-                .bind(&asked.point)
-                .bind(&asked.variant)
-                .bind(&asked.axis)
-                .fetch_all(&mut *tx)
-                .await?;
+        let gone: Vec<i64> = sqlx::query_scalar(WITHDRAW_WHAT_NO_LONGER_STANDS)
+            .bind(&asked.point)
+            .bind(&asked.variant)
+            .bind(&asked.axis)
+            .fetch_all(&mut *tx)
+            .await?;
         leave_nothing_of(&mut tx, &gone).await?;
         tx.commit().await?;
         Ok(gone.len())

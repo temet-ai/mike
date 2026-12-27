@@ -30,23 +30,18 @@ WITH typed AS MATERIALIZED (
            similarity(a.words, b.words) AS alike,
            b.words ~* $2 AS adds
       FROM asks a
-      JOIN asks b ON b.session_id = a.session_id AND b.nth BETWEEN a.nth + 1 AND a.nth + 3
+     CROSS JOIN generate_series(1, 3) AS later (by)
+      JOIN asks b ON b.session_id = a.session_id AND b.nth = a.nth + later.by
                  AND b.created_at < a.created_at + interval '6 hours'
-), replaced AS MATERIALIZED (
+), settled AS (
     -- The first message never got an answer, and the second one follows what the first one had followed. So
     -- it was sent in its place. How alike the two are plays no part.
-    SELECT p.turn_a, p.turn_b
-      FROM pairs p
-      JOIN requests.requests ra ON ra.id = p.request_a
-      JOIN requests.requests rb ON rb.id = p.request_b
-     WHERE p.is_unanswered AND p.apart = 1 AND NOT p.adds
-       AND p.text_a <> p.text_b
-       AND ra.predecessor_request_id = rb.predecessor_request_id
-), settled AS (
-    SELECT p.*, r.turn_a IS NOT NULL AS replaces,
+    SELECT p.*, coalesce(ra.predecessor_request_id = rb.predecessor_request_id, false) AS replaces,
            count(*) FILTER (WHERE p.alike >= 0.6) OVER (PARTITION BY p.session_id) AS resent_in_session
       FROM pairs p
-      LEFT JOIN replaced r ON r.turn_a = p.turn_a AND r.turn_b = p.turn_b
+      LEFT JOIN requests.requests ra
+        ON ra.id = p.request_a AND p.is_unanswered AND p.apart = 1 AND NOT p.adds AND p.text_a <> p.text_b
+      LEFT JOIN requests.requests rb ON rb.id = p.request_b AND ra.id IS NOT NULL
 ), kept AS MATERIALIZED (
     SELECT * FROM settled p
      WHERE p.replaces

@@ -1,17 +1,11 @@
-WITH calls AS (
+WITH shells AS MATERIALIZED (
     SELECT u.id,
            u.session_id,
+           u.wire_tool_use_id,
            place.cwd,
            coalesce(b0.arrived_at, rs.completed_at, u.created_at) AS started,
-           CASE WHEN b.backgrounded
-                THEN (SELECT min(q.created_at)
-                        FROM requests.requests q
-                       WHERE q.session_id = u.session_id
-                         AND q.created_at > r.created_at
-                         AND (strpos(q.last_user_message, '<tool-use-id>' || u.wire_tool_use_id) > 0
-                              OR strpos(q.last_user_message, '<task-id>' || b.task || '</task-id>') > 0))
-                ELSE r.created_at
-            END AS finished,
+           r.created_at AS returned,
+           b.task,
            b.backgrounded,
            u.input->>'command' AS command,
            least(
@@ -48,6 +42,31 @@ WITH calls AS (
                 AND strpos(u.input->>'command', substr($1, length(place.cwd) + 2)) > 0))
        AND coalesce(b0.arrived_at, rs.completed_at, u.created_at) <= $3
        AND (r.created_at IS NULL OR r.created_at >= $2 OR b.backgrounded)
+),
+notices AS MATERIALIZED (
+    SELECT q.session_id, q.created_at, q.last_user_message
+      FROM (SELECT session_id, min(returned) AS since
+              FROM shells
+             WHERE backgrounded
+             GROUP BY session_id) waiting
+      JOIN requests.requests q ON q.session_id = waiting.session_id AND q.created_at > waiting.since
+     WHERE strpos(q.last_user_message, '<tool-use-id>') > 0
+        OR strpos(q.last_user_message, '<task-id>') > 0
+),
+told AS (
+    SELECT c.id, min(n.created_at) AS at
+      FROM shells c
+      JOIN notices n ON n.session_id = c.session_id AND n.created_at > c.returned
+     WHERE c.backgrounded
+       AND (strpos(n.last_user_message, '<tool-use-id>' || c.wire_tool_use_id) > 0
+            OR strpos(n.last_user_message, '<task-id>' || c.task || '</task-id>') > 0)
+     GROUP BY c.id
+),
+calls AS (
+    SELECT c.id, c.session_id, c.cwd, c.started, c.backgrounded, c.command, c.timeout_ms, c.names_checkout,
+           CASE WHEN c.backgrounded THEN t.at ELSE c.returned END AS finished
+      FROM shells c
+      LEFT JOIN told t ON t.id = c.id
 ),
 overdue AS (
     SELECT c.id, c.session_id, c.started

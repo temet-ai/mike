@@ -6346,7 +6346,7 @@ UNIQUE `(record_id, question, model)`, which also serves the foreign key. `local
 | `learning_activations` | change of the model in force | The newest row of a point, variant and axis counts. `artifact_id` NULL: none. An insert notifies `mike.config_changed` |
 | `learning_loads` | machine, point, variant, axis | What that machine made of the model in force: `loaded`, `corrupt`, `too_new`, or `stopped` when nothing is in force any more |
 
-`learning_example_stands(id)` says whether an example's session and origins are all still there, unchanged and not excluded; `learning_origin_now(kind, id)`, `learning_session_stands`, `learning_turn_stands` and `learning_judged_turn_stands` are its parts (`20270101013000`).
+`learning_example_stands(id)` says whether an example's session and origins are all still there, unchanged and not excluded; `learning_origin_now(kind, id)`, `learning_session_stands`, `learning_turn_stands` and `learning_judged_turn_stands` are its parts (`20270101013000`). Storing and withdrawing examples check many origins at once: `learning/sql/origins_now.sql` reads them in one statement by the same rules, and `standing_db_tests.rs` fails when the two disagree.
 
 **`decisions.judged_turns_v`** (`20270101013100`, #719) holds the turns that may teach the turn judge: closed, opened by a person or by the program that runs the session, not by an agent, in a session of a kind that counts, and not left out. `learning_judged_turn_stands(id)` asks it, so a turn that is reclassified or left out later stops teaching.
 

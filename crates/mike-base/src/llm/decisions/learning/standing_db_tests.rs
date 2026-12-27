@@ -61,6 +61,46 @@ const THEIR_TURNS: &str = "WITH turns AS (
 )
 SELECT id FROM turns ORDER BY start_request_id";
 
+const ORIGINS_READ_DIFFERENTLY: &str = concat!(
+    "WITH origins_named AS MATERIALIZED (
+         SELECT kind, id FROM unnest($1::text[]) AS kind, unnest($2::text[]) AS id
+     ),",
+    include_str!("sql/origins_now.sql"),
+    "SELECT n.kind || ':' || n.id
+       FROM origins_named n
+       LEFT JOIN origins_now now ON now.kind = n.kind AND now.id = n.id
+      WHERE now.digest IS DISTINCT FROM decisions.learning_origin_now(n.kind, n.id)
+      ORDER BY 1"
+);
+
+const KINDS: [&str; 14] = [
+    "turn",
+    "turn_answer",
+    "judged_turn",
+    "session",
+    "request",
+    "tool_use",
+    "message",
+    "project",
+    "lesson",
+    "thread",
+    "thread_log",
+    "thread_state",
+    "blind_check",
+    "unheard_of",
+];
+
+async fn origins_read_differently(world: &World, ids: &[&[i64]]) -> anyhow::Result<Vec<String>> {
+    let kinds: Vec<String> = KINDS.iter().map(ToString::to_string).collect();
+    let mut ids: Vec<String> = ids.concat().iter().map(ToString::to_string).collect();
+    ids.extend(["0", "", "abc", "5@6"].map(str::to_owned));
+    Ok(sqlx::query_scalar(ORIGINS_READ_DIFFERENTLY)
+        .bind(kinds)
+        .bind(ids)
+        .fetch_all(world.persist.pool())
+        .await?)
+}
+
 #[tokio::test]
 async fn a_left_out_turn_takes_its_requests_and_tool_calls_along() -> anyhow::Result<()> {
     let Some(world) = World::new().await? else {
@@ -96,6 +136,8 @@ async fn a_left_out_turn_takes_its_requests_and_tool_calls_along() -> anyhow::Re
         })
         .collect();
     assert_eq!(upsert_examples(&world.persist, &named).await?.added, 6);
+    let ids: [&[i64]; 4] = [&requests, &calls, &turns, &world.sessions];
+    assert!(origins_read_differently(&world, &ids).await?.is_empty());
 
     sqlx::query(
         "INSERT INTO eval.population_exclusions (session_id, operator_turn_id, reason, import_batch_id)
@@ -105,6 +147,8 @@ async fn a_left_out_turn_takes_its_requests_and_tool_calls_along() -> anyhow::Re
     .bind(turns[0])
     .execute(pool)
     .await?;
+
+    assert!(origins_read_differently(&world, &ids).await?.is_empty());
 
     let gone = withdraw_what_no_longer_stands(&world.persist, &asked()).await?;
     assert_eq!(gone, 4, "the earlier turn's, and those that name no turn");

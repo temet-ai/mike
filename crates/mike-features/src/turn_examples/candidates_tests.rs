@@ -33,6 +33,15 @@ const ASKED_LIVE_NOW: &str = "INSERT INTO decisions.opportunities
             'eligible', t.session_id, t.id, now(), t.closed_at
        FROM memory.operator_turns t WHERE t.id = $1";
 
+const CONTINUES_ANOTHER_SESSION: &str = "UPDATE sessions.sessions s SET parent_session_id = p.id
+       FROM memory.operator_turns t, sessions.sessions p
+      WHERE t.id = $1 AND s.id = t.session_id AND p.project_id = s.project_id AND p.id <> s.id";
+
+const JUDGED_TURNS_THAT_STAND: &str = "SELECT t.id, decisions.learning_group(t.session_id)
+       FROM memory.operator_turns t
+      WHERE t.id = ANY($1) AND decisions.learning_judged_turn_stands(t.id)
+      ORDER BY t.id";
+
 async fn change(pool: &PgPool, turn: i64, statement: &'static str) -> anyhow::Result<()> {
     let changed = sqlx::query(statement).bind(turn).execute(pool).await?;
     anyhow::ensure!(changed.rows_affected() == 1, "nothing changed: {statement}");
@@ -81,6 +90,7 @@ async fn pages_pass_refused_turns_and_reach_every_later_turn_that_stands() -> an
         (old, CLOSED_LONG_AGO),
         (asked, CLOSED_LONG_AGO),
         (asked, ASKED_LIVE_NOW),
+        (newest, CONTINUES_ANOTHER_SESSION),
     ] {
         change(pool, turn, statement).await?;
     }
@@ -88,6 +98,7 @@ async fn pages_pass_refused_turns_and_reach_every_later_turn_that_stands() -> an
     let since = Utc::now() - Duration::days(3);
     let mut after = 0;
     let mut pages = Vec::new();
+    let mut found = Vec::new();
     loop {
         let page = candidates_after(&persist, since, after, 2).await?;
         let Some(last) = page.last else {
@@ -97,6 +108,7 @@ async fn pages_pass_refused_turns_and_reach_every_later_turn_that_stands() -> an
         after = last;
         let standing: Vec<i64> = page.standing.iter().map(|(turn, _)| *turn).collect();
         pages.push((last, standing));
+        found.extend(page.standing);
     }
     assert_eq!(
         pages,
@@ -107,6 +119,11 @@ async fn pages_pass_refused_turns_and_reach_every_later_turn_that_stands() -> an
             (newest, vec![newest]),
         ]
     );
+    let judged: Vec<(i64, String)> = sqlx::query_as(JUDGED_TURNS_THAT_STAND)
+        .bind(vec![left_out, by_agent, by_peer, stands, asked, newest])
+        .fetch_all(pool)
+        .await?;
+    assert_eq!(found, judged);
     persist.pool().close().await;
     db.cleanup().await
 }
