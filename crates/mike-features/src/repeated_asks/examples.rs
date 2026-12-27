@@ -8,8 +8,7 @@ use super::things::{name_other_things, things_named};
 use super::{CONSUMER, POINT, QUESTION_SET, item_key, question_key, questions, state_of_texts};
 use crate::llm::decisions::learning::{NewExample, Synced, axis_of, made_from, upsert_examples};
 use crate::llm::decisions::likeness::{Numbers, Words, flag};
-use crate::llm::decisions::seen::observe_examples;
-use crate::llm::decisions::trace::{Delivery, confirm};
+use crate::llm::decisions::trace::{Delivery, Observation, Seen, confirm, observe};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const RESTATED_SQL: &str = include_str!("restated.sql");
@@ -18,6 +17,7 @@ const SHOWN_ANSWERS_SQL: &str = "SELECT p.turn_a_id, p.turn_b_id, min(r.weeks), 
   JOIN eval.repeat_results r ON r.computed_at >= p.answered_at
  WHERE p.answered_at >= $1 AND p.same IS NOT NULL
  GROUP BY p.turn_a_id, p.turn_b_id";
+const WRITER: &str = "operator";
 const SOURCE_VERSION: i32 = 1;
 const HISTORY_DAYS: i64 = 120;
 const CONFIRMED_DAYS: i64 = 3;
@@ -84,14 +84,47 @@ fn without_adding_words(text: &str) -> String {
         .to_owned()
 }
 
-pub fn example(asks: &TwoAsks) -> NewExample {
-    let second = without_adding_words(&asks.text_b);
-    let key = question_key(0);
-    let (source, target) = if asks.adds {
+fn verdict(adds: bool) -> (&'static str, bool) {
+    if adds {
         ("ask_added", false)
     } else {
         ("ask_sent_again", true)
-    };
+    }
+}
+
+fn observation(asks: &TwoAsks, adds: bool) -> Observation {
+    let (source, same) = verdict(adds);
+    Observation {
+        point: POINT.to_owned(),
+        axis: axis_of(&question_key(0)),
+        item_key: item_key(asks.turn_a, asks.turn_b),
+        state: Seen::Settled,
+        value: Some(same.to_string()),
+        writer: WRITER,
+        source,
+        source_version: SOURCE_VERSION,
+        source_key: source_key(asks),
+        assisted: false,
+        partial: true,
+        observed_at: asks.at_b,
+        available_at: asks.at_b,
+        detail: json!({}),
+        withdrawn: adds != asks.adds,
+    }
+}
+
+fn source_key(asks: &TwoAsks) -> String {
+    format!("turn:{}", asks.turn_b)
+}
+
+pub fn observations(asks: &TwoAsks) -> [Observation; 2] {
+    [observation(asks, asks.adds), observation(asks, !asks.adds)]
+}
+
+pub fn example(asks: &TwoAsks) -> NewExample {
+    let second = without_adding_words(&asks.text_b);
+    let key = question_key(0);
+    let (source, target) = verdict(asks.adds);
     NewExample {
         point: POINT.to_owned(),
         variant: QUESTION_SET.to_owned(),
@@ -111,10 +144,10 @@ pub fn example(asks: &TwoAsks) -> NewExample {
             }),
             asks.origins.0.iter().cloned(),
         )),
-        writer: "operator".to_owned(),
+        writer: WRITER.to_owned(),
         source: source.to_owned(),
         source_version: SOURCE_VERSION,
-        source_key: format!("turn:{}", asks.turn_b),
+        source_key: source_key(asks),
     }
 }
 
@@ -161,13 +194,11 @@ pub async fn sync_repeats_group_examples(persist: &PersistHandle) -> Result<Sync
         at - Duration::days(LOOK_BACK_AGAIN_DAYS)
     });
     confirm_shown_answers(persist, now).await?;
-    let asks = restated_since(persist, since).await?;
-    let examples: Vec<NewExample> = asks
-        .iter()
-        .filter(|asks| !name_other_things(&asks.text_a, &asks.text_b))
-        .map(example)
-        .collect();
-    observe_examples(persist, examples.iter().map(|row| (row, json!({})))).await?;
+    let mut asks = restated_since(persist, since).await?;
+    asks.retain(|asks| !name_other_things(&asks.text_a, &asks.text_b));
+    let observed: Vec<Observation> = asks.iter().flat_map(observations).collect();
+    observe(persist, &observed).await?;
+    let examples: Vec<NewExample> = asks.iter().map(example).collect();
     let synced = upsert_examples(persist, &examples).await?;
     *SWEPT_AT.lock().unwrap_or_else(PoisonError::into_inner) = Some(now);
     Ok(synced)
@@ -176,3 +207,7 @@ pub async fn sync_repeats_group_examples(persist: &PersistHandle) -> Result<Sync
 #[cfg(test)]
 #[path = "examples_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "examples_db_tests.rs"]
+mod db_tests;
