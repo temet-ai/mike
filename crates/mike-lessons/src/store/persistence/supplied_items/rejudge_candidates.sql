@@ -41,9 +41,13 @@ SELECT i.id AS "id!", i.supplied_at AS "supplied_at!",
        ot.tools_used AS "tools_used?", ot.files_touched AS "files_touched?",
        nxt.id AS "next_request_id?", nxt.human_prompt AS "next_message?",
        f.reply_window_segment_ids AS "span_turn_ids!",
-       CASE WHEN i.decision_known IS FALSE THEN i.chance ELSE coalesce(i.chance, 1) END AS "chance?"
+       CASE WHEN need.id IS NOT NULL THEN 1
+            WHEN i.decision_known IS FALSE THEN i.chance ELSE coalesce(i.chance, 1) END AS "chance?"
   FROM chosen c
   JOIN memory.supplied_items i ON i.id = c.id
+  LEFT JOIN decisions.lesson_draws need
+         ON need.attempt_id = i.decision_attempt AND need.lesson_id = i.lesson_id
+        AND need.stage = 'model_need'
   JOIN memory.supply_judgment_inputs rev ON rev.supplied_item_id = i.id
   JOIN sessions.sessions s ON s.id = i.session_id
   JOIN requests.requests r ON r.id = i.request_id

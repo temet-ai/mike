@@ -18,6 +18,7 @@ pub mod lessons_settings;
 pub mod local_answers;
 pub mod memory_harvester;
 pub mod memory_keeper;
+pub(crate) mod model_need;
 pub mod project_review;
 pub mod quiescence_worker;
 pub mod recall_injector;

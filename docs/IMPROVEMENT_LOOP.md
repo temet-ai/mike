@@ -2,7 +2,7 @@
 title: The Improvement Loop
 status: active
 created: 2026-09-29
-updated: 2026-12-23
+updated: 2026-12-27
 summary: What mike does with a corrected turn — how a correction becomes a lesson, how a directive proposal is approved, what limits and grades a steering note, how an action's effect is measured honestly, and what the operator sees and does.
 ---
 
@@ -142,6 +142,30 @@ Only lessons placed as `skill` feed skill drafts and the promoter's topic skills
 and persona lessons never reach a skill, and an agent-scoped topic produces a `<topic>-<agent>`
 skill only when its lessons are placed as skills and all belong to that one agent. The weekly
 learning audit lists the `rule` and `agent` lessons in full as proposals for the operator.
+
+### When a model needs fewer reminders
+
+The weekly learning audit shows `model_guidance`. The lesson cache uses the same 30 days of
+evidence and refreshes it every five minutes. Each model version starts from ordinary delivery.
+The comparison is specific to the project, revision, client and kind of work. Related attempts at
+the same issue, run or task count once. A different model inherits none of the previous results.
+
+Only generated project corrections and conventions with observable outcomes can enter the
+comparison. The selector leaves standing instructions, approvals, safety constraints, preferences,
+warnings, worked examples, explicit recall and skills alone. It changes no lesson text or placement.
+
+| Evidence from independent tasks | Delivery of an otherwise selected hint |
+|---|---|
+| Too little evidence, unknown model, or stale cache | As usual |
+| Two verified tasks without help or before the hint arrived, or three verified uses with it | Compare by withholding on about one task in ten |
+| Five verified successes when withheld and two when sent by a draw | Offer on about one task in five |
+| A known miss or correction in the window | Resume ordinary delivery |
+
+A check after the last change must pass. A missing result, an earlier cue, or another known copy of
+the hint cannot establish an independent success. The comparison uses the final selection as the
+opportunity to help. For older draws of lessons that failed selection, a separate observation must
+show that the situation arose. These counts guide a reversible choice. They cannot establish a
+time saving or prove why the work succeeded. See `model_need/` in `mike-lessons`.
 
 ### Learning from a successful step
 

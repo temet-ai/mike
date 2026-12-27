@@ -6,6 +6,7 @@ use serde_json::Value;
 use super::discovery::{Discovery, Overtaken, Survey};
 use super::fetch::Window;
 use super::findings::{Finding, findings, opportunity};
+use super::model_guidance::GuidanceByModel;
 use super::promotion::{PromotionState, Publication};
 use super::rows::{int, rows, text, truthy};
 
@@ -79,6 +80,7 @@ pub(super) struct Report {
     pub(super) generated_at: String,
     pub(super) publication: Publication,
     pub(super) exposures: Value,
+    pub(super) model_guidance: GuidanceByModel,
     pub(super) previous_window: Option<PreviousWindow>,
     pub(super) reuse_events: Vec<Value>,
     pub(super) discoveries: Vec<Discovery>,

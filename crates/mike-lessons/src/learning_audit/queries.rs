@@ -218,7 +218,7 @@ pub(super) const SPECS: &[Spec] = &[
         "project_names",
         Binds::None,
         false,
-        r"SELECT project_uuid,project_path FROM projects.projects"
+        r"SELECT id AS project_id,project_uuid,project_path FROM projects.projects"
     ),
     spec!(
         "skill_cap_setting",

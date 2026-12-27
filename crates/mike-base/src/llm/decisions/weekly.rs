@@ -83,7 +83,7 @@ impl super::DecisionStore<'_> {
                           count(hold_was_right) FILTER (WHERE writer NOT IN ('jev', 'our_model', 'unknown')) AS "judged!",
                           count(*) FILTER (WHERE hold_was_right AND writer NOT IN ('jev', 'our_model', 'unknown')) AS "right!"
                      FROM decisions.let_through_lessons
-                    WHERE supplied_at >= $1 AND stage <> 'step'
+                    WHERE supplied_at >= $1 AND stage NOT IN ('step', 'model_need')
                     GROUP BY 1 ORDER BY 1"#,
                 start_of(weeks)
             )

@@ -1,4 +1,5 @@
 pub mod actors;
+pub mod client_model;
 pub mod contexts;
 pub mod current;
 pub mod identity;

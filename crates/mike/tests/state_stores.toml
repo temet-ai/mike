@@ -1809,6 +1809,12 @@ reason = "a session's kind and seat role, read from its session row"
 owner = "#626"
 
 [[store]]
+file = "crates/mike-base/src/session_state/client_model.rs"
+name = "LAST"
+kind = "local"
+reason = "last main request model for a tool result in the current process, bounded to 4096 sessions. A miss leaves lesson delivery unchanged."
+
+[[store]]
 file = "crates/mike-base/src/session_state/current.rs"
 name = "CURRENT"
 kind = "cache_of"

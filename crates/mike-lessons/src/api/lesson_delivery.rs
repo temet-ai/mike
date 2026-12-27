@@ -60,6 +60,8 @@ pub struct ForPromptRequest {
     card: bool,
     #[serde(default)]
     tool_context: Option<ToolContext>,
+    #[serde(default)]
+    model: serde_json::Value,
     #[serde(skip)]
     project_id: Option<i64>,
 }
@@ -81,6 +83,7 @@ impl ForPromptRequest {
             cwd: Some(ask.cwd.to_owned()),
             card: true,
             tool_context: None,
+            model: serde_json::Value::Null,
             project_id: None,
         }
     }
@@ -216,6 +219,15 @@ async fn chosen(
     lessons.memory_topics = named.then_some(topics);
     let held = copied_history::leave_out_held(&request.session, &mut lessons.lessons);
     lessons.outcome.tally.held_since(held + repeated);
+    crate::model_need::filter(
+        &snapshot,
+        (&request.session, request.project_id),
+        state.decider(supply_floor::POINT).as_ref(),
+        &mut lessons.outcome.tally,
+        &mut lessons.lessons,
+        |lesson| Some(lesson.clone()),
+    )
+    .await;
     lessons
 }
 

@@ -92,6 +92,28 @@ fn without_newer_beside<'a>(
     kept
 }
 
+async fn for_model<'a>(
+    snapshot: &LessonSnapshot,
+    (session_id, project_id): (&str, Option<i64>),
+    floor: Option<&crate::llm::decisions::point::Decider>,
+    tally: &mut crate::lesson_delivery::supply_tally::SupplyTally,
+    kept: Vec<&'a InjectableLesson>,
+) -> Vec<&'a InjectableLesson> {
+    let sent = kept.len();
+    let mut all_lessons = without_newer_beside(snapshot, kept);
+    tally.held_since(sent - all_lessons.len());
+    crate::model_need::filter(
+        snapshot,
+        (session_id, project_id),
+        floor,
+        tally,
+        &mut all_lessons,
+        |lesson| Some(crate::lesson_delivery::DeliveredLesson::of(lesson)),
+    )
+    .await;
+    all_lessons
+}
+
 pub async fn apply_session_lessons_counted(
     req: SessionLessonsRequest<'_>,
     captured_prompts: &[String],
@@ -148,17 +170,17 @@ pub async fn apply_session_lessons_counted(
     let mut tally = offers.tally;
     let selected = selection.chosen;
     let asked = selected.len();
-    let context = Context {
-        session: session_id,
-        text: &ask.asked,
-        defer: true,
-        ..Context::default()
-    };
+    let context = Context::for_request(session_id, &ask.asked);
     let kept = keep_for_prompt(floor, context, selected, |lesson| Candidate::from(*lesson)).await;
     tally.jev_kept(asked, &kept);
-    let sent = kept.rows.len();
-    let all_lessons = without_newer_beside(snapshot, kept.rows);
-    tally.held_since(sent - all_lessons.len());
+    let all_lessons = for_model(
+        snapshot,
+        (session_id, project_id),
+        floor,
+        &mut tally,
+        kept.rows,
+    )
+    .await;
     let reminder_text = build_session_lesson_reminder_text(
         session_id,
         &all_lessons,

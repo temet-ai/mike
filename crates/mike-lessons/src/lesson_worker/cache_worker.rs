@@ -46,6 +46,7 @@ pub async fn run(
     let record = crate::worker_state::record(Some(&persist), WORKER).await;
     let mut generation = feed.generation();
     refresh_lesson_cache_inner(&persist, &cache).await;
+    crate::model_need::refresh(&persist, &cache).await;
     loop {
         generation = tokio::select! {
             biased;
@@ -58,6 +59,7 @@ pub async fn run(
         }
         record.started();
         let changed = refresh_lesson_cache_inner(&persist, &cache).await;
+        crate::model_need::refresh(&persist, &cache).await;
         record.ran(Ran::event(!changed)).await;
     }
 }

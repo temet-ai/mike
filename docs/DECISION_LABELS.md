@@ -2,7 +2,7 @@
 title: Where the labels of each decision point come from
 status: active
 created: 2026-12-25
-updated: 2026-12-26
+updated: 2026-12-27
 summary: One row per decision point - its label sources, how many labels a week each gives, who writes them, and what each may be used for.
 ---
 
@@ -423,6 +423,10 @@ A decision that holds something back leaves no outcome, so nobody learns when it
 | `needs_operator` | a question on its way to the coordinator | none | Not asked since 27 Nov 2026, and nothing records who answered |
 
 `turn_guard_precheck`, `verifier_precheck`, `note_gate`, `wake_recheck` and `rule_check` held things too and are gone. `fleet_commit_message` only adds a warning.
+
+The separate `model_need` draw compares offering an already selected hint with staying quiet.
+It is excluded from the rates for held lessons and from selection training. The
+[learning audit](IMPROVEMENT_LOOP.md#when-a-model-needs-fewer-reminders) reports its evidence.
 
 **How lesson supply does it** (`crates/mike-lessons/src/reminders/supply_floor/let_through.rs`, `crates/mike-lessons/src/lesson_delivery/early_draw.rs`):
 

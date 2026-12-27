@@ -104,6 +104,7 @@ fn rebuild(previous: &LessonSnapshot, refreshed: Refreshed) -> LessonSnapshot {
         ),
     };
     LessonSnapshot {
+        model_guidance: previous.model_guidance.clone(),
         shared,
         relevance: previous.relevance.clone(),
         by_project,

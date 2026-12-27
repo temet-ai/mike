@@ -191,6 +191,18 @@ async fn answered(
         .collect();
     let held = copied_history::leave_out_held(&request.session, &mut lessons);
     tally.held_since(held);
+    crate::model_need::filter(
+        &state.lesson_cache.load(),
+        (&request.session, request.project_id),
+        Some(decider),
+        &mut tally,
+        &mut lessons,
+        |lesson| {
+            let (_, assignment) = answers.kept.iter().find(|(id, _)| *id == lesson.id)?;
+            ((*assignment)?.chance >= 1.0).then(|| lesson.clone())
+        },
+    )
+    .await;
     let given = near
         .iter()
         .filter(|placed| lessons.iter().any(|sent| sent.id == placed.lesson.id))
@@ -203,7 +215,12 @@ async fn answered(
                 lesson_id: placed.lesson.id,
                 score: placed.relevance,
                 choice: placed.choice,
-                assignment: *assignment,
+                assignment: assignment.filter(|_| {
+                    !tally
+                        .model_assignments
+                        .iter()
+                        .any(|(id, _)| *id == placed.lesson.id)
+                }),
             })
         })
         .collect();
