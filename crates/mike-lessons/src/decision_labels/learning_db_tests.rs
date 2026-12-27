@@ -1,6 +1,5 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use chrono::{Duration, Utc};
 use serde_json::{Value, json};
 
 use super::learning::{LearningPass, Studied, Which};
@@ -23,7 +22,7 @@ const LESSON_CASES: i64 = 240;
 fn example(n: i64) -> NewExample {
     let signal = (n * 37 % 100) as f64 / 100.0;
     let is_right = (signal > 0.5) != (n % 17 == 0);
-    let decided_at = Utc::now() - Duration::hours(24 * 60 * (CASES - n) / CASES);
+    let decided_at = at(24 * 60 * n / CASES);
     NewExample {
         point: "a_point".to_owned(),
         variant: "a_point_v1".to_owned(),
@@ -60,7 +59,11 @@ fn broken() -> PersistError {
 
 async fn examples(persist: &PersistHandle) -> Result<(), PersistError> {
     let examples: Vec<NewExample> = (0..CASES).map(example).collect();
-    upsert_examples(persist, &examples).await?;
+    let synced = upsert_examples(persist, &examples).await?;
+    assert_eq!(
+        synced.revised, 0,
+        "repeating the same collection changes no receipts"
+    );
     if ONE_SOURCE_FAILS.load(Ordering::SeqCst) {
         return Err(broken());
     }
