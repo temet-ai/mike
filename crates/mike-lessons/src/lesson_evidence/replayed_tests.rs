@@ -85,6 +85,14 @@ fn cases(point: &str, axis: &str) -> Vec<Case> {
                 ..case("home", &["nowhere"], covered_by("rules/a.md"))
             },
         ],
+        ("lesson_relate", "covered_by") => vec![Case {
+            beside: vec![(HOME_KEY, picked("nowhere", 1.0))],
+            ..case(
+                "covered_by",
+                &["rules/a.md", NO_DOCUMENT],
+                covered_by("rules/a.md"),
+            )
+        }],
         ("lesson_relate", "persona") => vec![case("persona", &YES_OR_NO, json!({}))],
         _ => Vec::new(),
     }
@@ -233,4 +241,30 @@ fn a_home_the_lesson_cannot_have_is_read_as_memory() {
         read("nowhere", not_shown, &shown).as_deref(),
         Some("memory")
     );
+}
+
+#[test]
+fn a_covering_document_is_read_as_none_when_it_was_not_shown() {
+    let read = |path: &str| {
+        let answers = BTreeMap::from([
+            (HOME_KEY.to_owned(), picked("nowhere", 0.9)),
+            (COVERED_KEY.to_owned(), picked(path, 0.9)),
+        ]);
+        covered(&answers, &covered_by("rules/a.md"))
+    };
+    assert_eq!(read("rules/a.md").as_deref(), Some("rules/a.md"));
+    assert_eq!(read(NO_DOCUMENT).as_deref(), Some(NO_DOCUMENT));
+    assert_eq!(read("rules/b.md").as_deref(), Some(NO_DOCUMENT));
+}
+
+#[test]
+fn a_covering_document_is_not_read_where_mike_places_nothing() {
+    let shown = covered_by("rules/a.md");
+    let document = || (COVERED_KEY.to_owned(), picked("rules/a.md", 0.9));
+    let homeless = BTreeMap::from([document()]);
+    assert_eq!(covered(&homeless, &shown), None);
+    let unknown_home = BTreeMap::from([document(), (HOME_KEY.to_owned(), picked("attic", 0.9))]);
+    assert_eq!(covered(&unknown_home, &shown), None);
+    let unanswered = BTreeMap::from([(HOME_KEY.to_owned(), picked("memory", 0.9))]);
+    assert_eq!(covered(&unanswered, &shown), None);
 }

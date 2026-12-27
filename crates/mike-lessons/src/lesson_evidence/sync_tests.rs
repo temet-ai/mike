@@ -1,4 +1,5 @@
 use super::*;
+use crate::llm::decisions::learning::example::checked;
 
 fn day(day: i64) -> DateTime<Utc> {
     DateTime::UNIX_EPOCH + Duration::days(20_000 + day)
@@ -179,4 +180,47 @@ fn a_reviewed_item_takes_its_numbers_from_the_decision_it_reviews() {
         ..row
     };
     assert_eq!(of_decided(&without), None);
+}
+
+fn covering(target: &str) -> DecidedRow {
+    DecidedRow {
+        point: "lesson_relate".to_owned(),
+        variant: "lesson_relate_placement_v2".to_owned(),
+        axis: "covered_by".to_owned(),
+        question_key: "covered_by".to_owned(),
+        item_key: "lesson:7/rev:1".to_owned(),
+        group_key: "lesson_family:7".to_owned(),
+        session_id: None,
+        decided_at: day(0),
+        available_at: day(1),
+        target: target.to_owned(),
+        writer: "operator".to_owned(),
+        source: BLIND_CHECK.to_owned(),
+        source_version: VERSION,
+        source_key: "check:3/turn:9".to_owned(),
+        incumbent: Some("none".to_owned()),
+        features: json!({ "covered_by": {
+            "opt/.claude/rules/deploy.md/closeness": 0.8,
+            "opt/none/is_none": 1.0,
+        } }),
+    }
+}
+
+#[test]
+fn a_blind_check_of_the_covering_document_teaches_the_document_or_none() -> anyhow::Result<()> {
+    let found: Vec<NewExample> = [".claude/rules/deploy.md", "none"]
+        .into_iter()
+        .filter_map(|target| of_decided(&covering(target)))
+        .collect();
+    let targets: Vec<&str> = found.iter().map(|e| e.target.as_str()).collect();
+    assert_eq!(targets, [".claude/rules/deploy.md", "none"]);
+    for example in &found {
+        checked(std::slice::from_ref(example))?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_reviewed_document_that_was_not_among_the_offered_ones_is_no_example() {
+    assert_eq!(of_decided(&covering(".claude/rules/gone.md")), None);
 }

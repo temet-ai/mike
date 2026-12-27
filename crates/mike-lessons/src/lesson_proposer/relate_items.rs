@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use serde_json::{Value, json};
 
 use super::placement::{Home, Placement};
@@ -8,7 +10,9 @@ use super::relate::{
 use super::relate_pick::relation_key;
 use crate::lesson_evidence::asking::{Features, Item, NOTHING_DONE, lesson_source};
 use crate::lesson_evidence::pair::{PairText, features as pair_features};
+use crate::lesson_evidence::text::{Details, content_words, details_missing_from, share};
 use crate::lesson_evidence::{keys, wording};
+use crate::llm::decisions::likeness::{flag, highest, leads, mentions};
 use crate::llm::decisions::point::Asked;
 use crate::llm::decisions::trace::{ItemEffect, SourceRef};
 use crate::store::persistence::lessons::write_time::NeighbourLesson;
@@ -39,6 +43,55 @@ fn neighbour_features(rule: &str, neighbour: &NeighbourLesson) -> Features {
     found
 }
 
+fn part_of(words: &BTreeSet<String>, text: &str) -> f64 {
+    let shared = words.intersection(&content_words(text)).count();
+    share(shared, words.len())
+}
+
+fn document_features(text: &str, shown: &[GuidanceRow]) -> Features {
+    let docs = documents(shown);
+    if docs.iter().any(|d| d.relative_path.is_empty()) {
+        return Features::new();
+    }
+    let words = content_words(text);
+    let details = Details::of(text).len();
+    let close: Vec<f64> = docs
+        .iter()
+        .map(|d| d.similarity.filter(|s| s.is_finite()).unwrap_or(0.0))
+        .collect();
+    let said: Vec<f64> = docs.iter().map(|d| part_of(&words, &d.body)).collect();
+    let held: Vec<f64> = docs
+        .iter()
+        .map(|d| {
+            let missing = details_missing_from(text, &d.body).len();
+            share(details.saturating_sub(missing), details)
+        })
+        .collect();
+    let (close_lead, said_lead) = (leads(&close), leads(&said));
+    let mut found = Features::new();
+    let mut put = |option: &str, name: &str, value: f64| {
+        found.insert(format!("opt/{option}/{name}"), json!(value));
+    };
+    for (at, doc) in docs.iter().enumerate() {
+        let path = doc.relative_path.as_str();
+        let is_named = mentions(text, path) || mentions(text, &doc.display_name());
+        put(path, "closeness", close[at]);
+        put(path, "closeness_lead", close_lead[at]);
+        put(path, "lesson_words_in_it", said[at]);
+        put(path, "lesson_words_lead", said_lead[at]);
+        put(path, "lesson_words_in_title", part_of(&words, &doc.title));
+        put(path, "lesson_details_in_it", held[at]);
+        put(path, "named_in_lesson", flag(is_named));
+        put(path, &format!("is_{}", doc.kind_label()), 1.0);
+        put(path, "is_none", 0.0);
+    }
+    put(NO_DOCUMENT, "is_none", 1.0);
+    put(NO_DOCUMENT, "none_closest", highest(&close));
+    put(NO_DOCUMENT, "none_most_words", highest(&said));
+    put(NO_DOCUMENT, "none_most_details", highest(&held));
+    found
+}
+
 pub fn placement_items(
     item_key: &str,
     revision: Option<i32>,
@@ -62,7 +115,7 @@ pub fn placement_items(
         named(PERSONA_KEY, about_text),
     ];
     if !documents(shown).is_empty() {
-        items.push(named(COVERED_KEY, Features::new()));
+        items.push(named(COVERED_KEY, document_features(text, shown)));
     }
     items
 }

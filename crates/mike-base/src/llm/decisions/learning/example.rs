@@ -167,8 +167,8 @@ fn fault_of_features(features: &Value, target: &str) -> Option<String> {
 }
 
 pub fn split_option(feature: &str) -> Option<(&str, &str)> {
-    let (option, name) = feature.strip_prefix("opt/")?.split_once('/')?;
-    (!option.is_empty() && !name.is_empty() && !name.contains('/')).then_some((option, name))
+    let (option, name) = feature.strip_prefix("opt/")?.rsplit_once('/')?;
+    (!option.is_empty() && !name.is_empty()).then_some((option, name))
 }
 
 pub fn options_in<'a>(features: impl Iterator<Item = &'a String>) -> BTreeSet<&'a str> {

@@ -28,6 +28,11 @@ WITH run AS (
           SELECT FROM evidence x WHERE x.item_key = e.item_key AND
               (x.role <> 'fit' OR x.target <> e.target OR x.created_at > run.finished_at)
       )
+), scope AS MATERIALIZED (
+    -- The trainer draws its parts from the same rule. Ask it again here: a
+    -- lesson, a turn or a receipt can have changed since the run.
+    SELECT s.id FROM usable e JOIN decisions.lesson_comparison_scope s ON s.id = e.id
+    WHERE e.source = 'lesson_receipt' AND s.reason IS NULL
 ), inputs AS (
     SELECT e.*,
            CASE WHEN e.source = 'turn_receipts_v1' OR (e.ask_digest IS NOT NULL AND e.ask IS NULL) THEN NULL
@@ -61,7 +66,8 @@ WITH run AS (
                              AND p.merged_into_id IS NULL
                          WHERE reviewer.session_id = b.session_id
                            AND reviewer.id = (substring(b.proof FROM '/turn:([0-9]+)$'))::bigint)
-                WHEN e.source IN ('lesson_receipt', 'lesson_applied') THEN
+                WHEN e.source = 'lesson_receipt' THEN EXISTS (SELECT FROM scope WHERE scope.id = e.id)
+                WHEN e.source = 'lesson_applied' THEN
                      g.writer = 'session' AND g.source_key = e.source_key AND g.available_at = e.available_at
                      AND g.recorded_at <= e.created_at AND g.exposed_at <= g.available_at
                      AND g.source IN ('lesson_action_v1', 'lesson_moment_v1')
@@ -78,14 +84,6 @@ WITH run AS (
                            AND u.session_id = e.session_id AND q.claude_code_agent_id IS NULL
                            AND u.created_at BETWEEN g.exposed_at AND g.available_at
                            AND (q.operator_turn_id = t.id OR q.operator_turn_id = ANY(f.reply_window_segment_ids))))
-                     AND (e.source <> 'lesson_receipt' OR
-                          (i.route <> 'standing' AND i.supplied_at = e.decided_at
-                           AND i.chosen_by IS DISTINCT FROM 'step' AND i.given_at IS DISTINCT FROM 'step'
-                           AND NOT EXISTS (SELECT FROM decisions.lesson_draws d
-                                           WHERE d.attempt_id = i.decision_attempt AND d.lesson_id = i.lesson_id
-                                             AND d.stage = 'match')
-                           AND (i.decision_known OR (i.decision_known IS NULL
-                                AND (coalesce(i.chance, 1) >= 1 OR i.decision_attempt IS NOT NULL)))))
                      AND CASE WHEN e.axis = 'used' THEN
                                   g.verdict IN ('used', 'ignored') AND (g.verdict = 'used')::text = e.target
                               ELSE g.both_ways AND g.applicable::text = e.target END

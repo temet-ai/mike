@@ -6,6 +6,7 @@ use serde_json::Value;
 use super::beside::Beside;
 use super::example::split_option;
 use super::offered::Offered;
+use super::only_compared::Ineligible;
 
 pub const NONE: &str = "none";
 pub const AN_OPTION: &str = "an option";
@@ -99,6 +100,7 @@ pub struct Cases {
     pub unreadable: usize,
     pub writers: BTreeMap<String, usize>,
     pub sources: BTreeMap<String, usize>,
+    pub ineligible: Ineligible,
 }
 
 struct Groups {

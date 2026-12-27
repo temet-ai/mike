@@ -111,6 +111,35 @@ fn answer_among_options_is_given_only_for_the_options_that_were_offered() -> any
 }
 
 #[test]
+fn answer_among_paths_is_given_for_paths_never_seen_and_not_for_a_changed_list()
+-> anyhow::Result<()> {
+    let _alone = alone_with_the_models_in_force_now();
+    put_in_force(vec![serve("which", fitted(&ranked(400), 0.3)?)]);
+    let state = json!({"_learning": {"which": {
+        "opt/rules/a.md/overlap": 0.9, "opt/rules/a.md/age": 0.1,
+        "opt/rules/b.md/overlap": 0.2, "opt/rules/b.md/age": 0.8,
+        "opt/none/overlap": 0.1, "opt/none/age": 0.9,
+    }}});
+    let asked = |options: &[&str]| {
+        let questions = BTreeMap::from([("which".to_owned(), which(options))]);
+        answer("a_point", "a_point_v1", &state, &questions)
+    };
+
+    let answers = asked(&["none", "rules/a.md", "rules/b.md"]);
+
+    let learned = answers
+        .get("which")
+        .ok_or_else(|| anyhow::anyhow!("no answer"))?;
+    assert_eq!(learned.text, "rules/a.md");
+    assert!(
+        asked(&["none", "rules/b.md"]).is_empty(),
+        "a is shown no more"
+    );
+    assert!(asked(&["none", "rules/a.md", "rules/c.md"]).is_empty());
+    Ok(())
+}
+
+#[test]
 fn answer_from_a_fixed_list_is_given_when_an_option_was_never_seen_in_training()
 -> anyhow::Result<()> {
     let _alone = alone_with_the_models_in_force_now();

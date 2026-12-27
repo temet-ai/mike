@@ -75,6 +75,73 @@ def revocations():
             yield run, "DELETE FROM responses.stream_blocks"
 
 
+def scope_cases():
+    """What each change makes of the lesson example in the rule the trainer and the manifest share."""
+    turn = "(SELECT id FROM memory.operator_turns WHERE user_prompt='do it')"
+
+    def opened(by, kind, at_close):
+        return (f"UPDATE memory.turn_facts SET prompt_kind='{kind}',prompt_kind_at_close='{at_close}' "
+                f"WHERE operator_turn_id={turn}; UPDATE memory.operator_turns SET opened_by='{by}' WHERE id={turn}")
+
+    def used(target):
+        return ("INSERT INTO decisions.learning_examples(point,variant,axis,item_key,group_key,session_id,decided_at,"
+                "available_at,features,target,writer,source,source_key,revision,origins) SELECT point,variant,'used',"
+                f"item_key,group_key,session_id,decided_at,available_at,features,'{target}',writer,source,source_key,"
+                "revision,origins FROM decisions.learning_examples WHERE source='lesson_receipt'")
+
+    yield "eligible", "SELECT"
+    yield "eligible", opened("launcher", "launcher", "launcher")
+    yield "eligible,eligible", used("true")
+    yield "eligible,receipt_disputed", used("false")
+    yield "prompt_origin", opened("machine", "task-notification", "task-notification")
+    yield "prompt_origin", opened("machine", "genuine", "genuine")
+    yield "prompt_origin", opened("operator", "peer-message", "peer-message")
+    yield "prompt_reclassified", opened("machine", "task-notification", "genuine")
+    yield "turn_facts_changed", "UPDATE memory.turn_facts SET reclassified_at=now()"
+    yield "prompt_changed", "UPDATE requests.requests SET human_prompt='edited' WHERE human_prompt='do it'"
+    yield "turn_left_out", "INSERT INTO eval.population_exclusions(session_id,operator_turn_id,reason," \
+        f"import_batch_id) SELECT session_id,id,'scratch_project',1 FROM memory.operator_turns WHERE id={turn}"
+    yield "turn_unknown", f"DELETE FROM memory.operator_turns WHERE id={turn}"
+    yield "source_withdrawn", "INSERT INTO eval.population_exclusions(session_id,reason,import_batch_id) " \
+                              "SELECT id,'scratch_project',1 FROM sessions.sessions"
+    yield "source_withdrawn", "UPDATE memory.lessons SET text='edited'"
+    yield "session_out_of_scope", "UPDATE sessions.sessions SET kind='subagent'"
+    yield "session_family_changed", "UPDATE sessions.sessions SET parent_session_id=" \
+        "(SELECT max(id) FROM sessions.sessions) WHERE id=(SELECT min(id) FROM sessions.sessions)"
+    yield "lesson_changed", "UPDATE memory.lessons SET revision=revision+1"
+    yield "lesson_retired", "UPDATE memory.lessons SET retired_at=now(),retired_kind='outcome',retired_reason='test'"
+    yield "lesson_retired", "UPDATE memory.lessons SET expires_at=now()"
+    yield "lesson_of_another_project", "INSERT INTO projects.projects(project_path,display_name) VALUES " \
+        "('test/other','other'); UPDATE memory.lessons SET project_id=" \
+        "(SELECT id FROM projects.projects WHERE display_name='other')"
+    yield "supply_changed", "UPDATE memory.supplied_items SET supplied_at='2025-01-03'"
+    yield "supply_not_a_choice", "UPDATE memory.supplied_items SET route='standing'"
+    yield "supply_not_a_choice", "UPDATE memory.supplied_items SET chosen_by='step'"
+    yield "supply_not_a_choice", "UPDATE memory.supplied_items SET chance=0.5"
+    yield "receipt_unproven", "DELETE FROM tools.uses"
+    yield "receipt_unproven", "DELETE FROM decisions.lesson_receipts"
+    yield "receipt_disputed", "INSERT INTO memory.supplied_item_verdicts(supplied_item_id,verdict,rationale,model," \
+        "input_text,hand_verdict,hand_checked_at) SELECT id,'used','test','test','test','not_applicable',now() " \
+        "FROM memory.supplied_items"
+
+
+def check_scope():
+    """The manifest exports the lesson example exactly while the shared rule allows it."""
+    asked = "SELECT string_agg(coalesce(reason,'eligible'),',' ORDER BY id) FROM decisions.lesson_comparison_scope"
+    # Every change that revokes the manifest's example has to have a reason here as well.
+    cases = [*scope_cases(), *((None, change) for run, change in revocations() if run == LESSON)]
+    lines = query(f"\\set run_id {LESSON}\n" + "".join(
+        f"BEGIN;\n{change};\n{asked};\n{TEST_BODY}\nROLLBACK;\n\\echo --end--\n" for _, change in cases))
+    for expected, change in cases:
+        end = lines.index("--end--")
+        (reason, header, *examples), lines = lines[:end], lines[end + 1:]
+        assert reason == expected or (expected is None and reason != "eligible"), f"{reason} after {change}"
+        assert len(examples) == reason.startswith("eligible"), f"The manifest disagrees after {change}"
+        assert json.loads(header)["id"] == LESSON
+    assert not lines
+    print(f"Verified {len(cases)} changes against the shared lesson rule.")
+
+
 def baseline(run):
     header, *examples = map(json.loads, query(f"\\set run_id {run}\n{SQL}"))
     assert len(cohort.validate(header, examples)) == 1, header["point"]
@@ -139,6 +206,7 @@ WHERE id=:run_id;
 def check():
     check_vectors()
     check_compact()
+    check_scope()
     docs = {run: baseline(run) for run in RUNS}
     cases = list(revocations())
     # Each change is visible only inside its own rollback. Batch the calls to psql.
@@ -165,6 +233,7 @@ def template_database():
          AND datname ~ '^claude_proxy_test_template_[a-f0-9]+$' ORDER BY oid DESC""", "postgres")
     probe = """SELECT to_regclass('decisions.judged_turns_v') IS NOT NULL
                   AND to_regclass('decisions.learning_texts') IS NOT NULL
+                  AND to_regclass('decisions.lesson_comparison_scope') IS NOT NULL
                   AND to_regprocedure('decisions.blind_state(bigint)') IS NOT NULL
                   AND to_regprocedure('decisions.withdraw_texts()') IS NOT NULL"""
     for name in names:

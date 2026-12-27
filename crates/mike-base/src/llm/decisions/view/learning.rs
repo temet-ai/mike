@@ -3,6 +3,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::llm::decisions::DecisionStore;
+use crate::llm::decisions::learning::only_compared::TRAINS_SEPARATELY;
 use crate::store::persistence::PersistError;
 use crate::store::persistence::lesson_fits::{InForce, UnusableFit, in_force};
 
@@ -180,6 +181,7 @@ impl DecisionStore<'_> {
                 sqlx::query_as(include_str!("sql/learning.sql"))
                     .bind(since)
                     .bind(points)
+                    .bind(TRAINS_SEPARATELY)
                     .fetch_all(self.0.pool())
                     .await?,
             )
@@ -216,6 +218,17 @@ impl DecisionStore<'_> {
         crate::metrics::time_db(name, async move {
             Ok(sqlx::query_as(sql)
                 .bind(point)
+                .fetch_all(self.0.pool())
+                .await?)
+        })
+        .await
+    }
+
+    async fn fits_at(&self, point: &str) -> Result<Vec<Fit>, PersistError> {
+        crate::metrics::time_db("decision_view_fits", async move {
+            Ok(sqlx::query_as(include_str!("sql/fits.sql"))
+                .bind(point)
+                .bind(TRAINS_SEPARATELY)
                 .fetch_all(self.0.pool())
                 .await?)
         })
@@ -301,7 +314,7 @@ impl DecisionStore<'_> {
                 point
             ),
             self.learned_rows("decision_view_needs", include_str!("sql/needs.sql"), point),
-            self.learned_rows("decision_view_fits", include_str!("sql/fits.sql"), point),
+            self.fits_at(point),
             self.changes_at(point, lesson_fit),
         )?;
         Ok(Learned {

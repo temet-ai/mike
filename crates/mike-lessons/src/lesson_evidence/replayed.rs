@@ -20,7 +20,7 @@ use crate::recall_injector::topic as recall;
 
 const VERSION: u32 = 1;
 
-const READINGS: [(&str, &str, Effective); 9] = [
+const READINGS: [(&str, &str, Effective); 10] = [
     (topic_pick::POINT, "lesson_*", topic),
     (decide::POINT, RELATION_KEY, relation),
     (decide::POINT, CITES_KEY, cites),
@@ -29,6 +29,7 @@ const READINGS: [(&str, &str, Effective); 9] = [
     (recall::POINT, "typed_*", recalled),
     (relate_pick::POINT, "relation_*", related),
     (relate_pick::POINT, HOME_KEY, home),
+    (relate_pick::POINT, COVERED_KEY, covered),
     (relate_pick::POINT, PERSONA_KEY, persona),
 ];
 
@@ -135,15 +136,31 @@ fn related(answers: &BTreeMap<String, Answer>, ask: &Value) -> Option<String> {
     Some(read.code().to_owned())
 }
 
+fn is_a_shown_document(path: &str, ask: &Value) -> bool {
+    path != NO_DOCUMENT
+        && ask["questions"][COVERED_KEY]["criteria"]
+            .get(path)
+            .is_some()
+}
+
+fn covered(answers: &BTreeMap<String, Answer>, ask: &Value) -> Option<String> {
+    let asked = heard(answers)?;
+    home_from(asked.choice(HOME_KEY)?.0)?;
+    let (path, _) = asked.choice(COVERED_KEY)?;
+    let taken = if is_a_shown_document(path, ask) {
+        path
+    } else {
+        NO_DOCUMENT
+    };
+    Some(taken.to_owned())
+}
+
 fn home(answers: &BTreeMap<String, Answer>, ask: &Value) -> Option<String> {
     let asked = heard(answers)?;
     let chosen = home_from(asked.choice(HOME_KEY)?.0)?;
-    let is_covered = asked.choice(COVERED_KEY).is_some_and(|(path, _)| {
-        path != NO_DOCUMENT
-            && ask["questions"][COVERED_KEY]["criteria"]
-                .get(path)
-                .is_some()
-    });
+    let is_covered = asked
+        .choice(COVERED_KEY)
+        .is_some_and(|(path, _)| is_a_shown_document(path, ask));
     let is_persona = is_a_persona(&asked) == Some(true);
     Some(
         home_it_can_have(chosen, is_persona, is_covered)

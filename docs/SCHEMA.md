@@ -6309,6 +6309,8 @@ UNIQUE `(record_id, question, model)`, which also serves the foreign key. `local
 
 **`decisions.judged_turns_v`** (`20270101013100`, #719) holds the turns that may teach the turn judge: closed, opened by a person or by the program that runs the session, not by an agent, in a session of a kind that counts, and not left out. `learning_judged_turn_stands(id)` asks it, so a turn that is reclassified or left out later stops teaching.
 
+**`decisions.lesson_comparison_scope`** (`20270101014460`, #718) has one row for each receipt example of `lesson_selection_v1` that counts now. `reason` is NULL when a comparison of readers may use the example, and otherwise names the first check it fails: its session, turn, prompt, lesson, supply or receipt. The dedicated lesson selector learns from all of them. Conflicting labels, reserved groups and the times of a run are left to whoever reads the view.
+
 Views: `learning_evidence` (the examples that count now; `known_at` is when the target could first be used) and `learning_in_force`. Functions: `learning_axis(question_key)`, which takes the numbers out of a question key, and `learning_group(session_id)`, the oldest ancestor of a session. Runs, activations and loads refer to an artifact together with its point, variant and axis, so a model can't be put in force at another question.
 
 ### The decisions themselves: `decisions.opportunities` and the tables under it
