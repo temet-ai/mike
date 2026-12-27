@@ -471,9 +471,15 @@ const TWO_LINES = 140;
  */
 export function rowHeight(fits: readonly Fit[]): number {
 	if (fits.every((fit) => fit.curve === undefined)) return 176;
-	const longest = Math.max(
-		0,
-		...fits.map((fit) => curveSentence(fit.curve ?? [], testedOf(fit).kind)?.length ?? 0)
+	return Math.max(
+		...fits.map((fit) => {
+			const steps = fit.curve ?? [];
+			const sentence = curveSentence(steps, testedOf(fit).kind);
+			const height = (sentence?.length ?? 0) > TWO_LINES ? 214 : 196;
+			// The preview heading and the explanation of a missing step together
+			// make the numbers taller than the plot. Reserve the extra line up front.
+			if (!sentence || resultOf(fit) !== 'preview') return height;
+			return height + 18 * unmeasuredReasons(steps).length;
+		})
 	);
-	return longest > TWO_LINES ? 214 : 196;
 }

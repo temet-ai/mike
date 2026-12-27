@@ -54,7 +54,8 @@
 	const last = $derived(measured.at(-1));
 	const result = $derived(resultOf(fit));
 	const tested = $derived(testedOf(fit));
-	const best = $derived(barToBeat(steps)?.right ?? null);
+	const bar = $derived(barToBeat(steps));
+	const best = $derived(bar?.highest ? bar.right : null);
 	const lead = $derived(leadOf(steps));
 	const current = $derived(resultOf(fit) === 'chosen' && laterFate(fit, selected) === null);
 	const reasons = $derived(unmeasuredReasons(steps));

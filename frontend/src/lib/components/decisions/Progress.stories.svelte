@@ -96,6 +96,13 @@
 		await expect(others()).toEqual(before);
 		await expect(places()).toEqual(at);
 
+		// This preview has both a heading and a reason for two missing steps.
+		const reaction = question('reaction');
+		await userEvent.click(within(reaction).getByRole('button', { name: /, too few cases/ }));
+		await expect(reaction.textContent).toContain('Preview, no model made');
+		await expect(reaction.textContent).toContain('25%, 50%: nothing can be learned');
+		await expect(places()).toEqual(at);
+
 		await userEvent.click(within(question('done')).getByRole('button', { name: /^21 Dec / }));
 		await expect(onOpenFit).toHaveBeenCalledTimes(1);
 	}}
