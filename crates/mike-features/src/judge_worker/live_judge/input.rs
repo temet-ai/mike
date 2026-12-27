@@ -1,9 +1,13 @@
-use super::fresh::{has_something_to_judge, waits_for_our_model};
+use super::fresh::{
+    has_something_to_judge, is_left_unread, read_by_our_model, waits_for_our_model,
+};
 use super::*;
 use crate::judge_worker::held_to_receipts::judge_by_reading;
 use crate::judge_worker::turn_sweep::attribute_turn;
 use crate::judge_worker::v2_judge::context_from_row;
 use crate::store::persistence::operator_turns::eligibility::NOTHING_TO_JUDGE;
+
+const TOO_LONG: &str = "too_long";
 
 pub(crate) async fn process_input(
     judge: &LiveJudge<'_>,
@@ -34,22 +38,15 @@ pub(crate) async fn process_input(
     let Some(llm) = attribute_turn(judge.persist, judge.llm, &reservation, turn).await else {
         return Ok(Completion::Wait("policy", 300));
     };
-    let result = if let Some(decider) = judge.jev.as_ref()
-        && let Some(judged) = super::super::jev_turn::judge_v2(
-            decider,
-            judge.local.as_ref(),
-            Some(&llm),
-            &judge.bundle.cfg,
-            &ctx,
-            judge.threshold,
-        )
-        .await
-    {
-        Ok(judged)
-    } else if waits_for_our_model(judge) {
-        Err(JudgeOutcome::Refused)
-    } else {
-        judge_by_reading(judge.persist, &llm, &judge.bundle.cfg, &ctx).await
+    let result = match read_by_our_model(judge, Some(&llm), &ctx).await {
+        Ok(judged) => Ok(judged),
+        Err(why) if waits_for_our_model(judge) => {
+            if is_left_unread(turn, why) {
+                return Ok(Completion::Ended(TOO_LONG));
+            }
+            Err(JudgeOutcome::Refused)
+        }
+        Err(_) => judge_by_reading(judge.persist, &llm, &judge.bundle.cfg, &ctx).await,
     };
     match result {
         Ok(judged) => {
@@ -81,3 +78,7 @@ pub(crate) async fn process_input(
         Err(_) => Ok(Completion::Wait("admission", 60)),
     }
 }
+
+#[cfg(test)]
+#[path = "input_tests.rs"]
+mod tests;

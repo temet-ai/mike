@@ -1,3 +1,5 @@
+mod fallback;
+
 use anyhow::Context as _;
 use chrono::Utc;
 use serde_json::{Value, json};

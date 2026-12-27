@@ -4,7 +4,8 @@ use crate::analysis::exchange::Closing;
 use crate::analysis::judge::evidence::{self, TurnEvidence};
 use crate::analysis::judge::input_v2::JudgeTurnContext;
 use crate::analysis::judge::jev::{
-    self, Composed, JevVerdict, LocalCorrection, Shape, Stop, TurnFacts, with_correction_from,
+    self, Composed, JevVerdict, LocalCorrection, Shape, Stop, TurnFacts, Unjudged,
+    with_correction_from,
 };
 use crate::analysis::judge::two_axis::TwoAxisVerdict;
 use crate::analysis::judge::{JudgeVerdict, run_judge_with_usage};
@@ -174,14 +175,14 @@ pub async fn judge_v2(
     cfg: &V2JudgeConfig,
     ctx: &JudgeTurnContext,
     threshold: f32,
-) -> Option<V2Judged> {
+) -> Result<V2Judged, Unjudged> {
     let shape = Shape::TwoAxis {
         has_next: ctx.next_genuine_text.is_some(),
     };
     let evidence = evidence::load_one(decider.persist(), ctx).await;
     let facts = facts_of(ctx, &evidence);
     let (verdict, said) = tokio::join!(
-        Box::pin(jev::decide(decider, &facts, shape, threshold)),
+        Box::pin(jev::try_decide(decider, &facts, shape, threshold)),
         Box::pin(said_by_the_local_model(
             local.filter(|_| decider.applies()),
             &facts
@@ -203,7 +204,7 @@ pub async fn judge_v2(
         None => (None, CallUsage::default()),
     };
     let input = crate::analysis::judge::input_v2::build_judge_input_v2(ctx);
-    Some(V2Judged {
+    Ok(V2Judged {
         verdict: two_axis_verdict(verdict.live(), naming_the_local_model(&verdict, words)),
         usage: with_jev_cost(usage, &verdict),
         input,

@@ -338,7 +338,7 @@ fn label(label: &str, evidence: Value) -> StoredLabel {
 
 #[tokio::test]
 async fn unsure_jev_answer_keeps_the_second_judges_reaction_as_its_label() -> anyhow::Result<()> {
-    let Some(f) = Fixture::new(4).await? else {
+    let Some(f) = Fixture::single_worker(4).await? else {
         return Ok(());
     };
     let [disagreed, agreed, failed] = answer_with_the_last_turn(&f).await?;
@@ -431,7 +431,7 @@ async fn kept(f: &Fixture, turn: i64) -> anyhow::Result<(Value, Vec<bool>)> {
 #[tokio::test]
 async fn the_local_model_decides_corrected_and_jev_decides_it_when_no_answer_comes()
 -> anyhow::Result<()> {
-    let Some(f) = Fixture::new(4).await? else {
+    let Some(f) = Fixture::single_worker(4).await? else {
         return Ok(());
     };
     let [corrected, fine, unanswered] = answer_with_the_last_turn(&f).await?;

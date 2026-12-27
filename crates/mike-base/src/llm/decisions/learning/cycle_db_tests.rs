@@ -459,6 +459,29 @@ async fn an_answer_of_another_model_is_not_todays_answer() -> anyhow::Result<()>
     assert_eq!(step, Step::Kept);
     assert!(reason.contains("only 0 of the 30 groups"), "{reason}");
     assert!(is_used_live(&world.persist, &asked()).await?);
+    let pool = world.persist.pool();
+    sqlx::query("UPDATE decisions.attempts SET outcome = 'timeout'")
+        .execute(pool)
+        .await?;
+    assert!(!is_used_live(&world.persist, &asked()).await?);
+    sqlx::query("UPDATE decisions.attempts SET outcome = 'answered'")
+        .execute(pool)
+        .await?;
+    for (by, counts) in [
+        ("fallback", false),
+        ("operator", true),
+        ("review_label", true),
+    ] {
+        sqlx::query("UPDATE decisions.effects SET overridden_by = $1")
+            .bind(by)
+            .execute(pool)
+            .await?;
+        assert_eq!(
+            is_used_live(&world.persist, &asked()).await?,
+            counts,
+            "{by}"
+        );
+    }
     sqlx::query("UPDATE decisions.effects SET status = 'intended'")
         .execute(world.persist.pool())
         .await?;

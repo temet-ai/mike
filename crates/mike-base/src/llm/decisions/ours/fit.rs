@@ -7,12 +7,12 @@ use crate::llm::decisions::schema_error;
 pub const CHARS: [usize; 3] = [11_000, 7_500, 5_000];
 const ENOUGH: &[usize] = &[8_000, 5_000];
 const ENOUGH_FOR_A_REPORT: &[usize] = &[5_000, 3_500];
-const A_SESSION: &[usize] = &[28_000];
+const WHOLE: &[usize] = &[28_000];
 const LEAVES_ROOM_FOR_ALL: usize = 16_000;
 
 pub fn chat_chars(point: &str) -> &'static [usize] {
     match point {
-        "session_judge" => A_SESSION,
+        "session_judge" => WHOLE,
         _ => &CHARS,
     }
 }
@@ -23,13 +23,15 @@ pub fn needs_the_room_of_a_call(state: &Value) -> bool {
 
 pub fn sheet_chars(point: &str) -> &'static [usize] {
     match point {
-        "session_judge" => A_SESSION,
+        "session_judge" | "turn_judge" => WHOLE,
         "leaf_judge" => ENOUGH_FOR_A_REPORT,
         _ => ENOUGH,
     }
 }
 
 const WHOLE_OR_NOT_AT_ALL: &[&str] = &["session_judge", "turn_judge", "correction_classifier"];
+const REFUSED_FOR_ITS_LENGTH: (&str, &str) = ("the facts have ", "; nothing was sent");
+const MORE_THAN_THE_SERVER_READS: &str = "exceeds the available context size";
 const SHORTEST: usize = 80;
 const CUT: &str = " […] ";
 
@@ -52,11 +54,21 @@ pub fn does_not_fit() -> LlmError {
 pub fn refuse_to_cut(point: &str, state: &Value, chars: usize) -> Result<(), LlmError> {
     let long = stored_text(state).chars().count();
     if is_read_whole(point) && long > chars {
+        let (start, end) = REFUSED_FOR_ITS_LENGTH;
         return Err(schema_error(format!(
-            "the facts have {long} characters, and the local model reads at most {chars} of them at {point}; nothing was sent"
+            "{start}{long} characters, and the local model reads at most {chars} of them at {point}{end}"
         )));
     }
     Ok(())
+}
+
+pub fn can_never_fit(error: &LlmError) -> bool {
+    let LlmError::Schema(why) = error else {
+        return false;
+    };
+    let why = why.to_string();
+    let (start, end) = REFUSED_FOR_ITS_LENGTH;
+    (why.starts_with(start) && why.ends_with(end)) || why.contains(MORE_THAN_THE_SERVER_READS)
 }
 
 fn longest(value: &Value) -> usize {

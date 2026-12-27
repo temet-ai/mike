@@ -21,6 +21,8 @@ use crate::store::persistence::lessons_repo::LessonsPersist as _;
 
 pub(super) const CONSUMER: &str = "lesson_supply";
 pub(super) const FEATURES: &str = "lesson_selection_v1";
+const NOTHING_APPLIED: &str = "none";
+const FALLBACK: &str = "fallback";
 
 pub(super) struct Asking<'a, 'b> {
     pub session_id: Option<i64>,
@@ -52,13 +54,20 @@ pub(super) async fn ask(
         }
         other => {
             let score = other.map_or(0.0, |supply| supply.score);
-            record_later(
-                pending,
-                asked.composed(json!({ "score": score })),
-                "none",
-                Vec::new(),
-            );
             let (waiting, plain) = asking.without_an_answer(decider.applies());
+            let effects = if decider.applies() {
+                fallback_effects(&plain, &waiting)
+            } else {
+                Vec::new()
+            };
+            let composed = asked.composed(json!({ "score": score }));
+            if pending.is_some() {
+                record_later(pending, composed, NOTHING_APPLIED, effects);
+            } else if !effects.is_empty() {
+                decider
+                    .mark_items(&asked, composed, NOTHING_APPLIED, &effects)
+                    .await;
+            }
             asking.remember(context, (Decided::NoAnswer, None), &waiting);
             let natural = asked.attempt_id.map(natural);
             asking.remember(context, (Decided::Sent, natural), &plain);
@@ -259,6 +268,17 @@ fn effects(supply: &Supply, eligible: &[i64]) -> Vec<ItemEffect> {
             effect
         })
         .collect()
+}
+
+fn fallback_effects(offered: &[i64], waiting: &[i64]) -> Vec<ItemEffect> {
+    let sent = offered.iter().map(|id| ItemEffect {
+        overridden_by: Some(FALLBACK.to_owned()),
+        ..ItemEffect::new(key(*id), CONSUMER, "sent")
+    });
+    let left = waiting
+        .iter()
+        .map(|id| ItemEffect::new(key(*id), CONSUMER, "no_answer"));
+    sent.chain(left).collect()
 }
 
 pub(super) fn spawn_draws(decider: &Decider, rows: Vec<DrawRow>) {

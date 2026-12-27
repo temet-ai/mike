@@ -3,6 +3,7 @@ pub mod effects;
 pub mod program_questions;
 pub mod questions;
 pub mod state;
+mod unjudged;
 
 #[cfg(test)]
 mod receipt_tests;
@@ -33,6 +34,7 @@ pub use compose::{
 };
 pub use questions::{Open, POINT, QUESTION_SET, Shape};
 pub use state::{NextPrompt, Stop, TurnFacts};
+pub use unjudged::{Unjudged, decide};
 
 const ANSWERS_STAY_GOOD_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -356,7 +358,7 @@ impl Call<'_> {
         );
     }
 
-    async fn two_axis(&self) -> Option<JevVerdict> {
+    async fn two_axis(&self) -> Result<JevVerdict, Unjudged> {
         let (stop, by_receipts) = if self.facts.closing.final_answer().is_some() {
             let (asked, by_receipts) = self.stop().await;
             (Some(asked), by_receipts)
@@ -366,12 +368,13 @@ impl Call<'_> {
         };
         if let Some(stop) = stop.as_ref().filter(|stop| stop.failed()) {
             self.none(stop, None).await;
-            return None;
+            return Err(Unjudged::after(stop));
         }
         let mut read_with = BTreeMap::new();
         let verdict = match self.facts.next_prompt() {
             None => {
-                self.settled(stop?, None, Shape::TwoAxis { has_next: false })
+                let stop = stop.ok_or(Unjudged::NoAnswer)?;
+                self.settled(stop, None, Shape::TwoAxis { has_next: false })
                     .await
             }
             Some(next) => {
@@ -388,10 +391,15 @@ impl Call<'_> {
         })
     }
 
-    async fn settled(&self, asked: Asked, stop: Option<Asked>, shape: Shape) -> Option<JevVerdict> {
+    async fn settled(
+        &self,
+        asked: Asked,
+        stop: Option<Asked>,
+        shape: Shape,
+    ) -> Result<JevVerdict, Unjudged> {
         let together = merged(&asked, stop.as_ref());
         match compose(&together, shape, &seen(self.facts)) {
-            Some(composed) if self.decider.applies() => Some(JevVerdict {
+            Some(composed) if self.decider.applies() => Ok(JevVerdict {
                 turn_id: self.facts.turn_id,
                 composed,
                 asked: together,
@@ -405,12 +413,12 @@ impl Call<'_> {
                 if let Some(stop) = &stop {
                     self.none(stop, other.as_ref()).await;
                 }
-                None
+                Err(Unjudged::after(&asked))
             }
         }
     }
 
-    async fn legacy(&self) -> Option<JevVerdict> {
+    async fn legacy(&self) -> Result<JevVerdict, Unjudged> {
         let asked = self
             .ask(
                 questions::LEGACY_SET,
@@ -435,12 +443,12 @@ fn merged(asked: &Asked, stop: Option<&Asked>) -> Asked {
     together
 }
 
-pub async fn decide(
+pub async fn try_decide(
     decider: &Decider,
     facts: &TurnFacts<'_>,
     shape: Shape,
     threshold: f32,
-) -> Option<JevVerdict> {
+) -> Result<JevVerdict, Unjudged> {
     if !askable(facts) {
         decider.not_asked(
             stop_set(facts),
@@ -448,7 +456,7 @@ pub async fn decide(
             &stop_subject(facts),
             NotAsked::EvidenceMissing("the turn has no final answer and nobody replied to it"),
         );
-        return None;
+        return Err(Unjudged::NoAnswer);
     }
     let call = Call {
         decider,
