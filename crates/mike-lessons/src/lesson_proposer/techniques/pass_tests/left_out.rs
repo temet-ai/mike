@@ -51,6 +51,67 @@ impl World {
     }
 }
 
+fn draft_for(find: WorkedFind) -> anyhow::Result<SavedExample> {
+    Ok(SavedExample {
+        find,
+        draft: serde_json::from_value(drafted(""))?,
+        model: "test-model".to_owned(),
+        cost_usd: None,
+        generation_id: None,
+    })
+}
+
+async fn refused_until_restored(
+    world: &World,
+    saved: &SavedExample,
+    mark: &Mark,
+) -> anyhow::Result<()> {
+    let lessons = world.handle.lessons();
+    assert!(
+        !lessons.worked_find_stands(&saved.find).await?,
+        "{}",
+        mark.name
+    );
+    let (text, topic) = (saved.draft.text(), saved.draft.topic());
+    let example = NewExample {
+        text: &text,
+        topic: &topic,
+        embedding: &axis(),
+        embedding_model: EMBEDDER,
+        shape: &assess(&text, Some(&topic), 400),
+        disagrees_with: &[],
+        reason: "",
+    };
+    let created = lessons.create_worked_example(saved, example).await?;
+    assert_eq!(created, None, "{}", mark.name);
+
+    world.take_back(mark, saved.find.session_id).await?;
+    assert!(
+        lessons.worked_find_stands(&saved.find).await?,
+        "{}",
+        mark.name
+    );
+    Ok(())
+}
+
+async fn first_turn_held_out_after_drafting(world: &World) -> anyhow::Result<()> {
+    let lessons = world.handle.lessons();
+    let find = world.recovered_find().await?;
+    let found = vec![find.clone()];
+    assert_eq!(lessons.unread_worked_finds(found.clone()).await?, found);
+    let saved = draft_for(find)?;
+    lessons.save_worked_draft(&saved).await?;
+
+    let mark = &LEFT_OUT[2];
+    world.leave_out(mark, saved.find.session_id).await?;
+    let mut pending = lessons.pending_worked_drafts(1).await?;
+    let reloaded = pending
+        .pop()
+        .ok_or_else(|| anyhow::anyhow!("missing the saved draft"))?;
+    assert_eq!(reloaded, saved);
+    refused_until_restored(world, &reloaded, mark).await
+}
+
 #[tokio::test]
 async fn a_turn_that_is_left_out_is_refused_when_found_when_placed_and_when_saved()
 -> anyhow::Result<()> {
@@ -58,6 +119,7 @@ async fn a_turn_that_is_left_out_is_refused_when_found_when_placed_and_when_save
         return Ok(());
     };
     let lessons = world.handle.lessons();
+    first_turn_held_out_after_drafting(&world).await?;
     for mark in &LEFT_OUT {
         let find = world.worked(None).await?;
         let found = vec![find.clone()];
@@ -66,30 +128,9 @@ async fn a_turn_that_is_left_out_is_refused_when_found_when_placed_and_when_save
         world.leave_out(mark, find.session_id).await?;
         let unread = lessons.unread_worked_finds(found).await?;
         assert_eq!(unread, Vec::new(), "{}", mark.name);
-        let saved = SavedExample {
-            find: find.clone(),
-            draft: serde_json::from_value(drafted(""))?,
-            model: "test-model".to_owned(),
-            cost_usd: None,
-            generation_id: None,
-        };
+        let saved = draft_for(find)?;
         lessons.save_worked_draft(&saved).await?;
-        assert!(!lessons.worked_find_stands(&find).await?, "{}", mark.name);
-        let (text, topic) = (saved.draft.text(), saved.draft.topic());
-        let example = NewExample {
-            text: &text,
-            topic: &topic,
-            embedding: &axis(),
-            embedding_model: EMBEDDER,
-            shape: &assess(&text, Some(&topic), 400),
-            disagrees_with: &[],
-            reason: "",
-        };
-        let created = lessons.create_worked_example(&saved, example).await?;
-        assert_eq!(created, None, "{}", mark.name);
-
-        world.take_back(mark, find.session_id).await?;
-        assert!(lessons.worked_find_stands(&find).await?, "{}", mark.name);
+        refused_until_restored(&world, &saved, mark).await?;
     }
     world.db.cleanup().await
 }

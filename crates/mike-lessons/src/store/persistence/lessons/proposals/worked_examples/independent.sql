@@ -7,11 +7,15 @@ WITH RECURSIVE behind AS (
     SELECT session_id, max(proof) AS proof FROM behind GROUP BY session_id
     UNION ALL SELECT $2::bigint, $3::bigint
 ), line AS (
-    SELECT s.id AS member, s.id AS ancestor, s.parent_session_id AS parent, 0 AS depth
+    SELECT s.id AS member, s.id AS ancestor, s.parent_session_id AS parent, 0 AS depth,
+           a.proof, s.parent_via, s.first_seen, 'infinity'::timestamptz AS before
       FROM participants a
       JOIN sessions.sessions s ON s.id = a.session_id
     UNION ALL
-    SELECT line.member, p.id, p.parent_session_id, line.depth + 1
+    SELECT line.member, p.id, p.parent_session_id, line.depth + 1,
+           line.proof, p.parent_via, p.first_seen,
+           CASE WHEN line.parent_via = 'clear' THEN '-infinity'::timestamptz
+                ELSE least(line.before, line.first_seen) END
       FROM line
       JOIN sessions.sessions p ON p.id = line.parent
      WHERE line.depth < 50
@@ -26,12 +30,12 @@ WITH RECURSIVE behind AS (
             ('issue ' || (s.launched_for ->> 'issue'))) AS shared(key)
      WHERE shared.key IS NOT NULL
 ), calls AS MATERIALIZED (
-    SELECT u.session_id, u.tool_name, u.created_at, r.created_at AS finished,
+    SELECT p.member AS session_id, u.tool_name, u.created_at, r.created_at AS finished,
            u.request_id <= p.proof AS by_proof, u.file_path,
            CASE WHEN u.tool_name = 'Bash' THEN u.input ->> 'command' END AS cmd
-      FROM participants p
-      JOIN tools.uses u ON u.session_id = p.session_id
-      JOIN tools.results r ON r.tool_use_id = u.id AND NOT r.is_error
+      FROM line p
+      JOIN tools.uses u ON u.session_id = p.ancestor AND u.created_at < p.before
+      JOIN tools.results r ON r.tool_use_id = u.id AND NOT r.is_error AND r.created_at < p.before
      WHERE (u.tool_name IN ('Read','Write','Edit','MultiEdit') AND u.file_path LIKE '%/.claude/projects/%/memory/%.md')
         OR (u.tool_name = 'Bash' AND u.input ->> 'command' LIKE '%/.claude/projects/%/memory/%.md%')
 ), notes AS MATERIALIZED (

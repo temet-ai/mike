@@ -67,6 +67,18 @@ impl World {
         Ok(session_id)
     }
 
+    pub(super) async fn recovered_find(&self) -> anyhow::Result<WorkedFind> {
+        let (since, until) = slice(Utc::now());
+        let session = self.recovered(since + TimeDelta::days(1)).await?;
+        let found = discovery::discover(&self.handle, since, until)
+            .await?
+            .into_iter()
+            .find(|found| found.session_id == session)
+            .ok_or_else(|| anyhow::anyhow!("missing the recovered check"))?;
+        assert_eq!(found.request_ids.len(), 3);
+        Ok(worked_find(found))
+    }
+
     async fn learn_older(&self, room: Option<Room>, now: DateTime<Utc>) -> TechniqueReport {
         let mut report = TechniqueReport::default();
         if let Some(room) = room {

@@ -9,6 +9,7 @@ use crate::store::persistence::lessons::NewLessonWrite;
 use crate::store::persistence::lessons::write_time::NeighbourSearch;
 use crate::store::persistence::{PersistHandle, test_support};
 
+mod handoff;
 mod left_out;
 mod older;
 
@@ -277,53 +278,6 @@ async fn one_proven_method_is_found_by_search_only_and_is_read_once() -> anyhow:
     world.db.cleanup().await
 }
 
-async fn shared_note(
-    world: &World,
-    writer: &WorkedFind,
-    reader: &WorkedFind,
-) -> anyhow::Result<()> {
-    let note = "/home/test/.claude/projects/-project/memory/fixture.md";
-    sqlx::query(
-        "WITH calls AS (
-             INSERT INTO tools.uses (wire_tool_use_id, request_id, ord, tool_name, input, session_id, created_at)
-             SELECT gen_random_uuid()::text, r.id, 1, 'Bash', jsonb_build_object('command', cmd),
-                    r.session_id, now() - ago
-               FROM (VALUES ($1::bigint, $2::text, interval '4 minutes'),
-                            ($3::bigint, $4::text, interval '2 minutes')) AS fixture(req, cmd, ago)
-               JOIN requests.requests r ON r.id = req
-             RETURNING id, request_id, session_id, created_at)
-         INSERT INTO tools.results (request_id, tool_use_id, ord, session_id, created_at,
-                                    is_error, content, content_sha256, content_bytes)
-         SELECT request_id, id, 1, session_id, created_at + interval '1 second',
-                false, '\"done\"', 'sha', 4 FROM calls",
-    )
-    .bind(writer.request_id)
-    .bind(format!("p='{note}'\nopen(p,'w').write(text)"))
-    .bind(reader.request_id)
-    .bind(format!("cat {note}"))
-    .execute(world.handle.pool())
-    .await?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn passing_on_a_project_note_does_not_prove_the_method_independently() -> anyhow::Result<()> {
-    let Some(world) = World::new().await? else {
-        return Ok(());
-    };
-    let same = json!({ "relation": "same_method", "lesson": "L1", "document": "", "reason": "" });
-    world.answers(drafted("12 passed"), same).await;
-    let first = world.worked(None).await?;
-    assert_eq!(world.read(&first).await.created, 1);
-
-    let reader = world.worked(None).await?;
-    shared_note(&world, &first, &reader).await?;
-    assert_eq!(world.read(&reader).await.backed, 1);
-    assert_eq!(world.corroborated().await, 0, "the method was passed on");
-
-    world.db.cleanup().await
-}
-
 #[tokio::test]
 async fn an_example_is_offered_once_an_unrelated_session_proves_it_too() -> anyhow::Result<()> {
     let Some(mut world) = World::new().await? else {
@@ -352,6 +306,32 @@ async fn an_example_is_offered_once_an_unrelated_session_proves_it_too() -> anyh
     let (example, stage) = world.example().await?;
     assert_eq!(stage, "daily");
     assert_eq!(world.offered().await?, vec![example]);
+    let support = || {
+        sqlx::query_as::<_, (i64, Option<i64>)>(
+            "SELECT g.generation, p.sessions FROM memory.change_generations g
+               LEFT JOIN memory.worked_example_support p ON p.lesson_id = $1
+              WHERE g.name = 'lessons'",
+        )
+        .bind(example)
+        .fetch_one(world.handle.pool())
+    };
+    let (mut generation, initial) = support().await?;
+    assert_eq!(initial, Some(2));
+    let holdout = &left_out::LEFT_OUT[2];
+    for (session, remaining) in [(other.session_id, Some(1)), (first.session_id, None)] {
+        world.leave_out(holdout, session).await?;
+        let (held, count) = support().await?;
+        assert!(held > generation);
+        assert_eq!(count, remaining);
+        assert!(world.offered().await?.is_empty());
+
+        world.take_back(holdout, session).await?;
+        let (restored, count) = support().await?;
+        assert!(restored > held);
+        assert_eq!(count, Some(2));
+        assert_eq!(world.offered().await?, vec![example]);
+        generation = restored;
+    }
     world.db.cleanup().await
 }
 
