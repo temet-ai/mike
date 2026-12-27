@@ -3,6 +3,8 @@ WITH past (item_id, turn_id) AS MATERIALIZED (
 ), given AS MATERIALIZED (
     SELECT g.n, g.author, g.item_id, g.turn_id
       FROM jsonb_to_recordset($(observations)) AS g (n integer, author uuid, item_id bigint, turn_id bigint)
+), selected AS MATERIALIZED (
+    SELECT i.* FROM decisions.items i WHERE i.id IN (SELECT item_id FROM given)
 ), items AS MATERIALIZED (
     SELECT i.id, o.point, o.variant, i.axis, i.question_key, i.item_key, i.target_type, i.options,
            i.left_out_by, o.id AS opportunity_id, o.origin, o.mode, o.eligibility, o.first_asked_at AS decided_at,
@@ -14,10 +16,11 @@ WITH past (item_id, turn_id) AS MATERIALIZED (
                     AND r.session_id = o.session_id AND r.text_withdrawn_at IS NULL
                     AND r.questions ? i.question_key AND jsonb_typeof(r.state) = 'object'
                     AND r.state <> '{}' HAVING count(DISTINCT r.state) = 1))) AS has_inputs,
-           coalesce(i.session_id, own.session_id, o.session_id, t.session_id, q.session_id) AS session_id,
+           coalesce(i.session_id, own.session_id, o.session_id, t.session_id, q.session_id, audience.session_id) AS session_id,
            q.session_id AS request_session_id, coalesce(i.operator_turn_id, o.operator_turn_id) AS about_turn_id,
            EXISTS (SELECT 1 FROM decisions.attempts a WHERE a.opportunity_id = o.id AND a.role = 'active') AS was_asked,
-           array_remove(ARRAY[coalesce(i.operator_turn_id, o.operator_turn_id), q.operator_turn_id], NULL)
+           CASE WHEN o.point = 'lesson_audience' THEN ARRAY[audience.turn_id]
+           ELSE array_remove(ARRAY[coalesce(i.operator_turn_id, o.operator_turn_id), q.operator_turn_id], NULL)
              || ARRAY(SELECT asked.operator_turn_id
                         FROM decisions.attempts a
                         JOIN decisions.attempt_requests l ON l.attempt_id = a.id
@@ -30,15 +33,16 @@ WITH past (item_id, turn_id) AS MATERIALIZED (
                         JOIN requests.requests sent ON sent.id = s.request_id
                        WHERE e.item_id = i.id AND e.status = 'delivered' AND sent.operator_turn_id IS NOT NULL)
              || ARRAY(SELECT h.turn_id FROM past h WHERE h.item_id = i.id AND o.point = 'lesson_supply')
-             AS recorded_turns,
+           END AS recorded_turns,
            o.point = 'lesson_supply' AND i.id IN (SELECT item_id FROM past) AS is_past_hold
-      FROM decisions.items i
+      FROM selected i
       JOIN decisions.opportunities o ON o.id = i.opportunity_id
       LEFT JOIN decisions.snapshots p ON p.opportunity_id = o.id
       LEFT JOIN requests.requests q ON q.id = coalesce(i.request_id, o.request_id)
+      LEFT JOIN (:audience_turns) audience ON o.point = 'lesson_audience' AND audience.item_id = i.id
       LEFT JOIN memory.operator_turns own ON own.id = i.operator_turn_id
       LEFT JOIN memory.operator_turns t ON t.id = coalesce(i.operator_turn_id, o.operator_turn_id)
-     WHERE i.id IN (SELECT item_id FROM given)
+     WHERE (o.point <> 'lesson_audience' OR audience.turn_id IS NOT NULL)
 ), mismatched AS MATERIALIZED (
     SELECT i.id FROM items i WHERE i.request_session_id <> i.session_id
     UNION

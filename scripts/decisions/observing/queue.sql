@@ -5,14 +5,16 @@ WITH past (item_id, turn_id) AS MATERIALIZED (
 ), wanted AS MATERIALIZED (
     SELECT i.id, o.id AS opportunity_id, o.point, o.variant, i.axis, i.question_key, i.item_key, i.item_revision,
            i.target_type, i.options, o.first_asked_at AS decided_at,
-           coalesce(i.session_id, o.session_id, t.session_id, q.session_id) AS session_id,
-           coalesce(i.operator_turn_id, o.operator_turn_id) AS turn_id, q.operator_turn_id AS request_turn_id
+           coalesce(i.session_id, o.session_id, t.session_id, q.session_id, audience.session_id) AS session_id,
+           coalesce(audience.turn_id, i.operator_turn_id, o.operator_turn_id) AS turn_id, q.operator_turn_id AS request_turn_id
       FROM decisions.opportunities o
       JOIN decisions.items i ON i.opportunity_id = o.id
       JOIN decisions.snapshots p ON p.opportunity_id = o.id AND p.text_withdrawn_at IS NULL
       LEFT JOIN requests.requests q ON q.id = coalesce(i.request_id, o.request_id)
+      LEFT JOIN (:audience_turns) audience ON o.point = 'lesson_audience' AND audience.item_id = i.id
       LEFT JOIN memory.operator_turns t ON t.id = coalesce(i.operator_turn_id, o.operator_turn_id)
      WHERE o.point = $(point)
+       AND (o.point <> 'lesson_audience' OR audience.turn_id IS NOT NULL)
        AND o.first_asked_at >= now() - make_interval(days => $(days))
        AND o.mode = 'on' AND o.eligibility = 'eligible' AND i.left_out_by IS NULL
        AND ((o.origin = 'live' AND (p.features ? i.question_key OR
@@ -49,6 +51,8 @@ WITH past (item_id, turn_id) AS MATERIALIZED (
       JOIN requests.requests sent ON sent.id = s.request_id AND sent.operator_turn_id IS NOT NULL
 ), linked AS MATERIALIZED (
     SELECT r.id, r.turn_id, 'recorded' AS relation FROM recorded r
+      JOIN wanted w ON w.id = r.id
+     WHERE w.point <> 'lesson_audience' OR r.turn_id = w.turn_id
     UNION ALL
     SELECT w.id, f.next_genuine_turn_id, 'the_reply'
       FROM wanted w
@@ -91,7 +95,7 @@ WITH past (item_id, turn_id) AS MATERIALIZED (
              ON said.turn_id = f.turn_id
 ), open AS MATERIALIZED (
     SELECT w.*, s.session_uuid, s.kind AS session_kind,
-           CASE WHEN w.question_key ~ '^(lesson|situation|step)_[0-9]{1,18}$'
+           CASE WHEN w.question_key ~ '^(lesson|situation|step|audience)_[0-9]{1,18}$'
                 THEN split_part(w.question_key, '_', 2)::bigint END AS lesson_id,
            hashint8extended(w.id, $(seed)) AS draw
       FROM wanted w

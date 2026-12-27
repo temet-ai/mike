@@ -159,6 +159,14 @@ class Verdict(unittest.TestCase):
             self.assertEqual(self.judged(observation(basis="closing"), axis=axis, is_the_reply=True)[0], "refused")
         self.assertEqual(self.judged(observation(basis="closing"), **loose, is_the_reply=True)[0], "refused")
 
+    def test_only_the_source_turn_can_establish_a_lessons_audience(self):
+        point = "lesson_audience"
+        self.assertEqual(self.judged(point=point)[0], "label")
+        for other in ("starts_later", "was_at_work", "is_the_reply"):
+            use, faults = self.judged(point=point, is_recorded=False, **{other: True})
+            self.assertEqual(use, "refused")
+            self.assertIn("revision", faults[0])
+
     def test_what_may_not_train_is_only_compared(self):
         for changed in ({"is_settled": True}, {"is_reserved": True}, {"has_inputs": False}, {"left_out_by": "limit"},
                         {"origin": "backfill"}, {"mode": "shadow"}, {"eligibility": "policy_skip"}, {"was_asked": False}):

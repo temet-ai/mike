@@ -19,6 +19,7 @@ scripts/decisions/observe record draft.json
 - `points` includes every registered decision point. Zero items means no eligible live question in the period. Older training examples may still exist.
 - `queue` lists decisions that neither evidence nor sessions have settled, in a random order that `--seed` fixes. Each line has the item, its allowed targets and the turns to cite. It never shows what mike answered.
 - An observed decision leaves the queue once mike accepts its notes and they all give the same target. Abstentions, contradictions and refused notes leave it open. A mike without `decisions.session_observations` leaves every observed decision in the queue, so use another `--seed` to get different ones.
+- For `lesson_audience`, cite only the turn that supplied the lesson. Mike checks the session, the original wording and the revision. If the source cannot be verified the item stays out of the queue. Context shows that lesson alone, even when the call decided several audiences.
 - Where `paired_item_id` is present, read both items together. Answer the topic and the actual occasion separately. A relevant lesson can still be premature.
 - `--kept-back` shows only lessons that did not go out, so you know what mike did with them. Leave it off when that could sway you.
 - `--unlinked` adds decisions with no recorded turn and cites the first turn after them.
@@ -126,3 +127,9 @@ cd scripts/decisions && python3 -B -m unittest test_observe test_observe_sample
 ```
 
 They use a stand-in for the database and for mike. `MIKE_OBSERVE_PSQL` replaces the `psql` command and `MIKE_INSPECT_URL` the API address.
+
+The database test checks the source turn of a lesson, a later turn in the same session and changes that invalidate an earlier reading. From the repository root, run it against a fresh, disposable clone of the migrated test database named `claude_proxy_test_aud_` followed by twelve lowercase hexadecimal digits. It rolls back its fixtures.
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -d "$TEST_CLONE" -f scripts/decisions/test_audience.sql
+```
