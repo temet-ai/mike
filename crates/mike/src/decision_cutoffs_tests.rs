@@ -125,6 +125,13 @@ fn lesson_caller(point: &str, axis: &str) -> Option<Caller> {
             beside: &[("persona", Beside::Yes(1.0))],
             ..among("home", &["memory", "skill", "rule", "agent"])
         },
+        ("lesson_relate", "covered_by") => Caller {
+            beside: &[("home", Beside::Picked("nowhere"))],
+            ask: json!({"questions": {"covered_by": {"criteria": {
+                "rules/a.md": "", "rules/b.md": "", "none": "",
+            }}}}),
+            ..among("covered_by", &["rules/a.md", "rules/b.md", "none"])
+        },
         ("lesson_relate", "persona") => yes_or_no("persona"),
         ("lesson_relate", "relation_*") => Caller {
             ask: json!({"state": {

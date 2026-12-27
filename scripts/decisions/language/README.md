@@ -49,6 +49,14 @@ python3 -B scripts/decisions/language/replay.py "$RUN_ID" \
   separate scores and the report shows sensitivity to the weight cap. These
   comparisons cover supplied lessons only. They cannot establish lift over
   withheld controls.
+- Mike's own lesson selector also learns from receipts that these readers cannot
+  use, such as a supply on a task notification or of a lesson that has since been
+  retired. The view `decisions.lesson_comparison_scope` holds the rule for both
+  sides. It has one row per receipt example, with the first check it fails as
+  `reason`, or NULL when a comparison may use it. The trainer leaves the others
+  out before it draws the partitions, and the manifest query asks the view again
+  when it reads the text. An example that became ineligible in between invalidates
+  the run, like any other change.
 - Turn receipts carry a digest of the dialogue. Mike rebuilds the complete
   exchange from its original requests and responses and compares the digest
   before any text leaves Postgres. For reviewed decisions it checks the

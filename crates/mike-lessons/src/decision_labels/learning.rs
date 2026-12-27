@@ -4,8 +4,6 @@ use chrono::Utc;
 use serde_json::{Value, json};
 
 use super::sources::Collected;
-use crate::lesson_use::sync::VARIANT as FITTED_BY_THE_LESSON_WORKER;
-
 use crate::llm::decisions::learning::example_store::withdraw_what_no_longer_stands;
 use crate::llm::decisions::learning::run_store::{Asked, questions};
 use crate::llm::decisions::learning::{Step, Terms, learn_from_new_evidence};
@@ -98,15 +96,14 @@ pub async fn learn(
     studied: &mut Studied,
 ) -> Result<LearningPass, PersistError> {
     let mut pass = LearningPass::default();
-    let (fitted_elsewhere, asked): (Vec<Asked>, Vec<Asked>) = questions(persist)
+    let (due, unchanged): (Vec<Asked>, Vec<Asked>) = questions(persist)
         .await?
         .into_iter()
-        .filter(|asked| which == Which::Every || studied.is_new(asked))
-        .partition(|asked| asked.variant == FITTED_BY_THE_LESSON_WORKER);
-    for asked in &fitted_elsewhere {
+        .partition(|asked| which == Which::Every || studied.is_new(asked));
+    for asked in unchanged.iter().filter(|asked| asked.trains_separately()) {
         withdraw_what_no_longer_stands(persist, asked).await?;
     }
-    for asked in &asked {
+    for asked in &due {
         let missing = studied
             .collected
             .missing_at(&asked.point)

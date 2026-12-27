@@ -1,9 +1,15 @@
 use chrono::{Duration, Utc};
 
 use crate::lesson_cache::selection_model::{Cuts, FEATURE_VERSION, INPUTS, Priors, SelectionModel};
+use crate::llm::decisions::learning::cutoffs::Cutoffs;
+use crate::llm::decisions::learning::model::{Kind, Model};
+use crate::llm::decisions::learning::only_compared::TRAINS_SEPARATELY;
+use crate::llm::decisions::learning::put_in_force_by_hand;
+use crate::llm::decisions::learning::run_store::{Asked, Cause, Change, change_in_force};
 use crate::llm::decisions::outcome_sync_support_tests::Env;
 use crate::llm::decisions::store;
 use crate::store::persistence::lesson_fits::GATES;
+use crate::store::persistence::test_support::seed_fitted_model;
 
 #[tokio::test]
 async fn the_fit_that_chooses_lessons_is_chosen_until_it_is_taken_back_or_damaged()
@@ -136,6 +142,56 @@ async fn a_damaged_lesson_fit_is_never_chosen(env: &Env) -> anyhow::Result<()> {
     Ok(())
 }
 
+async fn a_comparison_is_shown_apart_and_can_only_be_taken_out(env: &Env) -> anyhow::Result<()> {
+    let model = Model {
+        kind: Kind::YesNo,
+        inputs: Vec::new(),
+        answers: vec!["false".to_owned(), "true".to_owned()],
+        weights: vec![Vec::new()],
+        base: vec![0.0],
+        temperature: 1.0,
+        decides_from: 0.7,
+        cutoffs: Cutoffs::none_needed(),
+    };
+    let question = ("lesson_supply", TRAINS_SEPARATELY, "applicable");
+    let compared = seed_fitted_model(env.handle.pool(), question, &model).await?;
+    let since = Utc::now() - Duration::days(1);
+    let fits = store(&env.handle)
+        .learned_at("lesson_supply", since)
+        .await?
+        .fits;
+    let shown: Vec<(&str, bool)> = fits
+        .iter()
+        .map(|fit| (fit.variant.as_str(), fit.artifact_id.is_some()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("lesson_selection_v1_comparison", false),
+            (TRAINS_SEPARATELY, true)
+        ]
+    );
+
+    let asked = Asked {
+        point: "lesson_supply".to_owned(),
+        variant: TRAINS_SEPARATELY.to_owned(),
+        axis: "applicable".to_owned(),
+        newest_example: 0,
+    };
+    let refused = put_in_force_by_hand(&env.handle, &asked, Some(compared), "a test").await;
+    assert!(refused.is_err_and(|why| why.to_string().contains("trains separately")));
+    let as_if_put_in_before = Change {
+        expected: None,
+        to: Some(compared),
+        cause: Cause::ByHand,
+        reason: "a test",
+        run_id: None,
+    };
+    assert!(change_in_force(&env.handle, &asked, &as_if_put_in_before).await?);
+    assert!(put_in_force_by_hand(&env.handle, &asked, None, "a test").await?);
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_lesson_fit_on_trial_is_not_chosen_and_is_told_apart_from_one_that_lost()
 -> anyhow::Result<()> {
@@ -144,6 +200,7 @@ async fn a_lesson_fit_on_trial_is_not_chosen_and_is_told_apart_from_one_that_los
     };
     let since = Utc::now() - Duration::days(1);
     let fit = lesson_fit_that(&env, "candidate").await?;
+    a_comparison_is_shown_apart_and_can_only_be_taken_out(&env).await?;
     let shown = || async {
         let db = store(&env.handle);
         let learning = db.learning_by_point(since, &["lesson_supply"]).await?;

@@ -10,6 +10,7 @@ use super::evidence_store::{self, Today, evidence, reserved_groups};
 use super::example_store::withdraw_what_no_longer_stands;
 use super::in_use::fault_in_use;
 use super::model::Model;
+use super::only_compared;
 use super::policy::Policy;
 use super::reading::Reader;
 use super::replay::{Composer, ask_todays_model, composer, todays};
@@ -184,8 +185,10 @@ async fn prepared(
         let read = replay.map(|composer| Reader::InItsCall(composer.effective));
         Some(read.unwrap_or(Reader::OneAnswer))
     };
+    let mut cases = cases_of(&rows, &reserved);
+    only_compared::keep_eligible(persist, asked, &mut cases).await?;
     Ok(Prepared {
-        cases: cases_of(&rows, &reserved),
+        cases,
         replay,
         today,
         reader,
@@ -207,6 +210,23 @@ async fn why_not_live(
     Ok((!is_used).then_some("nobody used an answer to this question in the last 14 days"))
 }
 
+async fn why_held_back(
+    persist: &PersistHandle,
+    asked: &Asked,
+    ready: &Prepared,
+    terms: &Terms<'_>,
+) -> Result<Option<&'static str>, PersistError> {
+    if asked.trains_separately() {
+        Ok(Some(only_compared::WHY))
+    } else if ready.reader.is_none() {
+        Ok(Some("nobody has said how its caller reads a whole call"))
+    } else if ready.policy.cutoffs.is_none() && !ready.policy.whole_call {
+        Ok(Some("nobody has said which chance its caller asks for"))
+    } else {
+        why_not_live(persist, asked, terms).await
+    }
+}
+
 enum Next {
     Study,
     Stop(Step, String),
@@ -215,7 +235,7 @@ enum Next {
 async fn next_step(
     persist: &PersistHandle,
     asked: &Asked,
-    plan: &Plan,
+    (plan, good): (&Plan, &BTreeSet<i64>),
     is_live: bool,
     terms: &Terms<'_>,
 ) -> Result<Next, PersistError> {
@@ -229,7 +249,9 @@ async fn next_step(
         } else {
             Next::Stop(Step::Unchanged, String::new())
         }
-    } else if is_due(last.as_ref(), plan, terms.now) {
+    } else if is_due(last.as_ref(), plan, terms.now)
+        || only_compared::has_lost_a_case(persist, asked, good).await?
+    {
         Next::Study
     } else {
         let reason = "too little is new since the last fit".to_owned();
@@ -309,15 +331,9 @@ pub async fn learn_from_new_evidence(
         return without_a_new_fit(persist, asked, tainted.as_ref(), Step::Insufficient, reason)
             .await;
     };
-    let held_back = if ready.reader.is_none() {
-        Some("nobody has said how its caller reads a whole call")
-    } else if ready.policy.cutoffs.is_none() && !ready.policy.whole_call {
-        Some("nobody has said which chance its caller asks for")
-    } else {
-        why_not_live(persist, asked, terms).await?
-    };
+    let held_back = why_held_back(persist, asked, &ready, terms).await?;
     if tainted.is_none() {
-        let next = next_step(persist, asked, &plan, held_back.is_none(), terms).await?;
+        let next = next_step(persist, asked, (&plan, &good), held_back.is_none(), terms).await?;
         if let Next::Stop(step, reason) = next {
             return Ok((step, reason));
         }
@@ -438,6 +454,7 @@ pub async fn put_in_force_by_hand(
     artifact_id: Option<i64>,
     reason: &str,
 ) -> Result<bool, PersistError> {
+    only_compared::may_be_put_in_force(asked, artifact_id)?;
     let in_force = run_store::in_force(persist, asked).await?;
     let change = Change {
         expected: in_force.map(|in_force| in_force.artifact_id),

@@ -90,7 +90,10 @@ fn shown_document<'a>(named: &str, shown: &'a [GuidanceRow]) -> Option<&'a Guida
     if named.is_empty() {
         return None;
     }
-    shown.iter().find(|row| row.cited_by(named))
+    shown
+        .iter()
+        .find(|row| row.relative_path == named)
+        .or_else(|| shown.iter().find(|row| row.cited_by(named)))
 }
 
 pub fn home_it_can_have(home: Home, persona: bool, is_covered: bool) -> Home {

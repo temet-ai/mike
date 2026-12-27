@@ -40,6 +40,26 @@ fn skill_home_keeps_the_shown_document_it_names() {
 }
 
 #[test]
+fn a_document_named_by_its_whole_path_is_that_one_and_not_one_whose_name_is_in_it() {
+    let rule = GuidanceRow {
+        source_name: "rules".to_owned(),
+        relative_path: "deploy.md".to_owned(),
+        title: "Deploying".to_owned(),
+        metadata: json!({}),
+        ..skill_row()
+    };
+    let placement = resolve(
+        Some(&answer(Home::Nowhere, "deploy-the-proxy/SKILL.md", false)),
+        &[rule, skill_row()],
+        &mut Vec::new(),
+    );
+    assert_eq!(
+        placement.covered_by.as_deref(),
+        Some("deploy-the-proxy/SKILL.md")
+    );
+}
+
+#[test]
 fn a_document_that_was_not_shown_is_dropped_with_a_note() {
     let mut notes = Vec::new();
     let placement = resolve(

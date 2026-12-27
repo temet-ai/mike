@@ -77,7 +77,7 @@ fn part_counts(cases: &[&Case]) -> Value {
 }
 
 fn counts(cases: &Cases, split: &Split<'_>) -> Value {
-    json!({
+    let mut counts = json!({
         "groups": groups_in(&cases.usable.iter().collect::<Vec<_>>()).len(),
         "train": part_counts(&split.train),
         "calibration": part_counts(&split.calibration),
@@ -88,7 +88,11 @@ fn counts(cases: &Cases, split: &Split<'_>) -> Value {
         "unreadable": cases.unreadable,
         "writers": cases.writers,
         "sources": cases.sources,
-    })
+    });
+    if !cases.ineligible.is_empty() {
+        counts["ineligible"] = json!(cases.ineligible);
+    }
+    counts
 }
 
 fn manifest_line(part: usize, case: &Case) -> Value {

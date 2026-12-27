@@ -17,6 +17,7 @@ use crate::lesson_proposer::topic_offer::offers;
 use crate::lesson_proposer::topic_pick::{self, NEW_KEY, ToFile};
 use crate::lesson_proposer::{audience_pass, purpose_pick, relate_pick, shape_gate};
 use crate::lesson_relations::{KIND_SUPERSEDES, decide as relation, items as relation_items};
+use crate::llm::decisions::learning::example::options_in;
 use crate::llm::decisions::learning::{NewExample, SyncScope, Synced, made_from, origin_read};
 use crate::llm::decisions::proposal_queue::{self, list::DECISION_SOURCE};
 use crate::llm::decisions::trace::{Delivery, confirm};
@@ -130,7 +131,9 @@ pub struct DeclaredRow {
 
 pub fn of_decided(row: &DecidedRow) -> Option<NewExample> {
     let features = row.features.get(&row.question_key)?;
-    if !features.as_object().is_some_and(|named| !named.is_empty()) {
+    let named = features.as_object().filter(|named| !named.is_empty())?;
+    let options = options_in(named.keys());
+    if !options.is_empty() && !options.contains(row.target.as_str()) {
         return None;
     }
     Some(NewExample {
@@ -490,3 +493,7 @@ mod tests;
 #[cfg(test)]
 #[path = "topics_db_tests.rs"]
 mod topics_db_tests;
+
+#[cfg(test)]
+#[path = "drawn_check_db_tests.rs"]
+mod drawn_check_db_tests;

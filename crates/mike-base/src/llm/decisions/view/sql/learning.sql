@@ -1,3 +1,4 @@
+-- $3: the variant of the lesson selector, which has fits of its own. The shared trainer only compares it.
 WITH cases AS (
     SELECT e.point, e.variant, e.axis, e.item_key, min(e.group_key) AS group_key,
            max(e.decided_at) AS decided_at, bool_or(e.role = 'fit') AS fits,
@@ -25,7 +26,7 @@ lesson_fit AS (
 last_run AS (
     SELECT DISTINCT ON (point) point, finished_at, decision, reason
       FROM (SELECT point, finished_at, decision, reason
-              FROM decisions.learning_runs WHERE point = ANY($2)
+              FROM decisions.learning_runs WHERE point = ANY($2) AND variant <> $3
             UNION ALL
             SELECT point, finished_at, decision, reason FROM lesson_fit) runs
      ORDER BY point, finished_at DESC

@@ -21,6 +21,7 @@ pub mod hydrate;
 pub mod in_use;
 pub mod model;
 pub mod offered;
+pub mod only_compared;
 pub mod policy;
 pub mod reading;
 pub mod replay;

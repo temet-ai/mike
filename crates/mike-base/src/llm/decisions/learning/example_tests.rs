@@ -73,5 +73,29 @@ fn checked_same_evidence_twice_is_refused() {
 fn split_option_takes_the_option_and_the_name() {
     assert_eq!(split_option("opt/m1/age"), Some(("m1", "age")));
     assert_eq!(split_option("age"), None);
-    assert_eq!(split_option("opt/m1/a/b"), None);
+    assert_eq!(split_option("opt/m1"), None);
+    assert_eq!(split_option("opt//age"), None);
+    assert_eq!(split_option("opt/m1/"), None);
+}
+
+#[test]
+fn split_option_keeps_every_slash_of_a_path_in_the_option() {
+    assert_eq!(
+        split_option("opt/.claude/rules/deploy.md/closeness"),
+        Some((".claude/rules/deploy.md", "closeness"))
+    );
+}
+
+#[test]
+fn checked_target_that_is_a_path_has_to_be_one_of_the_paths_offered() {
+    let among_paths = |target: &str| {
+        fault(|e| {
+            e.features = json!({"opt/rules/a.md/closeness": 0.4, "opt/none/is_none": 1.0});
+            e.target = target.to_owned();
+        })
+    };
+    assert_eq!(among_paths("rules/a.md"), "none");
+    assert_eq!(among_paths("none"), "none");
+    assert!(among_paths("rules").contains("not among the options"));
+    assert!(among_paths("rules/b.md").contains("not among the options"));
 }
