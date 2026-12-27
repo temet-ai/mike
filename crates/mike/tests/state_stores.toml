@@ -1839,6 +1839,54 @@ reason = "bounded in-flight session view loads; coalesces concurrent cache misse
 owner = "#773"
 
 [[store]]
+file = "crates/mike-lessons/src/model_need/phase.rs"
+name = "ALTERNATIVE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/model_need/phase.rs"
+name = "LIST_GOES_ON"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/model_need/phase.rs"
+name = "ROLES"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/model_need/phase.rs"
+name = "SCOPES"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/model_need/phase.rs"
+name = "SENTENCE_END"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/model_need/phase.rs"
+name = "WIDER"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/model_need/phase.rs"
+name = "WRAPPER"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/model_need/roles.rs"
+name = "BRIEF"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
 file = "crates/mike-lessons/src/reminders/supply_floor/background.rs"
 name = "PENDING"
 kind = "local"
