@@ -34,12 +34,24 @@ pub struct Fixture {
 
 impl Fixture {
     pub async fn new(turn_count: i64) -> anyhow::Result<Option<Self>> {
+        Self::open(turn_count, true).await
+    }
+
+    pub async fn single_worker(turn_count: i64) -> anyhow::Result<Option<Self>> {
+        Self::open(turn_count, false).await
+    }
+
+    async fn open(turn_count: i64, separate_peer: bool) -> anyhow::Result<Option<Self>> {
         let Some(test_db) = TestDb::bootstrap().await? else {
             return Ok(None);
         };
         let db = test_db.acquire_isolated().await?;
         let persist = db.persist().await?;
-        let peer = db.persist().await?;
+        let peer = if separate_peer {
+            db.persist().await?
+        } else {
+            persist.clone()
+        };
         let components = super::spawn_test_seams::default_v2_bundle_components("test-model");
         let bundle_id = persist
             .eval()
@@ -146,7 +158,9 @@ impl Fixture {
     pub async fn cleanup(self) -> anyhow::Result<()> {
         self.model.stop().await?;
         self.persist.pool().close().await;
-        self.peer.pool().close().await;
+        if !self.peer.pool().is_closed() {
+            self.peer.pool().close().await;
+        }
         self.db.cleanup().await
     }
 }
@@ -182,12 +196,11 @@ pub(crate) async fn seed_turns(persist: &PersistHandle, count: i64) -> anyhow::R
     )
     .fetch_all(persist.pool())
     .await?;
-    for turn in &turns {
-        persist
-            .dossier()
-            .upsert_turn_facts(&[facts(turn.id, turn.session_id, turn.start_request_id)])
-            .await?;
-    }
+    let rows: Vec<_> = turns
+        .iter()
+        .map(|turn| facts(turn.id, turn.session_id, turn.start_request_id))
+        .collect();
+    persist.dossier().upsert_turn_facts(&rows).await?;
     let mut ids: Vec<_> = turns.into_iter().map(|turn| turn.id).collect();
     ids.sort_unstable();
     seed_final_answers(persist.pool(), &ids).await?;

@@ -59,6 +59,7 @@ pub struct CandidateAsk<'a> {
     pub session_id: &'a str,
     pub project_id: Option<i64>,
     pub client: ClientHeld<'a>,
+    pub placed_versions: Option<&'a HashMap<i64, String>>,
     pub leave_out: LeaveOut,
     pub jev_earlier: bool,
     pub query: &'a str,
@@ -300,6 +301,12 @@ fn held(ask: &CandidateAsk<'_>, supplies: &Supplies<'_>, lesson: &InjectableLess
     }
 }
 
+fn placed(ask: &CandidateAsk<'_>, lesson: &InjectableLesson) -> bool {
+    ask.placed_versions
+        .and_then(|versions| versions.get(&lesson.id))
+        .is_some_and(|placed| *placed == revision(lesson))
+}
+
 fn dropped(
     ask: &CandidateAsk<'_>,
     supplies: &Supplies<'_>,
@@ -311,7 +318,7 @@ fn dropped(
         Some(Dropped::Agent)
     } else if lesson.recorded_by(ask.session_id) {
         Some(Dropped::Own)
-    } else if held(ask, supplies, lesson) {
+    } else if held(ask, supplies, lesson) || placed(ask, lesson) {
         Some(Dropped::Held)
     } else if ask.leave_out.covers(ask.snapshot, lesson) {
         Some(Dropped::TopicWithheld)

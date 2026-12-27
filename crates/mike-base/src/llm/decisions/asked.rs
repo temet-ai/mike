@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use super::ours::fit;
 use super::{Answer, DecisionResponse};
 use crate::llm::LlmError;
 use crate::session_state::actors::Skip;
@@ -18,6 +19,7 @@ pub struct Asked {
     pub expected: usize,
     pub error: Option<String>,
     pub this_item_only: bool,
+    pub never_fits: bool,
     pub cost_usd: Option<f64>,
 }
 
@@ -39,6 +41,7 @@ pub(super) fn settled(
             record_id,
             expected,
             this_item_only: concerns_this_item_only(&error),
+            never_fits: fit::can_never_fit(&error),
             ..Asked::failed_with(&error.to_string())
         },
     }

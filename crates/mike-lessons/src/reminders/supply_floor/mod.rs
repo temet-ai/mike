@@ -16,6 +16,8 @@ mod step_draw;
 #[path = "actor_tests.rs"]
 mod actor_tests;
 #[cfg(test)]
+mod fallback_tests;
+#[cfg(test)]
 pub mod rows_tests;
 #[cfg(test)]
 mod tests;

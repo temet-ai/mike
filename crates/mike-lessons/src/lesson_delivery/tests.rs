@@ -247,6 +247,7 @@ fn request<'a>(snapshot: &'a LessonSnapshot, held: &'a [i64]) -> PromptLessons<'
         now: worked_example::Now::default(),
         held,
         held_versions: None,
+        placed_versions: None,
         held_tags: &[],
         limit: 5,
         content_only: false,
@@ -283,6 +284,42 @@ fn changed_revision_and_compaction_can_refresh_retained_lessons() {
     assert_eq!(select_for_prompt(refresh).len(), 2);
     snapshot.relevance.holdings().forget("s1");
     assert_eq!(select_for_prompt(request(&snapshot, &[])).len(), 2);
+}
+
+#[test]
+fn faded_placement_is_left_out_before_ranking_only_when_requested() {
+    use crate::lesson_cache::supply_hold::{self, AskedBy, K_TURNS, LessonNews};
+
+    let snapshot = snapshot();
+    let session = uuid::Uuid::new_v4().to_string();
+    let ask = || PromptLessons {
+        session_id: &session,
+        ..request(&snapshot, &[])
+    };
+    supply_hold::note_lessons(&session, &[(1, 1)], LessonNews::Supplied(None));
+    for turn in 0..=K_TURNS {
+        supply_hold::asked(&session, AskedBy::ForPrompt, &turn.to_string());
+    }
+    let before = select_counted(ask());
+    assert!(before.lessons.iter().any(|lesson| lesson.id == 1));
+    let versions = before
+        .lessons
+        .into_iter()
+        .map(|lesson| (lesson.id, lesson.revision))
+        .collect();
+    let filtered = select_counted(PromptLessons {
+        placed_versions: Some(&versions),
+        ..ask()
+    });
+    assert!(filtered.lessons.is_empty());
+    assert!(
+        filtered
+            .tally
+            .considered
+            .iter()
+            .all(|item| item.lesson_id != 1)
+    );
+    assert!(select_for_prompt(ask()).iter().any(|lesson| lesson.id == 1));
 }
 
 #[test]

@@ -91,6 +91,24 @@ async fn a_lesson_near_a_tool_step_is_given_without_topics_or_a_card() -> anyhow
     for left_out in ["topic_catalog", "memory_grammar", "memory_keeper"] {
         assert_eq!(body[left_out], Value::Null);
     }
+    let mut again: super::ForPromptRequest = serde_json::from_value(json!({
+        "session": session,
+        "project": "/srv/project",
+        "prompt": "fix the issue",
+        "placed_versions": {f.lessons[0].to_string(): body["lessons"][0]["revision"]}
+    }))?;
+    again.project_id = Some(super::super::supply_calls_tests::PROJECT_ID);
+    let snapshot = state.lesson_cache.load_full();
+    let found = super::near(
+        &state,
+        &snapshot,
+        &again,
+        (STEP, &super::SessionAudience::Operator),
+    )
+    .await;
+    assert!(found.near.is_empty());
+    assert_eq!(found.tally.held, 1);
+
     let choice = chosen_choice(&session, f.lessons[0]);
     assert_eq!(choice.map(|choice| choice.rule), Some(ChosenBy::Step));
 

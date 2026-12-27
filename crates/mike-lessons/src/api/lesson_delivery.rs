@@ -50,6 +50,8 @@ pub struct ForPromptRequest {
     held: Vec<i64>,
     #[serde(default)]
     held_versions: Option<std::collections::HashMap<i64, String>>,
+    #[serde(default)]
+    placed_versions: Option<std::collections::HashMap<i64, String>>,
     #[serde(default, rename = "refresh")]
     _refresh: bool,
     #[serde(default)]
@@ -74,6 +76,7 @@ impl ForPromptRequest {
             prompt: ask.prompt.to_owned(),
             held: ask.held.clone(),
             held_versions: None,
+            placed_versions: None,
             _refresh: false,
             cwd: Some(ask.cwd.to_owned()),
             card: true,
@@ -376,6 +379,7 @@ fn lessons(
         now,
         held: &request.held,
         held_versions: request.held_versions.as_ref(),
+        placed_versions: request.placed_versions.as_ref(),
         held_tags: &[],
         limit: settings.max_lessons_to_inject,
         content_only: toggles.recall_injector,

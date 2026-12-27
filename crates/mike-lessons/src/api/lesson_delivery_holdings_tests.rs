@@ -72,6 +72,7 @@ fn request(session: Uuid, held: &[(i64, String)], refresh: bool) -> Json<ForProm
         prompt: "run make fmt, then name the toggle by what it does".to_owned(),
         held: Vec::new(),
         held_versions: Some(held.iter().cloned().collect()),
+        placed_versions: None,
         _refresh: refresh,
         cwd: None,
         card: false,
@@ -163,6 +164,27 @@ async fn proxy_placed_lesson_not_offered_to_client_in_same_context() -> anyhow::
     compaction_now(session);
     let after = offered(&state, request(session, &[], false)).await?;
     assert_eq!(ids(&after), [1, 2]);
+
+    // Compaction clears the current context. The same client can still
+    // decline a revision it placed earlier without claiming a fresh supply.
+    let placed = serde_json::from_value(json!({
+        "session": session,
+        "project": "/srv/project",
+        "prompt": "run make fmt, then name the toggle by what it does",
+        "card": false,
+        "placed_versions": {"1": after[0].1, "2": "obsolete"}
+    }))?;
+    assert_eq!(ids(&offered(&state, Json(placed)).await?), [2]);
+    let key = session.to_string();
+    assert!(
+        !state
+            .lesson_cache
+            .load()
+            .relevance
+            .holdings()
+            .holds(&key, 1, 1)
+    );
+    assert_eq!(super::supply_hold::supplies(&key).lesson_supplies(1), None);
     Ok(())
 }
 

@@ -23,7 +23,7 @@ pub fn commit(state: &AppState, session: &str, rows: &[ConsideredRow]) {
     commit_with(state.decider(POINT), session, rows);
 }
 
-fn commit_with(decider: Option<Decider>, session: &str, rows: &[ConsideredRow]) {
+pub(super) fn commit_with(decider: Option<Decider>, session: &str, rows: &[ConsideredRow]) {
     if rows.is_empty() {
         return;
     }

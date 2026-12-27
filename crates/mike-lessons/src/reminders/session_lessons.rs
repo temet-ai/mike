@@ -71,6 +71,7 @@ fn proxy_candidates<'a>(
         session_id,
         project_id,
         client: ClientHeld::default(),
+        placed_versions: None,
         leave_out: if recall_injector_enabled {
             LeaveOut::CoveredShared
         } else {

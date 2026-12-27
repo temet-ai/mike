@@ -215,9 +215,12 @@ pub async fn is_used_live(persist: &PersistHandle, asked: &Asked) -> Result<bool
                   FROM decisions.opportunities o
                   JOIN decisions.items i ON i.opportunity_id = o.id
                   JOIN decisions.effects e ON e.item_id = i.id
+                  JOIN decisions.attempts a ON a.id = e.attempt_id
                  WHERE o.point = $1 AND o.variant = $2 AND i.axis = $3
                    AND o.mode = 'on' AND o.origin = 'live' AND o.eligibility = 'eligible'
                    AND i.left_out_by IS NULL
+                   AND a.role = 'active' AND a.outcome = 'answered'
+                   AND (e.overridden_by IS NULL OR e.overridden_by IN ('operator', 'review_label'))
                    AND e.status IN ('delivered', 'no_action')
                    AND o.first_asked_at > now() - interval '14 days')",
         )

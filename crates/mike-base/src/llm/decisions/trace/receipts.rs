@@ -4,6 +4,8 @@ use serde_json::{Value, json};
 
 use crate::store::persistence::{PersistError, PersistHandle};
 
+pub(super) const CONFIRM_FALLBACK_LESSONS: &str = include_str!("sql/confirm_fallback_lessons.sql");
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Delivery {
     pub consumer: &'static str,
@@ -116,8 +118,21 @@ pub async fn observe_lessons(persist: &PersistHandle) -> Result<i64, PersistErro
 }
 
 pub async fn confirm_sent_lessons(persist: &PersistHandle) -> Result<u64, PersistError> {
-    crate::metrics::time_db("decision_confirm_lessons", async move {
-        Ok(sqlx::query(include_str!("sql/confirm_lessons.sql"))
+    let named = crate::metrics::time_db("decision_confirm_lessons", async move {
+        Ok::<_, PersistError>(
+            sqlx::query(include_str!("sql/confirm_lessons.sql"))
+                .execute(persist.pool())
+                .await?
+                .rows_affected(),
+        )
+    })
+    .await?;
+    Ok(named + confirm_fallback_lessons(persist).await?)
+}
+
+async fn confirm_fallback_lessons(persist: &PersistHandle) -> Result<u64, PersistError> {
+    crate::metrics::time_db("decision_confirm_fallback_lessons", async move {
+        Ok(sqlx::query(CONFIRM_FALLBACK_LESSONS)
             .execute(persist.pool())
             .await?
             .rows_affected())

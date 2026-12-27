@@ -122,6 +122,7 @@ async fn near<'a>(
         snapshot,
         session_id: session,
         project_id: request.project_id,
+        placed_versions: request.placed_versions.as_ref(),
         client: ClientHeld {
             ids: &request.held,
             versions: request.held_versions.as_ref(),
