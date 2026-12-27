@@ -24,7 +24,7 @@ pub fn axis_of(question_key: &str) -> String {
     axis
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, sqlx::FromRow)]
 pub struct NewExample {
     pub point: String,
     pub variant: String,

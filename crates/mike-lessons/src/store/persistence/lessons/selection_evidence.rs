@@ -26,7 +26,10 @@ const EVIDENCE_MARK: &str = "SELECT concat_ws('|',
            (SELECT concat(count(*), ',', max(reserved_at)) FROM decisions.learning_reserved_groups),
            (SELECT concat(count(*), ',', max(id), ',', count(withdrawn_at), ',', max(withdrawn_at))
               FROM eval.population_exclusions),
-           (SELECT concat(count(*), ',', sum(revision)) FROM memory.lessons WHERE revision > 1))";
+           (SELECT concat(count(*), ',', sum(revision)) FROM memory.lessons WHERE revision > 1),
+           (SELECT md5(string_agg(concat_ws(',', item_id, about_the_work, asked_situation, comes_up, known_at),
+                                  ';' ORDER BY item_id))
+              FROM decisions.lesson_readings))";
 const REWORDED: &str = "SELECT id, revision FROM memory.lessons WHERE revision > 1";
 
 impl LessonsDb<'_> {

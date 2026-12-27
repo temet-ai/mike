@@ -120,4 +120,8 @@ origin_numbers AS MATERIALIZED (
     SELECT n.kind, n.id, decisions.learning_origin_now(n.kind, n.id)
       FROM origin_numbers n
      WHERE n.kind = 'blind_check'
+    UNION ALL
+    SELECT n.kind, n.id, decisions.session_note_digest(n.number)
+      FROM origin_numbers n
+     WHERE n.kind = 'session_note'
 )

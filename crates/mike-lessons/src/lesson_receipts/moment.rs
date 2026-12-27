@@ -3,7 +3,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::action::{Called, bare_tool};
+use super::action::{Action, Called, bare_tool};
 use crate::wire::shell_commands::simple_commands;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -28,7 +28,11 @@ pub enum Activity {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Moment {
-    Activity { any_of: Vec<Activity>, exact: bool },
+    Activity {
+        any_of: Vec<Activity>,
+        commands: Vec<Action>,
+        exact: bool,
+    },
     Tools(Vec<String>),
     Repository(String),
 }
@@ -220,6 +224,8 @@ static SOMEONE_SAYS: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 static NAMED: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"§(\d+)§"));
 static CHOICES: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"\s+or\s+"));
+static RUNS_ONE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| pattern(r"(?i)^\s*(?:re-?running|running|run|calling|call)\s+§(\d+)§\s*$"));
 static KNOWN: LazyLock<Vec<(Option<Regex>, Activity)>> = LazyLock::new(|| {
     ACTIVITIES
         .iter()
@@ -265,6 +271,27 @@ fn every_choice_is_known(clause: &str) -> bool {
             .all(|choice| !activities(choice).is_empty() || !choice.contains(' '))
 }
 
+fn command_in(choice: &str, spans: &[String]) -> Option<Action> {
+    let found = RUNS_ONE.as_ref()?.captures(choice)?;
+    let action = Action::named_by(spans.get(found[1].parse::<usize>().ok()?)?)?;
+    matches!(action, Action::Command(_)).then_some(action)
+}
+
+fn without_commands(clause: &str, spans: &[String]) -> (Vec<Action>, String) {
+    let Some(choices) = CHOICES.as_ref() else {
+        return (Vec::new(), clause.to_owned());
+    };
+    let mut commands = Vec::new();
+    let mut others = Vec::new();
+    for choice in choices.split(clause) {
+        match command_in(choice, spans) {
+            Some(command) => commands.push(command),
+            None => others.push(choice),
+        }
+    }
+    (commands, others.join(" or "))
+}
+
 fn tools_in(clause: &str, spans: &[String], known: &HashSet<String>) -> Vec<String> {
     let Some(named) = NAMED.as_ref() else {
         return Vec::new();
@@ -291,6 +318,18 @@ fn repository_of(sentence: &str, repositories: &[String]) -> Option<Moment> {
         .map(|name| Moment::Repository(name.clone()))
 }
 
+fn words_in_order(command: &Action) -> String {
+    let phrase = command.phrase();
+    let mut words = phrase.split_whitespace();
+    let program = words.next().unwrap_or_default();
+    let program = program.rsplit('/').next().unwrap_or(program);
+    std::iter::once(program)
+        .chain(words)
+        .map(regex::escape)
+        .collect::<Vec<_>>()
+        .join(".*")
+}
+
 pub(super) fn is_due_ahead_of_its_moment(sentence: &str) -> bool {
     AHEAD_OF_IT
         .as_ref()
@@ -309,8 +348,13 @@ pub(super) fn moment_of(sentence: &str, spans: &[String], known: &Vocabulary) ->
         .as_ref()?
         .is_match(trailing.get(1)?.as_str());
     match of_clause(trailing.get(2)?.as_str(), spans, known)? {
-        Moment::Activity { any_of, exact } => Some(Moment::Activity {
+        Moment::Activity {
             any_of,
+            commands,
+            exact,
+        } => Some(Moment::Activity {
+            any_of,
+            commands,
             exact: exact && is_the_only_condition,
         }),
         other => Some(other),
@@ -325,19 +369,29 @@ fn of_clause(clause: &str, spans: &[String], known: &Vocabulary) -> Option<Momen
     if !tools.is_empty() && !clause.contains(" or ") {
         return Some(Moment::Tools(tools));
     }
-    let any_of = activities(clause);
-    (!any_of.is_empty() && every_choice_is_known(clause)).then(|| Moment::Activity {
+    let (commands, rest) = without_commands(clause, spans);
+    let any_of = activities(&rest);
+    let is_known = if rest.is_empty() {
+        !commands.is_empty()
+    } else {
+        !any_of.is_empty() && every_choice_is_known(&rest)
+    };
+    is_known.then(|| Moment::Activity {
         any_of,
-        exact: says_nothing_more(clause),
+        commands,
+        exact: says_nothing_more(&rest),
     })
 }
 
 impl Moment {
     pub fn seen_by(&self) -> String {
         match self {
-            Self::Activity { any_of, .. } => any_of
+            Self::Activity {
+                any_of, commands, ..
+            } => any_of
                 .iter()
-                .map(|activity| activity.seen_by())
+                .map(|activity| activity.seen_by().to_owned())
+                .chain(commands.iter().map(words_in_order))
                 .collect::<Vec<_>>()
                 .join("|"),
             Self::Tools(tools) => tools.join("|"),
@@ -345,16 +399,17 @@ impl Moment {
         }
     }
 
-    pub fn needles(&self) -> Vec<&'static str> {
+    pub fn needles(&self) -> Vec<&str> {
         match self {
             Self::Activity {
                 any_of,
+                commands,
                 exact: true,
-            } => any_of
-                .iter()
-                .flat_map(|activity| activity.needles())
-                .copied()
-                .collect(),
+            } => {
+                let mut needles: Vec<&str> = commands.iter().map(Action::needle).collect();
+                needles.extend(any_of.iter().flat_map(|activity| activity.needles()));
+                needles
+            }
             _ => Vec::new(),
         }
     }
@@ -363,8 +418,14 @@ impl Moment {
         match self {
             Self::Activity {
                 any_of,
+                commands,
                 exact: true,
-            } => any_of.iter().any(|activity| activity.done_by(call)),
+            } => {
+                any_of.iter().any(|activity| activity.done_by(call))
+                    || commands
+                        .iter()
+                        .any(|command| command.done_without(call, &NO_ACT))
+            }
             _ => false,
         }
     }
@@ -375,7 +436,11 @@ impl Moment {
             "commit" => Activity::Commit,
             _ => return false,
         };
-        matches!(self, Self::Activity { any_of, exact: true } if any_of.contains(&made))
+        matches!(self, Self::Activity { any_of, exact: true, .. } if any_of.contains(&made))
+    }
+
+    pub(super) fn is_a_run_of(&self, action: &Action) -> bool {
+        matches!(self, Self::Activity { commands, .. } if commands.contains(action))
     }
 
     pub fn is_exact(&self) -> bool {

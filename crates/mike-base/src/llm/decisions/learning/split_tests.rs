@@ -99,3 +99,43 @@ fn split_one_family_cannot_fill_the_test_or_extend_it_past_four_weeks() -> anyho
     assert_eq!(found.calibration.len(), 20);
     Ok(())
 }
+
+#[test]
+fn session_readings_never_choose_the_windows_or_grade_a_candidate() -> anyhow::Result<()> {
+    let mut rows = Vec::new();
+    for day in 0..=12 {
+        at(&mut rows, day, 1, true);
+    }
+    let policy = Policy::default();
+    let original = cases_of(&rows, &BTreeSet::new());
+    let before = split(&original.usable, &policy).ok_or_else(|| anyhow::anyhow!("ordinary"))?;
+    let source = super::super::observations::SOURCE;
+    for day in [1, 2, 3, 4, 8, 100] {
+        at(&mut rows, day, 1, false);
+        let index = rows.len() - 1;
+        rows[index].source = source.into();
+    }
+    rows[18].source = "lesson_past_hold".into();
+    rows[14].known_at = day(7);
+    rows[15].group_key = rows[12].group_key.clone();
+    let reserved = BTreeSet::from([rows[16].group_key.clone()]);
+    let cases = cases_of(&rows, &reserved);
+    let after = split(&cases.usable, &policy).ok_or_else(|| anyhow::anyhow!("with notes"))?;
+    assert_eq!(after.windows, before.windows);
+    assert_eq!(after.train.len(), before.train.len() + 1);
+    assert_eq!(after.train[2].id, rows[13].id);
+    assert_eq!(after.left_out.label_known_too_late, 1);
+    assert_eq!(after.left_out.group_in_a_later_part, 1);
+    assert_eq!(after.left_out.training_only, 3);
+    assert_eq!(after.test.len(), before.test.len());
+    assert_eq!(after.calibration.len(), before.calibration.len());
+    assert!(
+        after
+            .calibration
+            .iter()
+            .chain(&after.test)
+            .chain(&after.reserved)
+            .all(|case| !case.only_trains())
+    );
+    Ok(())
+}

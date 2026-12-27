@@ -100,3 +100,48 @@ fn a_verdict_known_only_after_the_part_ended_is_left_out_of_it() {
     assert_eq!((parts.train.len(), parts.calibration.len()), (90, 20));
     assert_eq!(parts.left_out.known_too_late, 2);
 }
+
+fn only_training(given: &[Given]) -> Vec<Example> {
+    let mut found = rows(given);
+    for row in &mut found {
+        row.only_trains = true;
+    }
+    found
+}
+
+#[test]
+fn a_row_that_only_trains_moves_no_window_and_is_never_measured_on() {
+    let measured = rows(&enough_in_each_week());
+    let without = parts(&measured, at(NOW));
+    let past = [
+        given(8_000, 41, 42),
+        given(8_001, 41, 60),
+        given(2_000, 41, 42),
+        given(8_002, 58, 59),
+        given(8_003, 65, 66),
+    ];
+    let with = parts(&[measured, only_training(&past)].concat(), at(NOW));
+
+    assert_eq!(
+        (with.test_from, with.calibration_from),
+        (without.test_from, without.calibration_from)
+    );
+    assert_eq!(
+        (&with.test, &with.calibration),
+        (&without.test, &without.calibration)
+    );
+    let added: Vec<i64> = with
+        .train
+        .iter()
+        .filter(|row| row.only_trains)
+        .map(|row| row.family_id)
+        .collect();
+    assert_eq!(added, [8_000]);
+    assert_eq!(with.train.len(), without.train.len() + 1);
+    let left_out = LeftOut {
+        family_in_a_later_part: 1,
+        known_too_late: 1,
+        too_new_to_train: 2,
+    };
+    assert_eq!(with.left_out, left_out);
+}

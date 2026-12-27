@@ -37,6 +37,16 @@ scripts/decisions/blind-check draw directive
 python -m unittest test_blind_check
 ```
 
+## Observations from sessions
+
+`observe` lets a session record what a finished turn shows about a decision, or about any question of its own, and count it later. [Its guide](observing/README.md) has the commands and the file it reads.
+
+```sh
+scripts/decisions/observe queue lesson_supply
+scripts/decisions/observe stats --by point,target
+python -m unittest test_observe
+```
+
 ## Check a fitted language reader against Mike's decisions
 
 Use the [local language worker](language/README.md) to compare readers. Take the artifact digest from the result and keep the local model directory in `QWEN_BASE`. Run this from the repository root on the machine that holds the artifact.

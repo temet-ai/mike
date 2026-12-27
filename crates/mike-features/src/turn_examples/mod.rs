@@ -1,6 +1,7 @@
 mod asked_act;
 mod claims;
 pub mod composers;
+mod earlier;
 pub mod facts;
 mod links;
 mod live;
@@ -26,6 +27,7 @@ use crate::llm::decisions::learning::{NewExample, SyncScope, Synced};
 use crate::llm::decisions::trace;
 use crate::store::persistence::eval_repo::EvalPersist as _;
 use crate::store::persistence::{PersistError, PersistHandle};
+use earlier::EarlierTurns;
 use facts::Funnel;
 use live::LiveAnswers;
 use natural::Natural;
@@ -34,6 +36,10 @@ const HISTORY: Duration = Duration::days(45);
 const LOOKED_AT_AGAIN: Duration = Duration::days(3);
 const CANDIDATES_AT_ONCE: usize = 500;
 const TURNS_AT_ONCE: usize = 50;
+const RECENT_TURNS: &str = concat!(
+    include_str!("recent_turns.sql"),
+    include_str!("standing.sql")
+);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Turn {
@@ -60,6 +66,7 @@ pub struct TurnExampleReport {
     pub facts: Synced,
     pub natural: Synced,
     pub compared: usize,
+    pub earlier: EarlierTurns,
 }
 
 pub async fn sync(persist: &PersistHandle) -> Result<TurnExampleReport, PersistError> {
@@ -139,6 +146,7 @@ pub async fn sync_at(
     report.compared = gathered.natural.compared;
     report.natural = store_natural(persist, since, &gathered.natural.examples).await?;
     log(&report);
+    report.earlier = earlier::look_back(persist, since).await?;
     Ok(report)
 }
 
@@ -211,7 +219,8 @@ async fn facts_since(
         .await?;
         let of_each = newest.into_iter().collect::<Option<Vec<_>>>();
         let oldest = of_each.and_then(|newest| newest.into_iter().min());
-        Ok(oldest.map_or(now - HISTORY, |at| at.min(now) - LOOKED_AT_AGAIN))
+        let again = oldest.map(|at| at.min(now) - LOOKED_AT_AGAIN);
+        Ok(again.map_or(now - HISTORY, |at| at.max(now - HISTORY)))
     })
     .await
 }
@@ -241,7 +250,7 @@ async fn candidates_after(
     at_once: usize,
 ) -> Result<Candidates, PersistError> {
     crate::metrics::time_db("turn_examples_turns", async move {
-        let page = sqlx::query_as(include_str!("turns.sql"))
+        let page = sqlx::query_as(RECENT_TURNS)
             .bind(since)
             .bind(after)
             .bind(i64::try_from(at_once).unwrap_or(i64::MAX))

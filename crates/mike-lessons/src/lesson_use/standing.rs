@@ -22,6 +22,15 @@ pub struct Learnt {
 }
 
 impl Learnt {
+    pub fn what(examples: &[Example], train: &[Example]) -> Vec<Self> {
+        let trained: HashSet<i64> = train.iter().map(|row| row.item_id).collect();
+        examples
+            .iter()
+            .filter(|row| !row.only_trains || trained.contains(&row.item_id))
+            .map(Self::of)
+            .collect()
+    }
+
     pub fn of(row: &Example) -> Self {
         Self {
             item_id: row.item_id,
@@ -102,24 +111,25 @@ fn evidence_fault(learnt_from: usize, withdrawn: usize) -> Option<String> {
     })
 }
 
-pub fn not_seen_by(
-    fit: &ActiveSelection,
-    examples: &[Example],
-    newest: &[Example],
-) -> Vec<Example> {
+pub fn not_seen_by(standing: &Standing, examples: &[Example], newest: &[Example]) -> Vec<Example> {
+    let learnt_until = standing.fit.learnt_until;
     let known: HashSet<i64> = examples
         .iter()
-        .filter(|row| row.supplied_at <= fit.learnt_until)
+        .filter(|row| !row.only_trains && row.supplied_at <= learnt_until)
         .map(|row| row.family_id)
+        .chain(standing.learnt_from.iter().map(|learnt| learnt.family_id))
         .collect();
-    let fresh = newest.iter().filter(|row| !known.contains(&row.family_id));
-    fresh.cloned().collect()
+    newest
+        .iter()
+        .filter(|row| !row.only_trains && !known.contains(&row.family_id))
+        .cloned()
+        .collect()
 }
 
 impl StandingCheck {
     pub fn of(standing: &Standing, examples: &[Example], newest: &[Example]) -> Self {
         let fit = &standing.fit;
-        let fresh = not_seen_by(fit, examples, newest);
+        let fresh = not_seen_by(standing, examples, newest);
         let slice = |warm, cut: Cut| {
             let rows = scored(&fit.model, &fresh, warm);
             Slice {

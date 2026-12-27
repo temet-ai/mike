@@ -347,7 +347,12 @@ pub fn read(text: &str, known: &Vocabulary) -> Checkable {
     }
     let moment = sentences
         .first()
-        .and_then(|first| moment_of(first, &marked.spans, known));
+        .and_then(|first| moment_of(first, &marked.spans, known))
+        .filter(|moment| {
+            !obligations
+                .iter()
+                .any(|one| moment.is_a_run_of(&one.action))
+        });
     Checkable {
         names: names(&marked.spans),
         can_be_missed: can_be_missed(&sentences, &obligations, moment.as_ref()),

@@ -53,6 +53,7 @@ fn a_command_that_can_run_or_send_anything_proves_nothing() {
         "Skill",
         "WebFetch",
         "mcp__playwright__browser_click",
+        "mcp__claude-artifacts__publish_files",
     ] {
         assert_eq!(read_tool(tool), (None, None), "{tool}");
     }
@@ -69,7 +70,13 @@ fn only_plain_readers_prove_that_nothing_happened() {
     ] {
         assert_eq!(read(command), (Some(false), Some(false)), "{command}");
     }
-    assert_eq!(read_tool("Edit"), (Some(false), Some(false)));
+    for tool in [
+        "Edit",
+        "mcp__claude-artifacts__get_artifact",
+        "mcp__plugin_claude-platform_docs__get_doc",
+    ] {
+        assert_eq!(read_tool(tool), (Some(false), Some(false)), "{tool}");
+    }
 }
 
 #[test]
@@ -78,5 +85,6 @@ fn a_shipment_and_a_check_are_settled_apart() {
     assert_eq!(read("git commit -qm x"), (Some(true), None));
     assert_eq!(read("diff old.txt new.txt"), (Some(false), None));
     assert_eq!(read("gh pr view 5"), (Some(false), None));
+    assert_eq!(read("gh pr checks 5 --watch"), (Some(false), None));
     assert_eq!(read("git status && ./verify.sh"), (None, None));
 }

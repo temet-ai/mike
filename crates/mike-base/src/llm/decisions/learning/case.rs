@@ -92,6 +92,15 @@ pub struct Case {
     pub beside: Option<Beside>,
 }
 
+impl Case {
+    pub(super) fn only_trains(&self) -> bool {
+        matches!(
+            self.source.as_str(),
+            super::observations::SOURCE | "lesson_past_hold"
+        )
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Cases {
     pub(super) census: super::census::Census,

@@ -25,6 +25,8 @@ mod cuts_tests_support;
 pub mod test_data;
 
 #[cfg(test)]
+mod readings_tests;
+#[cfg(test)]
 mod refit_tests;
 
 use std::collections::HashSet;
@@ -111,6 +113,7 @@ pub struct Part {
     pub drawn: usize,
     pub kept_back: usize,
     pub rebuilt: usize,
+    pub read_by_a_session: usize,
     pub applied: usize,
     pub beside: usize,
     pub used: usize,
@@ -141,6 +144,7 @@ impl Part {
             drawn: count(&Example::was_drawn),
             kept_back: count(&|row| row.kept_back),
             rebuilt: count(&|row| row.rebuilt),
+            read_by_a_session: count(&Example::is_a_reading),
             applied: count(&Example::applied),
             beside: count(&|row| row.said.applied == Some(false)),
             used: count(&|row| row.said.used == Some(true)),
@@ -272,7 +276,7 @@ fn fitted(
         decision,
         reason,
         retired: checks.iter().filter_map(StandingCheck::retired).collect(),
-        learnt_from: examples.iter().map(Learnt::of).collect(),
+        learnt_from: Learnt::what(examples, &split.train),
         report: Report {
             train: Part::of(&split.train),
             calibration: Part::of(&split.calibration),

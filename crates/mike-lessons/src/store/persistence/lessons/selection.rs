@@ -419,3 +419,7 @@ pub(super) mod selection_tests;
 #[cfg(test)]
 #[path = "selection_exclusion_tests.rs"]
 mod selection_exclusion_tests;
+
+#[cfg(test)]
+#[path = "selection_readings_tests.rs"]
+mod selection_readings_tests;

@@ -24,6 +24,7 @@ pub struct Windows {
 pub struct LeftOut {
     pub label_known_too_late: usize,
     pub group_in_a_later_part: usize,
+    pub training_only: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -120,7 +121,9 @@ fn divided<'a>(
     policy: &Policy,
     census: Option<&'a Census>,
 ) -> Option<Split<'a>> {
-    let (reserved, open): (Vec<&Case>, Vec<&Case>) = cases.iter().partition(|case| case.reserved);
+    let (notes, ordinary): (Vec<_>, Vec<_>) = cases.iter().partition(|case| case.only_trains());
+    let (reserved, open): (Vec<&Case>, Vec<&Case>) =
+        ordinary.into_iter().partition(|case| case.reserved);
     let (first, last) = (open.first()?.decided_at, open.last()?.decided_at);
     let last = census
         .and_then(|live| live.items.last())
@@ -167,7 +170,15 @@ fn divided<'a>(
     if let Some(live) = census {
         held_out.extend(live.groups_since(calibration_from));
     }
-    let train = placed(train, &held_out, calibration_from, &mut left_out);
+    let mut train = placed(train, &held_out, calibration_from, &mut left_out);
+    add_observations(
+        notes,
+        &held_out,
+        calibration_from,
+        &mut train,
+        &mut left_out,
+    );
+    let first = train.first().map_or(first, |c| c.decided_at.min(first));
     Some(Split {
         census,
         windows: Windows {
@@ -183,6 +194,26 @@ fn divided<'a>(
         reserved,
         left_out,
     })
+}
+
+fn add_observations<'a>(
+    notes: Vec<&'a Case>,
+    held_out: &BTreeSet<usize>,
+    cutoff: DateTime<Utc>,
+    train: &mut Vec<&'a Case>,
+    left_out: &mut LeftOut,
+) {
+    if notes.is_empty() {
+        return;
+    }
+    let earlier: Vec<_> = notes
+        .iter()
+        .copied()
+        .filter(|case| !case.reserved && case.decided_at < cutoff)
+        .collect();
+    left_out.training_only = notes.len() - earlier.len();
+    train.extend(placed(&earlier, held_out, cutoff, left_out));
+    train.sort_by_key(|case| (case.decided_at, case.id));
 }
 
 fn placed<'a>(

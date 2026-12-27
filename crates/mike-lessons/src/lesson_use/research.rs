@@ -84,7 +84,7 @@ struct Judged {
 pub fn study(examples: &[Example]) -> Study {
     let rows: Vec<Example> = examples
         .iter()
-        .filter(|row| row.said.applied.is_some())
+        .filter(|row| row.said.applied.is_some() && !row.only_trains)
         .cloned()
         .collect();
     let apart = |row: &Example, of: &Example| row.family_id != of.family_id;

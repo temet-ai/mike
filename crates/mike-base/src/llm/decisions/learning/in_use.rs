@@ -17,12 +17,17 @@ struct Proven<'a> {
     answer: &'a str,
 }
 
-fn proven<'a>(applied: &'a [Applied], cases: &'a Cases) -> Vec<Proven<'a>> {
-    let by_item: HashMap<&str, &Case> = cases
+fn outcomes(cases: &Cases) -> HashMap<&str, &Case> {
+    cases
         .usable
         .iter()
+        .filter(|case| !case.only_trains())
         .map(|case| (case.item_key.as_str(), case))
-        .collect();
+        .collect()
+}
+
+fn proven<'a>(applied: &'a [Applied], cases: &'a Cases) -> Vec<Proven<'a>> {
+    let by_item = outcomes(cases);
     applied
         .iter()
         .filter_map(|applied| {
@@ -116,11 +121,7 @@ fn as_the_caller_read_them(
     model: &Model,
     cases: &Cases,
 ) -> Vec<Applied> {
-    let by_item: HashMap<&str, &Case> = cases
-        .usable
-        .iter()
-        .map(|case| (case.item_key.as_str(), case))
-        .collect();
+    let by_item = outcomes(cases);
     applied
         .into_iter()
         .filter_map(|mut one| {

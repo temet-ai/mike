@@ -1,6 +1,6 @@
 use chrono::{DateTime, Duration, Utc};
 
-use super::evidence::{Basis, Evidence, KeptBack, ReceiptRow, Supply};
+use super::evidence::{Basis, Evidence, KeptBack, READ_BY_A_SESSION, Reading, ReceiptRow, Supply};
 use crate::lesson_cache::SelectionInputs;
 
 pub fn at(hours: i64) -> DateTime<Utc> {
@@ -37,6 +37,7 @@ pub fn receipt(item: i64, verdict: &str, known: i64) -> ReceiptRow {
         writer: "session".to_owned(),
         source: "lesson_action_v1".to_owned(),
         source_key: format!("tool:{item}"),
+        reading: Reading::default(),
     }
 }
 
@@ -53,7 +54,8 @@ pub fn kept_back(
         family_id: session,
         request_id: candidate,
         decided_at: at(hours),
-        applied,
+        applied: Some(applied),
+        reading: Reading::default(),
         revision: 1,
         available_at: at(hours + 1),
         writer: "session".to_owned(),
@@ -64,6 +66,24 @@ pub fn kept_back(
         recorded: Some(SelectionInputs::default().flat()),
         asked_model: Some("local/small".to_owned()),
         asked_chance: Some(0.2),
+    }
+}
+
+pub fn read_by_a_session(
+    receipt: ReceiptRow,
+    (about_the_work, asked_situation, comes_up): (bool, bool, Option<bool>),
+) -> ReceiptRow {
+    ReceiptRow {
+        applicable: None,
+        verdict: None,
+        source: READ_BY_A_SESSION.to_owned(),
+        source_key: format!("item:{}", -receipt.item_id),
+        reading: Reading {
+            about_the_work: Some(about_the_work),
+            asked_situation: Some(asked_situation),
+            comes_up,
+        },
+        ..receipt
     }
 }
 

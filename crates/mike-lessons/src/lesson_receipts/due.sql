@@ -4,8 +4,10 @@
 -- the machine turns after it, up to the operator's next message. The model saw the item in the first
 -- complete request that held it: the one that carried it, or, where that one failed, a later one of the
 -- same agent with the very message that holds the item. What the proxy adds is in no stored message, so
--- there only the carrier counts, as it does for an item without a mark of its own. An item whose window never closes is given up after 14 days. Held lessons that
--- went out anyway come first, then the newest.
+-- there only the carrier counts, as it does for an item without a mark of its own. An item whose window never closes
+-- is given up after 14 days. Held lessons that went out anyway come first, then the newest.
+-- A receipt of version 2 says what version 3 would, unless the lesson speaks of running a command. Only those are
+-- read again, not every old one.
 WITH known AS MATERIALIZED (
     SELECT i.id, i.item_kind, i.item_text, i.request_id, i.session_id, i.supplied_at, i.thread_id, i.route,
            CASE i.item_kind WHEN 'lesson' THEN '\[lesson:' || i.lesson_id || '[] ]'
@@ -15,14 +17,19 @@ WITH known AS MATERIALIZED (
                OR (g.evidence ? 'change_event' AND NOT EXISTS (
                    SELECT 1 FROM decisions.proven_git_moves m
                     WHERE m.event_id = (g.evidence ->> 'change_event')::bigint
-                      AND m.session_id = i.session_id)) AS judged_since
+                      AND m.session_id = i.session_id)) AS judged_since, version.is_older
       FROM memory.supplied_items i
       LEFT JOIN decisions.lesson_receipts g ON g.supplied_item_id = i.id
       LEFT JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id
+     CROSS JOIN LATERAL (
+           SELECT CASE WHEN g.source = ANY ($3::text[]) THEN false
+                       WHEN g.source IN ('lesson_action_v2', 'lesson_moment_v2')
+                       THEN i.item_text ~* '\m(re-?running|running|run|calling|call)\s+(`|\S*scripts/)'
+                       ELSE true END AS is_older) version
      WHERE i.supplied_at < $2::timestamptz
        AND ($4::bigint[] IS NULL OR i.id = ANY ($4::bigint[]))
        AND (g.supplied_item_id IS NULL
-            OR g.source <> ALL ($3::text[])
+            OR version.is_older
             OR v.hand_checked_at > g.checked_at
             OR g.evidence ? 'change_event'
             OR i.supplied_at > $2::timestamptz - interval '14 days')
@@ -48,7 +55,7 @@ windows AS (
 due AS (
     SELECT w.* FROM windows w
      WHERE (coalesce(w.closed, false) OR w.supplied_at < $2::timestamptz - interval '14 days')
-       AND (w.checked_at IS NULL OR w.source <> ALL ($3::text[]) OR w.built_at > w.checked_at
+       AND (w.checked_at IS NULL OR w.is_older OR w.built_at > w.checked_at
             OR w.judged_since)
      ORDER BY coalesce(w.chance, 1) < 1 DESC, w.supplied_at DESC, w.id DESC
      LIMIT $1::bigint

@@ -3,7 +3,9 @@ use std::collections::HashMap;
 use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
 
-use super::evidence::{Evidence, KeptBack, LeftOutCase, ReceiptRow, Said, Supply};
+use super::evidence::{
+    Evidence, KeptBack, LeftOutCase, READ_BY_A_SESSION, ReceiptRow, Said, Supply,
+};
 use super::ledger::{Ledger, LessonRecord};
 use crate::lesson_cache::SelectionInputs;
 
@@ -30,6 +32,7 @@ pub struct Example {
     pub said: Said,
     pub chance: f64,
     pub kept_back: bool,
+    pub only_trains: bool,
     pub kept_back_are_read: bool,
     pub revision: i32,
     pub writer: String,
@@ -80,6 +83,10 @@ impl Example {
     pub fn applied(&self) -> bool {
         self.said.applied == Some(true)
     }
+
+    pub fn is_a_reading(&self) -> bool {
+        self.source == READ_BY_A_SESSION
+    }
 }
 
 pub const LEAST_CHANCE: f64 = 0.02;
@@ -105,7 +112,9 @@ fn events<'a>(evidence: &'a Evidence, by_item: &HashMap<i64, &'a Supply>) -> Vec
         .iter()
         .filter_map(|receipt| {
             let supply = by_item.get(&receipt.item_id)?;
-            Some((receipt, *supply, receipt.settled()?))
+            let is_history = !supply.stayed_back;
+            let said = receipt.settled().filter(|_| is_history)?;
+            Some((receipt, *supply, said))
         })
         .flat_map(|(receipt, supply, said)| {
             let event = |at, step| Event {
@@ -176,6 +185,12 @@ pub fn examples(evidence: &Evidence, known_at: DateTime<Utc>) -> Vec<Example> {
 
 fn kept_back(one: &KeptBack) -> Option<Example> {
     let inputs = SelectionInputs::from_flat(one.recorded.as_ref()?)?;
+    let is_a_reading = one.source == READ_BY_A_SESSION;
+    let applied = if is_a_reading {
+        one.reading.applied(inputs.situational)
+    } else {
+        one.applied
+    };
     Some(Example {
         item_id: -one.candidate_id,
         lesson_id: one.lesson_id,
@@ -190,11 +205,12 @@ fn kept_back(one: &KeptBack) -> Option<Example> {
         turns: one.turns.clone(),
         lesson_row: one.lesson_row.clone(),
         said: Said {
-            applied: Some(one.applied),
+            applied: Some(applied?),
             used: None,
         },
         chance: 1.0,
         kept_back: true,
+        only_trains: is_a_reading,
         kept_back_are_read: true,
         revision: one.revision,
         writer: one.writer.clone(),
@@ -232,7 +248,7 @@ fn example(
     receipt: &ReceiptRow,
     (inputs, rebuilt): (SelectionInputs, bool),
 ) -> Option<Example> {
-    let said = receipt.settled()?;
+    let said = receipt.said(inputs.situational)?;
     Some(Example {
         item_id: supply.item_id,
         lesson_id: supply.lesson_id,
@@ -251,7 +267,8 @@ fn example(
         lesson_row: supply.lesson_row.clone(),
         said,
         chance: supply.chance,
-        kept_back: false,
+        kept_back: supply.stayed_back,
+        only_trains: supply.stayed_back,
         kept_back_are_read: supply.kept_back_are_read,
         revision: receipt.revision,
         writer: receipt.writer.clone(),
@@ -267,7 +284,10 @@ pub fn records_at(evidence: &Evidence, at: DateTime<Utc>) -> Vec<LessonRecord> {
     let mut ledger = Ledger::new(&evidence.rewrites);
     for receipt in &evidence.receipts {
         let known = receipt.in_force_at(at).then(|| receipt.settled()).flatten();
-        if let (Some(said), Some(supply)) = (known, by_item.get(&receipt.item_id)) {
+        let supply = by_item
+            .get(&receipt.item_id)
+            .filter(|supply| !supply.stayed_back);
+        if let (Some(said), Some(supply)) = (known, supply) {
             ledger.learn(supply, said);
         }
     }

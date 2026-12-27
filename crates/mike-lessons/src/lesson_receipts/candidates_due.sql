@@ -1,16 +1,22 @@
--- The lessons that a decision kept back for sure (decisions.lesson_holds), whose window has closed and that were
+-- The lessons that a decision kept back for sure (decisions.lesson_holds, and decisions.past_lesson_holds for the
+-- decisions from before one knew its request), whose window has closed and that were
 -- not read by a current source, or whose turn was read again since. The window is that of a supply: the turn of
 -- the request the decision was for and the machine turns after it, up to the operator's next message. That
--- request is the one decisions.attempt_requests names, never one found by time. $1: how many, $2: closed before,
+-- request is the one decisions.attempt_requests or decisions.past_lesson_requests names, never one found by time. $1: how many, $2: closed before,
 -- $3: the current sources.
-WITH asked AS MATERIALIZED (
+WITH holds AS (
+    SELECT * FROM decisions.lesson_holds
+     UNION ALL
+    SELECT * FROM decisions.past_lesson_holds
+),
+asked AS MATERIALIZED (
     SELECT h.item_id, h.lesson_id, h.lesson_revision, h.session_id, h.request_id, h.turn_id, h.agent,
            h.began_at, h.asked_at, known.checked_at, known.source,
            known.evidence ? 'change_event' AND NOT EXISTS (
                SELECT 1 FROM decisions.proven_git_moves m
                 WHERE m.event_id = (known.evidence ->> 'change_event')::bigint
                   AND m.session_id = h.session_id) AS proof_is_gone
-      FROM decisions.lesson_holds h
+      FROM holds h
       LEFT JOIN decisions.lesson_candidate_receipts known ON known.item_id = h.item_id
      WHERE h.asked_at >= $2::timestamptz - interval '45 days' AND h.asked_at < $2::timestamptz
 ),

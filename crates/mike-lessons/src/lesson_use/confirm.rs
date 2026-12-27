@@ -23,7 +23,7 @@ pub enum Verdict {
 }
 
 pub fn confirm(candidate: &Standing, examples: &[Example]) -> Confirmation {
-    let new = not_seen_by(&candidate.fit, examples, examples);
+    let new = not_seen_by(candidate, examples, examples);
     Confirmation {
         candidate: candidate.fit.fit_id,
         made_from_cases_until: candidate.fit.learnt_until,
