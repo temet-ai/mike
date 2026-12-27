@@ -154,18 +154,32 @@ Only generated project corrections and conventions with observable outcomes can 
 comparison. The selector leaves standing instructions, approvals, safety constraints, preferences,
 warnings, worked examples, explicit recall and skills alone. It changes no lesson text or placement.
 
-| Evidence from independent tasks | Delivery of an otherwise selected hint |
-|---|---|
-| Too little evidence, unknown model, or stale cache | As usual |
-| Two verified tasks without help or before the hint arrived, or three verified uses with it | Compare by withholding on about one task in ten |
-| Five verified successes when withheld and two when sent by a draw | Offer on about one task in five |
-| A known miss or correction in the window | Resume ordinary delivery |
+The audit separates three kinds of evidence.
 
-A check after the last change must pass. A missing result, an earlier cue, or another known copy of
-the hint cannot establish an independent success. The comparison uses the final selection as the
-opportunity to help. For older draws of lessons that failed selection, a separate observation must
-show that the situation arose. These counts guide a reversible choice. They cannot establish a
-time saving or prove why the work succeeded. See `model_need/` in `mike-lessons`.
+* **Actions.** A successful call by the same agent earlier in the turn counts even if it ran only
+  once. Mike checks that the result arrived before the reminder. Two verified tasks without help
+  or three verified uses with help start a comparison.
+* **Task results.** For advice with no action mike can check directly, three independent tasks
+  with passing checks after delivery can start a comparison. These results show that the task
+  can be measured. They cannot establish that anyone used the advice.
+* **Assignments.** A launcher can explicitly assign the job a hint concerns to someone else.
+  Mike compares successful issues for the same model and assigned role. After two without that
+  hint and one with it, mike offers the hint about once in five when a new brief clearly assigns
+  that job to another worker again. A mixed or unclear brief gets ordinary treatment.
+  This says nothing about whether the model can perform the other worker's job.
+
+A comparison withholds an otherwise selected hint on about one task in ten. Mike checks both
+sides of the draw against actual delivery. After five verified successes when withheld and two
+when sent by a draw, mike offers the hint on about one task in five. The counts must come from
+the same measure. Ordinary deliveries cannot stand in for the sent side of the experiment.
+
+A task needs a passing check after its last change. For task comparisons the check also has to
+follow the delivery decision. Missing results and exposure through another copy cannot establish
+a success without help. A failed final check in a task comparison, a known miss or a correction
+restores ordinary delivery on refresh. Redirections leave the result unknown. A client that
+omits the model at the start of a turn gets ordinary delivery. After a tool call mike can use the
+model it saw on the main request. No estimate here establishes time saved or why work succeeded.
+See `model_need/` in `mike-lessons`.
 
 ### Learning from a successful step
 

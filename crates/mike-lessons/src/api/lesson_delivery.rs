@@ -221,7 +221,7 @@ async fn chosen(
     lessons.outcome.tally.held_since(held + repeated);
     crate::model_need::filter(
         &snapshot,
-        (&request.session, request.project_id),
+        (&request.session, request.project_id, &request.prompt),
         state.decider(supply_floor::POINT).as_ref(),
         &mut lessons.outcome.tally,
         &mut lessons.lessons,

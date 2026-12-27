@@ -584,7 +584,10 @@ A held lesson can still apply to what a session does next. Mike can tell whether
 `turn_guard_precheck`, `verifier_precheck`, `note_gate`, `wake_recheck` and `rule_check` held things too and are gone. `fleet_commit_message` only adds a warning.
 
 The separate `model_need` draw compares offering an already selected hint with staying quiet.
-It is excluded from the rates for held lessons and from selection training. The
+The action evidence includes calls completed before a supply even when the agent did not
+repeat them. For a hint with no named action, the two arms can instead compare a completed
+task's final check and later corrections. Evidence about an explicitly different assignment
+stays with that role. The draw is excluded from rates for held lessons and selection training. The
 [learning audit](IMPROVEMENT_LOOP.md#when-a-model-needs-fewer-reminders) reports its evidence.
 
 **How lesson supply does it** (`crates/mike-lessons/src/reminders/supply_floor/let_through.rs`, `crates/mike-lessons/src/lesson_delivery/early_draw.rs`):

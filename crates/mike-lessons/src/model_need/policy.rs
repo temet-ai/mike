@@ -7,6 +7,10 @@ use super::{Basis, Observation, Outcome};
 use crate::lesson_cache::snapshot::{LessonAudience, ModelOffer};
 use crate::lesson_delivery::recipient;
 
+fn zero(n: &usize) -> bool {
+    *n == 0
+}
+
 #[derive(Debug, Default, Clone, Serialize, PartialEq)]
 pub(crate) struct Assessment {
     pub lesson_id: i64,
@@ -15,6 +19,16 @@ pub(crate) struct Assessment {
     pub model: String,
     pub cohort: String,
     pub earlier: usize,
+    #[serde(skip_serializing_if = "zero")]
+    pub checked: usize,
+    #[serde(skip_serializing_if = "zero")]
+    pub checked_absent: usize,
+    #[serde(skip_serializing_if = "zero")]
+    pub checked_given: usize,
+    #[serde(skip_serializing_if = "zero")]
+    pub other_absent: usize,
+    #[serde(skip_serializing_if = "zero")]
+    pub other_given: usize,
     pub without: usize,
     pub with: usize,
     pub losses: usize,
@@ -24,9 +38,16 @@ pub(crate) struct Assessment {
 fn decide(counts: &Assessment, sent: usize) -> (&'static str, Option<f64>) {
     if counts.losses != 0 {
         ("restore", None)
-    } else if counts.without >= 5 && sent >= 2 {
+    } else if counts.other_absent >= 2 && counts.other_given >= 1 {
+        ("match_role", Some(0.2))
+    } else if (counts.without >= 5 && sent >= 2)
+        || (counts.checked_absent >= 5 && counts.checked_given >= 2)
+    {
         ("reduce", Some(0.2))
-    } else if counts.without + counts.earlier >= 2 || counts.with >= 3 {
+    } else if counts.without + counts.earlier >= 2
+        || counts.checked + counts.checked_given + counts.checked_absent >= 3
+        || counts.with >= 3
+    {
         ("compare", Some(0.9))
     } else {
         ("keep", None)
@@ -83,6 +104,11 @@ fn optional(row: &Observation) -> bool {
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Task {
+    CheckedAbsent,
+    Checked,
+    CheckedGiven,
+    OtherAbsent,
+    OtherGiven,
     Earlier,
     Withheld,
     Supplied,
@@ -95,6 +121,11 @@ fn task(row: &Observation) -> Task {
         return Task::Loss;
     }
     match row.basis {
+        Basis::Checked => Task::Checked,
+        Basis::CheckedGiven => Task::CheckedGiven,
+        Basis::CheckedAbsent => Task::CheckedAbsent,
+        Basis::OtherGiven => Task::OtherGiven,
+        Basis::OtherAbsent => Task::OtherAbsent,
         Basis::Earlier => Task::Earlier,
         Basis::Supplied => Task::Supplied,
         Basis::Withheld => Task::Withheld,
@@ -152,6 +183,11 @@ impl Group {
         let report = &mut self.report;
         for task in self.tasks.values() {
             match task {
+                Task::Checked => report.checked += 1,
+                Task::CheckedGiven => report.checked_given += 1,
+                Task::CheckedAbsent => report.checked_absent += 1,
+                Task::OtherAbsent => report.other_absent += 1,
+                Task::OtherGiven => report.other_given += 1,
                 Task::Loss => report.losses += 1,
                 Task::Earlier => report.earlier += 1,
                 Task::Withheld => report.without += 1,
@@ -177,6 +213,8 @@ pub(super) fn assess(
     until: DateTime<Utc>,
 ) -> Vec<(Assessment, Option<ModelOffer>)> {
     let mut groups = BTreeMap::new();
+    let mut losses = std::collections::BTreeSet::new();
+    let mut blocked = std::collections::BTreeSet::new();
     for row in rows {
         if row.at >= until
             || row.at < until - Duration::days(30)
@@ -195,6 +233,15 @@ pub(super) fn assess(
             model.clone(),
             row.cohort.clone(),
         );
+        if row.outcome != Outcome::Did {
+            let mut base = key.clone();
+            if let Some((cohort, _)) = base.4.split_once("/role/") {
+                base.4 = cohort.to_owned();
+                blocked.insert(base);
+            } else {
+                losses.insert(base);
+            }
+        }
         groups
             .entry(key)
             .or_insert_with(|| Group::new(&row, model))
@@ -203,6 +250,26 @@ pub(super) fn assess(
     groups
         .into_values()
         .filter(|g| g.consistent)
-        .map(Group::finish)
+        .map(|mut g| {
+            let r = &g.report;
+            let role = r.cohort.split_once("/role/");
+            let base = role.map_or(r.cohort.as_str(), |s| s.0);
+            let key = (
+                r.project_id,
+                r.lesson_id,
+                r.revision,
+                r.model.clone(),
+                base.to_owned(),
+            );
+            let stop = if role.is_some() {
+                losses.contains(&key)
+            } else {
+                blocked.contains(&key)
+            };
+            if stop && !g.tasks.values().any(|task| *task == Task::Loss) {
+                g.report.losses += 1;
+            }
+            g.finish()
+        })
         .collect()
 }

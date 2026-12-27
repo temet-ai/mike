@@ -174,7 +174,7 @@ async fn an_offer_can_stay_back_for_one_model_and_still_go_to_the_next() -> anyh
         let call = async {
             filter(
                 &snap,
-                (&session, Some(project)),
+                (&session, Some(project), ""),
                 Some(&decider),
                 &mut tally,
                 &mut rows,
@@ -206,6 +206,8 @@ async fn an_offer_can_stay_back_for_one_model_and_still_go_to_the_next() -> anyh
         tokio::time::timeout(Duration::from_secs(5), draws).await??,
         [false, true]
     );
+    test_role(&mut snap, &session, &decider, (project, lesson)).await?;
+    crate::llm::decisions::trace::settled(&persist).await;
     assert!(rows_tests::asked_bodies(&server).await.is_empty());
     Ok(())
 }
@@ -264,4 +266,129 @@ async fn prepared(
     );
     snap.model_guidance = Arc::new(guidance);
     Ok((snap, lesson))
+}
+
+#[test]
+fn checked_work_can_start_a_trial_but_only_draws_can_complete_it() {
+    let row = |n, basis| Observation {
+        basis,
+        ..observed(n)
+    };
+    let mut rows = vec![row(0, Basis::Checked), row(1, Basis::Checked)];
+    assert_eq!(actions(rows.clone()), ["keep"]);
+    rows.extend((2..12).map(|n| row(n, Basis::Checked)));
+    assert_eq!(actions(rows.clone()), ["compare"]);
+    rows.extend((12..17).map(|n| row(n, Basis::CheckedAbsent)));
+    rows.push(row(17, Basis::CheckedGiven));
+    rows.push(row(17, Basis::CheckedGiven));
+    assert_eq!(actions(rows.clone()), ["compare"]);
+    rows.push(row(18, Basis::CheckedGiven));
+    let (report, offer) = results(rows.clone()).remove(0);
+    assert_eq!(report.action, "reduce");
+    assert_eq!(offer.map(|o| o.chance), Some(0.2));
+    assert_eq!((report.with, report.without, report.earlier), (0, 0, 0));
+    rows.push(Observation {
+        outcome: Outcome::Missed,
+        ..row(12, Basis::CheckedAbsent)
+    });
+    let (report, offer) = results(rows).remove(0);
+    assert!(offer.is_none());
+    assert_eq!(report.losses, 1);
+    assert_eq!(report.action, "restore");
+}
+
+#[test]
+fn a_role_loss_disables_its_general_fallback_but_not_other_roles() {
+    let mut work: Vec<_> = (0..7).map(observed).collect();
+    for role in ["author", "reviewer"] {
+        for n in 0..3 {
+            work.push(Observation {
+                cohort: roles::key("interactive", role),
+                basis: if n == 2 {
+                    Basis::OtherGiven
+                } else {
+                    Basis::OtherAbsent
+                },
+                ..observed(n)
+            });
+        }
+    }
+    assert_eq!(
+        actions(work.clone()),
+        ["reduce", "match_role", "match_role"]
+    );
+    work.push(Observation {
+        cohort: roles::key("interactive", "reviewer"),
+        outcome: Outcome::Missed,
+        ..observed(4)
+    });
+    assert_eq!(actions(work.clone()), ["restore", "match_role", "restore"]);
+    work.push(Observation {
+        outcome: Outcome::MissedThenCorrected,
+        ..observed(4)
+    });
+    assert_eq!(actions(work), ["restore", "restore", "restore"]);
+}
+
+#[test]
+fn another_role_requires_an_explicit_assignment_and_a_different_task() {
+    let lesson = "When refining a ticket, name the files it touches.";
+    let prompt = "Work on app#27: Fix a lamp.\nYou are the author of app#27. Its refiner, reviewer and arbiter are the other agents of this issue.";
+    assert_eq!(roles::assignment(prompt), Some(("author", "app#27")));
+    assert!(roles::wrong_role(lesson, prompt));
+    assert!(!roles::wrong_role(lesson, &prompt.replace("refiner, ", "")));
+    assert!(!roles::wrong_role(
+        lesson,
+        &format!("{prompt} Also refine the ticket.")
+    ));
+    assert!(roles::assignment(&format!("{prompt}\n{prompt}")).is_none());
+}
+
+async fn test_role(
+    snap: &mut LessonSnapshot,
+    session: &str,
+    decider: &crate::llm::decisions::point::Decider,
+    (project, lesson): (i64, DeliveredLesson),
+) -> anyhow::Result<()> {
+    let guidance =
+        Arc::get_mut(&mut snap.model_guidance).ok_or_else(|| anyhow::anyhow!("shared snapshot"))?;
+    let ((id, model, cohort), entry) = guidance
+        .offers
+        .drain()
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("no offer"))?;
+    guidance
+        .offers
+        .insert((id, model, roles::key(&cohort, "refiner")), entry);
+    let issue = (1..100)
+        .map(|n| format!("app#{n}"))
+        .find(|name| !offer::send(&format!("issue:{name}"), MODEL, &lesson, 0.2))
+        .ok_or_else(|| anyhow::anyhow!("no hold"))?;
+    let asked = format!(
+        "Refine the issue {issue}: Fix a lamp.\nYou are the refiner of {issue}. Its author, reviewer and arbiter are the other agents of this issue."
+    );
+    for (prompt, expected) in [
+        ("Refine a ticket.".to_owned(), 1),
+        (asked.replace("refiner of", "author of"), 1),
+        (format!("{asked} Also review the pull request."), 1),
+        (asked, 0),
+    ] {
+        let mut lessons = vec![lesson.clone()];
+        let mut tally = SupplyTally {
+            supplied: 1,
+            ..Default::default()
+        };
+        let future = filter(
+            snap,
+            (session, Some(project), &prompt),
+            Some(decider),
+            &mut tally,
+            &mut lessons,
+            |l| Some(l.clone()),
+        );
+        let call = client_model::within(session, Some(MODEL), future);
+        asked_for::within(AskedFor::Prompt(Uuid::new_v4()), call).await;
+        assert_eq!(lessons.len(), expected, "{prompt}");
+    }
+    Ok(())
 }

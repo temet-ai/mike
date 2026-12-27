@@ -13,7 +13,7 @@ use crate::model_need::{self, Assessment};
 const EVIDENCE_DAYS: i64 = 30;
 const SHOWN: usize = 20;
 const KEEP: &str = "keep";
-const ACTIONS: [&str; 4] = ["reduce", "restore", "compare", KEEP];
+const ACTIONS: [&str; 5] = ["reduce", "match_role", "restore", "compare", KEEP];
 
 #[derive(Debug, Default, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -92,16 +92,16 @@ pub(super) fn render(report: &Report) -> Vec<String> {
 fn scope(from: &str, until: &str) -> [String; 4] {
     [
         concat!(
-            "Mike offers a lesson less often to a model version that has done what the lesson asks without it, ",
-            "and offers it as usual again after a known miss or correction. ",
-            "A request whose model is not known gets its lessons as usual."
+            "Mike counts each lesson separately by model version and type of work. ",
+            "A known miss or correction restores ordinary delivery. ",
+            "Requests with an unknown model get their usual lessons."
         )
         .to_owned(),
         String::new(),
         format!(
             concat!(
                 "These counts cover independent tasks over {} days, from {} to {}. ",
-                "The last column shows the current policy. Actual deliveries are recorded separately. ",
+                "The rates describe the current policy. Actual deliveries are recorded separately. ",
                 "Task differences limit what these counts tell us about cause and effect."
             ),
             EVIDENCE_DAYS, from, until
@@ -126,14 +126,14 @@ fn by_model(assessments: &[Assessment]) -> Vec<String> {
         }
     }
     let mut lines = vec![
-        "| Model | Lessons offered 1 time in 5 | As usual after a loss | Withheld 1 time in 10 | As usual, too few tasks |".to_owned(),
-        "|---|---:|---:|---:|---:|".to_owned(),
+        "| Model | Reduced after comparison | Reduced for this role | Restored | Comparing | Too few tasks |".to_owned(),
+        "|---|---:|---:|---:|---:|---:|".to_owned(),
     ];
     lines.extend(
         models
             .iter()
-            .map(|(model, [reduce, restore, compare, keep])| {
-                format!("| {model} | {reduce} | {restore} | {compare} | {keep} |")
+            .map(|(model, [reduce, role, restore, compare, keep])| {
+                format!("| {model} | {reduce} | {role} | {restore} | {compare} | {keep} |")
             }),
     );
     lines
@@ -148,52 +148,108 @@ fn project_names(data: &Value) -> BTreeMap<i64, String> {
 
 fn doing(action: &str) -> &str {
     match action {
-        "reduce" => "offers it 1 time in 5",
+        "reduce" => "offers it about 1 time in 5",
+        "match_role" => "offers it about 1 time in 5 for this role",
         "restore" => "as usual after a loss",
-        "compare" => "withholds it 1 time in 10",
+        "compare" => "withholds it about 1 time in 10",
+        KEEP => "as usual",
         other => other,
     }
+}
+
+fn project(names: &BTreeMap<i64, String>, id: i64) -> String {
+    names
+        .get(&id)
+        .cloned()
+        .unwrap_or_else(|| format!("project {id}"))
+}
+
+fn task_results(a: &Assessment) -> bool {
+    a.checked > 0 || a.checked_absent > 0 || a.checked_given > 0
 }
 
 fn by_lesson(assessments: &[Assessment], data: &Value) -> Vec<String> {
     let mut listed: Vec<&Assessment> = assessments
         .iter()
-        .filter(|assessment| assessment.action != KEEP)
+        .filter(|a| a.action != KEEP || task_results(a) || a.other_absent > 0 || a.other_given > 0)
         .collect();
-    if listed.is_empty() {
-        return Vec::new();
-    }
-    listed.sort_by_key(|assessment| {
+    listed.sort_by_key(|a| {
         (
-            rank(&assessment.action),
-            assessment.project_id,
-            assessment.lesson_id,
-            &assessment.model,
+            rank(&a.action),
+            a.project_id,
+            a.lesson_id,
+            &a.model,
+            &a.cohort,
         )
     });
     let names = project_names(data);
-    let mut lines = vec![
-        String::new(),
-        "| Project | Lesson | Revision | Model | Verified before a hint | Verified when held back | Verified when given | Missed or corrected | What mike does now |".to_owned(),
-        "|---|---:|---:|---|---:|---:|---:|---:|---|".to_owned(),
-    ];
-    lines.extend(listed.iter().take(SHOWN).map(|assessment| {
-        let project = names
-            .get(&assessment.project_id)
-            .cloned()
-            .unwrap_or_else(|| format!("project {}", assessment.project_id));
-        format!(
-            "| {project} | {} | {} | {} | {} | {} | {} | {} | {} |",
-            assessment.lesson_id,
-            assessment.revision,
-            format_args!("{} ({})", assessment.model, assessment.cohort),
-            assessment.earlier,
-            assessment.without,
-            assessment.with,
-            assessment.losses,
-            doing(&assessment.action),
-        )
-    }));
+    let mut methods = Vec::new();
+    let mut checks = Vec::new();
+    let mut roles = Vec::new();
+    for a in listed.iter().take(SHOWN) {
+        let project = project(&names, a.project_id);
+        if let Some((cohort, role)) = a.cohort.rsplit_once("/role/") {
+            roles.push(format!(
+                "| {project} | {} | {} | {} ({cohort}) | {role} | {} | {} | {} | {} |",
+                a.lesson_id,
+                a.revision,
+                a.model,
+                a.other_absent,
+                a.other_given,
+                a.losses,
+                doing(&a.action),
+            ));
+            continue;
+        }
+        let lesson = format!(
+            "| {project} | {} | {} | {} ({})",
+            a.lesson_id, a.revision, a.model, a.cohort
+        );
+        let policy = doing(&a.action);
+        if task_results(a) {
+            checks.push(format!(
+                "{lesson} | {} | {} | {} | {} | {policy} |",
+                a.checked, a.checked_absent, a.checked_given, a.losses,
+            ));
+        }
+        if !task_results(a) || a.earlier > 0 || a.without > 0 || a.with > 0 {
+            methods.push(format!(
+                "{lesson} | {} | {} | {} | {} | {policy} |",
+                a.earlier, a.without, a.with, a.losses,
+            ));
+        }
+    }
+    let mut lines = Vec::new();
+    if !methods.is_empty() {
+        lines.extend([
+            String::new(),
+            "The first three counts show verified actions. Mike checks the outcome of tasks separately.".to_owned(),
+            String::new(),
+            "| Project | Lesson | Revision | Model | Before the hint | Held back | Given | Missed or corrected | What mike does now |".to_owned(),
+            "|---|---:|---:|---|---:|---:|---:|---:|---|".to_owned(),
+        ]);
+        lines.extend(methods);
+    }
+    if !checks.is_empty() {
+        lines.extend([
+            String::new(),
+            "The tasks passed their checks. Whether the model used the advice is unknown. Three successes with ordinary delivery can start a trial. Reducing delivery requires five successes without the hint and two with it in that trial.".to_owned(),
+            String::new(),
+            "| Project | Lesson | Revision | Model | Ordinary delivery | Trial without hint | Trial with hint | Missed or corrected | What mike does now |".to_owned(),
+            "|---|---:|---:|---|---:|---:|---:|---:|---|".to_owned(),
+        ]);
+        lines.extend(checks);
+    }
+    if !roles.is_empty() {
+        lines.extend([
+            String::new(),
+            "These hints concern another role. Mike reduces delivery only for the assigned role after two successful issues without the hint and one with it. The other role’s work remains untested.".to_owned(),
+            String::new(),
+            "| Project | Lesson | Revision | Model | Assigned role | Without hint | With hint | Missed or corrected | What mike does now |".to_owned(),
+            "|---|---:|---:|---|---|---:|---:|---:|---|".to_owned(),
+        ]);
+        lines.extend(roles);
+    }
     if listed.len() > SHOWN {
         lines.extend([
             String::new(),

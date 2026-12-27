@@ -1,6 +1,8 @@
 mod evidence;
 mod offer;
+mod phase;
 mod policy;
+mod roles;
 
 #[cfg(test)]
 mod tests;
@@ -38,6 +40,11 @@ enum Basis {
     Withheld,
     Sent,
     Earlier,
+    Checked,
+    CheckedGiven,
+    CheckedAbsent,
+    OtherGiven,
+    OtherAbsent,
     Supplied,
 }
 

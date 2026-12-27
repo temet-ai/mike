@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 
 use super::action::{Action, Called};
 use super::moment::Moment;
-use super::obligation::{Checkable, Polarity};
+use super::obligation::{Checkable, Obligation, Polarity};
 
 pub const LESSON_ACTION: &str = "lesson_action_v2";
 pub const LESSON_MOMENT: &str = "lesson_moment_v2";
@@ -87,6 +87,7 @@ pub struct Window {
     pub moment_seen: Option<bool>,
     pub names_seen: Option<bool>,
     pub proven: Vec<GitMove>,
+    pub earlier_in_turn: Vec<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,6 +112,19 @@ impl Window {
         let mut later = self.calls.iter().filter(|call| !call.before);
         let by_command = later.clone().find(|call| moment.came_with(&call.called()));
         by_command.or_else(|| later.find(|call| self.proof(moment, call).is_some()))
+    }
+
+    fn ran(&self, action: &Action) -> bool {
+        self.calls.iter().any(|call| action.done_by(&call.called()))
+    }
+
+    fn unaided_success(&self, action: &Action) -> Option<&Call> {
+        self.calls
+            .iter()
+            .filter(|call| call.before && call.failed == Some(false))
+            .filter(|call| self.earlier_in_turn.contains(&call.use_id))
+            .filter(|call| action.done_by(&call.called()))
+            .max_by_key(|call| call.use_id)
     }
 }
 
@@ -256,6 +270,31 @@ fn by_actions(checkable: &Checkable, window: &Window) -> Option<Receipt> {
     Some(receipt)
 }
 
+fn only_before(checkable: &Checkable, window: &Window) -> Option<Receipt> {
+    let (required, forbidden): (Vec<&Obligation>, Vec<&Obligation>) = checkable
+        .obligations
+        .iter()
+        .partition(|found| found.polarity == Polarity::Require);
+    if forbidden.iter().any(|found| window.ran(&found.action)) {
+        return None;
+    }
+    let done = required
+        .iter()
+        .map(|found| window.unaided_success(&found.action))
+        .collect::<Option<Vec<&Call>>>()?;
+    let (named, call) = (required.first()?, done.first()?);
+    let told = |found: &&Obligation| window.named_by_prompt.contains(&found.action.phrase());
+    let why = if required.iter().any(told) {
+        Unsettled::ToldByPrompt
+    } else {
+        Unsettled::AlreadyDoing
+    };
+    let mut receipt = Receipt::of_call(Err(why), LESSON_ACTION, call, &named.action.label());
+    receipt.applicable = None;
+    receipt.before_supply = Some(true);
+    Some(receipt)
+}
+
 fn by_moment(moment: &Moment, window: &Window) -> Option<Receipt> {
     if let Some(call) = window.moment_call(moment) {
         let mut receipt = Receipt::of_call(
@@ -334,12 +373,8 @@ fn was_missed(moment: &Moment, checkable: &Checkable, window: &Window) -> bool {
     let passed = window.calls.iter().any(|call| {
         !call.before && call.failed != Some(true) && window.is_the_moment(moment, call)
     });
-    let was_done = checkable.obligations.iter().any(|one| {
-        window
-            .calls
-            .iter()
-            .any(|call| one.action.done_by(&call.called()))
-    });
+    let mut ordered = checkable.obligations.iter();
+    let was_done = ordered.any(|one| window.ran(&one.action));
     passed && !was_done && window.names_seen == Some(false) && window.unfinished_requests == 0
 }
 
@@ -350,12 +385,21 @@ fn settled_lesson(checkable: &Checkable, window: &Window) -> Receipt {
     if let Some(receipt) = by_actions(checkable, window) {
         return receipt;
     }
-    if let Some(receipt) = checkable
+    let at_moment = checkable
         .moment
         .as_ref()
-        .and_then(|moment| by_moment(moment, window))
-    {
-        return receipt;
+        .and_then(|moment| by_moment(moment, window));
+    match (at_moment, only_before(checkable, window)) {
+        (None, Some(earlier)) => return earlier,
+        (Some(came), Some(earlier)) if came.result == Err(Unsettled::AdherenceUnknown) => {
+            return Receipt {
+                applicable: came.applicable,
+                source_key: came.source_key,
+                ..earlier
+            };
+        }
+        (Some(receipt), _) => return receipt,
+        (None, None) => {}
     }
     let nothing_to_check = checkable.obligations.is_empty() && checkable.moment.is_none();
     let why = if nothing_to_check {

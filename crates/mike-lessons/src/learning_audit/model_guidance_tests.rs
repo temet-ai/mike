@@ -100,11 +100,11 @@ fn render_counts_each_model_version_apart_and_lists_what_changed() -> anyhow::Re
     let text = render(&report_of(vec![compared, sparse, restored, reduced])?).join("\n");
 
     for expected in [
-        "| model-a-1 | 0 | 1 | 0 | 0 |\n| model-a-2 | 1 | 0 | 1 | 1 |",
+        "| model-a-1 | 0 | 0 | 1 | 0 | 0 |\n| model-a-2 | 1 | 0 | 0 | 1 | 1 |",
         concat!(
-            "| /work/app | 7 | 2 | model-a-2 (interactive) | 3 | 5 | 4 | 0 | offers it 1 time in 5 |\n",
+            "| /work/app | 7 | 2 | model-a-2 (interactive) | 3 | 5 | 4 | 0 | offers it about 1 time in 5 |\n",
             "| /work/app | 7 | 2 | model-a-1 (interactive) | 0 | 2 | 0 | 1 | as usual after a loss |\n",
-            "| project 9 | 8 | 2 | model-a-2 (interactive) | 2 | 0 | 0 | 0 | withholds it 1 time in 10 |",
+            "| project 9 | 8 | 2 | model-a-2 (interactive) | 2 | 0 | 0 | 0 | withholds it about 1 time in 10 |",
         ),
         "what these counts tell us about cause and effect",
         "Actual deliveries are recorded separately",
@@ -121,7 +121,10 @@ fn render_past_the_shown_lessons_counts_the_rest() -> anyhow::Result<()> {
         .map(|id| assessed(id, "model-a-2", "reduce"))
         .collect();
     let text = render(&report_of(many)?).join("\n");
-    assert!(text.contains("| model-a-2 | 23 | 0 | 0 | 0 |"), "{text}");
+    assert!(
+        text.contains("| model-a-2 | 23 | 0 | 0 | 0 | 0 |"),
+        "{text}"
+    );
     assert!(
         text.contains("- 3 more are in the JSON report under model_guidance."),
         "{text}"
@@ -148,5 +151,50 @@ fn report_file_holds_every_assessment_with_its_period() -> anyhow::Result<()> {
             }],
         })
     );
+    Ok(())
+}
+
+#[test]
+fn render_keeps_task_results_separate_from_actions_and_roles() -> anyhow::Result<()> {
+    let trial = Assessment {
+        checked: 3,
+        checked_absent: 5,
+        checked_given: 2,
+        ..assessed(4, "model-a-2", "reduce")
+    };
+    let role = Assessment {
+        cohort: "stage/role/author".into(),
+        other_absent: 2,
+        other_given: 1,
+        ..assessed(5, "model-a-2", "match_role")
+    };
+    let sparse = Assessment {
+        checked: 1,
+        ..assessed(6, "model-a-2", "keep")
+    };
+    let report = report_of(vec![trial, role, sparse])?;
+    let text = render(&report).join("\n");
+    for expected in [
+        "| model-a-2 | 1 | 1 | 0 | 0 | 1 |",
+        "Whether the model used the advice is unknown.",
+        "Ordinary delivery | Trial without hint | Trial with hint",
+        "| /work/app | 4 | 2 | model-a-2 (interactive) | 3 | 5 | 2 | 0 | offers it about 1 time in 5 |",
+        "| /work/app | 6 | 2 | model-a-2 (interactive) | 1 | 0 | 0 | 0 | as usual |",
+        "These hints concern another role.",
+        "| /work/app | 5 | 2 | model-a-2 (stage) | author | 2 | 1 | 0 | offers it about 1 time in 5 for this role |",
+    ] {
+        assert!(text.contains(expected), "missing {expected:?} in\n{text}");
+    }
+    assert!(!text.contains("Before the hint"), "{text}");
+    let written = serde_json::to_value(&report)?;
+    let rows = &written["model_guidance"]["assessments"];
+    assert_eq!(rows[0]["checked"], 3);
+    assert_eq!(rows[0]["checked_absent"], 5);
+    assert_eq!(rows[0]["checked_given"], 2);
+    assert_eq!(rows[0]["with"], 0);
+    assert_eq!(rows[0]["without"], 0);
+    assert_eq!(rows[1]["other_absent"], 2);
+    assert_eq!(rows[1]["other_given"], 1);
+    assert_eq!(rows[1]["cohort"], "stage/role/author");
     Ok(())
 }

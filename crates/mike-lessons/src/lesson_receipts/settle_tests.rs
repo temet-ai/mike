@@ -1,6 +1,8 @@
 use chrono::{DateTime, Utc};
 
-use super::{Call, GitMove, Receipt, Unsettled, Verdict, Window, card, lesson, topic};
+use super::{
+    Call, GitMove, LESSON_ACTION, Receipt, Unsettled, Verdict, Window, card, lesson, topic,
+};
 use crate::lesson_receipts::moment::Vocabulary;
 use crate::lesson_receipts::obligation::read;
 
@@ -338,4 +340,137 @@ fn a_proven_push_before_the_lesson_came_is_not_its_moment() {
         ..window(vec![bash(1, "scripts/ship", true)])
     };
     assert_eq!(settle(MOMENT, &earlier).applicable, None);
+}
+
+fn passed(use_id: i64, command: &str) -> Call {
+    Call {
+        failed: Some(false),
+        ..bash(use_id, command, true)
+    }
+}
+
+fn one_turn(calls: Vec<Call>) -> Window {
+    let earlier = calls.iter().filter(|call| call.before);
+    Window {
+        earlier_in_turn: earlier.map(|call| call.use_id).collect(),
+        ..window(calls)
+    }
+}
+
+#[test]
+fn an_order_carried_out_only_before_it_arrived_names_that_call_and_credits_nothing() {
+    let failed = Call {
+        failed: Some(true),
+        ..passed(3, "tool check --all")
+    };
+    let receipt = settle(
+        REQUIRED,
+        &one_turn(vec![
+            passed(1, "tool check --all"),
+            passed(2, "cd /w && tool check --all"),
+            failed,
+        ]),
+    );
+    assert_eq!(receipt.result, Err(Unsettled::AlreadyDoing));
+    assert_eq!(receipt.source, LESSON_ACTION);
+    assert_eq!(receipt.source_key, "tool:2", "the newest that worked");
+    assert_eq!(receipt.evidence["tool_use_id"], 2);
+    assert_eq!(receipt.evidence["action"], "tool check --all");
+    assert_eq!(receipt.before_supply, Some(true));
+    assert_eq!(receipt.action_failed, Some(false));
+    assert_eq!((receipt.applicable, receipt.followed), (None, None));
+}
+
+#[test]
+fn an_earlier_call_that_proves_no_unaided_success_leaves_the_receipt_unclear() {
+    let check = |failed| Call {
+        failed,
+        ..passed(1, "tool check --all")
+    };
+    let worked = || check(Some(false));
+    let two_orders = "Run `tool check --all`. Run `tool lint --all`.";
+    let banned = "Use `scripts/cx test`, never `cargo test`.";
+    let limited_ban = "Run `tool check --all`. Never run `tool start --all` over ssh.";
+    let both = vec![passed(1, "scripts/cx test"), passed(2, "cargo test")];
+    let started = vec![worked(), bash(4, "tool start --all", false)];
+    for (why, text, window) in [
+        ("it failed", REQUIRED, one_turn(vec![check(Some(true))])),
+        (
+            "its result is missing",
+            REQUIRED,
+            one_turn(vec![check(None)]),
+        ),
+        ("it was in another turn", REQUIRED, window(vec![worked()])),
+        (
+            "only one of two orders",
+            two_orders,
+            one_turn(vec![worked()]),
+        ),
+        ("the banned one ran too", banned, one_turn(both)),
+        (
+            "a limited ban may be broken",
+            limited_ban,
+            one_turn(started),
+        ),
+    ] {
+        let receipt = settle(text, &window);
+        assert_eq!(receipt.result, Err(Unsettled::OpportunityUnclear), "{why}");
+        assert_eq!(receipt.before_supply, None, "{why}");
+    }
+}
+
+#[test]
+fn an_earlier_success_that_the_prompt_named_is_told_and_not_already_doing() {
+    let told = Window {
+        named_by_prompt: vec!["tool check".to_owned()],
+        ..one_turn(vec![passed(1, "tool check --all")])
+    };
+    let receipt = settle(REQUIRED, &told);
+    assert_eq!(receipt.result, Err(Unsettled::ToldByPrompt));
+    assert_eq!(receipt.before_supply, Some(true));
+}
+
+#[test]
+fn a_call_after_the_lesson_arrived_outweighs_an_earlier_success() {
+    let again = Call {
+        failed: Some(true),
+        ..bash(4, "tool check --all", false)
+    };
+    let repeated = one_turn(vec![passed(1, "tool check --all"), again]);
+    let receipt = settle(REQUIRED, &repeated);
+    assert_eq!(receipt.result, Err(Unsettled::AlreadyDoing));
+    assert_eq!(receipt.source_key, "tool:4");
+    assert_eq!(receipt.action_failed, Some(true));
+    assert_eq!(receipt.followed, Some(true));
+
+    let broken = one_turn(vec![
+        passed(1, "scripts/cx test"),
+        bash(5, "cargo test", false),
+    ]);
+    let receipt = settle("Use `scripts/cx test`, never `cargo test`.", &broken);
+    assert_eq!(receipt.result, Ok(Verdict::Ignored));
+    assert_eq!(receipt.source_key, "tool:5");
+}
+
+#[test]
+fn an_earlier_success_applies_only_through_a_moment_that_came_after_the_lesson() {
+    let pushed = one_turn(vec![passed(1, "make check"), bash(4, "git push -q", false)]);
+    let receipt = settle(AHEAD, &pushed);
+    assert_eq!(receipt.result, Err(Unsettled::AlreadyDoing));
+    assert_eq!((receipt.applicable, receipt.followed), (Some(true), None));
+    assert_eq!(receipt.evidence["tool_use_id"], 1);
+    assert_eq!(receipt.source_key, "tool:4", "the push shows it applied");
+    assert_eq!(receipt.evidence["moment_came"], true);
+    assert_eq!(receipt.evidence.get("acted"), None);
+
+    let nowhere = Window {
+        moment_seen: Some(false),
+        ..one_turn(vec![passed(1, "make check")])
+    };
+    assert_eq!(settle(AHEAD, &nowhere).result, Ok(Verdict::NotApplicable));
+    let gaps = Window {
+        unfinished_requests: 1,
+        ..nowhere
+    };
+    assert_eq!(settle(AHEAD, &gaps).result, Err(Unsettled::NoCapture));
 }
