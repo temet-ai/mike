@@ -78,6 +78,7 @@ fn read_the_leading_clause_gives_the_moment() {
         moment("Before pushing a branch, read the diff."),
         Some(Moment::Activity {
             any_of: vec![Activity::Push],
+            commands: Vec::new(),
             exact: true
         })
     );
@@ -176,4 +177,17 @@ fn names_are_looked_for_only_with_an_exact_moment_and_when_each_can_be() {
     );
     assert_eq!(names("Before pushing, read the diff."), None);
     assert_eq!(names("Run `make check` once a day."), None);
+}
+
+#[test]
+fn read_a_moment_that_is_the_very_command_the_lesson_orders_gives_no_moment() {
+    let of = |text: &str| read(text, &known());
+    let apart = of("Before running `harbour berth ready`, run `harbour tide check`.");
+    assert!(apart.shows_both());
+    assert_eq!(apart.obligations.len(), 1);
+
+    let itself =
+        of("Before running `harbour berth ready`, read the log and run `harbour berth ready`.");
+    assert_eq!(itself.moment, None);
+    assert!(!itself.shows_both());
 }

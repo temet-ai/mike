@@ -6284,6 +6284,10 @@ run or parent work and client group for both assignment and review.
 
 It never says that a lesson was used or ignored, because the session did not see it. `memory.lesson_selection_evidence.item_id` holds the negative of `item_id` for such a case, and `memory.lesson_fit_sees_excluded` asks about these cases too.
 
+### `decisions.past_lesson_requests` and `decisions.past_lesson_holds`
+
+The receipt worker checks earlier lesson decisions against captured prompts. One row per opportunity records the matching request and the time of the check. A null request means the worker found no unique match. The view links the lessons kept back to those requests and checks their text against the version shown to the chooser. A historical match does not create a live attempt.
+
 ### `decisions.attempt_requests`
 
 `20261231236500`, #718. The captured request that a decision attempt was made for, one row per `attempt_id`, written by `llm/decisions/asked_for.rs` when that request is stored. The pipeline shapes a request under a number of the process and reserves its id only when it captures it, and a client asks before it sends its prompt, so `opportunities.request_id` is NULL for `lesson_supply` and `recall_topic`.
@@ -6328,6 +6332,16 @@ UNIQUE `(record_id, question, model)`, which also serves the foreign key. `local
 | `moved_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 
 `moves_figures_together` allows all five figures or none of them.
+
+### `decisions.lesson_readings`
+
+The selector uses this view of current training examples from session notebooks. Only held lessons with an unresolved receipt qualify. A later receipt replaces a reading, and a changed or cancelled note no longer counts. A lesson that names a situation needs a reading of the situation as well as a reading of its relevance.
+
+### `decisions.session_observations`
+
+A session can record a batch of [observations](DECISION_LABELS.md#observations-from-sessions) in `workspace.session_notes.data`. The view returns a row for each valid citation of a closed turn and a decision item. Each row includes the time the reading became available, the digest of the note and the digest of the cited operator message or closing reply. A note may contain other research findings and abstentions. Those stay in the notebook.
+
+The collector resolves conflicting readings and checks existing labels before writing examples. The source `session_observation_v1` has writer `session`. Its rows can train a candidate. They cannot qualify it for use. The notebook owner identifies where the reading was recorded and provides no proof of operator authorship.
 
 ### `decisions.learning_examples` and the models fitted on them
 

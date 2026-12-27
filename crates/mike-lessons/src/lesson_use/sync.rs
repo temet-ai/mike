@@ -12,6 +12,7 @@ use crate::store::persistence::{PersistError, PersistHandle};
 pub const VARIANT: &str = "lesson_selection_v1";
 pub const SOURCE: &str = "lesson_receipt";
 pub const KEPT_BACK: &str = "lesson_kept_back";
+pub const PAST_HOLD: &str = "lesson_past_hold";
 const SOURCE_VERSION: i32 = 1;
 const APPLICABLE: &str = "applicable";
 
@@ -21,8 +22,15 @@ fn reader_said(example: &Example) -> Option<bool> {
     (!is_about_the_work || !was_asked_more).then_some(is_about_the_work)
 }
 
-fn source_of(example: &Example) -> &'static str {
-    if example.kept_back { KEPT_BACK } else { SOURCE }
+fn source_of(example: &Example) -> Option<&'static str> {
+    if example.is_a_reading() {
+        return None;
+    }
+    Some(match (example.kept_back, example.only_trains) {
+        (true, true) => PAST_HOLD,
+        (true, false) => KEPT_BACK,
+        (false, _) => SOURCE,
+    })
 }
 
 fn item_key(example: &Example) -> String {
@@ -46,6 +54,9 @@ fn rows_behind(example: &Example, features: &Value) -> Value {
 }
 
 pub fn rows_of(example: &Example) -> Vec<NewExample> {
+    let Some(source) = source_of(example) else {
+        return Vec::new();
+    };
     let features = example.inputs.flat();
     let axes = [
         (APPLICABLE, example.said.applied),
@@ -72,7 +83,7 @@ pub fn rows_of(example: &Example) -> Vec<NewExample> {
                 .map(|said| said.to_string()),
             ask: Some(rows_behind(example, &features)),
             writer: example.writer.clone(),
-            source: source_of(example).to_owned(),
+            source: source.to_owned(),
             source_version: SOURCE_VERSION,
             source_key: example.source_key.clone(),
         })
@@ -84,8 +95,8 @@ pub async fn sync_lesson_examples(
     examples: &[Example],
 ) -> Result<Synced, PersistError> {
     let mut total = Synced::default();
-    for source in [SOURCE, KEPT_BACK] {
-        let of_source = examples.iter().filter(|row| source_of(row) == source);
+    for source in [SOURCE, KEPT_BACK, PAST_HOLD] {
+        let of_source = examples.iter().filter(|row| source_of(row) == Some(source));
         let rows: Vec<NewExample> = of_source.flat_map(rows_of).collect();
         let scope = SyncScope {
             point: POINT.to_owned(),

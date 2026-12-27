@@ -412,3 +412,29 @@ fn a_drawn_lesson_stands_for_the_held_ones_only_while_they_are_not_read() {
         .collect();
     assert_eq!(weights, [(20.0, 20.0), (1.0, 20.0)]);
 }
+
+#[test]
+fn a_lesson_an_old_decision_kept_back_only_trains_and_adds_nothing_to_any_record() {
+    let mut old = supply(-3, LESSON, 2, 10);
+    (old.stayed_back, old.kept_back_are_read) = (true, true);
+    let mut of_it = receipt(-3, "not_applicable", 11);
+    of_it.verdict = None;
+    let given = evidence(&[
+        (old, of_it),
+        (supply(1, LESSON, 1, 50), receipt(1, "used", 51)),
+    ]);
+
+    let found = examples(&given, at(LONG_AFTER));
+    let past = &found[0];
+    assert_eq!(
+        (past.item_id, past.said.applied, past.said.used),
+        (-3, Some(false), None)
+    );
+    assert!(past.only_trains && past.rebuilt && !past.reached_the_session());
+    assert!(!found[1].only_trains && found[1].reached_the_session());
+    assert_eq!(record_of(&given, 1), Some(record(0, 0, 0)));
+    assert_eq!(
+        records_at(&given, at(LONG_AFTER))[0].record,
+        record(1, 1, 1)
+    );
+}

@@ -206,6 +206,11 @@ const SOURCES: &[Source] = &[
         "repeats_group",
         mike_features::repeated_asks::examples::sync_repeats_group_examples
     ),
+    source!(
+        "session_observations",
+        mike_base::llm::decisions::learning::observations::sync,
+        REVIEWED
+    ),
 ];
 
 const REVIEWED: &[&str] = &[
@@ -336,9 +341,21 @@ mod tests {
             .map(|p| p.point)
             .collect::<BTreeSet<_>>();
         assert_eq!(ready, registered);
+        let observed: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT point FROM decisions.learning_sources
+              WHERE source='session_observation_v1' AND writer='session' AND role='fit'
+                AND NOT whole_point AND measured_outcome_version IS NULL",
+        )
+        .fetch_all(persist.pool())
+        .await?;
+        assert_eq!(
+            observed.iter().map(String::as_str).collect::<BTreeSet<_>>(),
+            registered
+        );
         let automatic = sqlx::query_scalar::<_, String>(
             "SELECT DISTINCT s.point FROM decisions.learning_sources s
               WHERE s.role = 'fit' AND s.source NOT LIKE 'blind_check%'
+                AND s.source <> 'session_observation_v1'
                 AND EXISTS (
                     SELECT 1 FROM decisions.learning_policies p
                      WHERE p.point = s.point AND (p.cutoffs IS NOT NULL OR p.whole_call)

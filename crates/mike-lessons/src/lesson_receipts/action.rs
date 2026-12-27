@@ -196,6 +196,17 @@ impl Action {
         }
     }
 
+    pub(super) fn done_without(&self, call: &Called<'_>, flags: &[&str]) -> bool {
+        let Self::Command(wanted) = self else {
+            return self.done_by(call);
+        };
+        call.command.is_some_and(|given| {
+            simple_commands(given).iter().any(|run| {
+                wanted.is_run_by(run) && !run.iter().any(|word| flags.contains(&word.as_str()))
+            })
+        })
+    }
+
     pub fn needle(&self) -> &str {
         match self {
             Self::Tool(name) => name,

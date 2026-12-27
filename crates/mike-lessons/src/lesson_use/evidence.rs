@@ -19,6 +19,7 @@ pub struct Supply {
     pub supplied_at: DateTime<Utc>,
     pub chance: f64,
     pub kept_back_are_read: bool,
+    pub stayed_back: bool,
     #[serde(default)]
     pub place_score: Option<f64>,
     #[serde(default)]
@@ -68,6 +69,26 @@ impl Said {
     }
 }
 
+pub const READ_BY_A_SESSION: &str = "session_observation_v1";
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, sqlx::FromRow)]
+pub struct Reading {
+    pub about_the_work: Option<bool>,
+    pub asked_situation: Option<bool>,
+    pub comes_up: Option<bool>,
+}
+
+impl Reading {
+    pub fn applied(&self, situational: bool) -> Option<bool> {
+        let about_the_work = self.about_the_work?;
+        if !situational && self.asked_situation != Some(true) {
+            return Some(about_the_work);
+        }
+        let comes_up = self.comes_up?;
+        (about_the_work || !comes_up).then_some(comes_up)
+    }
+}
+
 const INDEPENDENT_WRITERS: [&str; 4] = ["operator", "git", "session", "code"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, sqlx::FromRow)]
@@ -82,12 +103,27 @@ pub struct ReceiptRow {
     pub writer: String,
     pub source: String,
     pub source_key: String,
+    #[serde(flatten)]
+    #[sqlx(flatten)]
+    pub reading: Reading,
 }
 
 impl ReceiptRow {
+    pub fn said(&self, situational: bool) -> Option<Said> {
+        if self.source != READ_BY_A_SESSION {
+            return self.settled();
+        }
+        let applied = self.reading.applied(situational)?;
+        Some(Said {
+            applied: Some(applied),
+            used: None,
+        })
+    }
+
     pub fn settled(&self) -> Option<Said> {
-        INDEPENDENT_WRITERS
-            .contains(&self.writer.as_str())
+        let is_direct =
+            self.source != READ_BY_A_SESSION && INDEPENDENT_WRITERS.contains(&self.writer.as_str());
+        is_direct
             .then(|| Said::of(self.applicable, self.both_ways, self.verdict.as_deref()))
             .flatten()
     }
@@ -114,7 +150,10 @@ pub struct KeptBack {
     pub family_id: i64,
     pub request_id: i64,
     pub decided_at: DateTime<Utc>,
-    pub applied: bool,
+    pub applied: Option<bool>,
+    #[serde(flatten)]
+    #[sqlx(flatten)]
+    pub reading: Reading,
     pub revision: i32,
     pub available_at: DateTime<Utc>,
     pub writer: String,

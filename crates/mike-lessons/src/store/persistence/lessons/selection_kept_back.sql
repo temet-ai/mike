@@ -4,6 +4,8 @@
 -- A lesson counts once for a turn of an agent, with its first decision there: the later ones are read from the
 -- same work. Its numbers are those the decision saw. They cannot be worked out again, so without them there is no
 -- case. turns: every turn those numbers came from, as in selection_supplies.sql.
+-- Where no receipt can say it, a session may have read it (decisions.lesson_readings). applied is then NULL and the
+-- three answers of the reading are given as they are: what they say together depends on the lesson's inputs.
 WITH first AS MATERIALIZED (
     SELECT DISTINCT ON (h.session_id, h.turn_id, h.agent, h.lesson_id)
            g.item_id, g.lesson_id, g.lesson_revision, g.session_id, g.request_id, g.applicable, g.both_ways,
@@ -15,14 +17,28 @@ WITH first AS MATERIALIZED (
        AND h.question_key LIKE 'lesson\_%'
      ORDER BY h.session_id, h.turn_id, h.agent, h.lesson_id, h.asked_at, g.item_id
 ),
+told AS MATERIALIZED (
+    SELECT f.item_id, f.lesson_id, f.lesson_revision, f.session_id, f.request_id, f.applicable AS applied,
+           NULL::boolean AS about_the_work, NULL::boolean AS asked_situation, NULL::boolean AS comes_up,
+           f.revision, f.available_at, f.writer, f.source, f.source_key, f.opportunity_id, f.question_key,
+           f.attempt_id, f.asked_at, f.turn_id
+      FROM first f
+     WHERE f.both_ways AND f.applicable IS NOT NULL
+     UNION ALL
+    SELECT r.item_id, r.lesson_id, r.lesson_revision, r.session_id, r.request_id, NULL,
+           r.about_the_work, r.asked_situation, r.comes_up,
+           r.revision, r.known_at, 'session', 'session_observation_v1', 'item:' || r.item_id, r.opportunity_id,
+           r.question_key, r.attempt_id, r.asked_at, r.turn_id
+      FROM decisions.lesson_readings r
+     WHERE r.is_live AND r.known_at <= $1
+),
 kept AS MATERIALIZED (
     SELECT f.*, split_part(root.family, ':', 2)::bigint AS family_id
-      FROM first f
+      FROM told f
       JOIN memory.lessons rule ON rule.id = f.lesson_id AND rule.revision = f.lesson_revision
       JOIN memory.lesson_sources src ON src.id = rule.source_id
      CROSS JOIN LATERAL decisions.learning_group(f.session_id) AS root(family)
-     WHERE f.both_ways AND f.applicable IS NOT NULL
-       AND src.code <> 'worked_example'
+     WHERE src.code <> 'worked_example'
        AND coalesce(rule.topic, '') NOT LIKE 'technique:%'
        AND decisions.learning_origin_now('lesson', rule.id::text) IS NOT NULL
        AND NOT eval.lesson_has_seen_excluded(rule.id)
@@ -32,7 +48,7 @@ kept AS MATERIALIZED (
             WHERE kept_back.group_key = root.family)
 )
 SELECT k.item_id AS candidate_id, k.lesson_id, k.session_id, k.family_id, k.request_id,
-       k.asked_at AS decided_at, k.applicable AS applied, k.revision, k.available_at, k.writer, k.source,
+       k.asked_at AS decided_at, k.applied, k.about_the_work, k.asked_situation, k.comes_up, k.revision, k.available_at, k.writer, k.source,
        k.source_key, made.turns, decisions.learning_origin('lesson', k.lesson_id::text) AS lesson_row,
        seen.features -> k.question_key AS recorded,
        coalesce(asked.served_model, asked.model_requested) AS asked_model,

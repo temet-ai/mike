@@ -2378,6 +2378,12 @@ reason = "compiled regex constant"
 
 [[store]]
 file = "crates/mike-lessons/src/lesson_receipts/moment.rs"
+name = "RUNS_ONE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_receipts/moment.rs"
 name = "SOMEONE_SAYS"
 kind = "local"
 reason = "compiled regex constant"

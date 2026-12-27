@@ -3,7 +3,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::dossier::turn_receipts::effect::{
-    Effect, May, ShipKind, effect, git_subcommand, program_name, tool_effect,
+    Effect, May, ShipKind, git_subcommand, program_name, tool_effect,
 };
 use crate::dossier::turn_receipts::steps::Step;
 use crate::dossier::turn_receipts::{Call, EffectsOf};
@@ -163,9 +163,18 @@ const READS_GIT: &[&str] = &[
 
 const MAKES_GIT_RUN_A_PROGRAM: &[&str] = &["-c", "-O", "--ext-diff", "--open-files", "--output"];
 
-const READS_A_FORGE: &[&str] = &["diff", "list", "status", "view"];
+const READS_A_FORGE: &[&str] = &["checks", "diff", "list", "status", "view"];
 
 const READS_BY_TOOL: &[&str] = &["Read", "TaskOutput"];
+
+const ONLY_READS: &[&str] = &[
+    "mcp__claude-artifacts__describe_",
+    "mcp__claude-artifacts__get_",
+    "mcp__claude-artifacts__guide",
+    "mcp__claude-artifacts__list_",
+    "mcp__claude-artifacts__read_",
+    "mcp__plugin_claude-platform_docs__",
+];
 
 static A_SED: LazyLock<Regex> = LazyLock::new(|| pattern(r"\bsed\b"));
 static A_SED_THAT_PRINTS: LazyLock<Regex> = LazyLock::new(|| {
@@ -245,7 +254,7 @@ fn proven_by_running(known: Effect) -> Option<Effect> {
 }
 
 fn of_a_step(call: &Call, step: &Step) -> Effect {
-    if let Some(found) = proven_by_running(effect(step)) {
+    if let Some(found) = proven_by_running(super::git::checked_effect(call, step)) {
         return found;
     }
     let command = call.command.as_deref().unwrap_or_default();
@@ -267,7 +276,14 @@ fn of_a_step(call: &Call, step: &Step) -> Effect {
     }
 }
 
+pub fn only_reads(tool_name: &str) -> bool {
+    ONLY_READS.iter().any(|name| tool_name.starts_with(name))
+}
+
 fn of_a_tool(call: &Call) -> Effect {
+    if only_reads(&call.tool_name) {
+        return NEITHER;
+    }
     let known = tool_effect(&call.tool_name, call.file_path.as_deref());
     if known == NEITHER || READS_BY_TOOL.contains(&call.tool_name.as_str()) {
         known

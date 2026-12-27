@@ -6,6 +6,7 @@ use super::candidates::sweep_kept_back;
 use super::draws::sweep_draws;
 use super::moment::Vocabulary;
 use super::obligation::{self, Checkable};
+use super::past_requests::link_past_decisions;
 use super::questions::{NAMES, PHRASE, Questions};
 use super::settle::{self, Receipt, Window};
 use super::store::{Calls, Due, Mentions, Span, Written};
@@ -24,6 +25,7 @@ pub struct Settled {
     pub settled: usize,
     pub confirmed: u64,
     pub draws: u64,
+    pub past_linked: u64,
     pub kept_back: u64,
 }
 
@@ -52,6 +54,7 @@ pub async fn sweep(persist: &PersistHandle, now: DateTime<Utc>) -> Result<Settle
         }
     }
     total.draws = sweep_draws(persist, &known, now).await?;
+    total.past_linked = link_past_decisions(persist, now).await?;
     total.kept_back = sweep_kept_back(persist, &known, now).await?;
     Ok(total)
 }

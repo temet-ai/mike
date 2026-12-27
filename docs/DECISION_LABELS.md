@@ -250,6 +250,7 @@ These sources give rows in `decisions.learning_examples`. `decisions.learning_so
 | `semantic_tag` | An operator describes a mistake that tool calls support, or takes a correction back in the next message | An offered pattern or `none`. Training only |
 | `lesson_supply`, `step_*` | A later call shows the occasion the lesson names, or the full window rules it out. Mike checks lessons sent (`lesson_step_moment`) and held (`lesson_step_kept_back`) | A right or wrong send or hold. Where only the prescribed command is visible, `lesson_step_receipt` is a training clue |
 | `lesson_supply`, `applicable` | The occasion or command came up after a lesson was held at a prompt (`lesson_kept_back`) | Whether it applied. Use is unknown |
+| `lesson_supply`, `applicable` | A check on an earlier hold matched to its request by the original prompt (`lesson_past_hold`) | The selector may train on it. It cannot establish benefit or choose a threshold |
 | `lesson_supply`, `situation_*` | The exact occasion appeared in a tool call, or the whole window ruled it out (`lesson_situation_receipt`, `lesson_situation_kept_back`) | Both answers |
 | `lesson_supply`, `lesson_*` | The work reached the occasion or involved what the lesson named, independently of being told (`lesson_about_receipt`, `lesson_about_kept_back`). A negative requires a full window with tool calls and no mention in prompts or calls | Training only |
 | `supply_verdict`, `situation_met` | The exact occasion arose after a lesson arrived (`lesson_moment_came`), or the whole window ruled it out. `lesson_applied` is a clue when the occasion cannot be observed | Both answers. Only `lesson_moment_came` can settle the live item |
@@ -334,7 +335,7 @@ There are limits to what these events can show.
 
 ## What teaches the turn judge
 
-`turn_examples::sync` (`crates/mike-features/src/turn_examples/`) runs with the hourly collection. It writes to `decisions.learning_examples` what may teach, and to `decisions.evidence` every turn it looked at, with the reason where nothing is settled. The first pass reads 45 days, later ones three days back.
+`turn_examples::sync` (`crates/mike-features/src/turn_examples/`) runs with the hourly collection. It writes to `decisions.learning_examples` what may teach, and to `decisions.evidence` every turn it looked at, with the reason where nothing is settled. The first pass reads 45 days, later ones three days back. Alongside this, each hourly pass walks back through up to 8,000 earlier turns. It saves its place in `decisions.capture_backfills` and resumes after an interruption. The recent pass leaves those earlier examples in place.
 
 | Question | What settles it | Used in a fit |
 |---|---|---|
@@ -378,7 +379,7 @@ The judge is asked about a fact only when the receipts leave it open, so no labe
 
 - **Shipped and checked are settled apart.** A test run says nothing about a shipment, because it runs code of the project. A commit says nothing about a check, because it can run hooks.
 - **Ruling out a shipment takes evidence.** A program that can start another one or send something leaves the question open. Examples include `tar`, `ffmpeg`, `xargs`, `awk`, `cp`, Python, browsers and commands inside quotes. Of 1,103 open turns in the ten days to 27 December 2026 git printed the id of what it moved in six, and about five held only plain readers.
-- A change that a model gave its author (`author` is `jev`), one the recorder could only infer, and a push named by the trailer of a seat never prove a shipment. A seat's trailer proves its commit only with a call of the same turn that ran while the commit was made and printed its id.
+- A model's attribution (`author` is `jev`) and a push named by the trailer of a seat never prove a shipment. For an inferred change, exactly one successful call on that turn must have run the git command at the time of the change and printed the matching commit id. A seat's trailer also needs a matching call to prove a commit.
 - No source counts silence, or what mike did with its own answer.
 - All six cover selected cases (`whole_point` is false). Only `turn_outcomes_v1` and `turn_asked_act_v1` can supply an outcome in the [live test](#when-a-session-outcome-counts-in-the-test).
 - Plans and questions make no claim. “Uncommitted”, “nothing is pushed” and “untested” alone can refer to another change and leave the answer open.
@@ -500,7 +501,7 @@ With `decision_labels.fitted_models` on, the hourly worker looks for evidence in
 
 Before the live test, the registry allowed 24 of 41 points to train on ordinary work. It marked an automatic source as representative at only two, `lesson_supply` and `thread_status`. For the other 39, the shared trainer required random blind checks before it could put a model in use.
 
-- The database refuses any writer but `operator`, `git`, `session` and `code`. An answer of Claude, Jev or mike's own model is never a target, and neither is silence.
+- The database refuses any writer but `operator`, `git`, `session` and `code`. Mike never copies the answer it is evaluating into the target. Silence leaves the outcome unknown.
 - The turns that were labelled by hand before 27 December 2026 are kept for testing. Their sessions, with everything forked from them, never train a model at any point.
 - `label_prelabel` does not use a reaction clicked on the review page while a suggestion could be seen, and `prod_detect` does not use an ask kind marked `operator`. Nothing proves who gave them. The rows stay where they are, in `eval.labels` and `memory.ask_ledger_entries`.
 - A rule that reads the same words as the model may give a training clue. It cannot independently establish that the answer was right. At 50 or more test cases, a perfect score blocks automatic activation because an input may give away the label.
@@ -509,6 +510,31 @@ Before the live test, the registry allowed 24 of 41 points to train on ordinary 
 The trainer reconsiders existing examples on the first pass with new admission rules. It can save a candidate once the training and calibration sets suffice, even while the comparison is waiting for outcomes. A replay of a long input must reproduce its digest. Mike uses just the restored question and options when checking that the decision offered the same choices. The session judge gets every operator message and the closing answer to each turn. If the full input is too long, it stays unscored.
 
 A commit or push can also establish the situation for a lesson. Mike follows the change record to the call and checks who made it and when. A fleet push needs confirmation of that commit in the tool result. An inferred change alone can prevent a false negative. It cannot earn a positive label. If the proof disappears, Mike checks the receipt again.
+
+### Observations from sessions
+
+A session can study a new question by choosing a name and a few fields. For example, to see which lessons apply during a release, record `activity` and `condition_seen` in the observation's `facts`. Later sessions can group the observations by either field. [The command guide](../scripts/decisions/observing/README.md) describes the file format and how to withdraw a batch.
+
+On the capture host, a reviewer can start with the following commands.
+
+```sh
+scripts/decisions/observe queue lesson_supply --kept-back --limit 10
+scripts/decisions/observe queue turn_judge --axis delivery --limit 10
+scripts/decisions/observe check "$file"
+scripts/decisions/observe record "$file"
+scripts/decisions/observe stats --by fact.activity,target
+scripts/decisions/observe stats --by point,axis,accepted,collected,fitted
+```
+
+Read the original operator messages and closing replies for the work in question. Check the actual result before attributing delivery. A task can call for a lesson even when the session never received it. A mention of a tool alone leaves the question open. Use a null target if the evidence is inconclusive. Omit the item ID for research that has no corresponding decision. Both kinds of observation remain available for analysis.
+
+For `session_judge`, read the operator messages and the closing reply at each stop across the session. The context command includes that history in order. For reactions, only the next operator message can settle the question, and it must point to one turn.
+
+The hourly worker reads finished notes and checks that a cited turn belongs to the decision's session. It checks the question, the offered answers, the project and exclusions. It keeps at most one target per item, drops disputed readings and gives priority to existing evidence. The model sees the inputs available when the decision was made. The note's explanation and fields are for analysis alone.
+
+Session readings can be mistaken. The shared trainer uses them only for fitting, once their recording time precedes the calibration window. It keeps related families together. These readings cannot choose the test period, calibrate a model, score an answer or count as a verified outcome. A new question in a notebook needs no change to the collector. To fit a model it still needs a recorded decision with usable inputs and an answer from its original options.
+
+The lesson selector can also use a reading about a held lesson when the automatic check could establish neither answer. A lesson with a condition needs evidence about both its relevance and whether the condition arose. Mike keeps one case per lesson and turn, drops any reading displaced by a receipt and leaves the lesson's record of use unchanged. Earlier holds reconstructed from captured prompts have the same restrictions on testing.
 
 ### When a session outcome counts in the test
 

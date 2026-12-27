@@ -115,3 +115,15 @@ fn chance_of_at_least_handles_never_and_always() {
     assert!(chance_of_at_least(3, 10, 1.0) >= 1.0);
     assert!((chance_of_at_least(1, 2, 0.1) - 0.19).abs() < 1e-9);
 }
+
+#[test]
+fn a_session_observation_cannot_trigger_rollback() {
+    let mut cases = twenty_cases("false");
+    let policy = protecting(&[], &["false"]);
+    cases.usable[0].source = super::observations::SOURCE.to_owned();
+    assert_eq!(
+        harm(&applied(1, "false", "true"), &cases, None, &policy),
+        None
+    );
+    assert!(harm(&applied(2, "false", "true"), &cases, None, &policy).is_some());
+}

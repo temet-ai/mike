@@ -73,7 +73,7 @@ const ORIGINS_READ_DIFFERENTLY: &str = concat!(
       ORDER BY 1"
 );
 
-const KINDS: [&str; 14] = [
+const KINDS: [&str; 15] = [
     "turn",
     "turn_answer",
     "judged_turn",
@@ -87,6 +87,7 @@ const KINDS: [&str; 14] = [
     "thread_log",
     "thread_state",
     "blind_check",
+    "session_note",
     "unheard_of",
 ];
 

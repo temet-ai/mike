@@ -9,6 +9,7 @@ pub mod moment;
 pub mod next_message;
 pub mod obligation;
 pub mod part;
+mod past_requests;
 mod questions;
 pub mod settle;
 mod store;
@@ -19,6 +20,8 @@ pub mod worker;
 mod corrected_tests;
 #[cfg(test)]
 mod draws_tests;
+#[cfg(test)]
+mod newer_source_tests;
 #[cfg(test)]
 mod overlap_tests;
 #[cfg(test)]

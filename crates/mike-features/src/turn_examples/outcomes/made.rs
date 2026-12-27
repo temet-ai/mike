@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use super::git::made_the_move_it_shows;
 use super::printed::shows_a_run;
 use crate::dossier::turn_receipts::codex::commands_in;
 use crate::dossier::turn_receipts::effect::ShipKind;
@@ -30,12 +31,23 @@ struct Row {
     took_ms: Option<i64>,
     commit_events: Vec<i64>,
     push_events: Vec<i64>,
+    unnamed_commits: Vec<i64>,
+    unnamed_pushes: Vec<i64>,
     likely_moved_a_ref: bool,
     has_a_doubtful_move: bool,
 }
 
 fn moves(ids: Vec<i64>, kind: ShipKind) -> impl Iterator<Item = GitEvent> {
     ids.into_iter().map(move |id| GitEvent { id, kind })
+}
+
+fn add_unnamed(call: &mut Call, ids: Vec<i64>, kind: ShipKind) -> bool {
+    let is_proven = !ids.is_empty() && made_the_move_it_shows(call, kind);
+    let is_in_doubt = !ids.is_empty() && !is_proven;
+    if is_proven {
+        call.git_events.extend(moves(ids, kind));
+    }
+    is_in_doubt
 }
 
 impl Row {
@@ -59,14 +71,18 @@ impl Row {
 }
 
 impl Made {
-    fn add(&mut self, row: Row) {
+    fn add(&mut self, mut row: Row) {
         self.of_agents += usize::from(row.by_an_agent);
         self.has_a_doubtful_move |= row.has_a_doubtful_move;
         if row.likely_moved_a_ref {
             self.likely_moved_by.get_or_insert(row.use_id);
         }
         let took_ms = row.took_ms.filter(|_| row.is_alone);
-        let call = row.call();
+        let commits = std::mem::take(&mut row.unnamed_commits);
+        let pushes = std::mem::take(&mut row.unnamed_pushes);
+        let mut call = row.call();
+        self.has_a_doubtful_move |= add_unnamed(&mut call, commits, ShipKind::Commit);
+        self.has_a_doubtful_move |= add_unnamed(&mut call, pushes, ShipKind::Push);
         if took_ms.is_some_and(|took_ms| shows_a_run(&call, took_ms)) {
             self.printed_by.get_or_insert(call.use_id);
         }
@@ -94,3 +110,7 @@ pub async fn made_in(
     })
     .await
 }
+
+#[cfg(test)]
+#[path = "made_tests.rs"]
+mod tests;

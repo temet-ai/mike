@@ -330,7 +330,7 @@ async fn install_a_newer_source(f: &Fixture, item: i64, held: &'static str) -> a
         .execute(f.handle.pool())
         .await?;
     sqlx::query(
-        "UPDATE decisions.lesson_receipt_sources SET installed_at = $1 WHERE source ~ '_v2$'",
+        "UPDATE decisions.lesson_receipt_sources SET installed_at = $1 WHERE source ~ '_v3$'",
     )
     .bind(Utc::now() + Duration::hours(2))
     .execute(f.handle.pool())

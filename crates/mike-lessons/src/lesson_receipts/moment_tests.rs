@@ -19,6 +19,7 @@ fn moment_of_two_known_choices_looks_for_both() {
         moment,
         Some(Moment::Activity {
             any_of: vec![Activity::Deploy, Activity::Merge],
+            commands: Vec::new(),
             exact: true
         })
     );
@@ -77,6 +78,7 @@ fn read(sentence: &str) -> Option<Moment> {
 fn activity(any_of: &[Activity], exact: bool) -> Option<Moment> {
     Some(Moment::Activity {
         any_of: any_of.to_vec(),
+        commands: Vec::new(),
         exact,
     })
 }
@@ -275,4 +277,62 @@ fn a_fleet_commit_is_a_commit_and_its_push_can_fail() {
 fn moment_of_a_request_made_ready_is_not_one_that_is_opened() {
     let ready = read("Before marking a pull request ready, fetch.");
     assert!(ready.is_some_and(|moment| !moment.is_exact()));
+}
+
+fn with_spans(sentence: &str, spans: &[&str]) -> Option<Moment> {
+    let spans: Vec<String> = spans.iter().map(|span| (*span).to_owned()).collect();
+    moment_of(sentence, &spans, &Vocabulary::default())
+}
+
+fn is_met_by(moment: Option<&Moment>, command: &str) -> bool {
+    moment.is_some_and(|moment| moment.came_with(&bash(command)))
+}
+
+#[test]
+fn came_with_the_one_command_a_clause_names_is_true_only_for_a_real_run_of_it() {
+    let alone = with_spans("Before running §0§, fetch.", &["harbour berth ready"]);
+    let either = with_spans(
+        "Before opening a pull request or running §0§, fetch.",
+        &["harbour berth ready"],
+    );
+    for moment in [alone.as_ref(), either.as_ref()] {
+        assert!(moment.is_some_and(Moment::is_exact));
+        assert!(is_met_by(moment, "cd /w && ~/bin/harbour berth ready 7"));
+        assert!(!is_met_by(moment, "harbour berth ready --help"));
+        assert!(!is_met_by(moment, "harbour berth list"));
+        assert!(!is_met_by(moment, "rg 'harbour berth ready' docs"));
+    }
+    assert!(is_met_by(either.as_ref(), "gh pr create --fill"));
+    assert!(!is_met_by(alone.as_ref(), "gh pr create --fill"));
+}
+
+#[test]
+fn seen_by_a_command_needs_its_words_in_their_order_and_asks_for_its_calls() {
+    let moment = with_spans("Before running §0§, fetch.", &["~/bin/harbour berth ready"]);
+    assert_eq!(
+        moment.as_ref().map(Moment::seen_by).as_deref(),
+        Some("harbour.*berth.*ready")
+    );
+    assert_eq!(
+        moment.as_ref().map(Moment::needles),
+        Some(vec!["bin/harbour"])
+    );
+}
+
+#[test]
+fn moment_of_a_command_with_more_said_about_it_or_of_an_everyday_one_is_none() {
+    for (text, span) in [
+        (
+            "Before running §0§ on the old quay, fetch.",
+            "harbour berth ready",
+        ),
+        ("Before the first §0§, fetch.", "harbour berth ready"),
+        ("Before running §0§, fetch.", "git status"),
+        (
+            "Before running §0§ or tidying up the quay, fetch.",
+            "harbour berth ready",
+        ),
+    ] {
+        assert_eq!(with_spans(text, &[span]), None, "{text}");
+    }
 }

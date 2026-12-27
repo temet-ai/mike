@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use super::compose::{FLOOR, Supply, compose};
 use super::decided::{self, Decided, Remembered};
-use super::questions::{self, QUESTION_SET, key};
+use super::questions::{self, QUESTION_SET, key, situation_key};
 use super::{Answers, Candidate, Context, in_time, state};
 use crate::lesson_cache::DrawStage;
 use crate::lesson_cache::assignment::Assignment;
@@ -13,6 +13,7 @@ use crate::lesson_cache::scores::chosen_choice;
 use crate::lesson_situation::COMES_UP_AT;
 use crate::llm::decisions::asked_for;
 use crate::llm::decisions::deferred::Unrecorded;
+use crate::llm::decisions::learning::features_of;
 use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::decisions::trace::{ItemEffect, ItemTrace, LEARNING, Trace};
@@ -93,7 +94,7 @@ impl Asking<'_, '_> {
 
     fn facts(&self, context: &Context<'_>) -> Value {
         let mut facts = state::state(context.text, &context.earlier, self.lessons);
-        let seen: serde_json::Map<String, Value> = self
+        let mut seen: serde_json::Map<String, Value> = self
             .lessons
             .iter()
             .filter(|lesson| !lesson.topic_line)
@@ -103,6 +104,11 @@ impl Asking<'_, '_> {
             })
             .collect();
         if !seen.is_empty() {
+            for lesson in self.lessons.iter().filter(|lesson| lesson.situational) {
+                let question = situation_key(lesson.id);
+                let inputs = features_of(&question, &facts);
+                seen.insert(question, inputs);
+            }
             facts[LEARNING] = Value::Object(seen);
         }
         facts
@@ -110,22 +116,28 @@ impl Asking<'_, '_> {
 
     fn subject(&self, context: &Context<'_>) -> DecisionSubject {
         let subject_key = in_time::prompt_id().map(|id| format!("prompt:{id}"));
-        let items: BTreeMap<String, ItemTrace> = self
-            .lessons
-            .iter()
-            .map(|lesson| {
-                let known_as = subject_key
-                    .as_ref()
-                    .map_or_else(String::new, |of| format!("{of}/lesson:{}", lesson.id));
-                let item = ItemTrace {
-                    revision: chosen_choice(context.session, lesson.id)
-                        .and_then(|choice| choice.revision)
-                        .map(|revision| revision.to_string()),
-                    ..ItemTrace::of(known_as)
-                };
-                (key(lesson.id), item)
-            })
-            .collect();
+        let mut items = BTreeMap::new();
+        for lesson in self.lessons {
+            let known_as = subject_key
+                .as_ref()
+                .map_or_else(String::new, |of| format!("{of}/lesson:{}", lesson.id));
+            let item = ItemTrace {
+                revision: chosen_choice(context.session, lesson.id)
+                    .and_then(|choice| choice.revision)
+                    .map(|revision| revision.to_string()),
+                ..ItemTrace::of(known_as)
+            };
+            if lesson.situational && item.revision.is_some() {
+                items.insert(
+                    situation_key(lesson.id),
+                    ItemTrace {
+                        revision: item.revision.clone(),
+                        ..ItemTrace::default()
+                    },
+                );
+            }
+            items.insert(key(lesson.id), item);
+        }
         DecisionSubject {
             session_id: self.session_id,
             trace: Trace {

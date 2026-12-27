@@ -1,15 +1,17 @@
 -- One lesson that a live decision kept back, with everything that makes it sure. $1: the request the decision was
--- for, $2: the lesson's text, $3: what is different from a sure hold.
+-- for, $2: the lesson's text, $3: what is different from a sure hold. past: the decision was filled in from its
+-- record, which has the words of the prompt and of the lesson.
 WITH told AS (
     SELECT coalesce(t.asks, 'lesson') AS asks, coalesce(t.action, 'held') AS action,
            coalesce(t.outcome, 'answered') AS outcome, coalesce(t.revision, '1') AS revision,
            coalesce(t.linked, true) AS linked, coalesce(t.effect, true) AS has_effect,
            coalesce(t.second_attempt, false) AS second_attempt, coalesce(t.numbers, true) AS numbers,
+           coalesce(t.past, false) AS past,
            t.left_out_by, t.failure, t.overridden_by, gen_random_uuid() AS decision,
            gen_random_uuid() AS attempt
       FROM jsonb_to_record($3::jsonb) AS t(
            asks text, action text, outcome text, revision text, linked boolean, effect boolean,
-           second_attempt boolean, numbers boolean, left_out_by text, failure text, overridden_by text)
+           second_attempt boolean, numbers boolean, past boolean, left_out_by text, failure text, overridden_by text)
 ), asked_for AS (
     SELECT r.id, r.session_id, r.created_at FROM requests.requests r WHERE r.id = $1
 ), lesson AS (
@@ -20,11 +22,12 @@ WITH told AS (
     RETURNING id
 ), opportunity AS (
     INSERT INTO decisions.opportunities
-           (id, point, variant, subject_key, group_key, session_id, first_asked_at, known_until, eligibility)
+           (id, point, variant, subject_key, group_key, session_id, first_asked_at, known_until, eligibility,
+            origin)
     SELECT t.decision, 'lesson_supply',
            CASE t.asks WHEN 'step' THEN 'lesson_step_v1' ELSE 'lesson_supply_v5' END,
            'asked:' || t.decision, 'session:' || q.session_id, q.session_id, q.created_at, q.created_at,
-           'eligible'
+           'eligible', CASE WHEN t.past THEN 'backfill' ELSE 'live' END
       FROM told t CROSS JOIN asked_for q
 ), items AS (
     INSERT INTO decisions.items
@@ -48,7 +51,11 @@ WITH told AS (
     INSERT INTO decisions.records
            (point, mode, question_set, question_set_hash, model_requested, state, questions, request_body,
             outcome, answers, session_id)
-    SELECT 'lesson_supply', 'on', 'lesson_supply_v5', 'h', 'local/small', '{"task": "ship the tide table"}',
+    SELECT 'lesson_supply', 'on', 'lesson_supply_v5', 'h', 'local/small',
+           CASE WHEN t.past
+                THEN jsonb_build_object('task', 'ship the tide table', 'lessons', jsonb_build_object(
+                         l.id::text, jsonb_build_object('kind', 'correction', 'text', left($2::text, 700))))
+                ELSE '{"task": "ship the tide table"}' END,
            jsonb_build_object(t.asks || '_' || l.id, jsonb_build_object('type', 'noul')), '{}', 'ok',
            jsonb_build_object(t.asks || '_' || l.id, jsonb_build_object('type', 'noul', 'noul', 0.2)),
            q.session_id

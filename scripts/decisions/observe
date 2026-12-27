@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""Record what a session saw in cited turns, and count it by any question, without changing mike's code.
+
+  observe points                         registered points and recent live questions, with session and input counts
+  observe queue lesson_supply            decisions to look at: item, targets, turns to cite (never mike's answer)
+  observe context ITEM... [--text]       one decision and the turns around it; private text only with --text
+  observe turns SESSION                  turns to cite when no decision matches
+  observe check FILE|-                   what each observation could be used for; writes nothing
+  observe record FILE|-                  the same check, then a note in your own notebook; safe to run again
+  observe withdraw NOTE                  takes one of your own notes back
+  observe questions | rows | stats       what has been recorded, by question, point, target and any fact
+
+FILE is a contract document, or one observation a line with --question. See observing/README.md.
+"""
+
+import argparse
+import json
+import pathlib
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+from observing import analysis, capture, contract, notebook, verdict  # noqa: E402
+
+TEXT_READ = 200_000
+
+
+def say(value):
+    print(json.dumps(value, ensure_ascii=False))
+
+
+def say_each(values):
+    for value in values:
+        say(value)
+
+
+def given(arguments):
+    text = sys.stdin.read() if arguments.file == "-" else pathlib.Path(arguments.file).read_text()
+    return contract.checked(contract.read(text, arguments.question), most=None)
+
+
+def read_sources(observations):
+    """Both halves of each cited turn: the runs of words that may not be repeated, and the words."""
+    cited = capture.ask("texts", turns=sorted({one["turn_id"] for one in observations}), most=TEXT_READ)
+    return {turn["turn_id"]: [(contract.runs(turn[half]), contract.words(turn[half]))
+                              for half in contract.BASES if turn.get(half)] for turn in cited}
+
+
+def examined(data, session):
+    """Each observation with its use and reasons, in order."""
+    observations = data["observations"]
+    facts = analysis.facts_of([analysis.asked_about(number, one, session) for number, one in enumerate(observations)])
+    sources = read_sources(observations)
+    asked = contract.runs(data["question"])
+    copied_from = [turn for turn, halves in sorted(sources.items()) if any(asked & runs for runs, _ in halves)]
+    if copied_from:
+        raise contract.Refused(f"the question repeats the words of turn {copied_from[0]}; paraphrase")
+    found = []
+    for number, one in enumerate(observations):
+        use, reasons = verdict.judge(one, facts[number], with_author=session is not None)
+        offered = verdict.targets(facts[number]) if "item_id" in one else []
+        repeated = dict.fromkeys(name for half in sources.get(one["turn_id"], [])
+                                 for name in contract.quotes(one, *half, offered))
+        if repeated:
+            use, reasons = verdict.REFUSED, [f"{', '.join(repeated)} repeats the words of the turn; paraphrase"] + (
+                reasons if use == verdict.REFUSED else [])
+        found.append({"observation": number + 1, "item_id": one.get("item_id"), "turn_id": one["turn_id"],
+                      "point": facts[number]["point"], "axis": facts[number]["axis"], "use": use, "why": reasons})
+    return found
+
+
+def summary(data, session, found):
+    return {"question": data["question"], "session": session, "observations": len(found),
+            "uses": analysis.counts(one["use"] for one in found)}
+
+
+def check(arguments):
+    data, session = given(arguments), notebook.reader(arguments.session)
+    found = examined(data, session)
+    say_each(one for one in found if arguments.all or one["why"])
+    say({**summary(data, session, found), **({} if session else {"not_checked": "the notebook's own session"})})
+    return 1 if any(one["use"] == verdict.REFUSED for one in found) else 0
+
+
+def record(arguments):
+    data, session = given(arguments), notebook.writer(arguments.session)
+    found = examined(data, session)
+    refused = [one for one in found if one["use"] == verdict.REFUSED]
+    say_each(refused)
+    if refused and not arguments.keep_the_rest:
+        say({**summary(data, session, found), "recorded": 0})
+        return 1
+    kept = [one for one, about in zip(data["observations"], found) if about["use"] != verdict.REFUSED]
+    if not kept:
+        say({**summary(data, session, found), "recorded": 0})
+        return 1
+    done = notebook.record(session, {**data, "observations": kept})
+    accepted = analysis.accepted_in(sorted({*done["notes"], *done["standing_notes"]}))
+    say({**summary(data, session, found), **done, "accepted_by_mike": None if accepted is None else len(accepted)})
+    return 0
+
+
+def withdraw(arguments):
+    say(notebook.withdraw(notebook.writer(arguments.session), arguments.note))
+
+
+def points(arguments):
+    say_each(capture.ask("points", days=arguments.days))
+
+
+def queue(arguments):
+    author = notebook.reader(arguments.author, "--author")
+    if author is None and not arguments.all_projects:
+        raise notebook.Failed("no session is known here: pass --author, the UUID of the session that will record, "
+                              "or --all-projects")
+    say_each(capture.ask(
+        "queue", point=arguments.point, axis=arguments.axis, variant=arguments.variant, days=arguments.days,
+        session=arguments.session and notebook.named(arguments.session), author=author,
+        observed=analysis.agreed_on(capture.ask("observed")),
+        anywhere=arguments.all_projects, kept_back=arguments.kept_back, unlinked=arguments.unlinked,
+        seed=arguments.seed, per_session=arguments.per_session, most=arguments.limit))
+
+
+def context(arguments):
+    say_each(capture.ask("context", items=arguments.items, text=arguments.text, most=arguments.chars,
+                         before=arguments.before, after=arguments.after))
+
+
+def turns(arguments):
+    session = notebook.named(arguments.session, "SESSION")
+    found = capture.ask("turns", session=session, before=arguments.before_turn, most=arguments.limit)
+    texts = {row["turn_id"]: row for row in capture.ask(
+        "texts", turns=[row["turn_id"] for row in found], most=arguments.chars)} if arguments.text and found else {}
+    say_each({**row, **texts.get(row["turn_id"], {})} for row in found)
+
+
+def recorded(arguments):
+    keep = [analysis.condition(text) for text in arguments.where]
+    notes = capture.ask("notes", withdrawn=False, author=arguments.author and notebook.named(arguments.author, "--author"),
+                        question=arguments.question, days=arguments.days)
+    found, broken = analysis.rows(notes)
+    if broken:
+        print(f"observe: {broken} notes break the contract and are left out", file=sys.stderr)
+    return [row for row in found if all(holds(row) for holds in keep)]
+
+
+def rows(arguments):
+    say_each(recorded(arguments))
+
+
+def questions(arguments):
+    say_each(analysis.questions(recorded(arguments)))
+
+
+def stats(arguments):
+    by = [analysis.known(name.strip()) for name in arguments.by.split(",") if name.strip()]
+    say_each(analysis.stats(recorded(arguments), by))
+
+
+def between(least, most):
+    def number(text):
+        if not text.lstrip("-").isdecimal() or not least <= int(text) <= most:
+            raise argparse.ArgumentTypeError(f"a number from {least} to {most}")
+        return int(text)
+    return number
+
+
+def parser():
+    whole = argparse.ArgumentParser(prog="observe", description=__doc__,
+                                    formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = whole.add_subparsers(dest="command", required=True)
+    an_id = between(1, contract.LARGEST_ID)
+
+    def command(name, run, help_text):
+        one = commands.add_parser(name, help=help_text, description=help_text)
+        one.set_defaults(run=run)
+        return one
+
+    one = command("points", points, "registered points and recent live questions, with session and input counts")
+    one.add_argument("--days", type=between(1, 365), default=30)
+
+    one = command("queue", queue, "decisions that neither evidence nor sessions have settled, in a random order")
+    one.add_argument("point")
+    one.add_argument("--axis", help="one question of the point, such as reaction")
+    one.add_argument("--variant")
+    one.add_argument("--kept-back", action="store_true", help="only lessons that were kept back and did not go out")
+    one.add_argument("--unlinked", action="store_true",
+                     help="also decisions with no recorded turn, citing the first turn within two minutes after them")
+    one.add_argument("--session", help="only decisions of this session")
+    one.add_argument("--author", help="the session that will record, if it is not this one")
+    one.add_argument("--all-projects", action="store_true", help="a note may only cite turns of its own project")
+    one.add_argument("--days", type=between(1, 365), default=30)
+    one.add_argument("--limit", type=between(1, 1000), default=20)
+    one.add_argument("--per-session", type=between(1, 1000), default=5)
+    one.add_argument("--seed", type=between(-(2**62), 2**62), default=1, help="another number draws another order")
+
+    one = command("context", context, "one decision and the turns around it")
+    one.add_argument("items", type=an_id, nargs="+", metavar="ITEM")
+    one.add_argument("--text", action="store_true", help="print the private text here; never copy it into a note")
+    one.add_argument("--chars", type=between(1, TEXT_READ), default=6000, help="the most of each text")
+    one.add_argument("--before", type=between(0, 20), default=1)
+    one.add_argument("--after", type=between(0, 20), default=2)
+
+    one = command("turns", turns, "the closed turns of a session, newest first")
+    one.add_argument("session")
+    one.add_argument("--before-turn", type=an_id)
+    one.add_argument("--limit", type=between(1, 500), default=50)
+    one.add_argument("--text", action="store_true", help="print the private text here; never copy it into a note")
+    one.add_argument("--chars", type=between(1, TEXT_READ), default=2000)
+
+    for name, run, help_text in (("check", check, "what each observation could be used for; writes nothing"),
+                                 ("record", record, "checks, then writes a note in your own notebook")):
+        one = command(name, run, help_text)
+        one.add_argument("file", help="a contract document or one observation a line; - reads standard input")
+        one.add_argument("--question", help="the research question, when the file has only observations")
+        one.add_argument("--session", help="check as if this session recorded it" if name == "check" else
+                         "this session's UUID, for when the environment does not give it")
+        if name == "check":
+            one.add_argument("--all", action="store_true", help="also show the observations nothing is wrong with")
+        else:
+            one.add_argument("--keep-the-rest", action="store_true", help="leave out refused observations, record the rest")
+
+    one = command("withdraw", withdraw, "takes one of your own notes back")
+    one.add_argument("note")
+    one.add_argument("--session", help="this session's UUID, for when the environment does not give it")
+
+    for name, run, help_text in (("questions", questions, "each research question with its points, uses and facts"),
+                                 ("rows", rows, "every recorded observation"),
+                                 ("stats", stats, "counts by any dimension")):
+        one = command(name, run, help_text)
+        one.add_argument("--question", help="only questions that contain this text")
+        one.add_argument("--author", help="only the notebook of this session")
+        one.add_argument("--where", action="append", default=[], metavar="NAME=VALUE",
+                         help="also != > < >= <= and ~ (contains); NAME is a column of rows or fact.<key>. Repeatable")
+        one.add_argument("--days", type=between(1, 3650), default=365)
+        if name == "stats":
+            one.add_argument("--by", default="question,point,axis,target", help="columns of rows or fact.<key>")
+    return whole
+
+
+def main():
+    arguments = parser().parse_args()
+    try:
+        return arguments.run(arguments) or 0
+    except contract.Refused as refused:
+        for fault in refused.faults[:40]:
+            print(f"observe: {fault}", file=sys.stderr)
+        return 1
+    except analysis.Unknown as unknown:
+        print(f"observe: {unknown}", file=sys.stderr)
+        return 2
+    except (capture.Unreadable, notebook.Failed, OSError, UnicodeDecodeError) as failed:
+        print(f"observe: {failed}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

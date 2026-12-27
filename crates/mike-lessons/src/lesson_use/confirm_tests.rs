@@ -124,3 +124,16 @@ fn a_gain_on_new_sessions_is_not_looked_at_before_the_timing_is_known() {
     let never_timed = verdict_when(untimed(), gain(), MADE + 24 * 61);
     assert!(matches!(never_timed, Verdict::Fails(why) if why.contains("within 60 days")));
 }
+
+#[test]
+fn a_candidate_is_never_confirmed_or_refused_by_rows_that_only_train() {
+    let only_training = |mut rows: Vec<Example>| {
+        rows.iter_mut().for_each(|row| row.only_trains = true);
+        rows
+    };
+    let soon = MADE + 100;
+    let gains = verdict(only_training(sessions(200..260, 0.0, MADE + 5)), soon);
+    assert!(matches!(gains, Verdict::Waits(why) if why.starts_with("0 of 30")));
+    let harms = verdict(only_training(sessions(200..260, 1.0, MADE + 5)), soon);
+    assert!(matches!(harms, Verdict::Waits(why) if why.starts_with("0 of 30")));
+}

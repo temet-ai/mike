@@ -36,7 +36,10 @@ pub(crate) async fn read_as(
                  source, source_key, available_at, recorded_at, checked_at)
          SELECT h.item_id, 1, h.lesson_id, h.lesson_revision, h.session_id, h.request_id, $2, $3,
                 'lesson_moment_v2', 'turn:' || h.turn_id, now(), now(), now()
-           FROM decisions.lesson_holds h WHERE h.item_id = $1",
+           FROM (SELECT * FROM decisions.lesson_holds
+                  UNION ALL
+                 SELECT * FROM decisions.past_lesson_holds) h
+          WHERE h.item_id = $1",
     )
     .bind(item)
     .bind(applied)

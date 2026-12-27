@@ -5,8 +5,8 @@ use super::action::{Action, Called};
 use super::moment::Moment;
 use super::obligation::{Checkable, Obligation, Polarity};
 
-pub const LESSON_ACTION: &str = "lesson_action_v2";
-pub const LESSON_MOMENT: &str = "lesson_moment_v2";
+pub const LESSON_ACTION: &str = "lesson_action_v3";
+pub const LESSON_MOMENT: &str = "lesson_moment_v3";
 pub const CARD_THREAD: &str = "card_thread_v1";
 pub const TOPIC_RECALL: &str = "topic_recall_v1";
 

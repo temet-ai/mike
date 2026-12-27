@@ -470,7 +470,7 @@ static OPENED: LazyLock<Marks> = LazyLock::new(|| Marks {
     refused: pattern(r"(?m)(^pull request create failed|already exists|^GraphQL:|^error:|^fatal:)"),
 });
 
-fn said_by_output(kind: ShipKind, output: &str) -> Option<bool> {
+pub(crate) fn said_by_output(kind: ShipKind, output: &str) -> Option<bool> {
     let marks = match kind {
         ShipKind::Commit => &COMMITTED,
         ShipKind::Push => &PUSHED,

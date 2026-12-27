@@ -403,3 +403,49 @@ async fn a_lesson_kept_back_is_a_case_with_every_turn_it_came_from_until_its_ses
     assert!(f.rebuilt().await?.kept_back.is_empty());
     f.db.cleanup().await
 }
+
+#[tokio::test]
+async fn a_lesson_an_old_decision_kept_back_is_a_training_case_with_inputs_worked_out_again()
+-> anyhow::Result<()> {
+    let f = SituationFixture::isolated().await?;
+    sqlx::query(
+        "UPDATE requests.requests r SET operator_turn_id = t.id
+           FROM memory.operator_turns t WHERE t.start_request_id = r.id",
+    )
+    .execute(f.handle.pool())
+    .await?;
+    let text = "Before deploying, read the log.";
+    let old = json!({"past": true, "linked": false, "revision": "", "numbers": false});
+    let (item, lesson) = hold(&f.handle, f.requests[4], (text, old)).await?;
+    read_as(&f.handle, item, (false, true)).await?;
+    assert!(
+        f.rebuilt().await?.supplies.is_empty(),
+        "its request is not known"
+    );
+
+    sqlx::query(
+        "INSERT INTO decisions.past_lesson_requests (opportunity_id, request_id, checked_at)
+         SELECT opportunity_id, $2, now() FROM decisions.items WHERE id = $1",
+    )
+    .bind(item)
+    .bind(f.requests[4])
+    .execute(f.handle.pool())
+    .await?;
+    read_as(&f.handle, item, (false, true)).await?;
+    let evidence = f.rebuilt().await?;
+    assert_eq!(evidence.supplies.len(), 1);
+    assert_eq!(evidence.supplies[0].lesson, text);
+    assert!(evidence.kept_back.is_empty(), "it is no live hold");
+    let found = examples(&evidence, f.database_now().await?);
+    assert_eq!(found.len(), 1);
+    assert_eq!((found[0].item_id, found[0].lesson_id), (-item, lesson));
+    assert_eq!(
+        found[0].said,
+        Said {
+            applied: Some(false),
+            used: None
+        }
+    );
+    assert!(found[0].only_trains && found[0].rebuilt && found[0].lesson_row.is_some());
+    f.db.cleanup().await
+}

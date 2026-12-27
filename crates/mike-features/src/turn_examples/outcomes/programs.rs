@@ -3,8 +3,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::python;
-use super::strict::{NEITHER, SHIPS_NOTHING};
-use crate::dossier::turn_receipts::effect::{Effect, May, effect, program_name, tool_effect};
+use super::strict::{NEITHER, SHIPS_NOTHING, only_reads};
+use crate::dossier::turn_receipts::effect::{Effect, May, program_name, tool_effect};
 use crate::dossier::turn_receipts::steps::Step;
 use crate::dossier::turn_receipts::{Call, EffectsOf};
 
@@ -92,15 +92,6 @@ const READS_A_SERVICE: &[&str] = &[
     "status",
 ];
 
-const ONLY_READS: &[&str] = &[
-    "mcp__claude-artifacts__describe_",
-    "mcp__claude-artifacts__get_",
-    "mcp__claude-artifacts__guide",
-    "mcp__claude-artifacts__list_",
-    "mcp__claude-artifacts__read_",
-    "mcp__plugin_claude-platform_docs__",
-];
-
 const SENDS_IN_FULL: &[&str] = &[
     "--data",
     "--form",
@@ -159,7 +150,7 @@ fn only_asks_a_service(words: &[String]) -> bool {
 }
 
 fn of_a_step(call: &Call, step: &Step) -> Effect {
-    let known = effect(step);
+    let known = super::git::checked_effect(call, step);
     if !is_open(known) {
         return known;
     }
@@ -183,10 +174,7 @@ fn of_a_step(call: &Call, step: &Step) -> Effect {
 
 fn of_a_tool(call: &Call) -> Effect {
     let known = tool_effect(&call.tool_name, call.file_path.as_deref());
-    let only_reads = ONLY_READS
-        .iter()
-        .any(|name| call.tool_name.starts_with(name));
-    if is_open(known) && only_reads {
+    if is_open(known) && only_reads(&call.tool_name) {
         return NEITHER;
     }
     known

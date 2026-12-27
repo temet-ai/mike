@@ -26,6 +26,7 @@ pub mod in_use;
 #[cfg(test)]
 mod live_proof_db_tests;
 pub mod model;
+pub mod observations;
 pub mod offered;
 pub mod only_compared;
 pub mod policy;

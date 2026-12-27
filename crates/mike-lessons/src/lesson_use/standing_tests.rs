@@ -152,3 +152,64 @@ fn giving_up_a_running_keep_costs_what_the_reader_would_not_have_sent() {
     let by = worth_more_by(&model(Cut::default()), &keeps, &before_it_ran).map(|by| by.value);
     assert_eq!(by, Some(0.0), "the reader did send these");
 }
+
+fn only_training(mut rows: Vec<Example>) -> Vec<Example> {
+    for row in &mut rows {
+        row.only_trains = true;
+        row.item_id = -row.item_id;
+    }
+    rows
+}
+
+#[test]
+fn a_row_that_only_trains_never_speaks_for_or_against_a_running_fit() {
+    let learnt = rows(30, 0, Verdict::Applied, WARM_FROM);
+    let standing = running(keep(0.6), &learnt);
+    let newest = rows(30, 5, Verdict::Applied, WARM_FROM);
+    let harmful = only_training(rows(60, 6, Verdict::NotApplicable, WARM_FROM));
+    let mut of_the_newest = only_training(rows(30, 0, Verdict::NotApplicable, WARM_FROM));
+    for (row, fresh) in of_the_newest.iter_mut().zip(&newest) {
+        row.family_id = fresh.family_id;
+    }
+    let measured = [learnt.clone(), newest].concat();
+    let with_readings = [measured.clone(), harmful, of_the_newest].concat();
+
+    let before = StandingCheck::of(&standing, &measured, &measured);
+    let after = StandingCheck::of(&standing, &with_readings, &with_readings);
+    assert_eq!((before.fresh_families, before.fault()), (30, None));
+    assert_eq!(after, before);
+}
+
+#[test]
+fn a_family_that_a_fit_trained_on_through_a_reading_says_nothing_about_it() {
+    let learnt = rows(30, 0, Verdict::Applied, WARM_FROM);
+    let mut newest = rows(30, 5, Verdict::Applied, WARM_FROM);
+    let mut read = only_training(rows(1, 1, Verdict::Applied, WARM_FROM));
+    read[0].family_id = newest[0].family_id;
+    newest[0].supplied_at += chrono::Duration::hours(1);
+    let standing = running(keep(0.6), &[learnt.clone(), read.clone()].concat());
+    let all = [learnt, read, newest.clone()].concat();
+    assert_eq!(
+        StandingCheck::of(&standing, &all, &newest).fresh_families,
+        29
+    );
+}
+
+#[test]
+fn a_reading_takes_a_fit_back_only_when_the_fit_trained_on_it() {
+    let measured = rows(30, 0, Verdict::Applied, WARM_FROM);
+    let read = only_training(rows(2, 1, Verdict::Applied, WARM_FROM));
+    let all = [measured.clone(), read.clone()].concat();
+    let train = [measured.clone(), read[..1].to_vec()].concat();
+    let mut standing = running(hold(0.1), &[]);
+    standing.learnt_from = Learnt::what(&all, &train);
+    assert_eq!(standing.learnt_from.len(), 31);
+
+    let fits = std::slice::from_ref(&standing);
+    let without = |gone: i64| -> Vec<Example> {
+        let kept = all.iter().filter(|row| row.item_id != gone);
+        kept.cloned().collect()
+    };
+    assert_eq!(withdrawn(fits, &without(read[1].item_id)).len(), 0);
+    assert_eq!(withdrawn(fits, &without(read[0].item_id)).len(), 1);
+}

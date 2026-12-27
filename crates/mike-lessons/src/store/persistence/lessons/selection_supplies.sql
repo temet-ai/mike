@@ -19,6 +19,10 @@
 -- supplies said so (decision_known IS NULL) count by the older rule.
 -- kept_back_are_read: the decision that sent it is a live one, so the lessons it kept back are read as well
 -- (selection_kept_back.sql) and a drawn lesson does not have to stand for them.
+-- stayed_back: no supply, but a lesson that an old decision kept back (decisions.past_lesson_holds). What it saw was
+-- not kept, so its inputs are worked out like those of an old supply. Its id is the item's, below zero. A lesson
+-- counts once for a turn, with its first decision there. Its receipt says whether it applied, or a session read it
+-- (decisions.lesson_readings).
 WITH settled AS MATERIALIZED (
     SELECT g.supplied_item_id AS item_id, max(g.available_at) AS at
       FROM decisions.lesson_receipt_log g
@@ -27,11 +31,29 @@ WITH settled AS MATERIALIZED (
        AND g.writer IN ('operator', 'git', 'session', 'code')
      GROUP BY g.supplied_item_id
 ),
+stayed_back AS MATERIALIZED (
+    SELECT DISTINCT ON (h.session_id, h.turn_id, h.lesson_id)
+           h.item_id, h.lesson_id, h.session_id, h.request_id, h.attempt_id, h.asked_at,
+           g.available_at, g.both_ways AND g.applicable IS NOT NULL AS is_settled
+      FROM decisions.lesson_candidate_receipts g
+      JOIN decisions.past_lesson_holds h ON h.item_id = g.item_id
+     WHERE g.recorded_at <= $1
+     ORDER BY h.session_id, h.turn_id, h.lesson_id, h.asked_at, h.item_id
+),
+told AS MATERIALIZED (
+    SELECT b.item_id, b.lesson_id, b.session_id, b.request_id, b.attempt_id, b.asked_at, b.available_at
+      FROM stayed_back b
+     WHERE b.is_settled
+     UNION ALL
+    SELECT r.item_id, r.lesson_id, r.session_id, r.request_id, r.attempt_id, r.asked_at, r.known_at
+      FROM decisions.lesson_readings r
+     WHERE NOT r.is_live AND r.known_at <= $1
+),
 given AS MATERIALIZED (
     SELECT i.id AS item_id, i.lesson_id, i.session_id, i.request_id, i.supplied_at, i.item_text,
            coalesce(i.chance, 1) AS chance, i.decision_attempt, i.score::float8 AS match_score,
            CASE WHEN i.chosen_by = 'situation' THEN i.situation_score::float8 END AS place_score,
-           coalesce(i.decision_known, false) AS kept_back_are_read
+           coalesce(i.decision_known, false) AS kept_back_are_read, false AS stayed_back
       FROM settled
       JOIN memory.supplied_items i ON i.id = settled.item_id
       JOIN memory.lessons rule ON rule.id = i.lesson_id
@@ -54,6 +76,17 @@ given AS MATERIALIZED (
        AND (i.decision_known
             OR (i.decision_known IS NULL
                 AND (coalesce(i.chance, 1) >= 1 OR i.decision_attempt IS NOT NULL)))
+     UNION ALL
+    SELECT -k.item_id, k.lesson_id, k.session_id, k.request_id, k.asked_at, rule.text,
+           1, k.attempt_id, NULL, NULL, true, true
+      FROM told k
+      JOIN memory.lessons rule ON rule.id = k.lesson_id
+      JOIN memory.lesson_sources src ON src.id = rule.source_id
+     WHERE src.code <> 'worked_example'
+       AND coalesce(rule.topic, '') NOT LIKE 'technique:%'
+       AND decisions.learning_origin_now('lesson', rule.id::text) IS NOT NULL
+       AND NOT eval.lesson_has_seen_excluded(rule.id)
+       AND NOT eval.has_seen_excluded(k.session_id, k.request_id, k.available_at)
 ),
 families AS MATERIALIZED (
     SELECT s.session_id, split_part(root.family, ':', 2)::bigint AS family_id
@@ -118,7 +151,7 @@ reworded AS MATERIALIZED (
      GROUP BY r.from_lesson_id
 )
 SELECT s.item_id, s.lesson_id, s.session_id, s.family_id, s.request_id, s.supplied_at, s.chance,
-       s.place_score, s.match_score, s.kept_back_are_read,
+       s.place_score, s.match_score, s.kept_back_are_read, s.stayed_back,
        k.code AS kind, s.item_text AS lesson, coalesce(p.project_path, '') AS project,
        coalesce(reworded.at <= s.supplied_at, false) AS reworded,
        coalesce(sess.kind = 'fleet_seat'

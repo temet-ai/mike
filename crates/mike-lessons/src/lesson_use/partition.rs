@@ -25,9 +25,32 @@ pub struct Parts {
 pub struct LeftOut {
     pub family_in_a_later_part: usize,
     pub known_too_late: usize,
+    pub too_new_to_train: usize,
 }
 
 pub fn parts(examples: &[Example], known_at: DateTime<Utc>) -> Parts {
+    let (past, measured): (Vec<Example>, Vec<Example>) =
+        examples.iter().cloned().partition(|row| row.only_trains);
+    let mut parts = parts_in_time(&measured, known_at);
+    parts.train_on(past);
+    parts
+}
+
+impl Parts {
+    fn train_on(&mut self, past: Vec<Example>) {
+        let until = self.calibration_from;
+        let (older, newer): (Vec<Example>, Vec<Example>) =
+            past.into_iter().partition(|row| row.supplied_at < until);
+        let mut later = families(&self.test);
+        later.extend(families(&self.calibration));
+        self.left_out.too_new_to_train += newer.len();
+        self.train
+            .extend(known_before(older, until, &later, &mut self.left_out));
+        self.train.sort_by_key(|row| (row.supplied_at, row.item_id));
+    }
+}
+
+fn parts_in_time(examples: &[Example], known_at: DateTime<Utc>) -> Parts {
     let to_prove = [
         (APPLIED, APPLIED_FAMILIES_TO_PROVE),
         (USED, USED_FAMILIES_TO_PROVE),

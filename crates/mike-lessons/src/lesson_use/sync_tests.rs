@@ -1,6 +1,6 @@
 use super::super::evidence::Supply;
 use super::super::examples::examples;
-use super::super::test_data::{at, evidence, receipt, supply};
+use super::super::test_data::{at, evidence, read_by_a_session, receipt, supply};
 use super::*;
 use crate::llm::decisions::learning::origin_read;
 
@@ -128,4 +128,26 @@ fn a_lesson_that_stayed_back_has_a_source_and_a_key_of_its_own() {
             named("lesson_candidate:4", KEPT_BACK, "false", Some("false")),
         ]
     );
+}
+
+#[test]
+fn a_lesson_an_old_decision_kept_back_has_a_source_of_its_own() {
+    let mut old = supply(-4, 7, 1, 0);
+    old.stayed_back = true;
+    let found = examples(&evidence(&[(old, receipt(-4, "applied", 1))]), at(100));
+    let row = rows_of(&found[0]).remove(0);
+    assert_eq!(
+        (row.item_key.as_str(), row.source.as_str()),
+        ("lesson_candidate:4", PAST_HOLD)
+    );
+}
+
+#[test]
+fn what_a_session_read_is_not_given_back_to_the_examples_it_came_from() {
+    let mut old = supply(-4, 7, 1, 0);
+    old.stayed_back = true;
+    let read = read_by_a_session(receipt(-4, "applied", 1), (true, false, None));
+    let found = examples(&evidence(&[(old, read)]), at(100));
+    assert_eq!(found.len(), 1);
+    assert_eq!(rows_of(&found[0]), []);
 }
