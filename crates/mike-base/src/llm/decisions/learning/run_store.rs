@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 use sqlx::PgConnection;
@@ -134,6 +136,33 @@ pub async fn last_run(
         .await?)
     })
     .await
+}
+
+pub(super) async fn has_lost_a_case(
+    persist: &PersistHandle,
+    asked: &Asked,
+    good: &BTreeSet<i64>,
+) -> Result<bool, PersistError> {
+    let used: Option<Vec<i64>> = crate::metrics::time_db("learning_compared_cases", async {
+        Ok::<_, PersistError>(
+            sqlx::query_scalar(
+                "SELECT train_ids || calibration_ids || test_ids
+                   FROM decisions.learning_runs
+                  WHERE point = $1 AND variant = $2 AND axis = $3
+                    AND metrics -> 'learner_version' = to_jsonb($4::integer)
+                  ORDER BY id DESC
+                  LIMIT 1",
+            )
+            .bind(&asked.point)
+            .bind(&asked.variant)
+            .bind(&asked.axis)
+            .bind(LEARNER_VERSION)
+            .fetch_optional(persist.pool())
+            .await?,
+        )
+    })
+    .await?;
+    Ok(used.is_some_and(|used| used.iter().any(|id| !good.contains(id))))
 }
 
 pub async fn earlier_looks(

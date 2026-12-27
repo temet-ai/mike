@@ -12,6 +12,13 @@ WITH run AS (
     UNION
     SELECT unnest(ARRAY[group_key, decisions.learning_group(session_id), 'item:' || item_key])
     FROM evidence WHERE role = 'test_only'
+), disputed AS (
+    -- Each candidate is itself in evidence and targets cannot be null. Group once
+    -- over all evidence, including rows outside the run, to find any disagreement.
+    SELECT x.item_key FROM evidence x CROSS JOIN run r
+    GROUP BY x.item_key
+    HAVING count(DISTINCT x.target) > 1
+        OR bool_or(x.role <> 'fit' OR x.created_at > r.finished_at)
 ), usable AS MATERIALIZED (
     SELECT e.*, run.finished_at,
            e.id = ANY(run.test_ids) AND run.metrics #>> '{context_reader,selected}' = 'true' AS with_inputs,
@@ -26,13 +33,12 @@ WITH run AS (
       AND e.role = 'fit'
       AND e.created_at <= run.finished_at
       AND decisions.learning_example_stands(e.id)
-      AND NOT EXISTS (
-          SELECT FROM blocked b WHERE b.key IN (e.group_key, e.family, 'item:' || e.item_key)
-      )
-      AND NOT EXISTS (
-          SELECT FROM evidence x WHERE x.item_key = e.item_key AND
-              (x.role <> 'fit' OR x.target <> e.target OR x.created_at > run.finished_at)
-      )
+      -- Check each kind of reservation against the same set of non-null keys.
+      -- An unknown family can still have a reserved group or item.
+      AND e.group_key NOT IN (SELECT key FROM blocked WHERE key IS NOT NULL)
+      AND (e.family IS NULL OR e.family NOT IN (SELECT key FROM blocked WHERE key IS NOT NULL))
+      AND ('item:' || e.item_key) NOT IN (SELECT key FROM blocked WHERE key IS NOT NULL)
+      AND e.item_key NOT IN (SELECT item_key FROM disputed)
 ), scope AS MATERIALIZED (
     -- The trainer draws its parts from the same rule. Ask it again here: a
     -- lesson, a turn or a receipt can have changed since the run.

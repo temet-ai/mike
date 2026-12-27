@@ -304,6 +304,17 @@ def check_reasons():
          "withdrawn_or_revised"),
         (DIRECT, "INSERT INTO decisions.learning_reserved_groups(group_key,reason) SELECT group_key,'test' "
                  "FROM decisions.learning_examples LIMIT 1", "reserved"),
+        (DIRECT, "INSERT INTO decisions.learning_reserved_groups(group_key,reason) SELECT 'item:' || item_key,'test' "
+                 "FROM decisions.learning_examples WHERE source='turn_outcomes_v1'", "reserved"),
+        (DIRECT, "INSERT INTO decisions.learning_reserved_groups(group_key,reason) "
+                 "SELECT decisions.learning_group(session_id),'test' FROM decisions.learning_examples "
+                 "WHERE source='turn_outcomes_v1'", "reserved"),
+        # A later version for another source can agree with this one and still invalidate the run.
+        (DIRECT, "INSERT INTO decisions.learning_examples(point,variant,axis,item_key,group_key,session_id,decided_at,"
+                 "available_at,features,target,writer,source,source_key,revision,ask_digest,origins,created_at) "
+                 "SELECT point,variant,axis,item_key,group_key,session_id,decided_at,available_at,features,target,"
+                 "writer,source,source_key,2,ask_digest,origins,now() FROM decisions.learning_examples "
+                 "WHERE source='turn_outcomes_read_v1'", "disputed"),
         (DIRECT, "INSERT INTO decisions.learning_examples(point,variant,axis,item_key,group_key,session_id,decided_at,"
                  "available_at,features,target,writer,source,source_key,revision,ask_digest,origins) SELECT point,variant,"
                  "axis,item_key,group_key,session_id,decided_at,available_at,features,'false',writer,source,source_key,2,"

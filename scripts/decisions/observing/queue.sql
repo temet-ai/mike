@@ -1,5 +1,6 @@
 WITH past (item_id, turn_id) AS MATERIALIZED (
-    :past_holds
+    SELECT item_id, turn_id FROM (:past_holds) h(item_id, turn_id)
+     WHERE $(point) = 'lesson_supply' OR $(kept_back)
 ), observed AS MATERIALIZED (
     SELECT (g.one #>> '{}')::bigint AS item_id FROM jsonb_array_elements($(observed)) g (one)
 ), wanted AS MATERIALIZED (
@@ -36,7 +37,9 @@ WITH past (item_id, turn_id) AS MATERIALIZED (
     UNION
     SELECT w.id, w.request_turn_id FROM wanted w WHERE w.request_turn_id IS NOT NULL
     UNION
-    SELECT w.id, p.turn_id FROM wanted w JOIN past p ON p.item_id = w.id WHERE w.point = 'lesson_supply'
+    -- IS TRUE keeps this a membership lookup even when the planner expects a single wanted item.
+    SELECT p.item_id, p.turn_id FROM past p
+     WHERE $(point) = 'lesson_supply' AND (p.item_id IN (SELECT id FROM wanted)) IS TRUE
     UNION
     SELECT w.id, asked.operator_turn_id
       FROM wanted w
@@ -87,13 +90,7 @@ WITH past (item_id, turn_id) AS MATERIALIZED (
        AND NOT EXISTS (SELECT 1 FROM eval.population_exclusions x
                         WHERE x.session_id = t.session_id AND x.withdrawn_at IS NULL
                           AND (x.operator_turn_id IS NULL OR x.operator_turn_id = t.id))
-), citable AS MATERIALIZED (
-    SELECT f.id, f.relation, f.turn_id, f.session_id, f.started_at, f.opened_by, f.prompt_kind, f.has_prompt,
-           coalesce(said.answer ~ '\S', false) AS has_closing
-      FROM finished f
-      LEFT JOIN memory.turn_answers(ARRAY(SELECT DISTINCT turn_id FROM finished WHERE has_closing)) said
-             ON said.turn_id = f.turn_id
-), open AS MATERIALIZED (
+), eligible AS MATERIALIZED (
     SELECT w.*, s.session_uuid, s.kind AS session_kind,
            CASE WHEN w.question_key ~ '^(lesson|situation|step|audience)_[0-9]{1,18}$'
                 THEN split_part(w.question_key, '_', 2)::bigint END AS lesson_id,
@@ -104,8 +101,6 @@ WITH past (item_id, turn_id) AS MATERIALIZED (
        AND ($(anywhere) OR s.session_uuid = $(author)::uuid
             OR s.project_id = (SELECT a.project_id FROM sessions.sessions a
                                 WHERE a.session_uuid = $(author)::uuid AND a.project_id <> projects.sentinel_id()))
-       AND EXISTS (SELECT 1 FROM citable c
-                    WHERE c.id = w.id AND c.session_id = w.session_id AND (c.has_prompt OR c.has_closing))
        AND NOT (w.point IN ('turn_judge', 'correction_classifier', 'session_judge', 'directive', 'prod_detect')
                 AND sessions.is_driven_by_a_program(s.launcher, s.cwd))
        AND NOT EXISTS (SELECT 1 FROM decisions.learning_reserved_groups r
@@ -127,9 +122,33 @@ WITH past (item_id, turn_id) AS MATERIALIZED (
                         WHERE c.item_id = w.id AND c.applicable IS NOT NULL)
        AND ($(kept_back) IS NOT TRUE OR w.id IN (SELECT h.item_id FROM decisions.lesson_holds h)
             OR w.id IN (SELECT item_id FROM past))
+), scoped AS MATERIALIZED (
+    SELECT f.* FROM finished f
+     WHERE (f.id, f.session_id) IN (SELECT id, session_id FROM eligible)
+), citable AS (
+    SELECT f.id, f.relation, f.turn_id, f.session_id, f.started_at, f.opened_by, f.prompt_kind, f.has_prompt,
+           coalesce(said.answer ~ '\S', false) AS has_closing
+      FROM scoped f
+      -- A reply can also close a different item. Keep that turn eligible even if the
+      -- other item is already settled, and only read closings this queue can cite.
+      LEFT JOIN memory.turn_answers(ARRAY(
+          SELECT turn_id FROM scoped
+          INTERSECT SELECT turn_id FROM finished WHERE has_closing)) said ON said.turn_id = f.turn_id
+), citations AS MATERIALIZED (
+    SELECT c.id, c.session_id,
+           jsonb_agg(jsonb_build_object(
+               'turn_id', c.turn_id, 'relation', c.relation, 'opened_by', c.opened_by, 'prompt_kind', c.prompt_kind,
+               'started_at', c.started_at,
+               'basis', to_jsonb(array_remove(ARRAY[CASE WHEN c.has_prompt THEN 'prompt' END,
+                                                    CASE WHEN c.has_closing THEN 'closing' END], NULL)))
+               ORDER BY c.turn_id) AS cite
+      FROM citable c
+     WHERE c.has_prompt OR c.has_closing
+     GROUP BY c.id, c.session_id
 ), spread AS (
-    SELECT o.*, row_number() OVER (PARTITION BY o.session_id ORDER BY o.draw, o.id) AS nth, count(*) OVER () AS waiting
-      FROM open o
+    SELECT o.*, c.cite, row_number() OVER (PARTITION BY o.session_id ORDER BY o.draw, o.id) AS nth,
+           count(*) OVER () AS waiting
+      FROM eligible o JOIN citations c ON c.id = o.id AND c.session_id = o.session_id
 ), drawn AS MATERIALIZED (
     SELECT * FROM spread WHERE nth <= $(per_session) ORDER BY draw, id LIMIT $(most)
 )
@@ -139,19 +158,10 @@ SELECT to_jsonb(row) FROM (
            d.decided_at, d.session_uuid AS session, d.session_kind, d.waiting,
            d.lesson_id, related.id AS paired_item_id, related.question_key AS paired_question,
            lesson.revision::text <> d.item_revision AS lesson_edited_since,
-           cited.cite
+           d.cite
       FROM drawn d
       LEFT JOIN memory.lessons lesson ON lesson.id = d.lesson_id
       LEFT JOIN decisions.items related ON d.point = 'lesson_supply' AND related.opportunity_id = d.opportunity_id
         AND related.left_out_by IS NULL AND related.question_key = CASE d.axis
             WHEN 'lesson_*' THEN 'situation_' || d.lesson_id WHEN 'situation_*' THEN 'lesson_' || d.lesson_id END
-     CROSS JOIN LATERAL (
-           SELECT jsonb_agg(jsonb_build_object(
-                      'turn_id', c.turn_id, 'relation', c.relation, 'opened_by', c.opened_by, 'prompt_kind', c.prompt_kind,
-                      'started_at', c.started_at,
-                      'basis', to_jsonb(array_remove(ARRAY[CASE WHEN c.has_prompt THEN 'prompt' END,
-                                                           CASE WHEN c.has_closing THEN 'closing' END], NULL)))
-                      ORDER BY c.turn_id) AS cite
-             FROM citable c
-            WHERE c.id = d.id AND c.session_id = d.session_id AND (c.has_prompt OR c.has_closing)) cited
      ORDER BY d.draw, d.id) row;

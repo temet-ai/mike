@@ -261,7 +261,7 @@ async fn next_step(
         }
     } else if (is_live && last.as_ref().is_some_and(|last| last.held_back))
         || is_due(last.as_ref(), plan, terms.now)
-        || only_compared::has_lost_a_case(persist, asked, good).await?
+        || run_store::has_lost_a_case(persist, asked, good).await?
     {
         Next::Study
     } else {
