@@ -2473,6 +2473,60 @@ kind = "local"
 reason = "compiled regex constant"
 
 [[store]]
+file = "crates/mike-features/src/analysis/judge/compared.rs"
+name = "A_RESULT"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/analysis/judge/compared.rs"
+name = "ONLY_ASKS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/analysis/judge/sentences.rs"
+name = "AN_END"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/analysis/judge/sentences.rs"
+name = "AN_ITEM"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/analysis/judge/statements.rs"
+name = "OF_A_SHIPMENT"
+kind = "local"
+reason = "compiled rules for reading turn evidence"
+
+[[store]]
+file = "crates/mike-features/src/analysis/judge/statements.rs"
+name = "OF_A_CHECK"
+kind = "local"
+reason = "compiled rules for reading turn evidence"
+
+[[store]]
+file = "crates/mike-features/src/analysis/judge/statements.rs"
+name = "AN_OFFER"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/analysis/judge/statements.rs"
+name = "OF_EARLIER"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/analysis/judge/statements.rs"
+name = "ALL_WELL"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
 file = "crates/mike-features/src/analysis/judge/cues.rs"
 name = "OF_BOTH"
 kind = "local"
@@ -2918,18 +2972,6 @@ reason = "compiled regex constant"
 [[store]]
 file = "crates/mike-features/src/turn_examples/said_outright.rs"
 name = "ONLY_AGREES"
-kind = "local"
-reason = "compiled regex constant"
-
-[[store]]
-file = "crates/mike-features/src/turn_examples/sentences.rs"
-name = "AN_END"
-kind = "local"
-reason = "compiled regex constant"
-
-[[store]]
-file = "crates/mike-features/src/turn_examples/sentences.rs"
-name = "AN_ITEM"
 kind = "local"
 reason = "compiled regex constant"
 

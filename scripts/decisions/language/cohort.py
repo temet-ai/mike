@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from questions import CORRECTION, REPLY, SELECTION, STOP, VERDICT, accepts, source_for
+from questions import (CORRECTION, OBSERVATION, REPLY, SCORED_APART, SELECTION, STOP, TRAINS_ONLY, VERDICT,
+                       accepts, source_for)
 
 ROOT = Path(__file__).resolve().parent
 PARTS = ("train", "calibration", "test")
@@ -22,6 +23,10 @@ SECRET = re.compile(
 
 class Unavailable(Exception):
     """A comparison that cannot be supported by the current evidence."""
+
+
+class Refused(Unavailable):
+    """Evidence the run was made from no longer counts. Found by a read, before any fit."""
 
 
 class Partial(Unavailable):
@@ -66,6 +71,11 @@ def timestamp(value):
     return instant
 
 
+def refusal(run):
+    found = [f"{r['reason']} in {r['source']} ({r['examples']})" for r in run.get("refused") or []]
+    return "Evidence no longer counts: " + (", ".join(found) or "unknown reason") + ". Use the next refit."
+
+
 def validate(run, rows, *, omitted_ids=frozenset()):
     expected = [(i, part) for part in PARTS for i in run[part + "_ids"]]
     lookup = {r["id"]: r for r in rows}
@@ -77,7 +87,7 @@ def validate(run, rows, *, omitted_ids=frozenset()):
     if set(lookup) != set(dict(expected)):
         if sorted([*lookup, *left_out]) == sorted(dict(expected)):
             raise Partial("Some text cannot be verified, so the full comparison is unavailable")
-        raise Unavailable("Withdrawn, reserved, conflicting or revised evidence. Use the next refit.")
+        raise Refused(refusal(run))
     expected_source = source_for(run["point"], run["variant"], run["axis"])
     if expected_source is None:
         raise Unavailable("No reviewed text projection for this variant")
@@ -90,8 +100,10 @@ def validate(run, rows, *, omitted_ids=frozenset()):
         if (row["role"] != "fit" or row["version"] != 1
                 or not accepts(row["source"], row["writer"], expected_source)):
             raise Unavailable("Ineligible evidence")
+        if row["source"] == OBSERVATION[0] and part != "train":
+            raise Unavailable("A session's observation can only train")
         if row.get("proof_valid") is not True or (i not in omitted_ids and row.get("target") in (None, "", "unsure")):
-            raise Unavailable("The independent proof is absent, stale or disputed")
+            raise Refused("The independent proof is absent, stale or disputed")
         if row.get("chance") is not None and not 0 < row["chance"] <= 1:
             raise Unavailable("Invalid exposure probability")
         if row["item_key"] in items:
@@ -230,6 +242,12 @@ class Example:
     tokens: list | None = None
     chance: float = 1.0
     replays: dict | None = None
+    source: str | None = None
+
+
+def scored_apart(example):
+    """A test example whose kind of label must not be pooled with the others."""
+    return example.part == "test" and example.source in SCORED_APART
 
 
 def prepare(run, rows, model, reconstruct, check=validate):
@@ -240,6 +258,10 @@ def prepare(run, rows, model, reconstruct, check=validate):
         if row["source"] == "blind_check_hard" and part != "train":
             missing["targeted check outside training"] += 1
             by_part[part]["targeted check outside training"] += 1
+            continue
+        if row["source"] in TRAINS_ONLY and part != "train":
+            missing["training-only label outside training"] += 1
+            by_part[part]["training-only label outside training"] += 1
             continue
         try:
             fields = spans_for(run["variant"], row["spans"])
@@ -255,7 +277,8 @@ def prepare(run, rows, model, reconstruct, check=validate):
             vector = None
         examples.append(Example(row["id"], part, row["family"] or row["group_key"],
                                 row["target"], row["incumbent"], fields, vector,
-                                chance=row.get("chance") or 1.0, replays=row.get("replays")))
+                                chance=row.get("chance") or 1.0, replays=row.get("replays"),
+                                source=row["source"]))
     return examples, {"unusable_text": missing, "unusable_text_by_part": by_part,
                       "unusable_vectors": vector_missing,
                       "later_vectors_reconstructed": late}
@@ -273,13 +296,21 @@ def digest(value):
 def support(examples):
     report = {}
     for part in PARTS:
-        rows = [e for e in examples if e.part == part]
+        rows = [e for e in examples if e.part == part and not scored_apart(e)]
         families = {}
         for row in rows:
             families.setdefault(row.target, set()).add(row.group)
         report[part] = {"groups": len({e.group for e in rows}), "rows": len(rows),
                         "groups_by_answer": {k: len(v) for k, v in families.items()},
-                        "classes": Counter(e.target for e in rows)}
+                        "classes": Counter(e.target for e in rows),
+                        "sources": Counter(e.source for e in rows)}
+    apart = {}
+    for row in filter(scored_apart, examples):
+        apart.setdefault(row.source, []).append(row)
+    if apart:
+        report["test_apart"] = {source: {"groups": len({e.group for e in rows}), "rows": len(rows),
+                                         "classes": Counter(e.target for e in rows)}
+                                for source, rows in sorted(apart.items())}
     return report
 
 
@@ -298,6 +329,7 @@ def requirements(examples, policy):
         yield f"Calibration needs {enough} rows and at least two classes"
     if parts["test"]["groups"] < policy["min_test_groups"]:
         yield f"Test needs {policy['min_test_groups']} independent groups"
-    for part in ("calibration", "test"):
-        if parts[part]["classes"].keys() - classes.keys():
+    apart = parts.get("test_apart", {})
+    for part, held in (("calibration", [parts["calibration"]]), ("test", [parts["test"], *apart.values()])):
+        if any(support["classes"].keys() - classes.keys() for support in held):
             yield f"{part} includes an answer absent from training"

@@ -5,9 +5,9 @@ use regex::Regex;
 use super::Turn;
 use super::facts::of;
 use super::outcomes::Made;
-use super::sentences::{plain, sentences};
 use crate::analysis::judge::cues::Fact;
 use crate::analysis::judge::jev::questions::{CHECKED, SHIPPED};
+use crate::analysis::judge::sentences::{plain, sentences};
 use crate::dossier::turn_receipts::Settled;
 
 const FEWEST_TO_TELL: u32 = 10;

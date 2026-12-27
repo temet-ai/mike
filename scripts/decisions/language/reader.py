@@ -93,6 +93,16 @@ def load_base(directory):
     return model
 
 
+def watch_layers(model, budget):
+    # A long request can keep a single CPU busy well past the idle check.
+    # These hooks live only on the clean model being fitted by this worker.
+    def recheck(_layer, _args):
+        budget()
+
+    for layer in model.layers:
+        layer.register_forward_pre_hook(recheck)
+
+
 def tokenize(examples, tokenizer, question, max_tokens, budget=None):
     kept = []
     for e in examples:
@@ -118,11 +128,14 @@ def state(model, e):
     return model(input_ids=inputs, use_cache=False).last_hidden_state[:, -1, :].float()
 
 
-def freeze(model, examples, budget):
+def freeze(model, examples, budget, pending=None, stage="frozen"):
     import torch
 
     model.eval().requires_grad_(False)
     with torch.no_grad():
+        if pending is not None:
+            return pending.vectors(stage, examples, model.config.hidden_size,
+                                   lambda example: state(model, example))
         frozen = []
         for example in examples:
             budget()
@@ -180,7 +193,7 @@ def fit_head(x, y, classes):
     return head
 
 
-def tune(model, head, examples, targets, budget, rank=RANK):
+def tune(model, head, examples, targets, budget, rank=RANK, pending=None):
     """One pass with the frozen probe as initialization and a clean base per run."""
     import torch
     import torch.nn.functional as F
@@ -192,7 +205,8 @@ def tune(model, head, examples, targets, budget, rank=RANK):
                                    {"params": head.parameters(), "lr": 1e-3}], weight_decay=0)
     model.train()
     order = torch.randperm(len(examples)).tolist()
-    for start in range(0, len(order), BATCH):
+    first = pending.restore_step(optimizer, all_params, len(order), BATCH) if pending else 0
+    for start in range(first, len(order), BATCH):
         batch = order[start:start + BATCH]
         optimizer.zero_grad(set_to_none=True)
         for i in batch:
@@ -202,6 +216,8 @@ def tune(model, head, examples, targets, budget, rank=RANK):
             (loss / len(batch)).backward()
         torch.nn.utils.clip_grad_norm_(all_params, 1.0, error_if_nonfinite=True)
         optimizer.step()
+        if pending is not None:
+            pending.save_step(optimizer, all_params, start + len(batch))
     model.eval()
     if not any(torch.count_nonzero(b) for b in params[1::2]):
         raise Unavailable("The adapter did not update")

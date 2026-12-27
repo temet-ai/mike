@@ -3,9 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::case::{Case, Inputs, Named};
 use super::cutoffs::Cutoffs;
 use super::descent::lowest;
-use super::model::{Input, Kind, Model};
+use super::model::{Input, Kind, Model, scaled_inputs};
 
-const PULLS: [f64; 6] = [0.3, 1.0, 3.0, 10.0, 30.0, 100.0];
+pub(super) const PULLS: [f64; 6] = [0.3, 1.0, 3.0, 10.0, 30.0, 100.0];
 const PULL_ON_BASE: f64 = 0.01;
 const FLAT: f64 = 1e-9;
 const SEEN_AT_LEAST: usize = 5;
@@ -21,6 +21,7 @@ pub struct Fitted {
 }
 
 struct Row {
+    weight: f64,
     options: Vec<Vec<(usize, f64)>>,
     right: usize,
 }
@@ -97,15 +98,14 @@ fn inputs_of(cases: &[&Case]) -> Vec<Input> {
 }
 
 fn sparse(inputs: &[Input], named: &Named) -> Vec<(usize, f64)> {
-    inputs
-        .iter()
+    scaled_inputs(inputs, named)
+        .map(|(_, value)| value)
         .enumerate()
-        .map(|(at, input)| (at, input.scaled(named)))
         .filter(|(_, value)| *value != 0.0)
         .collect()
 }
 
-fn rows_of(blank: &Model, cases: &[&Case]) -> Vec<Row> {
+fn rows_of(blank: &Model, cases: &[&Case], weight: fn(&Case) -> f64) -> Vec<Row> {
     cases
         .iter()
         .filter_map(|case| match &case.inputs {
@@ -115,11 +115,13 @@ fn rows_of(blank: &Model, cases: &[&Case]) -> Vec<Row> {
                     _ => blank.answers.iter().position(|a| *a == case.target)?,
                 };
                 Some(Row {
+                    weight: weight(case),
                     options: vec![sparse(&blank.inputs, named)],
                     right,
                 })
             }
             Inputs::PerOption(options) => Some(Row {
+                weight: weight(case),
                 right: options.keys().position(|option| *option == case.target)?,
                 options: options
                     .values()
@@ -207,7 +209,7 @@ impl Shape {
                 continue;
             };
             let chance = (scores[option] - highest).exp() / whole;
-            let error = chance - f64::from(u8::from(option == row.right));
+            let error = row.weight * (chance - f64::from(u8::from(option == row.right)));
             for (i, value) in *values {
                 slope[start + i] += error * value;
             }
@@ -215,7 +217,7 @@ impl Shape {
                 slope[base_at(*start)] += error;
             }
         }
-        whole.ln() - (scores[row.right] - highest)
+        row.weight * (whole.ln() - (scores[row.right] - highest))
     }
 
     fn into_model(self, mut blank: Model, found: &[f64]) -> Model {
@@ -270,14 +272,23 @@ pub fn fit(train: &[&Case], calibration: &[&Case]) -> Option<Fitted> {
         decides_from: NEVER,
         cutoffs: Cutoffs::none_needed(),
     };
-    let rows = rows_of(&blank, train);
+    weighted(&blank, train, calibration, |_| 1.0)
+}
+
+pub(super) fn weighted(
+    blank: &Model,
+    train: &[&Case],
+    calibration: &[&Case],
+    weight: fn(&Case) -> f64,
+) -> Option<Fitted> {
+    let rows = rows_of(blank, train, weight);
     if blank.inputs.is_empty() || rows.is_empty() || calibration.is_empty() {
         return None;
     }
     let mut best: Option<Fitted> = None;
-    let mut start = vec![0.0; Shape::of(&blank).width * Shape::of(&blank).rows];
+    let mut start = vec![0.0; Shape::of(blank).width * Shape::of(blank).rows];
     for pull in PULLS.into_iter().rev() {
-        let shape = Shape::of(&blank);
+        let shape = Shape::of(blank);
         start = lowest(start, |at| shape.cost(at, &rows, pull));
         let model = shape.into_model(blank.clone(), &start);
         let (model, calibration_log_loss) = with_temperature(model, calibration);

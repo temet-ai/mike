@@ -232,3 +232,44 @@ fn an_example_names_the_turns_whose_words_a_short_request_brought() -> anyhow::R
     assert_eq!(named, Some(serde_json::json!([7, 8])));
     Ok(())
 }
+
+#[test]
+fn a_long_request_names_the_turns_its_numbers_were_compared_with() -> anyhow::Result<()> {
+    let calls = [bash("git push", "   1a2b3c4..5d6e7f8  main -> main")];
+    let mut long = turn(&calls, "Pushed 5d6e7f8.", Some("thanks"));
+    long.context.user_prompt = format!("push it {}", "and say what changed ".repeat(20));
+    let alone = facts_of(&long).0;
+    if let Some(exchange) = long.evidence.exchange.as_mut() {
+        exchange.earlier_turn_id = Some(7);
+        exchange.earlier_request = Some("run the zebra tests".to_owned());
+        exchange.before_turn_id = Some(8);
+        exchange.answer_before = Some("Pushed 5d6e7f8.".to_owned());
+    }
+    let compared = facts_of(&long).0;
+    let shipment = |found: &super::facts::Found| {
+        let mut examples = found.examples.iter();
+        let found = examples.find(|e| e.axis == SHIPMENT_HAPPENED).cloned();
+        found.ok_or_else(|| anyhow::anyhow!("no example"))
+    };
+    let (alone, compared) = (shipment(&alone)?, shipment(&compared)?);
+    let ask = |example: &crate::llm::decisions::learning::NewExample| {
+        example.ask.clone().unwrap_or_default()
+    };
+    assert_eq!(ask(&alone)["digest"], ask(&compared)["digest"]);
+    assert_eq!(ask(&alone)["origins"].as_array().map(Vec::len), Some(3));
+    assert_eq!(
+        ask(&compared)["origins"]
+            .as_array()
+            .map(|all| all[3..].to_vec()),
+        Some(vec![
+            origin_read("turn", 7, "run the zebra tests"),
+            origin_read("turn_answer", 8, "Pushed 5d6e7f8."),
+        ])
+    );
+    assert_eq!(alone.features["has_commit_first_seen"], 1.0);
+    assert_eq!(compared.features["has_commit_first_seen"], 0.0);
+    assert_eq!(compared.features["has_commit_seen_before"], 1.0);
+    let written = serde_json::to_string(&compared)?;
+    assert!(!written.contains("zebra") && !written.contains("5d6e7f8"));
+    Ok(())
+}

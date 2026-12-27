@@ -1,0 +1,6 @@
+#!/usr/bin/env python3
+"""Compare offline learners on saved questions. Print only aggregates."""
+from challengers.runner import main
+
+if __name__ == "__main__":
+    raise SystemExit(main())

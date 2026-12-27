@@ -26,6 +26,7 @@ pub mod in_use;
 #[cfg(test)]
 mod live_proof_db_tests;
 pub mod model;
+mod ngram_fit;
 pub mod observations;
 pub mod offered;
 pub mod only_compared;
@@ -33,6 +34,7 @@ pub mod policy;
 mod population;
 #[cfg(test)]
 mod population_db_tests;
+mod population_fit;
 pub mod reading;
 pub mod replay;
 pub mod run_store;
@@ -42,6 +44,7 @@ mod speed;
 pub mod split;
 pub mod study;
 pub mod text;
+mod word_penalty;
 
 #[cfg(test)]
 mod answer_tests;

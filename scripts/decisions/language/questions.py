@@ -22,11 +22,22 @@ QUESTION = {
 }
 
 
+RECEIPTS = ("turn_receipts_v1", "code")
+# Direct facts about turns the judge was asked about, because their receipts left the
+# question open. Such turns differ from the rest, so a test scores them on their own.
+OUTCOMES = ("turn_outcomes_v1", "code")
+SCORED_APART = {OUTCOMES[0]}
+# A reading of commands or of a conversation can be wrong. It may teach and never grade.
+OBSERVATION = ("session_observation_v1", "session")
+TRAINS_ONLY = {"turn_outcomes_read_v1", OBSERVATION[0]}
+FACTS = {RECEIPTS, OUTCOMES, ("turn_outcomes_read_v1", "code"), OBSERVATION}
+
+
 def source_for(point, variant, axis):
     if point == "turn_judge":
         if variant in STOP:
             if axis in {"check_happened", "shipment_happened"}:
-                return "turn_receipts_v1", "code"
+                return RECEIPTS
             if axis in {"delivery", "shipped_irreversibly", "backed_by_a_check"}:
                 return "blind_check", "operator"
         if variant in REPLY and axis in {"reaction", "finds_fault"}:
@@ -42,7 +53,7 @@ def source_for(point, variant, axis):
 
 
 def accepts(source, writer, expected):
-    if (source, writer) == expected:
+    if (source, writer) == expected or (expected == RECEIPTS and (source, writer) in FACTS):
         return True
     # The operator can also settle a supplied lesson on a blind draw. A
     # targeted check has its own source and can contribute to training only.

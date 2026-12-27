@@ -117,3 +117,57 @@ fn features_of_very_many_texts_stay_within_what_an_example_may_hold() {
         "the item itself comes first"
     );
 }
+
+#[test]
+fn role_and_order_matter_but_case_and_repetition_do_not() {
+    let text = "please do ship";
+    let extract = |s: &str| words_of("asked", [s]);
+    let first = extract(text);
+    assert_eq!(first, extract("PLEASE DO SHIP. Please do ship"));
+    let a = Value::Object(first.clone());
+    let b = Value::Object(extract("ship do please"));
+    assert_eq!(words(&a, "asked"), words(&b, "asked"));
+    for (role, count) in [("ng2.asked", 2), ("ng3.asked", 1)] {
+        let keys = words(&a, role);
+        assert_eq!(keys.len(), count);
+        assert_ne!(keys, words(&b, role));
+        let several = words_of("asked", [text, ""]);
+        assert!(keys.iter().all(|name| several[name] == 0.5));
+    }
+    assert!(first.keys().all(|key| !key.contains("ship")));
+    let reply = words_of("reply", [text]);
+    assert!(first.keys().all(|name| !reply.contains_key(name)));
+}
+
+#[test]
+fn phrases_stop_at_a_new_message_sentence_or_identifier() {
+    let singles = words_of("request", ["test", "passed"]);
+    assert_eq!(singles.len(), 2);
+    for text in [
+        "test. Passed",
+        "test\npassed",
+        "test v19 passed",
+        "test 7 passed",
+    ] {
+        assert_eq!(words_of("request", [text]).len(), 2);
+    }
+    assert!(
+        words_of("request", ["I ran a check"])
+            .keys()
+            .any(|key| key.starts_with("ng3."))
+    );
+}
+
+#[test]
+fn single_letters_cannot_extend_the_phrase_budget_or_displace_unigrams() {
+    let text = "I ".repeat(400);
+    let full = format!("{text}ready to deploy");
+    let mut expected = words_of("r", [text.as_str()]);
+    let original = words_of("r", ["ready to deploy"]);
+    expected.extend(
+        original
+            .into_iter()
+            .filter(|(key, _)| key.starts_with("r~")),
+    );
+    assert_eq!(words_of("r", [full.as_str()]), expected);
+}

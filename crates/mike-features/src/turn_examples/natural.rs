@@ -7,6 +7,7 @@ use super::live::{Asked, LiveAnswers};
 use super::outcomes::{self, Made};
 use super::said_outright::{Outright, said_about};
 use super::{POINT, Turn, asked_act, claims, facts, links, rebuild};
+use crate::analysis::judge::compared::Compared;
 use crate::analysis::judge::cues::{Fact, with_numbers};
 use crate::analysis::judge::jev::questions::{CHECKED, DELIVERY, FINDS_FAULT, REACTION, SHIPPED};
 use crate::analysis::judge::jev::{self, state};
@@ -112,8 +113,10 @@ impl Label<'_> {
         let state = asked["state"].clone();
         let is_about_the_stop = ![REACTION, FINDS_FAULT, CORRECTS].contains(&self.axis);
         if is_about_the_stop {
-            let open = jev::open(&turn.facts()).facts();
-            return features_of(self.axis, &with_numbers(state, &open));
+            let facts = turn.facts();
+            let open = jev::open(&facts).facts();
+            let compared = Compared::of(&facts);
+            return features_of(self.axis, &with_numbers(state, &open, &compared));
         }
         features_of(self.axis, &state)
     }
@@ -202,7 +205,7 @@ fn of_the_stop<'a>(
         source,
         target,
         known_at: turn.context.closed_at,
-        origins: facts::origins(turn),
+        origins: facts::origins_of_the_stop(turn),
         detail,
     }
 }
@@ -218,7 +221,7 @@ fn of_the_reply(turn: &Turn) -> Vec<Label<'static>> {
         .next_genuine_text
         .as_deref()
         .unwrap_or_default();
-    let mut origins = facts::origins(turn);
+    let mut origins = facts::origins_shown(turn);
     origins.push(origin_read("turn", said.message_turn_id, raw));
     let label = |(point, variant, axis): Question, item_key: String, target: String| Label {
         point,

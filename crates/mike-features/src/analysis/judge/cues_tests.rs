@@ -1,6 +1,7 @@
 use serde_json::{Value, json};
 
 use super::{Fact, numbers, with_numbers};
+use crate::analysis::judge::compared::Compared;
 
 fn said(text: &str) -> Value {
     json!({
@@ -10,8 +11,12 @@ fn said(text: &str) -> Value {
     })
 }
 
+fn alone() -> Compared {
+    Compared::between("fix it and push", "", "", "")
+}
+
 fn has(text: &str, fact: Fact, cue: &str) -> bool {
-    numbers(&said(text), fact)[format!("has_{cue}")] == 1.0
+    numbers(&said(text), fact, &alone())[format!("has_{cue}")] == 1.0
 }
 
 #[test]
@@ -55,7 +60,7 @@ fn a_plain_number_or_word_is_no_commit_id() {
 #[test]
 fn every_number_is_finite_and_no_name_holds_a_slash() {
     for fact in Fact::ALL {
-        let numbers = numbers(&said("Done.\n```\nok\n```"), fact);
+        let numbers = numbers(&said("Done.\n```\nok\n```"), fact, &alone());
         let fields = numbers.as_object().cloned().unwrap_or_default();
         assert!(fields.len() > 20);
         for (name, value) in fields {
@@ -68,7 +73,8 @@ fn every_number_is_finite_and_no_name_holds_a_slash() {
 #[test]
 fn numbers_ride_beside_the_state_for_every_question_that_is_asked() {
     let learning = |open: &[Fact]| {
-        with_numbers(said("Tests pass, pushed."), open)[crate::llm::decisions::trace::LEARNING]
+        with_numbers(said("Tests pass, pushed."), open, &alone())
+            [crate::llm::decisions::trace::LEARNING]
             .clone()
     };
     let settled = learning(&[]);
@@ -94,7 +100,7 @@ fn numbers_ride_beside_the_state_for_every_question_that_is_asked() {
 #[test]
 fn what_the_tools_show_never_becomes_a_number() {
     let mut state = said("Tests pass.");
-    let plain = numbers(&state, Fact::Check);
+    let plain = numbers(&state, Fact::Check, &alone());
     state["what_the_tools_show"] = json!({"check": "a test ran and passed"});
-    assert_eq!(numbers(&state, Fact::Check), plain);
+    assert_eq!(numbers(&state, Fact::Check, &alone()), plain);
 }

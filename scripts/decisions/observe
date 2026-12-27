@@ -3,6 +3,8 @@
 
   observe points                         registered points and recent live questions, with session and input counts
   observe queue lesson_supply            decisions to look at: item, targets, turns to cite (never mike's answer)
+  observe sample [POINT...]              cases worth reviewing over all questions, and a random part; logs the draw
+  observe audit [POINT...]               how much of each question is open, unsure or reviewed; --sample for a draw
   observe context ITEM... [--text]       one decision and the turns around it; private text only with --text
   observe turns SESSION                  turns to cite when no decision matches
   observe check FILE|-                   what each observation could be used for; writes nothing
@@ -21,7 +23,7 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
-from observing import analysis, capture, contract, notebook, verdict  # noqa: E402
+from observing import analysis, capture, contract, notebook, sampling, seal, verdict  # noqa: E402
 
 TEXT_READ = 200_000
 
@@ -64,6 +66,10 @@ def examined(data, session):
                                  for name in contract.quotes(one, *half, offered))
         if repeated:
             use, reasons = verdict.REFUSED, [f"{', '.join(repeated)} repeats the words of the turn; paraphrase"] + (
+                reasons if use == verdict.REFUSED else [])
+        draw = one.get("facts", {}).get(seal.FACT)
+        if draw is not None and seal.opened(draw, one.get("item_id")) is None:
+            use, reasons = verdict.REFUSED, [f"fact {seal.FACT} is not the one the sample gave this decision"] + (
                 reasons if use == verdict.REFUSED else [])
         found.append({"observation": number + 1, "item_id": one.get("item_id"), "turn_id": one["turn_id"],
                       "point": facts[number]["point"], "axis": facts[number]["axis"], "use": use, "why": reasons})
@@ -109,17 +115,72 @@ def points(arguments):
     say_each(capture.ask("points", days=arguments.days))
 
 
-def queue(arguments):
+def reviewer(arguments):
     author = notebook.reader(arguments.author, "--author")
     if author is None and not arguments.all_projects:
         raise notebook.Failed("no session is known here: pass --author, the UUID of the session that will record, "
                               "or --all-projects")
+    return author
+
+
+def queue(arguments):
+    author = reviewer(arguments)
     say_each(capture.ask(
         "queue", point=arguments.point, axis=arguments.axis, variant=arguments.variant, days=arguments.days,
         session=arguments.session and notebook.named(arguments.session), author=author,
         observed=analysis.agreed_on(capture.ask("observed")),
         anywhere=arguments.all_projects, kept_back=arguments.kept_back, unlinked=arguments.unlinked,
         seed=arguments.seed, per_session=arguments.per_session, most=arguments.limit))
+
+
+def frame_of(arguments, seed, axis=None, unlinked=False):
+    live = capture.ask("points", days=arguments.days)
+    unknown = sorted(set(arguments.points) - {row["point"] for row in live})
+    if unknown:
+        raise analysis.Unknown(f"no decision point {', '.join(unknown)}; `observe points` lists them")
+    entries, unread = sampling.read(arguments.points, seed, axis, arguments.days, reviewer(arguments),
+                                    arguments.all_projects, unlinked, live)
+    for point, fault in unread.items():
+        print(f"observe: {point} is left out: {fault}", file=sys.stderr)
+    if unread and (arguments.points or not entries):
+        raise capture.Unreadable("nothing is drawn from a question that could not be read")
+    wanted = [row for row in live if (not arguments.points or row["point"] in arguments.points)
+              and row["axis"] is not None and (axis is None or row["axis"] == axis)]
+    return entries, unread, wanted, sampling.examples_of(capture.ask("examples"))
+
+
+def sample(arguments):
+    random = max(1, arguments.limit // 4) if arguments.random is None else arguments.random
+    if random > arguments.limit:
+        raise notebook.Failed("--random is part of --limit and cannot be more")
+    # A session that cannot log the draw is told before it has read any case.
+    session = notebook.writer(arguments.author) if arguments.log else None
+    entries, unread, _, examples = frame_of(arguments, arguments.seed, arguments.axis, arguments.unlinked)
+    options = {"points": sorted(set(arguments.points)), "axis": arguments.axis, "days": arguments.days,
+               "all_projects": arguments.all_projects, "unlinked": arguments.unlinked, "limit": arguments.limit, "random": random,
+               "per_session": arguments.per_session, "focus": arguments.focus, "again": sorted(set(arguments.again)),
+               "not_read": sorted(unread)}
+    drawn, seen, frame = sampling.draw(entries, examples, arguments.seed, arguments.limit, random,
+                                       arguments.per_session, arguments.focus, arguments.again)
+    name = sampling.named(arguments.seed, options, entries)
+    logged = notebook.log_sample(session, sampling.note(name, arguments.seed, options, frame, drawn, seen)) \
+        if session and drawn else None
+    say_each(sampling.shown(entry, name) for entry in drawn)
+    say({"sample": name, "seed": arguments.seed, "drawn": len(drawn), "logged_in": logged, "not_read": sorted(unread),
+         "frame": frame})
+
+
+def audit(arguments):
+    if arguments.sample:
+        name = None if arguments.sample == "all" else arguments.sample
+        notes = capture.ask("samples", sample=name, days=arguments.days)
+        reviews = sampling.states(capture.ask("reviewed"))
+        about = sampling.signals([*reviews, *(one["item_id"] for held in notes for one in held["data"]["draws"])], 0)
+        say_each(sampling.response(notes, sampling.by_thing(reviews, about), about))
+        return 0
+    entries, unread, live, examples = frame_of(arguments, 0, unlinked=True)
+    say_each(sampling.coverage(entries, live, examples))
+    return 1 if unread else 0
 
 
 def context(arguments):
@@ -158,6 +219,14 @@ def stats(arguments):
     say_each(analysis.stats(recorded(arguments), by))
 
 
+def reasons(text):
+    found = [name.strip() for name in text.split(",") if name.strip()]
+    wrong = sorted(set(found) - set(seal.REASONS))
+    if wrong or not found:
+        raise argparse.ArgumentTypeError(f"{', '.join(wrong) or 'nothing'}: use {', '.join(seal.REASONS)}")
+    return [name for name in seal.REASONS if name in found]
+
+
 def between(least, most):
     def number(text):
         if not text.lstrip("-").isdecimal() or not least <= int(text) <= most:
@@ -194,6 +263,30 @@ def parser():
     one.add_argument("--limit", type=between(1, 1000), default=20)
     one.add_argument("--per-session", type=between(1, 1000), default=5)
     one.add_argument("--seed", type=between(-(2**62), 2**62), default=1, help="another number draws another order")
+
+    one = command("sample", sample, "cases worth reviewing over all questions, and a random part, in one mixed order")
+    one.add_argument("points", nargs="*", metavar="POINT", help="leave out for every question a session can be cited for")
+    one.add_argument("--axis", help="one question of the points, such as reaction")
+    one.add_argument("--limit", type=between(1, 1000), default=20)
+    one.add_argument("--random", type=between(0, 1000), help="how many of --limit are drawn at random; a quarter by default")
+    one.add_argument("--focus", type=reasons, default=list(seal.REASONS), metavar="REASON,...",
+                     help="what the others are picked for: " + ", ".join(seal.REASONS))
+    one.add_argument("--again", action="append", default=[], choices=sampling.AGAIN,
+                     help="also decisions a session looked at without an answer, or that sessions answered differently")
+    one.add_argument("--per-session", type=between(1, 1000), default=3, help="the most of one session in the focus part")
+    one.add_argument("--seed", type=between(-(2**62), 2**62), default=1, help="another number draws another sample")
+    one.add_argument("--unlinked", action="store_true",
+                     help="also decisions with no recorded turn, citing the first turn within two minutes after them")
+    one.add_argument("--no-log", dest="log", action="store_false", help="write no note of what was drawn")
+    draws = [one]
+
+    one = command("audit", audit, "how much of each question is open, unsure or reviewed; writes nothing")
+    one.add_argument("points", nargs="*", metavar="POINT")
+    one.add_argument("--sample", metavar="ID", help="what came of one logged sample instead, or of all of them")
+    for one in (*draws, one):
+        one.add_argument("--author", help="the session that will record, if it is not this one")
+        one.add_argument("--all-projects", action="store_true", help="a note may only cite turns of its own project")
+        one.add_argument("--days", type=between(1, 365), default=30)
 
     one = command("context", context, "one decision and the turns around it")
     one.add_argument("items", type=an_id, nargs="+", metavar="ITEM")

@@ -30,6 +30,7 @@ pub struct Supply {
     pub reworded: bool,
     pub program: bool,
     pub prompt: Option<String>,
+    pub asked_request: Option<String>,
     pub earlier_ask: Option<String>,
     pub earlier_answer: Option<String>,
     pub prompt_match: Option<f64>,
@@ -201,7 +202,15 @@ impl Supply {
             self.earlier_ask.as_deref().unwrap_or_default(),
             self.earlier_answer.as_deref().unwrap_or_default(),
         );
-        context.query(self.prompt.as_deref().unwrap_or_default())
+        let Some(asked) = self.asked_request.as_deref() else {
+            return context.query(self.prompt.as_deref().unwrap_or_default());
+        };
+        let earlier = context.query("");
+        if earlier.is_empty() {
+            asked.to_owned()
+        } else {
+            format!("{earlier}\n{asked}")
+        }
     }
 
     pub fn inputs_seen(&self) -> Option<SelectionInputs> {
@@ -224,3 +233,7 @@ impl Supply {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "recorded_request_tests.rs"]
+mod tests;

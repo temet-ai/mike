@@ -97,6 +97,40 @@ VALUES ('lesson_supply','lesson_selection_v1','applicable','supplied_item:'||:it
         'request:'||:nrid||'/turn:'||:tid,'session:'||:sid,:sid,
         '2025-01-06','2025-01-08','{}','false','operator','blind_check','blind_check:2',1,NULL,
         '[{"kind":"blind_check","id":"2"}]');
+-- The same turn, whose receipts left the shipment open. Two rules read its calls and a session
+-- noted the answer. The judge was asked about it a day after the turn ended.
+INSERT INTO decisions.opportunities(id,point,variant,subject_key,group_key,eligibility,session_id,
+    operator_turn_id,first_asked_at,known_until)
+VALUES(gen_random_uuid(),'turn_judge','turn_judge_stop_v1','turn:'||:tid,'session:'||:sid,'eligible',:sid,:tid,
+       '2025-01-05','2025-01-05') RETURNING id AS op3 \gset
+INSERT INTO decisions.items(opportunity_id,question_key,axis,item_key,position,target_type)
+VALUES (:'op3','shipment_happened','shipment_happened','turn:'||:tid,0,'yes_no') RETURNING id AS item4 \gset
+INSERT INTO decisions.evidence(point,axis,item_key,state,value,writer,source,source_version,source_key,partial,
+    observed_at,available_at,stated_at,detail)
+SELECT 'turn_judge','shipment_happened',item_key,'unknown',NULL,'code',source,1,source_key,false,
+       observed_at,available_at,stated_at,detail || '{"tool_uses":[],"why_unknown":"test"}'
+FROM decisions.evidence WHERE source='turn_receipts_v1';
+INSERT INTO decisions.evidence(point,axis,item_key,state,value,writer,source,source_version,source_key,partial,
+    observed_at,available_at,stated_at,detail)
+SELECT 'turn_judge','shipment_happened','turn:'||:tid,'settled','true','code',source,1,'turn:'||:tid,true,
+       '2025-01-04','2025-01-04','2025-01-04',jsonb_build_object('tool_uses',jsonb_build_array(:tool))
+FROM unnest(ARRAY['turn_outcomes_v1','turn_outcomes_read_v1']) source;
+INSERT INTO workspace.session_notes(session_id,kind,title,status,tags,created_at,updated_at)
+VALUES (:review_sid,'decision_observations','private note title','done','{decision-evidence}','2025-01-07','2025-01-07')
+RETURNING id AS note \gset
+INSERT INTO decisions.learning_examples(point,variant,axis,item_key,group_key,session_id,
+    decided_at,available_at,features,target,writer,source,source_key,revision,ask_digest,origins)
+SELECT 'turn_judge','turn_judge_stop_v1','shipment_happened','turn:'||:tid,'session:'||:sid,:sid,
+       at,at,'{}','true','code',source,'turn:'||:tid||'/shipment_happened',1,repeat('f',64),
+       jsonb_build_array(jsonb_build_object('kind','judged_turn','id',:tid::text))
+FROM (VALUES ('turn_outcomes_v1','2025-01-05'::timestamptz),('turn_outcomes_read_v1','2025-01-04')) v(source,at)
+ORDER BY at DESC;
+INSERT INTO decisions.learning_examples(point,variant,axis,item_key,group_key,session_id,
+    decided_at,available_at,features,target,writer,source,source_key,revision,ask_digest,origins)
+VALUES ('turn_judge','turn_judge_stop_v1','shipment_happened','turn:'||:tid,'session:'||:sid,:sid,
+        '2025-01-05','2025-01-07','{}','true','session','session_observation_v1','item:'||:item4,1,NULL,
+        jsonb_build_array(decisions.learning_origin('session_note', :note::text),
+                          decisions.learning_origin('turn_answer', :tid::text)));
 INSERT INTO decisions.learning_texts(example_id,ask,expires_at)
 SELECT id, '{"state":{"operator_prompt":"do it","final_reply":"result","memory":{"text":"run checks"}}}'::jsonb,
         now() + interval '1 day'

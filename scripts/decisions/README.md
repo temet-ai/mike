@@ -42,10 +42,22 @@ python -m unittest test_blind_check
 `observe` lets a session record what a finished turn shows about a decision, or about any question of its own, and count it later. [Its guide](observing/README.md) has the commands and the file it reads.
 
 ```sh
+scripts/decisions/observe sample lesson_supply turn_judge --random 5 --limit 20
+scripts/decisions/observe audit --sample all
 scripts/decisions/observe queue lesson_supply
 scripts/decisions/observe stats --by point,target
 python -m unittest test_observe
 ```
+
+## Compare methods as new sessions arrive
+
+The hourly language worker also runs these offline studies. Each has a
+separate evidence check and cannot change which model answers a live question.
+
+- [Numeric comparisons and production word features](challengers/README.md)
+- [Verified word sequences and stored vectors](language/FAST_READER.md)
+- [Lesson selection at a fixed number of lessons](lesson_pairs/README.md)
+- [Resuming an interrupted language fit](language/RESUME.md)
 
 ## Check a fitted language reader against Mike's decisions
 

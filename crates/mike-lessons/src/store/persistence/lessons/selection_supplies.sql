@@ -23,6 +23,12 @@
 -- not kept, so its inputs are worked out like those of an old supply. Its id is the item's, below zero. A lesson
 -- counts once for a turn, with its first decision there. Its receipt says whether it applied, or a session read it
 -- (decisions.lesson_readings).
+-- asked_request: the request as the decision itself was given it, where one decision on record settles that. A turn's
+-- prompt also holds the line a program puts before a message, and what is cleaned off it now need not be what was
+-- cleaned off then. The decision is the one the supply names, or for older ones the one that
+-- decisions.past_lesson_requests names for the same turn and agent, never one found by time. It must have put this
+-- lesson with these words, its text must stand whole in the turn's own prompt, and nothing of it may be cut, missing
+-- or withdrawn. In every other case it is NULL and the prompt is cleaned as before.
 WITH settled AS MATERIALIZED (
     SELECT g.supplied_item_id AS item_id, max(g.available_at) AS at
       FROM decisions.lesson_receipt_log g
@@ -107,6 +113,47 @@ supplied AS MATERIALIZED (
             ORDER BY t.start_request_id DESC
             LIMIT 1) turn ON true
 ),
+decided AS MATERIALIZED (
+    SELECT s.item_id, s.decision_attempt AS attempt_id
+      FROM supplied s
+     WHERE s.decision_attempt IS NOT NULL
+     UNION
+    SELECT s.item_id, a.id
+      FROM supplied s
+      JOIN requests.requests own ON own.id = s.request_id
+      JOIN requests.requests q
+        ON q.operator_turn_id = s.turn_id AND q.session_id = s.session_id
+       AND q.claude_code_agent_id IS NOT DISTINCT FROM own.claude_code_agent_id
+      JOIN decisions.past_lesson_requests named ON named.request_id = q.id
+      JOIN decisions.attempts a ON a.opportunity_id = named.opportunity_id
+      JOIN decisions.items n
+        ON n.opportunity_id = a.opportunity_id AND n.question_key = 'lesson_' || s.lesson_id
+       AND n.left_out_by IS NULL
+      JOIN decisions.effects f
+        ON f.attempt_id = a.id AND f.item_id = n.id AND f.action = 'sent' AND f.failure IS NULL
+     WHERE s.decision_attempt IS NULL AND NOT s.stayed_back
+),
+requested AS MATERIALIZED (
+    SELECT d.item_id, min(said.state ->> 'task') AS words
+      FROM decided d
+      JOIN supplied s ON s.item_id = d.item_id
+      JOIN decisions.attempts a ON a.id = d.attempt_id
+      JOIN decisions.opportunities o ON o.id = a.opportunity_id
+      LEFT JOIN decisions.records said ON said.id = a.record_id
+      LEFT JOIN decisions.snapshots seen ON seen.opportunity_id = a.opportunity_id
+     GROUP BY d.item_id
+    HAVING count(*) = 1
+       AND bool_and(coalesce(
+               o.point = 'lesson_supply' AND o.session_id = s.session_id
+               AND a.role = 'active' AND a.outcome = 'answered' AND a.asked_at <= s.supplied_at
+               AND said.point = o.point AND said.session_id = s.session_id AND said.outcome = 'ok'
+               AND said.text_withdrawn_at IS NULL AND seen.text_withdrawn_at IS NULL
+               AND cardinality(seen.cut) = 0 AND cardinality(seen.missing) = 0
+               AND said.state #>> ARRAY['lessons', s.lesson_id::text, 'text'] = left(s.item_text, 700)
+               AND btrim(said.state ->> 'task') <> ''
+               AND strpos(s.user_prompt, said.state ->> 'task') > 0
+               AND NOT decisions.holds_left_out_text(o.id), false))
+),
 earlier AS MATERIALIZED (
     SELECT s.item_id, before.id AS turn_id, before.user_prompt
       FROM supplied s
@@ -157,7 +204,8 @@ SELECT s.item_id, s.lesson_id, s.session_id, s.family_id, s.request_id, s.suppli
        coalesce(sess.kind = 'fleet_seat'
                 OR sess.launcher IN ('mike_fleet', 'temet_work', 'mike_job', 'other_program'),
                 false) AS program,
-       left(s.user_prompt, 8000) AS prompt, left(earlier.user_prompt, 8000) AS earlier_ask,
+       left(s.user_prompt, 8000) AS prompt, requested.words AS asked_request,
+       left(earlier.user_prompt, 8000) AS earlier_ask,
        answers.answer AS earlier_answer,
        CASE WHEN near.can THEN 1 - (states.prompt <=> l.embedding) END AS prompt_match,
        CASE WHEN near.can THEN 1 - (states.recent <=> l.embedding) END AS recent_match,
@@ -176,6 +224,7 @@ SELECT s.item_id, s.lesson_id, s.session_id, s.family_id, s.request_id, s.suppli
   JOIN memory.lesson_kinds k ON k.id = l.kind_id
   LEFT JOIN projects.projects p ON p.id = l.project_id
   LEFT JOIN reworded ON reworded.lesson_id = s.lesson_id
+  LEFT JOIN requested ON requested.item_id = s.item_id
   LEFT JOIN earlier ON earlier.item_id = s.item_id
   LEFT JOIN answers ON answers.turn_id = earlier.turn_id
   LEFT JOIN states ON states.turn_id = s.turn_id

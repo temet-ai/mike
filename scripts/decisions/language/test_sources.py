@@ -14,8 +14,8 @@ DB = "mike_reader_" + secrets.token_hex(8)
 SQL = (ROOT / "manifest.sql").read_text()
 TEST_BODY = SQL[SQL.index("SET LOCAL timezone"):].rstrip().removesuffix("COMMIT;")
 assert "COMMIT;" not in TEST_BODY
-LESSON, REACTION, CHECK, VERDICT, CORRECTION = range(1, 6)
-RUNS = (LESSON, REACTION, CHECK, VERDICT, CORRECTION)
+LESSON, REACTION, CHECK, VERDICT, CORRECTION, DIRECT, READING, NOTE = RUNS = range(1, 9)
+OPEN = (DIRECT, READING, NOTE)
 
 
 def query(sql, database=DB):
@@ -25,6 +25,16 @@ def query(sql, database=DB):
         "-v", "ON_ERROR_STOP=1", "-d", database,
     ], input=sql, text=True, stdout=subprocess.PIPE, check=True, timeout=40)
     return run.stdout.splitlines()
+
+
+def observed(source, state, value="true", tool_uses=None):
+    """A later look at the shipment, as decisions.observe would append it."""
+    answer = f"'{value}'" if state == "settled" else "NULL"
+    detail = "detail" if tool_uses is None else f"detail || '{{\"tool_uses\":{tool_uses}}}'"
+    return ("INSERT INTO decisions.evidence(point,axis,item_key,state,value,writer,source,source_version,source_key,"
+            f"partial,observed_at,available_at,stated_at,detail,observation,supersedes_id) SELECT point,axis,item_key,"
+            f"'{state}',{answer},writer,source,source_version,source_key,partial,observed_at,now(),stated_at,{detail},2,id "
+            f"FROM decisions.evidence WHERE axis='shipment_happened' AND source='{source}'")
 
 
 def revocations():
@@ -47,15 +57,36 @@ def revocations():
     yield CHECK, "DELETE FROM tools.results"
     yield CHECK, "DELETE FROM decisions.evidence"
     yield CHECK, "UPDATE memory.operator_turns SET final_assistant_text=''"
+    for run in OPEN:
+        yield run, "DELETE FROM tools.uses"
+        yield run, "DELETE FROM decisions.evidence WHERE source='turn_receipts_v1'"
+        yield run, "UPDATE memory.operator_turns SET final_assistant_text=''"
+        yield run, "UPDATE decisions.opportunities SET first_asked_at='2025-01-06' " \
+                   "WHERE variant='turn_judge_stop_v1'" if run != READING else observed("turn_outcomes_read_v1", "unknown")
+        yield run, observed("turn_receipts_v1", "settled")
+    yield READING, observed("turn_outcomes_v1", "unknown")
+    for run, source in ((DIRECT, "turn_outcomes_v1"), (READING, "turn_outcomes_read_v1")):
+        yield run, "DELETE FROM tools.results"
+        yield run, f"DELETE FROM decisions.evidence WHERE source='{source}'"
+        yield run, observed(source, "unknown")
+        yield run, observed(source, "settled", "false")
+        yield run, observed(source, "settled", tool_uses="[]")
+        yield run, observed(source, "settled", tool_uses="[0]")
+    yield NOTE, "UPDATE workspace.session_notes SET body='edited'"
+    yield NOTE, "UPDATE workspace.session_notes SET status='withdrawn'"
+    yield NOTE, "DELETE FROM workspace.session_notes"
+    yield NOTE, "UPDATE decisions.items SET left_out_by='test' WHERE axis='shipment_happened'"
+    yield NOTE, "UPDATE decisions.opportunities SET mode='shadow' WHERE variant='turn_judge_stop_v1'"
     yield VERDICT, "UPDATE decisions.learning_texts SET expires_at=now()"
     yield CORRECTION, """UPDATE decisions.snapshots SET state=state || '{"stage":"other"}'"""
-    for run in (REACTION, CORRECTION, CHECK):
+    for run in (REACTION, CORRECTION, CHECK, *OPEN):
         yield run, "DELETE FROM memory.operator_turns WHERE user_prompt LIKE 'déjà%'"
         yield run, "DELETE FROM responses.stream_blocks WHERE content='before'"
         yield run, "INSERT INTO eval.population_exclusions(session_id,operator_turn_id,reason,import_batch_id) " \
                    "SELECT session_id,id,'scratch_project',1 FROM memory.operator_turns WHERE user_prompt LIKE 'déjà%'"
-    yield CHECK, "UPDATE memory.operator_turns SET user_prompt='changed' WHERE user_prompt='do it'; " \
-                 "UPDATE requests.requests SET human_prompt='changed' WHERE human_prompt='do it'"
+    for run in (CHECK, *OPEN):
+        yield run, "UPDATE memory.operator_turns SET user_prompt='changed' WHERE user_prompt='do it'; " \
+                   "UPDATE requests.requests SET human_prompt='changed' WHERE human_prompt='do it'"
     for run in RUNS:
         yield run, "UPDATE memory.turn_facts SET prompt_kind='launcher' WHERE operator_turn_id IN " \
                    "(SELECT id FROM memory.operator_turns WHERE user_prompt='do it')"
@@ -90,7 +121,19 @@ def scope_cases():
                 f"item_key,group_key,session_id,decided_at,available_at,features,'{target}',writer,source,source_key,"
                 "revision,origins FROM decisions.learning_examples WHERE source='lesson_receipt'")
 
+    delayed = f"UPDATE memory.operator_turns SET created_at='2025-01-02 01:00 UTC' WHERE id={turn}; "
     yield "eligible", "SELECT"
+    yield "eligible", delayed
+    yield "turn_unknown", delayed + (
+        "UPDATE requests.requests SET created_at='2025-01-02 00:01 UTC' WHERE human_prompt='do it'")
+    yield "turn_unknown", delayed + "UPDATE requests.requests SET human_prompt='edited' WHERE human_prompt='do it'"
+    yield "turn_unknown", delayed + (
+        f"WITH other AS (UPDATE requests.requests SET operator_turn_id={turn}, human_prompt='do it' "
+        "WHERE human_prompt LIKE 'déjà%' RETURNING id) "
+        "UPDATE memory.supplied_items SET request_id=other.id FROM other")
+    yield "turn_unknown", (f"UPDATE memory.operator_turns SET created_at=now()+interval '1 hour', "
+                           f"closed_at=now()+interval '2 hours' WHERE id={turn}")
+    yield "prompt_origin", delayed + opened("machine", "task-notification", "task-notification")
     yield "eligible", opened("launcher", "launcher", "launcher")
     yield "eligible,eligible", used("true")
     yield "eligible,receipt_disputed", used("false")
@@ -147,7 +190,7 @@ def baseline(run):
     header, *examples = map(json.loads, query(f"\\set run_id {run}\n{SQL}"))
     assert len(cohort.validate(header, examples)) == 1, header["point"]
     assert "what_the_tools_show" not in examples[0]["spans"]
-    if run in (REACTION, CORRECTION, CHECK):
+    if run in (REACTION, CORRECTION, CHECK, *OPEN):
         assert examples[0]["spans"]["earlier_request"] == 'déjà / "test"'
         assert examples[0]["spans"]["answer_before_the_request"] == 'before'
     assert cohort.prepare(header, examples, "test", False)[0], header["point"]
@@ -218,23 +261,25 @@ UPDATE receipt SET detail = detail || jsonb_build_object('dialogue_digest',
 INSERT INTO decisions.evidence OVERRIDING SYSTEM VALUE SELECT * FROM receipt"""
 
 
-def check_left_out():
+def check_left_out(run):
     """An omission is named without its words. Any later change refuses the frozen selection."""
-    changes = [change for run, change in revocations() if run == CHECK]
+    changes = [change for changed, change in revocations() if changed == run]
     cases = [("SELECT", by_machine()), ("SELECT", by_machine("other")), *((c, by_machine()) for c in changes)]
-    lines = query(f"\\set run_id {CHECK}\n" + "".join(
+    lines = query(f"\\set run_id {run}\n" + "".join(
         f"BEGIN;\n{setup};\n{change};\n{TEST_BODY}\nROLLBACK;\n" for change, setup in cases))
     assert len(lines) == len(cases), "Unverified text was exported"
     frozen, stale, *changed = map(json.loads, lines)
     [row] = frozen["left_out"]
-    assert row["reasons"] == ["previous_turn_by_machine"] and row["proof_valid"] is True
+    assert row["reasons"] == ["previous_turn_by_machine"] and row["proof_valid"] is True, row
     assert set(row) == {"id", "group_key", "family", "item_key", "decided_at", "known_at", "role", "writer",
                         "source", "version", "revision", "proof_valid", "reasons"}
-    for words in ("do it", "result", "before", "déjà", "task-notification"):
-        assert words not in json.dumps(row, ensure_ascii=False), words
+    assert frozen["refused"] == []
+    for words in ("do it", "result", "before", "déjà", "task-notification", "private note title"):
+        assert words not in json.dumps([row, *(h["refused"] for h in changed)], ensure_ascii=False), words
     assert verified.check(frozen, []) == []
     original = verified.selection(frozen, [])
     for header, (change, _) in zip([stale, *changed], [("another dialogue", None), *cases[2:]], strict=True):
+        assert len(header["left_out"]) + sum(r["examples"] for r in header["refused"]) == 1, f"Lost after {change}"
         try:
             cohort.validate(header, [])
             raise AssertionError(f"The direct comparison accepted a run without its text after {change}")
@@ -248,11 +293,38 @@ def check_left_out():
     print(f"Verified the reason for an omission and {len(changes)} later changes to it.")
 
 
+def check_reasons():
+    """What the header says of an example that no longer counts."""
+    cases = [
+        (DIRECT, observed("turn_outcomes_v1", "unknown"), "label_reopened"),
+        (READING, observed("turn_outcomes_v1", "unknown"), "label_reopened"),
+        (DIRECT, "UPDATE requests.requests SET claude_code_agent_id='a' WHERE human_prompt='do it'", "origin_changed"),
+        (NOTE, "UPDATE workspace.session_notes SET body='edited'", "origin_changed"),
+        (DIRECT, "UPDATE decisions.learning_sources SET role='review' WHERE source='turn_outcomes_v1'",
+         "withdrawn_or_revised"),
+        (DIRECT, "INSERT INTO decisions.learning_reserved_groups(group_key,reason) SELECT group_key,'test' "
+                 "FROM decisions.learning_examples LIMIT 1", "reserved"),
+        (DIRECT, "INSERT INTO decisions.learning_examples(point,variant,axis,item_key,group_key,session_id,decided_at,"
+                 "available_at,features,target,writer,source,source_key,revision,ask_digest,origins) SELECT point,variant,"
+                 "axis,item_key,group_key,session_id,decided_at,available_at,features,'false',writer,source,source_key,2,"
+                 "ask_digest,origins FROM decisions.learning_examples WHERE source='turn_outcomes_read_v1'", "disputed"),
+    ]
+    lines = query("".join(f"\\set run_id {run}\nBEGIN;\n{change};\n{TEST_BODY}\nROLLBACK;\n" for run, change, _ in cases))
+    assert len(lines) == len(cases)
+    for line, (_, change, reason) in zip(lines, cases, strict=True):
+        header = json.loads(line)
+        said = [r for row in header["left_out"] for r in row["reasons"]] + [r["reason"] for r in header["refused"]]
+        assert reason in said, f"{said} after {change}"
+    print(f"Verified {len(cases)} reasons for an example that no longer counts.")
+
+
 def check():
     check_vectors()
     check_compact()
     check_scope()
-    check_left_out()
+    for run in (CHECK, *OPEN):
+        check_left_out(run)
+    check_reasons()
     docs = {run: baseline(run) for run in RUNS}
     cases = list(revocations())
     # Each change is visible only inside its own rollback. Batch the calls to psql.
@@ -281,6 +353,7 @@ def template_database():
     probe = """SELECT to_regclass('decisions.judged_turns_v') IS NOT NULL
                   AND to_regclass('decisions.learning_texts') IS NOT NULL
                   AND to_regclass('decisions.lesson_comparison_scope') IS NOT NULL
+                  AND EXISTS (SELECT FROM _sqlx_migrations WHERE version=20270101020241 AND success)
                   AND to_regprocedure('decisions.blind_state(bigint)') IS NOT NULL
                   AND to_regprocedure('decisions.withdraw_texts()') IS NOT NULL"""
     for name in names:

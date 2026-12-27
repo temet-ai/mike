@@ -17,10 +17,16 @@ import admission
 import artifacts
 import cohort
 import replay
+import resume
 import schedule
+import side_studies
 import verified
 from cohort import ROOT, Unavailable
 from reader import base_files
+
+
+# Outcomes of an attempt that ended at the evidence, before a model was loaded.
+CHEAP = {"partial", "refused"}
 
 
 class History:
@@ -138,6 +144,8 @@ def attempt(args, job, history, previous=None, partial=False):
         return "compared", report
     except cohort.Partial as exc:
         return "partial", {**report, "reason": str(exc)}
+    except cohort.Refused as exc:
+        return "refused", {**report, "reason": str(exc)}
     except replay.Insufficient as exc:
         return "insufficient", {**report, "reason": str(exc)}
     except Unavailable as exc:
@@ -160,8 +168,8 @@ def cycle(args, history, benchmark=None):
             state, report = attempt(args, job, history)
             history.record(job, state, report)
             result.update(state=state, report=verified.public(report))
-            # Finding unverified text costs one read, so the sweep can go on.
-            done = state != "partial"
+            # Finding unverified text or lost evidence costs one read, so the sweep can go on.
+            done = state not in CHEAP
         elif args.run_on and result["state"] in {"insufficient", "invalidated"}:
             history.record(job, result["state"], result)
         queue.append(result)
@@ -191,7 +199,7 @@ def verified_cycle(args, direct, history, done):
             state, report = attempt(args, job, history, previous, partial=True)
             history.record(job, state, report)
             result.update(state=state, report=verified.public(report))
-            done = True
+            done = state not in CHEAP
         elif args.run_on and result["state"] in {"insufficient", "invalidated"}:
             history.record(job, result["state"], result)
         yield result
@@ -246,6 +254,8 @@ def main(args):
         history.recover()
         benchmark.recover()
         while True:
+            resume.prune()
+            print(json.dumps({"offline": side_studies.sweep(args, root)}), flush=True)
             try:
                 result = cycle(args, history, benchmark)
             except (Unavailable, OSError, subprocess.SubprocessError) as exc:

@@ -59,9 +59,36 @@ pub fn rounded(value: f64) -> f64 {
 
 impl Input {
     pub fn scaled(&self, named: &Named) -> f64 {
-        let value = named.get(&self.name).copied().unwrap_or(0.0);
-        value.clamp(self.low, self.high) / self.spread
+        self.scale(named.get(&self.name).copied())
     }
+
+    fn scale(&self, value: Option<f64>) -> f64 {
+        value.unwrap_or(0.0).clamp(self.low, self.high) / self.spread
+    }
+}
+
+pub(super) fn scaled_inputs<'a>(
+    inputs: &'a [Input],
+    named: &'a Named,
+) -> impl Iterator<Item = (bool, f64)> + 'a {
+    let merge = inputs.len() >= 8
+        && named.len() <= inputs.len().saturating_mul(4)
+        && inputs.is_sorted_by(|a, b| a.name <= b.name);
+    let mut entries = named.iter().peekable();
+    inputs.iter().map(move |input| {
+        let value = if merge {
+            while entries.peek().is_some_and(|(key, _)| *key < &input.name) {
+                entries.next();
+            }
+            entries
+                .peek()
+                .filter(|(key, _)| *key == &input.name)
+                .map(|(_, v)| **v)
+        } else {
+            named.get(&input.name).copied()
+        };
+        (value.is_some(), input.scale(value))
+    })
 }
 
 pub(super) struct TargetScores {
@@ -142,43 +169,37 @@ impl Model {
         }
     }
 
-    fn reads(&self, named: &Named) -> bool {
-        let has = |input: &Input| named.contains_key(&input.name);
-        self.inputs.iter().any(has) && self.inputs.iter().all(|input| !input.always || has(input))
-    }
-
-    fn score(&self, row: usize, named: &Named) -> f64 {
-        let weighed: f64 = self
-            .inputs
-            .iter()
-            .zip(&self.weights[row])
-            .map(|(input, weight)| input.scaled(named) * weight)
-            .sum();
-        (weighed + self.base[row]) / self.temperature
+    fn score(&self, row: usize, named: &Named) -> Option<f64> {
+        let mut seen = false;
+        let mut weighed = -0.0;
+        for ((present, value), (input, weight)) in
+            scaled_inputs(&self.inputs, named).zip(self.inputs.iter().zip(&self.weights[row]))
+        {
+            if !present && input.always {
+                return None;
+            }
+            seen |= present;
+            weighed += value * weight;
+        }
+        seen.then(|| (weighed + self.base[row]) / self.temperature)
     }
 
     fn scores(&self, inputs: &Inputs) -> Option<Vec<(String, f64)>> {
         match (self.kind, inputs) {
-            (Kind::YesNo, Inputs::Plain(named)) => self.reads(named).then(|| {
-                vec![
-                    ("false".to_owned(), 0.0),
-                    ("true".to_owned(), self.score(0, named)),
-                ]
-            }),
-            (Kind::Fixed, Inputs::Plain(named)) => self.reads(named).then(|| {
-                let answers = self.answers.iter().enumerate();
-                answers
-                    .map(|(row, answer)| (answer.clone(), self.score(row, named)))
-                    .collect()
-            }),
-            (Kind::Ranked, Inputs::PerOption(options)) => {
-                options.values().all(|named| self.reads(named)).then(|| {
-                    options
-                        .iter()
-                        .map(|(option, named)| (option.clone(), self.score(0, named)))
-                        .collect()
-                })
-            }
+            (Kind::YesNo, Inputs::Plain(named)) => Some(vec![
+                ("false".to_owned(), 0.0),
+                ("true".to_owned(), self.score(0, named)?),
+            ]),
+            (Kind::Fixed, Inputs::Plain(named)) => self
+                .answers
+                .iter()
+                .enumerate()
+                .map(|(row, answer)| Some((answer.clone(), self.score(row, named)?)))
+                .collect(),
+            (Kind::Ranked, Inputs::PerOption(options)) => options
+                .iter()
+                .map(|(option, named)| Some((option.clone(), self.score(0, named)?)))
+                .collect(),
             _ => None,
         }
     }

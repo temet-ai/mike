@@ -30,6 +30,45 @@ scripts/decisions/observe record draft.json
 
 A session writes only in its own notebook. Mike looks up `CODEX_THREAD_ID` first, then `CLAUDE_CODE_SESSION_ID`. `record` and `withdraw` refuse any other `--session`. Pass your own UUID there only when neither variable identifies you. `check --session` and `queue --author` take any session, since they write nothing.
 
+## Draw a sample over all questions
+
+```sh
+scripts/decisions/observe audit
+scripts/decisions/observe sample --limit 20 --seed 1
+scripts/decisions/observe sample turn_judge lesson_supply --focus answers_differ,close_call --random 0
+scripts/decisions/observe audit --sample all
+scripts/decisions/observe stats --by draw.part,draw.reason,target
+```
+
+`sample` reads every open decision your session may cite, over all points or the ones you name, and prints some of them in the shape of `queue`. It takes about four seconds. Review them as usual, and copy `facts.sample_draw` from the line into the `facts` of your observation. `check` refuses a `sample_draw` that belongs to another decision.
+
+A sample has two parts, mixed in one order.
+
+- The random part gives every decision in the frame the same chance. `--random` sets its size, a quarter of `--limit` by default. A random draw that a session has already reviewed stays in the sample and is not shown again, so earlier reviews do not skew it.
+- The focus part takes turns between the reasons below. Within a reason, the question with the fewest picks so far goes first. `--per-session` limits how many come from one session, 3 by default.
+
+| Reason | What it means |
+|---|---|
+| `answers_differ` | Two recorded predictions for the same decision differ, both among the offered answers. They come from the calls of the decision and from a Claude model's later second answer. Few decisions have a second prediction |
+| `close_call` | The two highest recorded shares lie less than 0.2 apart. These are the shares the model gave, not a measured chance of being right. A decision without recorded shares is never a close call |
+| `call_failed` | A call timed out, broke the format or left this question out |
+| `answer_mix` | Draws each recorded answer of a question equally often, so that rare answers are seen. It cannot tell you which answer was recorded |
+| `few_examples` | Prefers the questions with the fewest training examples, whatever the decision |
+
+No line says which part or reason it came from, because knowing it could sway you. `sample_draw` holds that, sealed for the one decision. It is no secret, so do not open it before you have recorded your reading. After that, `stats` and `rows` read it as `draw.part`, `draw.reason`, `draw.sample`, `draw.chance` and one true or false for each reason, such as `draw.close_call`.
+
+The frame holds decisions that Mike asked a model about, that evidence has not settled, that a session can cite and that are not kept for tests or for a blind check. The same question about the same thing counts once. A sample therefore says nothing about how often Mike is right overall, and a session's reading still only trains.
+
+- A decision that any session has reviewed is left out, also when the reviewer could not tell. `--again abstained` and `--again conflicting` bring those back.
+- The same seed, options, decisions and reviews give the same sample. New decisions change it.
+- `sample` logs the draw as a note of kind `decision_sample` in your own notebook, once for each sample. It holds the seed, the options, the size of the frame and every draw. It is not evidence, and the collector does not read it. `--no-log` writes nothing.
+- `--unlinked` works as for `queue`. `thread_pick` needs it.
+- A point that cannot be read is named on standard error and under `not_read`. If you asked for that point, nothing is drawn.
+
+`audit` prints one line a question. `live_in_all_projects` counts live decisions everywhere. `training_examples` counts those of every source and project. The other columns count only what your session may cite. A question with live decisions and nothing open is a gap that reviewing cannot fill.
+
+`audit --sample ID` shows what came of a logged sample by part and reason: labelled, abstained, conflicting and not reviewed. `all` shows each of them.
+
 ## The file
 
 ```json
@@ -83,7 +122,7 @@ Conditions take `=`, `!=`, `<`, `<=`, `>`, `>=` and `~` for "contains". `proof` 
 ## Tests
 
 ```sh
-cd scripts/decisions && python3 -B -m unittest test_observe
+cd scripts/decisions && python3 -B -m unittest test_observe test_observe_sample
 ```
 
 They use a stand-in for the database and for mike. `MIKE_OBSERVE_PSQL` replaces the `psql` command and `MIKE_INSPECT_URL` the API address.

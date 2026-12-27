@@ -13,6 +13,7 @@ use super::figures::{against_rule, alone, curve, never_allowed, pairs, slowest_m
 use super::fit::Fitted;
 use super::floor::decides_from;
 use super::model::{FORMAT, Kind, Model};
+use super::ngram_fit;
 use super::offered::Offered;
 use super::policy::Policy;
 use super::reading::Reader;
@@ -325,6 +326,20 @@ pub fn plan(cases: &Cases, policy: &Policy) -> Option<Plan> {
     })
 }
 
+pub(super) fn calibrated(
+    mut fitted: Fitted,
+    calibration: &[&Case],
+    setting: &Setting<'_>,
+) -> Fitted {
+    let policy = setting.policy;
+    if let Some(cutoffs) = &policy.cutoffs {
+        fitted.model.cutoffs = cutoffs.0.clone();
+    }
+    fitted.model.decides_from = decides_from(&fitted.model, setting.reader, calibration, policy);
+    fitted.model = fitted.model.rounded();
+    fitted
+}
+
 pub fn study(cases: &Cases, setting: &Setting<'_>) -> Option<Study> {
     let policy = setting.policy;
     let split = super::split::for_study(cases, policy)?;
@@ -344,6 +359,7 @@ pub fn study(cases: &Cases, setting: &Setting<'_>) -> Option<Study> {
     };
     let missing = missing_to_train(&split.train, &split.calibration, policy);
     if !missing.is_empty() {
+        study.metrics["ngram_fit"] = ngram_fit::insufficient(&split);
         if let Some(curve) = super::figures::early_curve(&split) {
             study.metrics["learning_curve"] = curve.into();
         }
@@ -351,24 +367,38 @@ pub fn study(cases: &Cases, setting: &Setting<'_>) -> Option<Study> {
         return Some(study);
     }
     let calibration = Calibration::of(&split, policy);
-    let Some((mut fitted, dialogue)) =
-        super::dialogue_fit::choose(&split.train, &calibration.cases, policy)
+    let words = ngram_fit::Trial::choose(&split.train, &calibration.cases, setting);
+    let trial = words.winner().and_then(|ordinary| {
+        super::population_fit::Trial::run(ordinary, &split, &calibration.cases, setting)
+    });
+    let (winner, ngrams) = words.finish(&split.test, setting);
+    let Some(ngram_fit::Variant {
+        fitted: ordinary,
+        dialogue,
+        ..
+    }) = winner
     else {
+        study.metrics["ngram_fit"] = ngrams;
         study.reason = "no input differs between the cases".to_owned();
         return Some(study);
     };
-    if let Some(cutoffs) = &policy.cutoffs {
-        fitted.model.cutoffs = cutoffs.0.clone();
-    }
-    fitted.model.decides_from =
-        decides_from(&fitted.model, setting.reader, &calibration.cases, policy);
-    fitted.model = fitted.model.rounded();
+    let (fitted, population) = match trial {
+        Some(trial) => {
+            let (winner, report) = trial.finish(ordinary, &split, setting);
+            (winner, Some(report))
+        }
+        None => (ordinary, None),
+    };
     let seed = seed_of(&study.manifest_digest);
     let (mut figures, mut metrics) = evaluated(&split, &calibration, &fitted, setting, seed);
     (study.decision, study.reason) = judged(&mut figures, setting);
     metrics["try_speed"] = figures.try_speed.into();
+    metrics["ngram_fit"] = ngrams;
     if let Some(report) = dialogue {
         metrics["context_reader"] = report;
+    }
+    if let Some(report) = population {
+        metrics["population_fit"] = report;
     }
     study.metrics = metrics;
     study.model = Some(fitted.model);

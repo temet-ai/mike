@@ -139,6 +139,11 @@ fn overlay(row: &Live, request: &DecisionRequest, fit: &Fitted, decides: bool) -
     Some(if decides { Route::Overlay } else { Route::None })
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static FIXTURE_LOOKUP_MICROS: u64;
+}
+
 fn measure(row: &Live, candidate: &Arc<Served>) -> Option<Trial> {
     let mut state = row.state.clone()?;
     let features = row.features.as_ref()?.as_object()?;
@@ -189,6 +194,10 @@ fn measure(row: &Live, candidate: &Arc<Served>) -> Option<Trial> {
         overlay(row, &request, &fit, decides).unwrap_or(Route::Partial)
     };
     let micros = u64::try_from(started.elapsed().as_nanos().div_ceil(1_000)).ok()?;
+    #[cfg(test)]
+    let micros = FIXTURE_LOOKUP_MICROS
+        .try_with(|cost| *cost)
+        .unwrap_or(micros);
     Some(Trial { route, micros })
 }
 
