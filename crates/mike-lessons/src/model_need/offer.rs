@@ -1,8 +1,9 @@
 use crate::lesson_cache::assignment::Assignment;
 use crate::lesson_cache::snapshot::{LessonSnapshot, ModelOffer};
+use crate::lesson_delivery::recipient;
 use crate::lesson_delivery::supply_tally::SupplyTally;
-use crate::lesson_delivery::{DeliveredLesson, recipient};
 use crate::llm::decisions::point::Decider;
+use crate::reminders::supply_floor::model_draw::Lesson;
 use crate::reminders::supply_floor::{decided, let_through::dice, model_draw};
 
 use super::STALE;
@@ -11,7 +12,7 @@ fn matches(
     offer: &ModelOffer,
     snapshot: &LessonSnapshot,
     project: i64,
-    lesson: &DeliveredLesson,
+    lesson: Lesson<'_>,
 ) -> bool {
     offer.project_id == project
         && offer.revision == lesson.rev
@@ -28,7 +29,7 @@ fn matches(
         })
 }
 
-pub(super) fn send(family: &str, model: &str, lesson: &DeliveredLesson, chance: f64) -> bool {
+pub(super) fn send(family: &str, model: &str, lesson: Lesson<'_>, chance: f64) -> bool {
     let seed = format!("model_need:{family}:{model}:{}:{}", lesson.id, lesson.rev);
     dice(&seed) < chance
 }
@@ -52,7 +53,7 @@ pub(crate) async fn filter<T>(
     decider: Option<&Decider>,
     tally: &mut SupplyTally,
     lessons: &mut Vec<T>,
-    delivered: impl Fn(&T) -> Option<DeliveredLesson>,
+    delivered: impl Fn(&T) -> Option<Lesson<'_>>,
 ) {
     let guidance = &snapshot.model_guidance;
     if lessons.is_empty()
@@ -73,10 +74,12 @@ pub(crate) async fn filter<T>(
         Some(known) => known,
         None => {
             let relevant = lessons.iter().filter_map(&delivered).any(|lesson| {
-                guidance
-                    .offers
-                    .keys()
-                    .any(|(id, name, _)| *id == lesson.id && name == &model)
+                guidance.offers.iter().any(|((id, name, _), offer)| {
+                    *id == lesson.id
+                        && name == &model
+                        && offer.project_id == project
+                        && offer.revision == lesson.rev
+                })
             });
             if !relevant {
                 return;
@@ -106,18 +109,18 @@ pub(crate) async fn filter<T>(
             let offer = guidance
                 .offers
                 .get(&(lesson.id, model.clone(), name.clone()))?;
-            super::roles::wrong_role(&lesson.text, prompt).then_some((offer, issue))
+            super::roles::wrong_role(lesson.text, prompt).then_some((offer, issue))
         });
         let Some((offer, family)) = scoped.or_else(|| base.map(|o| (o, family))) else {
             return true;
         };
-        if !matches(offer, snapshot, project, &lesson) || enrolled(tally, session, lesson.id) {
+        if !matches(offer, snapshot, project, lesson) || enrolled(tally, session, lesson.id) {
             return true;
         }
         let chance = offer.chance;
-        let drawn = send(family, &model, &lesson, chance);
+        let drawn = send(family, &model, lesson, chance);
         let Some(attempt) =
-            model_draw::record(decider, (session, id), &model, &lesson, chance, drawn)
+            model_draw::record(decider, (session, id), &model, lesson, chance, drawn)
         else {
             return true;
         };

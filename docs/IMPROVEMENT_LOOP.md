@@ -185,7 +185,14 @@ a success without help. A failed final check in a task comparison, a known miss 
 restores ordinary delivery on refresh. Redirections leave the result unknown. A client that
 omits the model at the start of a turn gets ordinary delivery. After a tool call mike can use the
 model it saw on the main request. No estimate here establishes time saved or why work succeeded.
-See `model_need/` in `mike-lessons`.
+For a prompt, the client sends the exact model in the optional `model` field of
+`/api/lessons/for-prompt`. A name like `opus` cannot identify a version. Mike records
+each comparison in `decisions.lesson_draws` with stage `model_need`. A comparison listed
+in the audit needs a matching delivery opportunity before the first draw appears.
+
+In `mike-lessons/src/model_need/`, `eligible.sql` selects optional guidance, `events.sql`
+collects observations, and `evidence.sql` checks outcomes and exclusions. Both the weekly
+report and the delivery cache use the result.
 
 ### Learning from a successful step
 
@@ -228,8 +235,15 @@ after two independent sessions, or `judge_lessons.auto_promote_min_evidence` whe
 offers none. A session is not independent when it continues a session already behind the example, shares
 its run or issue, or was shown the example. Mike also looks for a handoff through a project
 memory note. A successful write followed by a read in the other session before its proof
-can link the two. This covers native file tools and some explicit shell calls. A shared index
-or two reads alone do not establish a handoff. A turn the operator later corrected stops counting.
+can link the two. A resumed session inherits earlier reads up to the time it resumed.
+Clearing the context breaks this link. This covers native file tools and some explicit shell
+calls. A shared index or two reads alone do not establish a handoff.
+
+The same database function, `memory.worked_proof`, checks the evidence when Mike finds,
+retries, saves and uses an example. A held-out turn anywhere in the range disqualifies
+that proof. A correction or redirection matters when it concerns a step the example used.
+If the source loses its proof, the example leaves delivery and skill drafts. If a supporting
+session loses its proof, only that session stops counting.
 
 A worked example can support a skill draft but never start or reopen one. When
 a topic with at least two lessons of its own is drafted, the author and the reviewer also read up

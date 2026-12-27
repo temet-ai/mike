@@ -7,6 +7,8 @@ use crate::lesson_delivery::recipient;
 const EVIDENCE: &str = concat!(
     include_str!("eligible.sql"),
     ",\n",
+    include_str!("events.sql"),
+    ",\n",
     include_str!("evidence.sql")
 );
 

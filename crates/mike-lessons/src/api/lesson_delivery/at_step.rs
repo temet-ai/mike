@@ -199,7 +199,7 @@ async fn answered(
         &mut lessons,
         |lesson| {
             let (_, assignment) = answers.kept.iter().find(|(id, _)| *id == lesson.id)?;
-            ((*assignment)?.chance >= 1.0).then(|| lesson.clone())
+            ((*assignment)?.chance >= 1.0).then(|| lesson.into())
         },
     )
     .await;
