@@ -23,15 +23,25 @@ pub fn pairs(
     cases
         .iter()
         .map(|case| {
-            let usual = || case.incumbent.clone();
+            let known = match reader {
+                Reader::OneAnswer => true,
+                Reader::InItsCall(_) => case.beside.is_some(),
+                Reader::WholeCall(_) => case.ask.is_some(),
+            };
+            let applied = |candidate: &Model| {
+                let reading = reader.read(candidate, case)?;
+                if reading.reaches && reading.confidence >= candidate.decides_from {
+                    Some(reading.answer)
+                } else {
+                    case.incumbent.clone()
+                }
+            };
             Pair {
                 group: case.group,
                 target: case.target.clone(),
                 kind: case.answer_kind().to_owned(),
-                before: in_force
-                    .and_then(|old| reader.decided(old, case))
-                    .or_else(usual),
-                after: reader.decided(model, case).or_else(usual),
+                before: in_force.map_or_else(|| case.incumbent.clone().filter(|_| known), applied),
+                after: applied(model),
             }
         })
         .collect()

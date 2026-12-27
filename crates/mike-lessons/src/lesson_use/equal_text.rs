@@ -27,7 +27,7 @@ pub struct EqualText {
 }
 
 fn was_sent(row: &Example) -> f64 {
-    f64::from(u8::from(!row.was_drawn()))
+    f64::from(u8::from(row.was_chosen()))
 }
 
 fn would_be_sent(model: &SelectionModel, row: &Example) -> f64 {
@@ -49,7 +49,7 @@ struct Sent {
 
 fn whole_lessons(prompt: &[&Example], model: &SelectionModel) -> HashSet<i64> {
     let order = in_the_callers_order(prompt);
-    let sent = order.iter().filter(|row| !row.was_drawn());
+    let sent = order.iter().filter(|row| row.was_chosen());
     let room = sent.map(|row| row.chars()).sum();
     let wanted: Vec<(bool, u64)> = order
         .iter()
@@ -66,18 +66,19 @@ fn sent_in(prompt: &[&Example], model: &SelectionModel) -> Vec<Sent> {
     let chance = |row: &Example| model.chances(&row.inputs).worth();
     let mut order = prompt.to_vec();
     order.sort_by(|a, b| chance(b).total_cmp(&chance(a)));
-    let room = order.iter().map(|row| was_sent(row) * text_of(row)).sum();
+    let text = |row: &Example| text_of(row, row.weight_of_use());
+    let room = order.iter().map(|row| was_sent(row) * text(row)).sum();
     let wanted: Vec<(f64, f64)> = order
         .iter()
-        .map(|row| (would_be_sent(model, row), text_of(row)))
+        .map(|row| (would_be_sent(model, row), text(row)))
         .collect();
     let parts = within(room, &wanted);
     let known = order.iter().zip(parts).filter(|(row, _)| USE_KNOWN(row));
     known
         .map(|(row, by_parts)| Sent {
             family: row.family_id,
-            uses: row.weight() * f64::from(u8::from(USED(row))),
-            text: text_of(row),
+            uses: row.weight_of_use() * f64::from(u8::from(USED(row))),
+            text: text(row),
             as_sent: was_sent(row),
             with_this: f64::from(u8::from(whole.contains(&row.item_id))),
             by_parts,
@@ -90,7 +91,8 @@ fn uses_per_text(uses: f64, characters: f64) -> Option<f64> {
 }
 
 pub fn at_equal_text(model: &SelectionModel, rows: &[Example]) -> EqualText {
-    let prompts = by_prompt(rows);
+    let there = rows.iter().filter(|row| row.reached_the_session());
+    let prompts = by_prompt(there.clone());
     let sent: Vec<Sent> = prompts
         .iter()
         .flat_map(|prompt| sent_in(prompt, model))
@@ -120,7 +122,7 @@ pub fn at_equal_text(model: &SelectionModel, rows: &[Example]) -> EqualText {
     EqualText {
         prompts: prompts.len(),
         cases: sent.len(),
-        use_not_known: rows.len() - sent.len(),
+        use_not_known: there.count() - sent.len(),
         used_families: used.len(),
         used_families_wanted: FAMILIES_WITH_A_USE,
         uses_as_sent: as_sent.map(|sent| sent.value),

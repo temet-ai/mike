@@ -175,6 +175,13 @@ fn answer(question: &Question, text: &str, chance: f64) -> Answer {
     }
 }
 
+fn one_answer<'a>(point: &str, text: &'a str) -> &'a str {
+    match (point, text) {
+        ("fleet_wake_check", "unrelated") => super::super::wake::HELD,
+        _ => text,
+    }
+}
+
 fn differences(asking: &Asking, key: &str, cutoffs: &Cutoffs) -> Vec<String> {
     let axis = axis_of(key);
     let named = format!("{} {axis}", asking.point);
@@ -198,10 +205,11 @@ fn differences(asking: &Asking, key: &str, cutoffs: &Cutoffs) -> Vec<String> {
         let is_choice = matches!(question, Question::Choice { .. });
         let above = (cut + A_HAIR).max(if is_choice { LEAST_PICKED } else { 0.0 });
         let said = read(&text, above);
-        if said.as_ref() != Some(&text) {
+        let meant = one_answer(asking.point, &text);
+        if said.as_deref() != Some(meant) {
             found.push(format!("{named}: {text} at {above:.2} is read as {said:?}"));
         }
-        if *cut > 0.0 && read(&text, cut - A_HAIR).as_ref() == Some(&text) {
+        if *cut > 0.0 && read(&text, cut - A_HAIR).as_deref() == Some(meant) {
             found.push(format!("{named}: {text} still counts below {cut}"));
         }
     }

@@ -64,6 +64,7 @@ fn open(id: i64, path: &str, candidates: &[i64], runs: &Arc<Vec<ShellRun>>) -> O
             calls: Vec::new(),
             runs: runs.clone(),
             changed: Window { from: at, to: at },
+            before_sha: None,
             after_sha: None,
         },
     }

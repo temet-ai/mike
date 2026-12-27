@@ -2,9 +2,10 @@ use chrono::{DateTime, Duration, Utc};
 use serde_json::{Value, json};
 
 use super::examples::{
-    BLIND_REVIEW, COMMITTED, DECLARED_TEST, FOLLOWED_UP, of_blind_check, of_excuse, of_probe,
-    of_restated, of_review,
+    BLIND_REVIEW, COMMITTED, DECLARED_TEST, FOLLOWED_UP, of_blind_check, of_probe, of_restated,
+    of_review,
 };
+use super::phrases::of_excuse;
 use super::rows::{BlindRow, ExcuseRow, ProbeRow, RestatedRow, ReviewedRow};
 use crate::dossier::directive_point::state::units;
 use crate::llm::decisions::learning::{NewExample, origin_read, origin_there};
@@ -81,6 +82,7 @@ fn of_probe_a_case_the_facts_had_settled_is_left_out() {
 fn of_probe_a_declared_test_is_one_group_per_job_and_hides_its_name() {
     let row = ProbeRow {
         declared: Some("let-through-check".to_owned()),
+        launcher: Some("mike_job".to_owned()),
         ..probe()
     };
     let found = of_probe(&row);
@@ -90,6 +92,14 @@ fn of_probe_a_declared_test_is_one_group_per_job_and_hides_its_name() {
     assert_eq!(found[0].group_key, "task:let-through-check");
     let asked = found[0].ask.clone().unwrap_or_default().to_string();
     assert!(!asked.contains("let-through-check"));
+    assert!(!asked.contains("mike_job"), "{asked}");
+    assert_eq!(found[0].features["launched_by_a_program"], 0.0);
+    assert_eq!(found[0].features["launcher_unknown"], 1.0);
+    assert_eq!(
+        (found[0].source_version, FOLLOWED_UP.version),
+        (2, 1),
+        "rows kept with the launcher in sight belong to version 1"
+    );
 }
 
 fn said(turn_id: i64, request: i64, text: &str) -> DirectiveSourceRow {
@@ -148,6 +158,23 @@ fn excuse(user_prompt: &str, findings: i64) -> ExcuseRow {
         reply: Some(reply.to_owned()),
         group_key: "session:3".to_owned(),
     }
+}
+
+#[test]
+fn of_restated_leaves_open_which_of_two_earlier_instructions_was_meant() {
+    let units = units(&[
+        said(1, 100, "Then push when green."),
+        said(5, 500, "Do not push the docs."),
+        said(8, 800, "I told you not to push."),
+    ]);
+    let row = RestatedRow {
+        turn_id: 8,
+        session_id: 3,
+        created_at: at(8),
+        user_prompt: "I told you not to push.".to_owned(),
+        group_key: "session:3".to_owned(),
+    };
+    assert!(of_restated(&row, &units).is_empty());
 }
 
 #[test]

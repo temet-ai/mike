@@ -130,6 +130,24 @@ location's current machine, so a machine merge keeps it resolvable. Read by the 
 
 ---
 
+### `projects.location_origins`
+
+Added by `20270101020108_retrieval_from_later_events.sql` (#718). Every git remote a location had and when mike
+first knew it, because `projects.locations.origin_url` holds only the one it has now. Written by the trigger
+`trg_locations_origin` on `projects.locations` and by a machine merge (`carry_location_links` in
+`machine_merge.rs` keeps the earlier time of the two locations). Read by `project_pairs/folders.sql`, which
+learns from it whether two folders are one repository.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `location_uuid` | `UUID NOT NULL` | FK → `projects.locations(location_uuid)` ON DELETE CASCADE |
+| `remote` | `TEXT NOT NULL` | Host and path from `projects.remote_key(url)`, such as `github.com/o/app`; CHECK on that form. The address itself is never kept, because it can hold a user name, a password or a token. An address that does not come down to a plain host and path (a local path, an odd character, a known token prefix) gives no row |
+| `first_known_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When mike first knew this remote of this folder. For the remotes that were there before the table: the time of the migration |
+
+**Primary key:** `(location_uuid, remote)`.
+
+---
+
 ### `projects.retired_scoped_rows`
 
 Added in `20261219100000_projects_retired_scoped_rows.sql` (#663). The rules, fleets and runs whose `project_path`
@@ -427,6 +445,7 @@ queries, `mailbox.session_real_project_id()` (a session's project from its worki
 **Project state triggers:**
 - `trg_locations_rearm_replacement` — BEFORE UPDATE OF `root_path`, `machine_uuid`, `project_id`, `gone_at`; `projects.rearm_location_replacement()` sets `replacement_done_at` to NULL when the root, machine or project changes or a gone location returns.
 - `trg_locations_former_root` — AFTER UPDATE OF `root_path`; `projects.record_former_root()` keeps the old root (trailing `/` trimmed) in `projects.location_former_roots` and removes the new root from that list.
+- `trg_locations_origin` — AFTER INSERT OR UPDATE OF `origin_url`; `projects.record_location_origin()` adds the remote to `projects.location_origins`, without any credentials.
 - `trg_locations_generation_ins` / `_del` (once per statement that inserted or deleted rows) and `trg_locations_generation_upd` (per row, when `root_path`, `project_id` or `machine_uuid` changed, or `gone_at` turned NULL or non-NULL) bump the `project_locations` row of `memory.change_generations`.
 
 **Triggers:** `trg_locations_row_changed` (AFTER INSERT OR DELETE) and `trg_locations_row_changed_update` (AFTER UPDATE when `project_id`, `machine_uuid`, `root_path`, `origin_url`, `parent_location_uuid` or `created_at` changed, or `present_at` turned NULL or non-NULL); NOTIFY `proxy.row_changed`, table `locations`, `id` the location's machine uuid (`20261123120000`). The 10-minute `present_at` refresh, `gone_at` and `last_seen` bumps send nothing. `trg_projects_locations_row_changed` on `projects.projects` (AFTER UPDATE when `merged_into_id` or `project_uuid` changed) sends the same table with `id` `projects.projects`. Readers: the per-machine checkout memo (`store/persistence/location_memo.rs`) behind `checkout_rows`, `locations_on_machine` and `machine_location_roots`, and the change-record supervisor.
@@ -6213,11 +6232,13 @@ UNIQUE `(record_id, label_source, label)`, so sources that disagree are all kept
 | Column | Meaning |
 |---|---|
 | `verdict` | `used`, `ignored` or `not_applicable`. NULL is a mask, never a no; `unsettled` then says what is missing: `not_exposed`, `no_capture`, `no_checkable_action`, `already_doing`, `told_by_prompt`, `conflict`, `opportunity_unclear`, `adherence_unknown`, `accessed_only` |
-| `available_at` | When it could first be used. Live: when it was written. The first receipt of an item whose window had closed before its source was installed: that close plus 30 minutes. A later revision: when it was written |
+| `available_at` | When it could first be used. Live: when it was written. The first receipt of an item whose window had closed before its source was installed: that close plus 30 minutes. So is the first receipt of a newer version of a source, as long as it takes no earlier answer back. Any other revision: when it was written |
 | `writer`, `source`, `source_key` | `session`; the extractor with its version, a row of `lesson_receipt_sources`; the tool call (`tool:<id>`) or turn (`turn:<id>`) that shows it |
 | `exposed_at` | When the first answered request that carried the item was sent. NULL: the session never saw it |
 | `applicable`, `followed`, `before_supply`, `accessed`, `action_failed` | Each NULL when not known. A session that already did it is never `used`. Whether the operator corrected the work is not in a receipt: see `decisions.corrected_supplies` |
 | `both_ways` | Whether the lesson's text lets code see that it applied and also that it did not. A lesson that only names a command can only ever show that it applied, and one about a moment that code cannot pin down only that it did not. `applicable` of such a lesson must not teach whether lessons apply |
+
+`evidence` also says, for a lesson with an exact moment, whether that moment came in a tool call or came nowhere (`moment_came`), whether anything the lesson names is in a prompt or a call of the window (`names_seen`), and, for a lesson that orders one command before that moment, whether it was run or missed (`acted`). A key that is not there is not known. `lesson_candidate_receipts.evidence` has the first two. `change_event` is there when only the change record shows that a call pushed or committed. The view `decisions.proven_git_moves` says which events count: git's own output names the pushed commit, or that session's `fleet_commit` answer names it as pushed. An author that a model chose or that was inferred never does. The tool call stays the proof (`source_key`), and once the event leaves the view the receipt is read again.
 
 As of time t, read the log: `verdict IS NOT NULL AND available_at <= t AND (superseded_at IS NULL OR superseded_at > t)`, at most one row per item. A trigger refuses a changed receipt without the next revision, and a revision that is available before the one it replaces.
 
@@ -6250,6 +6271,18 @@ run or parent work and client group for both assignment and review.
 - `later_requests`, `did_later`, `broke_later`: the same up to the end of the session's context, once that has ended or the session was quiet for a day. A supply on the way does not end it, since that would end only one of the groups.
 - `censored`: why nothing is known (`no_request`, `no_capture`, `text_changed`, `nothing_to_check`). Never a no.
 - `revision`, `available_at`: a changed outcome is the next revision, available from then. A draw without a row is not read yet.
+
+### `decisions.lesson_candidate_receipts` and the view `decisions.lesson_holds`
+
+`20270101020103`, #718. Whether a lesson that mike kept back came up all the same. Written by the `lesson_receipts` worker (`lesson_receipts/candidates.rs`) from the same window and by the same rule as `lesson_receipts`, without a draw and without an answer by hand.
+
+`lesson_holds` says which lessons were kept back for sure, one row per `item_id` of `decisions.items`. The model answered, the opportunity has one active attempt, and its effect is `held` or `not_yet` without a fault or an override. Nothing says that the lesson got to that agent before the operator's next message: no supply, and no other decision that meant to send it. A lesson that was left out before the question, sent by a fallback or not answered for in time is not in it, nor is one whose revision or request is not known. Everything that learns from holds joins this view on every read, so a delivery that is reported later takes the example back.
+
+- `applicable`: the session ran the command the lesson names or came to its moment (`true`), or the window is whole and the moment came up nowhere (`false`). NULL is never a no; `unsettled` says what is missing.
+- `both_ways`: as in `lesson_receipts`. Only where it is true may `applicable` teach.
+- `revision`, `available_at`: as in `lesson_receipts`, but only the newest revision is kept.
+
+It never says that a lesson was used or ignored, because the session did not see it. `memory.lesson_selection_evidence.item_id` holds the negative of `item_id` for such a case, and `memory.lesson_fit_sees_excluded` asks about these cases too.
 
 ### `decisions.attempt_requests`
 

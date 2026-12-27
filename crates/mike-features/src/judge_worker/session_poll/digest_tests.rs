@@ -50,6 +50,7 @@ fn said(message: &str, closing_reply: Option<&str>) -> Exchange {
         closed: true,
         closing_reply: closing_reply.map(str::to_owned),
         missing: closing_reply.is_none().then(|| "still_working".to_owned()),
+        ..Exchange::default()
     }
 }
 

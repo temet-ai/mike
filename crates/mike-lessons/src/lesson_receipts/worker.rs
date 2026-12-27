@@ -58,8 +58,12 @@ pub fn result_of(swept: Result<Settled, PersistError>) -> RunResult {
                 "settled": settled.settled,
                 "verdicts_confirmed": settled.confirmed,
                 "draws_read": settled.draws,
+                "kept_back_read": settled.kept_back,
             }),
-            useful: settled.written > 0 || settled.confirmed > 0 || settled.draws > 0,
+            useful: settled.written > 0
+                || settled.confirmed > 0
+                || settled.draws > 0
+                || settled.kept_back > 0,
             error: None,
         },
         Err(error) => {

@@ -8,6 +8,8 @@ use uuid::Uuid;
 use super::search_decide::{
     CONSUMER, POINT, QUESTION_SET, destination, is_relevant, question_key, result_key,
 };
+use crate::llm::decisions::ask_of_record::{RecordKey, ask_of_record};
+use crate::llm::decisions::learning::replay::{Rebuilder, Rebuilding};
 use crate::llm::decisions::learning::text::{DIGEST, digest_of, made_from, origin_there};
 use crate::llm::decisions::learning::{NewExample, SyncScope, Synced, axis_of};
 use crate::llm::decisions::seen::observe_examples;
@@ -40,6 +42,9 @@ pub struct UsedSearch {
     pub first_ten: Option<Value>,
     pub turn_prompt: Option<String>,
     pub answers: Option<Value>,
+    pub record_id: Option<i64>,
+    pub asked_state: Option<Value>,
+    pub asked_questions: Option<Value>,
     pub decided_as: Option<Uuid>,
     pub decided_on: Option<Value>,
     pub turn_id: Option<i64>,
@@ -49,6 +54,7 @@ pub struct UsedSearch {
 struct About {
     axis: String,
     item_key: String,
+    source_key: String,
     came_from: Value,
 }
 
@@ -81,8 +87,7 @@ impl UsedSearch {
 
     fn came_from<'a>(
         &'a self,
-        axis: &str,
-        facts: &Value,
+        digest: String,
         references: impl IntoIterator<Item = &'a str>,
     ) -> Option<Value> {
         let mut rows = vec![origin_there("session", self.session_id)];
@@ -90,8 +95,22 @@ impl UsedSearch {
         for named in references.into_iter().filter_map(|one| self.named.get(one)) {
             rows.push(named.clone()?);
         }
-        let asked = json!({ "question_set": QUESTION_SET, "axis": axis });
-        Some(made_from(json!({ DIGEST: digest_of(facts, &asked) }), rows))
+        Some(made_from(json!({ DIGEST: digest }), rows))
+    }
+
+    fn event(&self) -> String {
+        format!("search_event:{}", self.event_id)
+    }
+
+    fn as_asked(&self, question: &str) -> Option<(String, String)> {
+        let (state, questions) = (self.asked_state.as_ref()?, self.asked_questions.as_ref()?);
+        questions.get(question)?;
+        let key = RecordKey {
+            event: &self.event(),
+            record: self.record_id?,
+            question,
+        };
+        Some((digest_of(state, questions), key.written()))
     }
 
     fn example(&self, about: About, features: Value, answers: Answers) -> NewExample {
@@ -111,7 +130,7 @@ impl UsedSearch {
             writer: "session".to_owned(),
             source: SOURCE.to_owned(),
             source_version: SOURCE_VERSION,
-            source_key: format!("search_event:{}", self.event_id),
+            source_key: about.source_key,
         }
     }
 
@@ -121,7 +140,7 @@ impl UsedSearch {
         let given = placed.iter().position(|p| p.reference == shown_first)?;
         let of_search = match self.decided_as {
             Some(search) => subject_key(search),
-            None => format!("search_event:{}", self.event_id),
+            None => self.event(),
         };
         let first_used = placed.iter().position(|p| self.was_used(&p.reference))?;
         let facts = json!({
@@ -133,7 +152,8 @@ impl UsedSearch {
         let about = About {
             axis: AXIS.to_owned(),
             item_key: item_key(&of_search),
-            came_from: self.came_from(AXIS, &facts, references)?,
+            source_key: self.event(),
+            came_from: self.came_from(digest_of_facts(AXIS, &facts), references)?,
         };
         (placed.len() > 1).then(|| {
             self.example(
@@ -185,8 +205,12 @@ impl UsedSearch {
                 let facts = json!({
                     "query": self.query, "turn_prompt": self.turn_prompt, "result": text,
                 });
+                let (digest, source_key) = self
+                    .as_asked(&key)
+                    .unwrap_or_else(|| (digest_of_facts(&axis, &facts), self.event()));
                 let about = About {
-                    came_from: self.came_from(&axis, &facts, [reference])?,
+                    came_from: self.came_from(digest, [reference])?,
+                    source_key,
                     item_key: result_key(self.event_id, reference),
                     axis,
                 };
@@ -194,6 +218,35 @@ impl UsedSearch {
             })
             .collect()
     }
+}
+
+fn digest_of_facts(axis: &str, facts: &Value) -> String {
+    digest_of(
+        facts,
+        &json!({ "question_set": QUESTION_SET, "axis": axis }),
+    )
+}
+
+async fn asked_then(
+    persist: &PersistHandle,
+    source_key: &str,
+) -> Result<Option<Value>, PersistError> {
+    match RecordKey::read(source_key) {
+        Some(key) => ask_of_record(persist, POINT, key).await,
+        None => Ok(None),
+    }
+}
+
+fn rebuilt<'a>(persist: &'a PersistHandle, source_key: &'a str) -> Rebuilding<'a> {
+    Box::pin(asked_then(persist, source_key))
+}
+
+pub fn rebuilders() -> Vec<Rebuilder> {
+    vec![Rebuilder {
+        source: SOURCE,
+        source_version: SOURCE_VERSION,
+        rebuild: rebuilt,
+    }]
 }
 
 struct Answers {

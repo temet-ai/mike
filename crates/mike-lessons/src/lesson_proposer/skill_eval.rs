@@ -10,6 +10,8 @@ use crate::llm::{LlmError, OpenRouterClient};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::lessons::skill_draft_eval::{EvalDraft, ShippedPatch, SiblingSkill};
 
+#[path = "skill_eval_asked_for.rs"]
+pub mod asked_for;
 #[path = "skill_eval_breaker.rs"]
 pub mod breaker;
 #[path = "skill_eval_catalog.rs"]

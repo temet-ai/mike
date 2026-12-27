@@ -48,8 +48,8 @@ pub fn whole_within(room: u64, in_order: &[(bool, u64)]) -> Vec<bool> {
         .collect()
 }
 
-pub fn text_of(row: &Example) -> f64 {
-    row.weight() * row.chars() as f64
+pub fn text_of(row: &Example, weight: f64) -> f64 {
+    weight * row.chars() as f64
 }
 
 pub fn within(room: f64, best_first: &[(f64, f64)]) -> Vec<f64> {

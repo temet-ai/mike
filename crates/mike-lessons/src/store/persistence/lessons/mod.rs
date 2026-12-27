@@ -24,6 +24,7 @@ pub mod reads;
 pub mod repeats;
 pub mod retention;
 pub mod selection;
+mod selection_evidence;
 pub mod shape;
 pub mod shape_apply;
 pub mod shared_coverage;

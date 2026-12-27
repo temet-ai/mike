@@ -1,8 +1,12 @@
 pub mod answer;
 pub mod benchmark;
 pub mod beside;
+mod bound;
 pub mod calibration;
 pub mod case;
+mod census;
+#[cfg(test)]
+mod census_tests;
 pub mod compare;
 pub mod cutoffs;
 pub mod cycle;
@@ -19,10 +23,15 @@ pub mod fit;
 pub mod floor;
 pub mod hydrate;
 pub mod in_use;
+#[cfg(test)]
+mod live_proof_db_tests;
 pub mod model;
 pub mod offered;
 pub mod only_compared;
 pub mod policy;
+mod population;
+#[cfg(test)]
+mod population_db_tests;
 pub mod reading;
 pub mod replay;
 pub mod run_store;
@@ -83,9 +92,7 @@ use answer::predict;
 pub use answer::{Learned, answer, answers_all, chances};
 pub use cycle::{Step, Terms, learn_from_new_evidence, put_in_force_by_hand};
 pub use example::{ExampleKey, NewExample, SyncScope, Synced, axis_of};
-pub use example_store::upsert_examples;
-#[cfg(test)]
-use example_store::withdraw_examples;
+pub use example_store::{upsert_examples, withdraw_examples};
 pub use features::{features_of, stripped, words_of};
 pub use served::version;
 pub use text::{digest_of, made_from, origin_read, origin_there};

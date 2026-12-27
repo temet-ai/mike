@@ -1,9 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use chrono::{DateTime, Duration, Utc};
 use uuid::Uuid;
 
-use super::logs::LogLine;
+use super::logs::{LogLine, Origin, newest_log, read_tail};
+use super::logs_collect::{Format, MIKE_JSON, parse_source};
 use super::logs_identity::Identity;
 use super::logs_pairs::{SAME, may_be_one, numbers, pair_key};
 use super::logs_template::{POINT, TEMPLATE_VERSION, parts, similar};
@@ -16,6 +19,8 @@ const VERSION: i32 = 1;
 const LEVELS: [&str; 2] = ["WARN", "ERROR"];
 const LOOK_BACK_HOURS: i64 = 6;
 const MOST_EXAMPLES: usize = 500;
+
+static OWN_LOG: OnceLock<PathBuf> = OnceLock::new();
 
 type Statement<'a> = (&'a str, String, String);
 
@@ -131,12 +136,44 @@ async fn stored(
     .await
 }
 
+pub(crate) fn read_own_log_in(folder: Option<&Path>) {
+    if let Some(folder) = folder {
+        OWN_LOG.get_or_init(|| folder.to_path_buf());
+    }
+}
+
+pub(crate) async fn own_lines(
+    folder: &Path,
+    machine: Uuid,
+    since: DateTime<Utc>,
+) -> Result<Vec<LogLine>, String> {
+    let text = read_tail(&newest_log(folder).await?).await?;
+    let origin = Origin {
+        machine,
+        source: MIKE_JSON.to_owned(),
+    };
+    Ok(parse_source(&text, Format::Json)
+        .into_iter()
+        .filter(|line| line.at >= since)
+        .map(|line| LogLine {
+            origin: Some(origin.clone()),
+            ..line
+        })
+        .collect())
+}
+
 pub(crate) async fn sync(persist: &PersistHandle) -> Result<Synced, PersistError> {
     let since = Utc::now() - Duration::hours(LOOK_BACK_HOURS);
     let mut lines = Vec::new();
     for level in LEVELS {
         let rows = persist.web().recent_wright_log_lines(since, level).await?;
         lines.extend(rows.into_iter().map(LogLine::from));
+    }
+    if let Some((folder, machine)) = OWN_LOG.get().zip(persist.host_machine()) {
+        match own_lines(folder, machine, since).await {
+            Ok(own) => lines.extend(own),
+            Err(why) => tracing::warn!(why, "log pairs: mike's own log could not be read"),
+        }
     }
     let mut examples = examples_of(&lines);
     if examples.is_empty() {

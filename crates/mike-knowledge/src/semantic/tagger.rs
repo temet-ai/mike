@@ -1,9 +1,9 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub const TAGGER_VERSION: &str = "tagger-v1";
 pub const TOP_ANCHORS: usize = 3;
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AnchorHit {
     pub item_id: i64,
     pub pattern: String,

@@ -106,6 +106,17 @@ fn mixed_or_unseen_changes_and_a_second_failure_settle_nothing() {
 }
 
 #[test]
+fn a_retry_that_fails_on_something_else_is_no_retry_that_helped() {
+    let mut failed = receipt(1, "a", 1, "FAIL mike launch::parser::tests::reads_commas");
+    let next = receipt(2, "a", 1, "FAIL mike launch::writer::tests::writes");
+    failed.row.command = "nextest run --no-fail-fast".into();
+    assert!(matches!(
+        settle(&failed, &next, &between(&[], &[])),
+        Settled::Open(_)
+    ));
+}
+
+#[test]
 fn a_failure_is_paired_with_the_next_run_of_its_check_and_sees_only_earlier_runs() {
     let receipts = [
         receipt(1, "a", 0, ""),

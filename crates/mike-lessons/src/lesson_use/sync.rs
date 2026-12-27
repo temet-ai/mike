@@ -11,6 +11,7 @@ use crate::store::persistence::{PersistError, PersistHandle};
 
 pub const VARIANT: &str = "lesson_selection_v1";
 pub const SOURCE: &str = "lesson_receipt";
+pub const KEPT_BACK: &str = "lesson_kept_back";
 const SOURCE_VERSION: i32 = 1;
 const APPLICABLE: &str = "applicable";
 
@@ -18,6 +19,18 @@ fn reader_said(example: &Example) -> Option<bool> {
     let is_about_the_work = example.asked_our_model()? >= FLOOR;
     let was_asked_more = example.inputs.situational;
     (!is_about_the_work || !was_asked_more).then_some(is_about_the_work)
+}
+
+fn source_of(example: &Example) -> &'static str {
+    if example.kept_back { KEPT_BACK } else { SOURCE }
+}
+
+fn item_key(example: &Example) -> String {
+    if example.kept_back {
+        format!("lesson_candidate:{}", -example.item_id)
+    } else {
+        format!("supplied_item:{}", example.item_id)
+    }
 }
 
 fn rows_behind(example: &Example, features: &Value) -> Value {
@@ -46,7 +59,7 @@ pub fn rows_of(example: &Example) -> Vec<NewExample> {
             point: POINT.to_owned(),
             variant: VARIANT.to_owned(),
             axis: axis.to_owned(),
-            item_key: format!("supplied_item:{}", example.item_id),
+            item_key: item_key(example),
             group_key: format!("session:{}", example.family_id),
             session_id: Some(example.session_id),
             decided_at: example.supplied_at,
@@ -59,7 +72,7 @@ pub fn rows_of(example: &Example) -> Vec<NewExample> {
                 .map(|said| said.to_string()),
             ask: Some(rows_behind(example, &features)),
             writer: example.writer.clone(),
-            source: SOURCE.to_owned(),
+            source: source_of(example).to_owned(),
             source_version: SOURCE_VERSION,
             source_key: example.source_key.clone(),
         })
@@ -70,16 +83,22 @@ pub async fn sync_lesson_examples(
     persist: &PersistHandle,
     examples: &[Example],
 ) -> Result<Synced, PersistError> {
-    let rows: Vec<NewExample> = examples.iter().flat_map(rows_of).collect();
-    let scope = SyncScope {
-        point: POINT.to_owned(),
-        source: SOURCE.to_owned(),
-        source_version: SOURCE_VERSION,
-        since: DateTime::<Utc>::UNIX_EPOCH,
-    };
-    crate::llm::decisions::store(persist)
-        .sync_learning_examples(&scope, &rows)
-        .await
+    let mut total = Synced::default();
+    for source in [SOURCE, KEPT_BACK] {
+        let of_source = examples.iter().filter(|row| source_of(row) == source);
+        let rows: Vec<NewExample> = of_source.flat_map(rows_of).collect();
+        let scope = SyncScope {
+            point: POINT.to_owned(),
+            source: source.to_owned(),
+            source_version: SOURCE_VERSION,
+            since: DateTime::<Utc>::UNIX_EPOCH,
+        };
+        let synced = crate::llm::decisions::store(persist)
+            .sync_learning_examples(&scope, &rows)
+            .await?;
+        total = total.and(synced);
+    }
+    Ok(total)
 }
 
 #[cfg(test)]

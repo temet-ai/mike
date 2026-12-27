@@ -1,9 +1,10 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use chrono::{DateTime, Duration, Utc};
 use serde_json::{Value, json};
 use sqlx::types::Json;
 
+use super::next_message::{NextSaid, ONLY_APPROVES, ORDERED_AGAIN, next_said};
 use crate::judge_worker::supply_verdict::jev::{
     self, ACTED, CORRECTS, POINT, PROGRAM_QUESTION_SET, QUESTION_SET, SITUATION,
 };
@@ -20,7 +21,17 @@ const LOOKBACK_DAYS: i64 = 45;
 const SOURCE_VERSION: i32 = 1;
 const COMPOSER_VERSION: u32 = 1;
 const APPLIED: &str = "lesson_applied";
+const MOMENT_CAME: &str = "lesson_moment_came";
 const ACTION: &str = "lesson_action";
+const FOLLOWED: &str = "lesson_followed";
+const SOURCES: [&str; 6] = [
+    APPLIED,
+    MOMENT_CAME,
+    ACTION,
+    FOLLOWED,
+    ORDERED_AGAIN,
+    ONLY_APPROVES,
+];
 const JUDGES_REACTION: &str = "turn_reaction_recorded_by_the_turn_judge";
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -31,7 +42,11 @@ pub(super) struct Shown {
     pub source_key: String,
     pub available_at: DateTime<Utc>,
     pub applied: Option<bool>,
+    pub moment_came: Option<bool>,
     pub acted: Option<bool>,
+    pub followed: Option<bool>,
+    pub names: Json<Vec<String>>,
+    pub held_out: bool,
     pub program: bool,
     pub origins: Json<Vec<Value>>,
     pub decided_at: DateTime<Utc>,
@@ -44,16 +59,22 @@ pub(super) struct Shown {
 
 pub async fn sync_supply_verdict_examples(persist: &PersistHandle) -> Result<Synced, PersistError> {
     let since = Utc::now() - Duration::days(LOOKBACK_DAYS);
+    let next = next_said(persist, since).await?;
+    let answered: Vec<i64> = next.keys().copied().collect();
     let rows: Vec<Shown> = crate::metrics::time_db("supply_verdict_examples", async move {
         sqlx::query_as(include_str!("examples.sql"))
             .bind(since)
+            .bind(answered)
             .fetch_all(persist.pool())
             .await
     })
     .await?;
-    let examples: Vec<NewExample> = rows.iter().flat_map(examples).collect();
+    let examples: Vec<NewExample> = rows
+        .iter()
+        .flat_map(|shown| examples(shown, &next))
+        .collect();
     let mut total = Synced::default();
-    for source in [APPLIED, ACTION] {
+    for source in SOURCES {
         let scope = SyncScope {
             point: POINT.to_owned(),
             source: source.to_owned(),
@@ -136,21 +157,79 @@ pub fn composers() -> Vec<Composer> {
     ]
 }
 
-pub(super) fn examples(shown: &Shown) -> Vec<NewExample> {
-    [
-        (SITUATION, APPLIED, shown.applied),
-        (ACTED, ACTION, shown.acted),
-    ]
-    .into_iter()
-    .filter_map(|(axis, source, answer)| example(shown, (axis, source), answer?))
-    .collect()
+impl Shown {
+    fn says_what_it_names(&self) -> bool {
+        let said = ["final_reply", "machine_turns_after"]
+            .into_iter()
+            .filter_map(|part| self.state.as_ref()?.get(part))
+            .map(|part| part.to_string().to_lowercase())
+            .collect::<String>();
+        let mut names = self.names.0.iter();
+        names.any(|name| said.contains(&name.to_lowercase()))
+    }
+
+    fn met_the_situation(&self) -> (&'static str, Option<bool>) {
+        match self.moment_came {
+            Some(came) => (MOMENT_CAME, Some(came)),
+            None => (APPLIED, self.applied),
+        }
+    }
+
+    fn acted_on_it(&self) -> (&'static str, Option<bool>) {
+        let followed = self
+            .followed
+            .filter(|_| !self.held_out)
+            .filter(|followed| *followed || !self.says_what_it_names());
+        match followed {
+            Some(followed) => (FOLLOWED, Some(followed)),
+            None => (ACTION, self.acted),
+        }
+    }
 }
 
-fn example(
-    shown: &Shown,
-    (axis, source): (&'static str, &'static str),
+struct Settled<'a> {
+    axis: &'static str,
+    source: &'static str,
     answer: bool,
-) -> Option<NewExample> {
+    writer: &'static str,
+    source_key: &'a str,
+    available_at: DateTime<Utc>,
+}
+
+pub(super) fn examples(shown: &Shown, next: &HashMap<i64, NextSaid>) -> Vec<NewExample> {
+    let (met_by, met) = shown.met_the_situation();
+    let (acted_by, acted) = shown.acted_on_it();
+    let by_receipt = [(SITUATION, met_by, met), (ACTED, acted_by, acted)]
+        .into_iter()
+        .filter_map(|(axis, source, answer)| {
+            Some(Settled {
+                axis,
+                source,
+                answer: answer?,
+                writer: "session",
+                source_key: &shown.source_key,
+                available_at: shown.available_at,
+            })
+        });
+    let by_the_operator = next
+        .get(&shown.item_id)
+        .filter(|_| !shown.program)
+        .map(|said| Settled {
+            axis: CORRECTS,
+            source: said.source,
+            answer: said.corrects,
+            writer: "operator",
+            source_key: &said.source_key,
+            available_at: said.available_at,
+        });
+    by_receipt
+        .chain(by_the_operator)
+        .filter_map(|settled| example(shown, &settled))
+        .collect()
+}
+
+fn example(shown: &Shown, settled: &Settled<'_>) -> Option<NewExample> {
+    let axis = settled.axis;
     let asker = audience(shown)?;
     let facts = facts(shown.state.as_ref())?;
     let kept = shown
@@ -158,7 +237,7 @@ fn example(
         .as_ref()
         .and_then(|numbers| numbers.get(axis))
         .cloned();
-    let features = kept.unwrap_or_else(|| numbers::of(&facts));
+    let features = kept.or_else(|| numbers::by_question(&facts).get(axis).cloned())?;
     let asked = json!({"state": facts, "questions": jev::questions(asker), THIS_QUESTION: axis});
     Some(NewExample {
         point: POINT.to_owned(),
@@ -168,15 +247,15 @@ fn example(
         group_key: shown.group_key.clone(),
         session_id: Some(shown.session_id),
         decided_at: shown.decided_at,
-        available_at: shown.available_at,
+        available_at: settled.available_at,
         features,
-        target: answer.to_string(),
+        target: settled.answer.to_string(),
         incumbent: answered(shown, axis),
         ask: Some(made_from(asked, shown.origins.0.clone())),
-        writer: "session".to_owned(),
-        source: source.to_owned(),
+        writer: settled.writer.to_owned(),
+        source: settled.source.to_owned(),
         source_version: SOURCE_VERSION,
-        source_key: shown.source_key.clone(),
+        source_key: settled.source_key.to_owned(),
     })
 }
 

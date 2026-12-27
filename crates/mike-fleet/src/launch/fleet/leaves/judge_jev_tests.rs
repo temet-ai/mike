@@ -17,7 +17,7 @@ fn criterion(id: &str) -> CriterionText {
     }
 }
 
-fn input(exit: Option<i32>, unestablished: &[&str]) -> JudgeInput {
+pub(super) fn input(exit: Option<i32>, unestablished: &[&str]) -> JudgeInput {
     JudgeInput {
         task: "T1".to_owned(),
         criteria: vec![criterion("C1"), criterion("C2")],
@@ -53,7 +53,7 @@ fn of_note() -> DecisionSubject {
     }
 }
 
-fn answers(c1: f64, c2: f64) -> Asked {
+pub(super) fn answers(c1: f64, c2: f64) -> Asked {
     let noul = |p: f64| Answer::Noul {
         noul: p,
         confidence: None,

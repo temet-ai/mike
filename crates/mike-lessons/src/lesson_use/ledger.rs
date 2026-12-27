@@ -186,14 +186,18 @@ impl<'a> Ledger<'a> {
         whole
     }
 
-    pub fn once_counted(&self, left_out: &[LeftOutCase], supply: &Supply) -> bool {
+    pub fn once_counted(
+        &self,
+        left_out: &[LeftOutCase],
+        (lesson_id, at): (i64, DateTime<Utc>),
+    ) -> bool {
         if left_out.is_empty() {
             return false;
         }
-        let line = self.line_of(supply.lesson_id, supply.supplied_at);
+        let line = self.line_of(lesson_id, at);
         left_out
             .iter()
-            .any(|case| line.contains(&case.lesson_id) && case.since < supply.supplied_at)
+            .any(|case| line.contains(&case.lesson_id) && case.since < at)
     }
 
     pub fn known_to(&self, supply: &Supply) -> (UseRecord, Option<f64>) {

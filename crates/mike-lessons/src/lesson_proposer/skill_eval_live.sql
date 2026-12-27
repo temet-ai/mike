@@ -17,6 +17,8 @@ WITH loads AS MATERIALIZED (
        AND t.id < $5
        AND t.closed_at < now() - interval '10 minutes'
        AND NOT EXISTS (SELECT 1 FROM decisions.learning_examples e
+                         JOIN decisions.learning_sources s
+                           ON s.point = e.point AND s.source = e.source AND s.version = e.source_version
                         WHERE e.point = 'skill_trigger' AND e.variant = $2
                           AND e.item_key = 'turn:' || t.id || '/skill/round:1')
      ORDER BY t.id DESC

@@ -6,6 +6,7 @@ use super::store::Wanted;
 
 pub(super) const PHRASE: &str = "phrase";
 pub(super) const OPENING: &str = "opening";
+pub(super) const NAMES: &str = "names";
 
 #[derive(Default)]
 pub(super) struct Questions {
@@ -25,6 +26,9 @@ impl Questions {
                 self.calls.push((key, needle.to_owned()));
             }
             self.mention(key, moment.kind(), moment.seen_by());
+        }
+        if let Some(names) = checkable.names_pattern() {
+            self.mention(key, NAMES, names);
         }
     }
 

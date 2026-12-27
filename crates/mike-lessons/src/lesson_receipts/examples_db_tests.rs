@@ -134,3 +134,55 @@ async fn sync_names_every_row_and_takes_an_example_back_once_its_lesson_says_som
     );
     Ok(())
 }
+
+async fn acted_by(f: &Fixture) -> anyhow::Result<Vec<(String, bool)>> {
+    Ok(sqlx::query_as(
+        "SELECT DISTINCT ON (e.source) e.source, e.withdrawn
+           FROM decisions.learning_examples e JOIN sessions.sessions s ON s.id = e.session_id
+          WHERE s.session_uuid = $1 AND e.axis = 'acted_on_memory'
+          ORDER BY e.source, e.revision DESC",
+    )
+    .bind(f.session)
+    .fetch_all(f.handle.pool())
+    .await?)
+}
+
+async fn could_go_either_way(f: &Fixture) -> anyhow::Result<()> {
+    sqlx::query(
+        r#"UPDATE decisions.lesson_receipts g SET revision = g.revision + 1, evidence = '{"acted": true}'
+             FROM memory.supplied_items i JOIN sessions.sessions s ON s.id = i.session_id
+            WHERE g.supplied_item_id = i.id AND s.session_uuid = $1"#,
+    )
+    .bind(f.session)
+    .execute(f.handle.pool())
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn sync_trains_on_a_new_family_and_never_on_one_that_was_held_out_before()
+-> anyhow::Result<()> {
+    let (new, held_out) = (Fixture::boot().await?, Fixture::boot().await?);
+    settled(&new).await?;
+    could_go_either_way(&new).await?;
+    sync_supply_verdict_examples(&new.handle).await?;
+    assert_eq!(
+        acted_by(&new).await?,
+        [("lesson_followed".to_owned(), false)]
+    );
+
+    settled(&held_out).await?;
+    sync_supply_verdict_examples(&held_out.handle).await?;
+    let only_a_test = [("lesson_action".to_owned(), false)];
+    assert_eq!(acted_by(&held_out).await?, only_a_test);
+    sqlx::query(
+        "UPDATE decisions.lesson_receipt_sources SET installed_at = now() + interval '1 hour'",
+    )
+    .execute(held_out.handle.pool())
+    .await?;
+    could_go_either_way(&held_out).await?;
+    sync_supply_verdict_examples(&held_out.handle).await?;
+    assert_eq!(acted_by(&held_out).await?, only_a_test);
+    new._db.cleanup().await?;
+    held_out._db.cleanup().await
+}

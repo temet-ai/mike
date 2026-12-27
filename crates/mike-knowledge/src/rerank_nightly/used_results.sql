@@ -1,11 +1,12 @@
 SELECT e.id AS event_id, e.session_id, decisions.learning_group(e.session_id) AS family,
        e.query, e.returned, e.used_references, e.created_at AS asked_at, e.used_final_at AS known_at,
-       g.first_ten, g.turn_prompt, r.answers, e.decided_as, n.state AS decided_on,
+       g.first_ten, g.turn_prompt, r.answers, r.id AS record_id, r.state AS asked_state,
+       r.questions AS asked_questions, e.decided_as, n.state AS decided_on,
        asking.operator_turn_id AS turn_id, named.rows AS named
   FROM memory.search_events e
   LEFT JOIN memory.search_grades g ON g.event_id = e.id
   LEFT JOIN LATERAL (
-       SELECT d.answers
+       SELECT d.id, d.answers, d.state, d.questions
          FROM decisions.records d
         WHERE d.point = 'search_grade'
           AND d.question_set = $2

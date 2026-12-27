@@ -11,6 +11,7 @@ fn asks(a: &str, b: &str, adds: bool) -> TwoAsks {
         at_a: DateTime::UNIX_EPOCH,
         at_b: DateTime::UNIX_EPOCH + Duration::minutes(4),
         adds,
+        replaces: false,
         alike: 0.7,
         distance: 0.1,
         origins: sqlx::types::Json(Vec::new()),
@@ -52,26 +53,53 @@ fn an_added_ask_is_another_request_and_its_adding_words_are_hidden() {
 }
 
 #[test]
-fn a_verdict_is_observed_and_the_opposite_one_is_withdrawn() {
-    for adds in [false, true] {
-        let asks = asks(
+fn a_message_sent_in_place_of_another_is_the_same_request_however_unlike_the_words() {
+    let sent = TwoAsks {
+        replaces: true,
+        ..asks(
             "show the red marker on the map",
-            "also show the red marker on the map",
-            adds,
-        );
+            "draw the icons first",
+            false,
+        )
+    };
+    let row = example(&sent);
+    assert_eq!(
+        (row.target.as_str(), row.source.as_str()),
+        ("true", "ask_replaced")
+    );
+    let added = TwoAsks { adds: true, ..sent };
+    assert_eq!(example(&added).source, "ask_added");
+}
+
+#[test]
+fn one_verdict_is_observed_and_the_others_are_withdrawn() {
+    for (adds, replaces) in [(false, false), (false, true), (true, false)] {
+        let asks = TwoAsks {
+            replaces,
+            ..asks(
+                "show the red marker on the map",
+                "also show the red marker on the map",
+                adds,
+            )
+        };
         let row = example(&asks);
-        let [stands, gone] = observations(&asks);
+        let (gone, stands): (Vec<_>, Vec<_>) = observations(&asks)
+            .into_iter()
+            .partition(|one| one.withdrawn);
+        let [stands] = stands.as_slice() else {
+            panic!("expected one verdict that stands: {stands:?}");
+        };
         assert_eq!(
-            (stands.source, stands.value.as_deref(), stands.withdrawn),
-            (row.source.as_str(), Some(row.target.as_str()), false)
+            (stands.source, stands.value.as_deref()),
+            (row.source.as_str(), Some(row.target.as_str()))
         );
         assert_eq!(
             (&stands.axis, &stands.item_key, &stands.source_key),
             (&row.axis, &row.item_key, &row.source_key)
         );
-        assert!(gone.withdrawn);
-        assert_ne!((gone.source, &gone.value), (stands.source, &stands.value));
-        assert_eq!(gone.source_key, stands.source_key);
+        assert_eq!(gone.len(), 2);
+        assert!(gone.iter().all(|one| one.source != stands.source));
+        assert!(gone.iter().all(|one| one.source_key == stands.source_key));
     }
 }
 

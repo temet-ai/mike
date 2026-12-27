@@ -94,6 +94,7 @@ pub struct Case {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Cases {
+    pub(super) census: super::census::Census,
     pub rows: BTreeSet<i64>,
     pub usable: Vec<Case>,
     pub conflicting: usize,
@@ -130,16 +131,27 @@ impl Groups {
         let (one, other) = (self.root(one), self.root(other));
         self.parent[one.max(other)] = one.min(other);
     }
-}
 
-fn names_of(row: &Evidence) -> impl Iterator<Item = String> + '_ {
-    [
-        Some(row.group_key.clone()),
-        row.family.clone(),
-        Some(format!("item:{}", row.item_key)),
-    ]
-    .into_iter()
-    .flatten()
+    fn connect<'a>(
+        &mut self,
+        key: &str,
+        aliases: impl Iterator<Item = &'a String>,
+        reserved: &BTreeSet<String>,
+        held_back: &mut Vec<usize>,
+    ) -> usize {
+        let name = format!("item:{key}");
+        let mut excluded = reserved.contains(&name);
+        let item = self.named(name);
+        for alias in aliases {
+            excluded |= reserved.contains(alias);
+            let other = self.named(alias.clone());
+            self.join(item, other);
+        }
+        if excluded {
+            held_back.push(item);
+        }
+        item
+    }
 }
 
 fn strength(writer: &str) -> u8 {
@@ -162,6 +174,14 @@ impl Evidence {
 }
 
 pub fn cases_of(rows: &[Evidence], reserved_groups: &BTreeSet<String>) -> Cases {
+    grouped(rows, reserved_groups, super::census::Census::default())
+}
+
+pub(super) fn grouped(
+    rows: &[Evidence],
+    reserved_groups: &BTreeSet<String>,
+    mut census: super::census::Census,
+) -> Cases {
     let mut rows: Vec<&Evidence> = rows.iter().collect();
     rows.sort_by_key(|row| row.id);
     let mut groups = Groups {
@@ -171,18 +191,27 @@ pub fn cases_of(rows: &[Evidence], reserved_groups: &BTreeSet<String>) -> Cases 
     let mut by_item: BTreeMap<&str, Vec<&Evidence>> = BTreeMap::new();
     let mut held_back = Vec::new();
     for row in &rows {
-        let item = groups.named(format!("item:{}", row.item_key));
-        for name in names_of(row) {
-            if reserved_groups.contains(&name) {
-                held_back.push(item);
-            }
-            let other = groups.named(name);
-            groups.join(item, other);
-        }
+        let aliases = std::iter::once(&row.group_key).chain(row.family.iter());
+        let item = groups.connect(&row.item_key, aliases, reserved_groups, &mut held_back);
         if row.role == "test_only" {
             held_back.push(item);
         }
         by_item.entry(&row.item_key).or_default().push(row);
+    }
+    census.groups = census
+        .items
+        .iter()
+        .map(|item| {
+            groups.connect(
+                &item.item_key,
+                item.group_keys.iter(),
+                reserved_groups,
+                &mut held_back,
+            )
+        })
+        .collect();
+    for group in &mut census.groups {
+        *group = groups.root(*group);
     }
     let reserved: BTreeSet<usize> = held_back.into_iter().map(|at| groups.root(at)).collect();
     let mut group_names: BTreeMap<usize, &str> = BTreeMap::new();
@@ -193,7 +222,13 @@ pub fn cases_of(rows: &[Evidence], reserved_groups: &BTreeSet<String>) -> Cases 
             .or_insert(row.group_name());
         *name = (*name).min(row.group_name());
     }
+    let measured: BTreeSet<_> = census
+        .items
+        .iter()
+        .filter_map(|item| item.example_id)
+        .collect();
     let mut cases = Cases {
+        census,
         rows: rows.iter().map(|row| row.id).collect(),
         ..Cases::default()
     };
@@ -205,7 +240,16 @@ pub fn cases_of(rows: &[Evidence], reserved_groups: &BTreeSet<String>) -> Cases 
             name: group_names.get(&group).copied().unwrap_or_default(),
             reserved: reserved.contains(&group),
         };
-        cases.take(&of_item, &group);
+        let best = of_item
+            .iter()
+            .copied()
+            .find(|r| measured.contains(&r.id))
+            .filter(|selected| of_item.iter().all(|row| row.target == selected.target));
+        if let Some(measured) = best {
+            cases.take(Some(measured), &[measured], &group);
+        } else {
+            cases.take(agreed(&of_item), &of_item, &group);
+        }
     }
     cases.usable.sort_by_key(|case| (case.decided_at, case.id));
     cases
@@ -218,8 +262,8 @@ struct Group<'a> {
 }
 
 impl Cases {
-    fn take(&mut self, rows: &[&Evidence], group: &Group<'_>) {
-        let Some(row) = agreed(rows) else {
+    fn take(&mut self, chosen: Option<&Evidence>, rows: &[&Evidence], group: &Group<'_>) {
+        let Some(row) = chosen else {
             self.conflicting += 1;
             return;
         };

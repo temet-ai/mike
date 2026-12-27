@@ -92,7 +92,7 @@ pub fn state(landed: &Landed<'_>, diff: &Diff) -> Value {
     })
 }
 
-fn covered(state: &Value) -> f64 {
+pub fn shown_of(state: &Value) -> f64 {
     state
         .get("share_of_the_change_shown")
         .and_then(Value::as_f64)
@@ -188,7 +188,7 @@ pub async fn for_report(
     warnings(decisions, mode, &landed).await
 }
 
-async fn read_diff(landed: &Landed<'_>) -> Option<Diff> {
+pub async fn read_diff(landed: &Landed<'_>) -> Option<Diff> {
     let parent = format!("{}^", landed.sha);
     let numstat = super::super::watch::git(
         landed.repo,
@@ -267,7 +267,7 @@ fn effects(landed: &Landed<'_>, asked: &Asked, covered: f64) -> Vec<ItemEffect> 
 }
 
 async fn ask(decider: &Decider, landed: &Landed<'_>, state: Value) -> Vec<String> {
-    let covered = covered(&state);
+    let covered = shown_of(&state);
     let known = learned::commit_message::by_question(&state, [DESCRIBES, UNMENTIONED]);
     let mut subject = subject_of(landed);
     if covered < 1.0 {

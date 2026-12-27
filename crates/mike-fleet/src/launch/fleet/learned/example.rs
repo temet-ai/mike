@@ -6,6 +6,8 @@ use serde_json::{Value, json};
 
 use super::features::Features;
 use crate::store::persistence::fleet::learned::SeatOfRun;
+use crate::store::persistence::fleet_repo::FleetPersist as _;
+use crate::store::persistence::{PersistError, PersistHandle};
 
 const FLEET: &str = "fleet:";
 
@@ -28,6 +30,7 @@ pub struct Case {
 pub struct Found {
     pub cases: Vec<Case>,
     pub ruled_out: Vec<Case>,
+    pub read_here: Option<BTreeSet<String>>,
     pub funnel: BTreeMap<&'static str, usize>,
 }
 
@@ -58,6 +61,23 @@ impl Found {
         first_of_each(&mut self.ruled_out);
         self
     }
+}
+
+pub async fn under_their_items(
+    persist: &PersistHandle,
+    found: &mut Found,
+    records: &[i64],
+) -> Result<(), PersistError> {
+    let named = persist.fleet().items_of_records(records).await?;
+    for case in &mut found.cases {
+        let item = named
+            .iter()
+            .find(|(record, key, _)| case.item == format!("record:{record}") && key == case.axis);
+        if let Some((_, _, item)) = item {
+            case.item.clone_from(item);
+        }
+    }
+    Ok(())
 }
 
 pub fn fleet_group(run: &str) -> String {

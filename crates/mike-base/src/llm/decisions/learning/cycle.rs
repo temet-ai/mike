@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use super::benchmark::{AllKnown, add_benchmarks};
 use super::beside::read_as_the_caller_does;
-use super::case::{Cases, cases_of};
+use super::case::{Cases, cases_of, grouped};
 use super::evidence_store::{self, Today, evidence, reserved_groups};
 use super::example_store::withdraw_what_no_longer_stands;
 use super::in_use::fault_in_use;
@@ -13,7 +13,7 @@ use super::model::Model;
 use super::only_compared;
 use super::policy::Policy;
 use super::reading::Reader;
-use super::replay::{Composer, ask_todays_model, composer, todays};
+use super::replay::{Composer, composer, todays};
 use super::run_store::{self, Asked, Cause, Change, Finished, InForce, LastRun};
 use super::study::{Decision, Plan, Setting, Study, plan, study};
 use crate::llm::decisions::point::point_mode;
@@ -171,6 +171,7 @@ async fn prepared(
     persist: &PersistHandle,
     asked: &Asked,
     overlay: &SettingsOverlay,
+    now: DateTime<Utc>,
 ) -> Result<Prepared, PersistError> {
     withdraw_what_no_longer_stands(persist, asked).await?;
     let composer = composer(&asked.point, &asked.axis);
@@ -185,7 +186,16 @@ async fn prepared(
         let read = replay.map(|composer| Reader::InItsCall(composer.effective));
         Some(read.unwrap_or(Reader::OneAnswer))
     };
-    let mut cases = cases_of(&rows, &reserved);
+    let in_force = run_store::in_force(persist, asked).await?;
+    let census = super::census::load(persist, asked, &today, &rows, in_force.as_ref(), now).await?;
+    let mut cases = if census.items.is_empty() {
+        cases_of(&rows, &reserved)
+    } else {
+        grouped(&rows, &reserved, census)
+    };
+    if let Some(reader) = reader {
+        cases.census.attach(&mut cases.usable, &today, reader);
+    }
     only_compared::keep_eligible(persist, asked, &mut cases).await?;
     Ok(Prepared {
         cases,
@@ -193,7 +203,7 @@ async fn prepared(
         today,
         reader,
         policy,
-        in_force: run_store::in_force(persist, asked).await?,
+        in_force,
     })
 }
 
@@ -249,7 +259,8 @@ async fn next_step(
         } else {
             Next::Stop(Step::Unchanged, String::new())
         }
-    } else if is_due(last.as_ref(), plan, terms.now)
+    } else if (is_live && last.as_ref().is_some_and(|last| last.held_back))
+        || is_due(last.as_ref(), plan, terms.now)
         || only_compared::has_lost_a_case(persist, asked, good).await?
     {
         Next::Study
@@ -259,52 +270,15 @@ async fn next_step(
     })
 }
 
-async fn with_todays_answers(
-    persist: &PersistHandle,
-    asked: &Asked,
-    overlay: &SettingsOverlay,
-    prepared: Prepared,
-    plan: Plan,
-) -> Result<Result<(Prepared, Plan), String>, PersistError> {
-    let composer = prepared
-        .replay
-        .filter(|_| plan.is_enough && !plan.wanted_from_today.is_empty());
-    let Some(composer) = composer else {
-        return Ok(Ok((prepared, plan)));
-    };
-    let replayed = ask_todays_model(
-        persist,
-        overlay,
-        composer,
-        &plan.wanted_from_today,
-        prepared.policy.whole_call,
-    )
-    .await?;
-    if replayed.left > 0 {
-        return Ok(Err(format!(
-            "today's model still has to answer {} test cases{}",
-            replayed.left,
-            match (replayed.is_elsewhere, replayed.is_unreachable) {
-                (true, _) => ", which only the machine it runs on may ask it",
-                (_, true) => " and cannot be reached",
-                _ => "",
-            }
-        )));
-    }
-    if replayed.asked == 0 {
-        return Ok(Ok((prepared, plan)));
-    }
-    let again = self::prepared(persist, asked, overlay).await?;
-    let replanned = self::plan(&again.cases, &again.policy).unwrap_or(plan);
-    Ok(Ok((again, replanned)))
-}
+#[path = "catch_up.rs"]
+mod catch_up;
 
 pub async fn learn_from_new_evidence(
     persist: &PersistHandle,
     asked: &Asked,
     terms: &Terms<'_>,
 ) -> Result<(Step, String), PersistError> {
-    let mut ready = prepared(persist, asked, terms.overlay).await?;
+    let mut ready = prepared(persist, asked, terms.overlay, terms.now).await?;
     let good = good_examples(&ready.cases);
     if let Some(in_force) = &ready.in_force
         && let Some((cause, reason)) = fault_in_use(
@@ -331,16 +305,30 @@ pub async fn learn_from_new_evidence(
         return without_a_new_fit(persist, asked, tainted.as_ref(), Step::Insufficient, reason)
             .await;
     };
-    let held_back = why_held_back(persist, asked, &ready, terms).await?;
+    let mut held_back = why_held_back(persist, asked, &ready, terms)
+        .await?
+        .map(str::to_owned);
     if tainted.is_none() {
         let next = next_step(persist, asked, (&plan, &good), held_back.is_none(), terms).await?;
         if let Next::Stop(step, reason) = next {
             return Ok((step, reason));
         }
         if held_back.is_none() {
-            match with_todays_answers(persist, asked, terms.overlay, ready, plan).await? {
-                Ok(found) => (ready, plan) = found,
-                Err(reason) => return Ok((Step::Comparing, reason)),
+            (ready, plan, held_back) = catch_up::with_todays_answers(
+                persist,
+                asked,
+                terms.overlay,
+                terms.now,
+                ready,
+                plan,
+            )
+            .await?;
+            if let Some(reason) = &held_back
+                && run_store::last_run(persist, asked)
+                    .await?
+                    .is_some_and(|r| r.held_back && r.manifest_digest == plan.manifest_digest)
+            {
+                return Ok((Step::Comparing, reason.clone()));
             }
         }
     }
@@ -358,7 +346,7 @@ struct Fitting {
     revision: Option<String>,
     plan: Plan,
     tainted: Option<InForce>,
-    held_back: Option<&'static str>,
+    held_back: Option<String>,
     now: DateTime<Utc>,
 }
 
@@ -398,11 +386,12 @@ async fn fit_and_record(
         let (tainted, reason) = (fitting.tainted.as_ref(), "no usable example");
         return without_a_new_fit(persist, asked, tainted, Step::Insufficient, reason).await;
     };
+    study.metrics["learner_version"] = run_store::LEARNER_VERSION.into();
     if let Some(composition) = composition {
         study.metrics["composition"] = composition;
     }
     if let Some(reason) = fitting.held_back {
-        study = held_back(study, reason);
+        study = held_back(study, &reason);
     } else if run_store::is_taken_out_by_hand(persist, asked).await? {
         study = left_to_the_operator(study);
     } else {

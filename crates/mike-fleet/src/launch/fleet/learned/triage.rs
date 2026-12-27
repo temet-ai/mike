@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::example::{Case, Found, ask_of, fleet_group};
 use super::features::{Features, items, says_any, text};
+use super::triage_retry;
 use crate::launch::fleet::decisions::failure_text::{
     cleaned, failing_tests, first_error, signature,
 };
@@ -136,7 +137,10 @@ pub enum Settled {
     Open(&'static str),
 }
 
-fn machine_changes<'a>(commands: &'a [String], error: &BTreeSet<String>) -> Vec<&'a String> {
+pub(super) fn machine_changes<'a>(
+    commands: &'a [String],
+    error: &BTreeSet<String>,
+) -> Vec<&'a String> {
     let is = |pattern: &LazyLock<Option<Regex>>, command: &str| {
         pattern.as_ref().is_some_and(|re| re.is_match(command))
     };
@@ -183,12 +187,13 @@ pub fn settle(failed: &Receipt, next: &Receipt, between: &Between) -> Settled {
             Settled::Open("open: the next run failed too")
         };
     }
+    let is_unchanged = is_same_tree && between.edited.is_empty();
+    if is_unchanged && !next.row.passed() {
+        return Settled::Open("open: the retry failed on something else");
+    }
     let error = words(first_error(&output).unwrap_or_default());
     let machine = machine_changes(&between.commands, &error);
-    match (
-        is_same_tree && between.edited.is_empty(),
-        machine.as_slice(),
-    ) {
+    match (is_unchanged, machine.as_slice()) {
         (true, []) => Settled::Step(Action::Retry),
         (true, changed) => {
             let is_about_it = |c: &&&String| !words(c).is_disjoint(&error);
@@ -235,6 +240,7 @@ pub struct Pair<'a> {
     pub failed: &'a Receipt,
     pub next: &'a Receipt,
     pub history: History,
+    pub follows_at_once: bool,
 }
 
 pub fn pairs<'a>(receipts: &'a [Receipt], found: &mut Found) -> Vec<Pair<'a>> {
@@ -262,6 +268,7 @@ pub fn pairs<'a>(receipts: &'a [Receipt], found: &mut Found) -> Vec<Pair<'a>> {
                     failed,
                     next,
                     history,
+                    follows_at_once: runs[at + 1].is_clean(),
                 });
             } else {
                 found.count("open: never run again");
@@ -271,7 +278,7 @@ pub fn pairs<'a>(receipts: &'a [Receipt], found: &mut Found) -> Vec<Pair<'a>> {
     out
 }
 
-fn case(pair: &Pair<'_>, action: Action, incumbent: Option<String>) -> Case {
+pub(super) fn case(pair: &Pair<'_>, action: Action, incumbent: Option<String>) -> Case {
     let row = &pair.failed.row;
     let state = state(row, &pair.history);
     let decided_at = row.finished_at.unwrap_or(row.started_at);
@@ -290,7 +297,7 @@ fn case(pair: &Pair<'_>, action: Action, incumbent: Option<String>) -> Case {
     }
 }
 
-async fn receipts(
+pub(super) async fn receipts(
     persist: &PersistHandle,
     since: DateTime<Utc>,
 ) -> Result<Vec<Receipt>, PersistError> {
@@ -304,7 +311,7 @@ async fn receipts(
         .collect())
 }
 
-async fn between(
+pub(super) async fn between(
     persist: &PersistHandle,
     pairs: &[Pair<'_>],
 ) -> Result<HashMap<i64, Between>, PersistError> {
@@ -336,23 +343,31 @@ async fn between(
     Ok(out)
 }
 
+pub(super) async fn answered(
+    persist: &PersistHandle,
+    pairs: &[Pair<'_>],
+) -> Result<HashMap<i64, String>, PersistError> {
+    let ids: Vec<i64> = pairs.iter().map(|p| p.failed.row.id).collect();
+    let answers = persist.fleet().triage_answers(&ids, QUESTION_SET).await?;
+    Ok(answers.into_iter().collect())
+}
+
 pub async fn find(persist: &PersistHandle, since: DateTime<Utc>) -> Result<Found, PersistError> {
     let mut found = Found::default();
     let receipts = receipts(persist, since).await?;
     let pairs = pairs(&receipts, &mut found);
     let between = between(persist, &pairs).await?;
-    let ids: Vec<i64> = pairs.iter().map(|p| p.failed.row.id).collect();
-    let answered: HashMap<i64, String> = persist
-        .fleet()
-        .triage_answers(&ids, QUESTION_SET)
-        .await?
-        .into_iter()
-        .collect();
+    let answered = answered(persist, &pairs).await?;
     let none = Between::default();
     let mut seen = BTreeSet::new();
     for pair in &pairs {
         let id = pair.failed.row.id;
-        match settle(pair.failed, pair.next, between.get(&id).unwrap_or(&none)) {
+        let changes = between.get(&id).unwrap_or(&none);
+        if triage_retry::is_verified(pair, changes) {
+            found.count("settled by the verified retry");
+            continue;
+        }
+        match settle(pair.failed, pair.next, changes) {
             Settled::Step(action) if seen.insert(id) => {
                 found.settled(case(pair, action, answered.get(&id).cloned()));
             }

@@ -62,7 +62,38 @@ pub enum Runs {
     Exactly,
     Within,
     Masked,
+    Imitated,
     No,
+}
+
+fn without_the_redirect(command: &str) -> &str {
+    command.strip_suffix("2>&1").map_or(command, str::trim_end)
+}
+
+fn only_prepares(step: &str) -> bool {
+    let step = step.trim();
+    let is_plain = !step.contains(['|', '`', '$']);
+    step.is_empty() || (is_plain && (step.starts_with("cd ") || step.starts_with("set -")))
+}
+
+fn only_limits_the_time(words: &str) -> bool {
+    match words.split_whitespace().collect::<Vec<_>>()[..] {
+        [] => true,
+        ["timeout", limit] => limit.starts_with(|first: char| first.is_ascii_digit()),
+        _ => false,
+    }
+}
+
+fn is_a_plain_wrapper(before: &str) -> bool {
+    let steps = before.replace("&&", ";");
+    let (prepares, prefix) = steps.rsplit_once(';').unwrap_or(("", &steps));
+    prepares.split(';').all(only_prepares) && only_limits_the_time(prefix)
+}
+
+fn asks_for_less(after: &str) -> bool {
+    let after = after.trim_start();
+    let after = after.strip_prefix("2>&1").unwrap_or(after).trim_start();
+    !after.is_empty() && !after.starts_with(['|', '&', ';'])
 }
 
 pub fn runs(ran: &str, named: &str) -> Runs {
@@ -70,7 +101,7 @@ pub fn runs(ran: &str, named: &str) -> Runs {
     if named.is_empty() {
         return Runs::No;
     }
-    if ran == named {
+    if without_the_redirect(&ran) == without_the_redirect(&named) {
         return if hides_the_exit("", &ran) {
             Runs::Masked
         } else {
@@ -81,13 +112,15 @@ pub fn runs(ran: &str, named: &str) -> Runs {
         return Runs::No;
     };
     let (before, after) = (&ran[..at], &ran[at + named.len()..]);
-    let whole_words = before.is_empty() || before.ends_with(|c: char| " ;&|(".contains(c));
-    let ends_whole = after.is_empty() || after.starts_with(|c: char| " ;&|)".contains(c));
+    let whole_words = before.is_empty() || before.ends_with(|c: char| " ;&|(\"'".contains(c));
+    let ends_whole = after.is_empty() || after.starts_with(|c: char| " ;&|)\"'".contains(c));
     if !whole_words || !ends_whole {
         return Runs::No;
     }
-    let more_follows = after.contains("&&");
-    if more_follows || hides_the_exit(before, &ran[at..]) || before.trim_end().ends_with('!') {
+    if !is_a_plain_wrapper(before) || asks_for_less(after) {
+        return Runs::Imitated;
+    }
+    if after.contains("&&") || hides_the_exit(before, &ran[at..]) {
         Runs::Masked
     } else {
         Runs::Within

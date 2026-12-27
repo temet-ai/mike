@@ -1,5 +1,6 @@
 WITH typed AS MATERIALIZED (
-    SELECT t.id, t.session_id, t.project_id, t.created_at,
+    SELECT t.id, t.session_id, t.project_id, t.created_at, t.start_request_id,
+           f.text_chars = 0 AS is_unanswered,
            btrim(regexp_replace(regexp_replace(regexp_replace(t.user_prompt,
                '^\s*The user sent a new message while you were working:\s*', ''),
                '\s*This is how Claude Code surfaces messages the user sends.*$', ''),
@@ -25,20 +26,33 @@ WITH typed AS MATERIALIZED (
     SELECT a.session_id, a.id AS turn_a, b.id AS turn_b, a.words AS text_a, b.words AS text_b,
            a.created_at AS at_a, b.created_at AS at_b, b.nth - a.nth AS apart,
            a.project_id AS project_a, b.project_id AS project_b,
+           a.is_unanswered, a.start_request_id AS request_a, b.start_request_id AS request_b,
            similarity(a.words, b.words) AS alike,
            b.words ~* $2 AS adds
       FROM asks a
       JOIN asks b ON b.session_id = a.session_id AND b.nth BETWEEN a.nth + 1 AND a.nth + 3
                  AND b.created_at < a.created_at + interval '6 hours'
+), replaced AS MATERIALIZED (
+    -- The first message never got an answer, and the second one follows what the first one had followed. So
+    -- it was sent in its place. How alike the two are plays no part.
+    SELECT p.turn_a, p.turn_b
+      FROM pairs p
+      JOIN requests.requests ra ON ra.id = p.request_a
+      JOIN requests.requests rb ON rb.id = p.request_b
+     WHERE p.is_unanswered AND p.apart = 1 AND NOT p.adds
+       AND p.text_a <> p.text_b
+       AND ra.predecessor_request_id = rb.predecessor_request_id
 ), settled AS (
-    SELECT p.*,
+    SELECT p.*, r.turn_a IS NOT NULL AS replaces,
            count(*) FILTER (WHERE p.alike >= 0.6) OVER (PARTITION BY p.session_id) AS resent_in_session
       FROM pairs p
+      LEFT JOIN replaced r ON r.turn_a = p.turn_a AND r.turn_b = p.turn_b
 ), kept AS MATERIALIZED (
     SELECT * FROM settled p
-     WHERE p.resent_in_session <= 4
-       AND ((p.adds AND p.apart = 1)
-            OR (p.alike >= 0.6 AND p.text_a <> p.text_b AND NOT p.adds))
+     WHERE p.replaces
+        OR (p.resent_in_session <= 4
+            AND ((p.adds AND p.apart = 1)
+                 OR (p.alike >= 0.6 AND p.text_a <> p.text_b AND NOT p.adds)))
 ), prompt_vectors AS MATERIALIZED (
     -- A turn can hold several copies of its first prompt chunk. Equal copies count as one, and a turn
     -- whose copies differ in text, model or vector has no vector here.
@@ -53,7 +67,7 @@ WITH typed AS MATERIALIZED (
        AND count(DISTINCT c.chunk_embedding) = 1
 )
 SELECT p.session_id, decisions.learning_group(p.session_id) AS family,
-       p.turn_a, p.turn_b, p.text_a, p.text_b, p.at_a, p.at_b, p.adds, p.alike::float8 AS alike,
+       p.turn_a, p.turn_b, p.text_a, p.text_b, p.at_a, p.at_b, p.adds, p.replaces, p.alike::float8 AS alike,
        (va.embedding <=> vb.embedding)::float8 AS distance,
        jsonb_build_array(decisions.learning_origin('turn', p.turn_a::text),
                          decisions.learning_origin('turn', p.turn_b::text)) AS origins

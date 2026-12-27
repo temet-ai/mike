@@ -1,10 +1,12 @@
 pub mod action;
 pub mod after_draw;
+pub(crate) mod candidates;
 pub mod comparison;
 pub mod draw_report;
 mod draws;
 pub mod examples;
 pub mod moment;
+pub mod next_message;
 pub mod obligation;
 pub mod part;
 mod questions;

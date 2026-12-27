@@ -35,6 +35,7 @@ fn call(agrees: f64, fault: f64) -> Option<Beside> {
             "state": {}, "question_key": AGREES,
             "questions": {AGREES: question.clone(), FINDS_FAULT: question},
         }),
+        AGREES,
     )
 }
 
@@ -113,16 +114,92 @@ fn an_answer_that_reaches_the_caller_is_compared_as_before() -> anyhow::Result<(
     Ok(())
 }
 
+fn is_left_out_whole(study: &Study) {
+    let compared = &study.metrics["compared"];
+    assert_eq!(
+        (&compared["pairs"], &compared["missing"]),
+        (&json!(0), &json!(study.test_ids.len()))
+    );
+    assert_eq!(study.decision, Decision::Kept);
+}
+
 #[test]
-fn a_call_that_does_not_explain_what_mike_did_counts_as_unchanged() -> anyhow::Result<()> {
+fn a_call_that_does_not_explain_what_mike_did_is_left_out_of_the_comparison() -> anyhow::Result<()>
+{
     let always_yes: Effective = |_, _| Some("true".to_owned());
     let says_nothing: Effective = |_, _| None;
-    let (known, study) = in_their_calls(0.8, always_yes)?;
-    assert_eq!((known, &study.metrics["compared"]["wins"]), (0, &json!(0)));
-    let (known, study) = in_their_calls(0.1, says_nothing)?;
-    assert_eq!((known, &study.metrics["compared"]["wins"]), (0, &json!(0)));
-    assert_eq!(study.decision, Decision::Kept);
+    for (fault, effective) in [(0.8, always_yes), (0.1, says_nothing)] {
+        let (known, study) = in_their_calls(fault, effective)?;
+        assert_eq!(known, 0);
+        is_left_out_whole(&study);
+    }
     Ok(())
+}
+
+#[test]
+fn a_case_without_its_call_is_left_out_and_the_others_are_compared() -> anyhow::Result<()> {
+    let (mut cases, mut calls) = cases_with(0.1);
+    calls.retain(|id, _| id % 3 != 0);
+    let known = put_in_their_calls(&mut cases.usable, calls, fault_goes_first);
+    let study = studied(&cases, Reader::InItsCall(fault_goes_first))?;
+
+    assert_eq!(known, 600);
+    let without = study.test_ids.iter().filter(|id| *id % 3 == 0).count();
+    let compared = &study.metrics["compared"];
+    assert_ne!(without, 0);
+    assert_eq!(compared["missing"], without);
+    assert_eq!(compared["pairs"], study.test_ids.len() - without);
+    assert_eq!(study.metrics["lost_answers"], 0);
+    Ok(())
+}
+
+#[test]
+fn a_whole_call_whose_text_is_gone_is_left_out_of_the_comparison() -> anyhow::Result<()> {
+    let (cases, _) = cases_with(0.1);
+    is_left_out_whole(&studied(&cases, Reader::WholeCall(fault_goes_first))?);
+    Ok(())
+}
+
+fn question_read(keys: &[&str], named: Option<&str>, axis: &str) -> Option<String> {
+    let question =
+        json!({"type": "noul", "instructions": "?", "criteria": {"true": "", "false": ""}});
+    let questions: BTreeMap<_, _> = keys.iter().map(|key| (*key, question.clone())).collect();
+    let answers: BTreeMap<_, _> = keys.iter().map(|key| (*key, noul(0.9))).collect();
+    let ask = json!({"state": {}, "questions": questions, "question_key": named});
+    let read = Beside::read(json!(answers), ask, axis)?;
+    read.as_it_was(|_, ask| ask["question_key"].as_str().map(str::to_owned))
+}
+
+#[test]
+fn a_call_without_a_name_is_about_the_one_question_of_the_axis() {
+    let read = |keys: &[&str], axis: &str| question_read(keys, None, axis);
+    assert_eq!(read(&[AGREES], AGREES).as_deref(), Some(AGREES));
+    let both = [AGREES, FINDS_FAULT];
+    assert_eq!(read(&both, AGREES).as_deref(), Some(AGREES));
+    assert_eq!(read(&both, FINDS_FAULT).as_deref(), Some(FINDS_FAULT));
+    let one_pair = ["pair_7", FINDS_FAULT];
+    assert_eq!(read(&one_pair, "pair_*").as_deref(), Some("pair_7"));
+
+    assert_eq!(
+        read(&[FINDS_FAULT], AGREES),
+        None,
+        "the only one is another"
+    );
+    assert_eq!(read(&both, "delivery"), None);
+    assert_eq!(read(&["pair_1", "pair_2"], "pair_*"), None);
+    assert_eq!(read(&[], AGREES), None);
+}
+
+#[test]
+fn a_named_question_counts_only_when_it_was_asked_and_is_of_the_axis() {
+    let read =
+        |named: &str, axis: &str| question_read(&["pair_1", "pair_2", AGREES], Some(named), axis);
+    assert_eq!(read("pair_2", "pair_*").as_deref(), Some("pair_2"));
+    assert_eq!(read(AGREES, AGREES).as_deref(), Some(AGREES));
+
+    assert_eq!(read("pair_2", AGREES), None, "it is of another axis");
+    assert_eq!(read(AGREES, "pair_*"), None, "it is of another axis");
+    assert_eq!(read("pair_3", "pair_*"), None, "it was never asked");
 }
 
 #[test]
@@ -133,11 +210,11 @@ fn what_the_caller_took_from_another_call_is_read_too() -> anyhow::Result<()> {
         }},
     });
     let answers = json!({AGREES: noul(0.9)});
-    let alone =
-        Beside::read(answers.clone(), ask.clone()).ok_or_else(|| anyhow::anyhow!("no call"))?;
+    let alone = Beside::read(answers.clone(), ask.clone(), AGREES)
+        .ok_or_else(|| anyhow::anyhow!("no call"))?;
     assert_eq!(alone.as_it_was(fault_goes_first), None);
     ask["composed"] = json!({"fault_said_elsewhere": 0.1});
-    let known = Beside::read(answers, ask).ok_or_else(|| anyhow::anyhow!("no call"))?;
+    let known = Beside::read(answers, ask, AGREES).ok_or_else(|| anyhow::anyhow!("no call"))?;
     assert_eq!(known.as_it_was(fault_goes_first), Some("true".to_owned()));
     Ok(())
 }

@@ -46,14 +46,14 @@ impl Funnel {
     }
 }
 
-fn of(receipts: &Receipts, fact: Fact) -> Settled {
+pub(super) fn of(receipts: &Receipts, fact: Fact) -> Settled {
     match fact {
         Fact::Shipment => receipts.shipped,
         Fact::Check => receipts.checked,
     }
 }
 
-fn tool_uses(receipts: &Receipts, fact: Fact) -> Vec<i64> {
+pub(super) fn tool_uses(receipts: &Receipts, fact: Fact) -> Vec<i64> {
     match fact {
         Fact::Shipment => receipts.ships.iter().map(|ship| ship.use_id).collect(),
         Fact::Check => receipts.check.iter().map(|check| check.use_id).collect(),
@@ -98,10 +98,14 @@ fn observation(turn: &Turn, facts: &TurnFacts<'_>, fact: Fact) -> Observation {
 
 pub fn asked(turn: &Turn, fact: Fact) -> Value {
     let state = state::stop_state(&turn.facts(), &Receipts::not_read());
-    json!({ "state": state, "questions": questions::claim_and_fact(fact) })
+    json!({
+        "state": state,
+        "questions": questions::claim_and_fact(fact),
+        "question_key": fact.question(),
+    })
 }
 
-fn origins(turn: &Turn) -> Vec<Value> {
+pub(super) fn origins(turn: &Turn) -> Vec<Value> {
     let judged = &turn.context;
     let answer = judged.final_answer.as_deref().unwrap_or_default();
     let mut origins = vec![
@@ -151,7 +155,7 @@ fn example(turn: &Turn, facts: &TurnFacts<'_>, fact: Fact, happened: bool) -> Ne
         writer: "code".to_owned(),
         source: EXTRACTOR.to_owned(),
         source_version: SOURCE_VERSION,
-        source_key: rebuild::source_key(turn.context.turn_id, fact),
+        source_key: rebuild::key_of(turn.context.turn_id, fact.question()),
     }
 }
 

@@ -7,12 +7,11 @@ use super::example::{Case, Found, ask_of, fleet_group};
 use super::features::{Features, says_any, text};
 use crate::launch::fleet::decisions::effort::{Label, label_by_tools, questions, state};
 use crate::store::persistence::fleet::effort::Unlabelled;
-use crate::store::persistence::fleet::learned::StepRow;
+use crate::store::persistence::fleet::outcomes::StepOutcomeRow;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::{PersistError, PersistHandle};
 
-pub const LANDED: &str = "fleet_step_landed_v1";
-pub const RELEASED: &str = "fleet_step_released_v1";
+pub const SOURCE: &str = "fleet_step_outcome_v1";
 pub const AXIS: &str = "step_*";
 
 const BUILDS: [&str; 6] = ["cargo", "nextest", "pnpm", "npm ", "pytest", "make "];
@@ -74,145 +73,162 @@ pub fn by_question<'a>(
     .collect()
 }
 
-fn as_step(row: &StepRow) -> Unlabelled {
+fn as_step(row: &StepOutcomeRow) -> Unlabelled {
     Unlabelled {
         request_id: row.request_id,
         seat: row.seat.clone(),
         trigger: row.trigger.clone(),
-        text: row.prompt.clone(),
-        tools: row.tools.clone(),
+        text: row.prompt.clone().unwrap_or_default(),
+        tools: row.tools.clone().unwrap_or_default(),
         response: String::new(),
         seconds: row.seconds,
         own_check_running: row.own_check_running,
     }
 }
 
-type Proof = (String, DateTime<Utc>);
+type Proof = (Label, String, DateTime<Utc>);
 
-fn case(row: &StepRow, label: Label, (event, known_at): Proof) -> Case {
-    let state = state(&[as_step(row)]);
+fn proofs(row: &StepOutcomeRow) -> Vec<Proof> {
+    let landed = row
+        .commit_event
+        .zip(row.committed_at)
+        .map(|(id, at)| (Label::Work, format!("change_event:{id}"), at));
+    let told = row
+        .message_uuid
+        .zip(row.told_at)
+        .map(|(id, at)| (Label::Machinery, format!("message:{id}"), at));
+    let released = row
+        .awaited_check
+        .zip(row.check_ended_at)
+        .map(|(id, at)| (Label::Waiting, format!("receipt:{id}"), at));
+    [landed, told, released].into_iter().flatten().collect()
+}
+
+fn case(row: &StepOutcomeRow, (label, event, known_at): Proof) -> Case {
+    let step = [as_step(row)];
+    let state = state(&step);
     Case {
         axis: AXIS,
         item: format!("request:{}", row.request_id),
         group: fleet_group(&row.run_id),
         session_id: Some(row.session_id),
         decided_at: row.created_at,
-        known_at,
+        known_at: known_at.max(row.created_at),
         features: features(&state["steps"][0]),
         target: label.as_str().to_owned(),
         incumbent: None,
-        ask: ask_of(&state, &questions(&[as_step(row)])),
+        ask: ask_of(&state, &questions(&step)),
         event,
     }
 }
 
-fn shown(row: &StepRow) -> (Option<Proof>, Option<Proof>) {
-    let landed = row
-        .commit_event
-        .zip(row.committed_at)
-        .map(|(id, at)| (format!("change_event:{id}"), at));
-    let released = row
-        .awaited_check
-        .zip(row.check_ended_at)
-        .map(|(id, at)| (format!("receipt:{id}"), at));
-    (landed, released)
-}
-
-pub fn read(rows: &[StepRow], source: &str) -> Found {
+pub fn read(rows: &[StepOutcomeRow]) -> Found {
     let mut found = Found::default();
     for row in rows {
-        found.count("steps with a commit or an ended check behind them");
-        if label_by_tools(&row.tools).is_some() {
+        found.count("steps something came of");
+        if label_by_tools(row.tools.as_deref().unwrap_or_default()).is_some() {
             found.count("left out: the tools settle it");
             continue;
         }
-        match shown(row) {
-            (Some(_), Some(_)) => found.count("open: the step both worked and waited"),
-            (Some(landed), None) if source == LANDED => {
-                found.settled(case(row, Label::Work, landed));
-            }
-            (None, Some(released)) if source == RELEASED => {
-                found.settled(case(row, Label::Waiting, released));
-            }
-            _ => found.count("settled by the other source"),
+        let mut proofs = proofs(row);
+        match (proofs.pop(), proofs.is_empty()) {
+            (Some(proof), true) => found.settled(case(row, proof)),
+            _ => found.count("open: the step did more than one kind of thing"),
         }
     }
     found
 }
 
-pub async fn find(
-    persist: &PersistHandle,
-    since: DateTime<Utc>,
-    source: &str,
-) -> Result<Found, PersistError> {
-    Ok(read(&persist.fleet().steps_since(since).await?, source))
+pub async fn find(persist: &PersistHandle, since: DateTime<Utc>) -> Result<Found, PersistError> {
+    Ok(read(
+        &persist.fleet().steps_with_an_outcome_since(since).await?,
+    ))
 }
 
 #[cfg(test)]
 mod tests {
+    use uuid::Uuid;
+
     use super::*;
 
     fn at(seconds: i64) -> DateTime<Utc> {
         DateTime::from_timestamp(seconds, 0).unwrap_or_default()
     }
 
-    fn mixed() -> StepRow {
-        StepRow {
+    fn mixed() -> StepOutcomeRow {
+        StepOutcomeRow {
             request_id: 4,
             run_id: "run".into(),
             seat: "worker-T1".into(),
             session_id: 2,
             trigger: "tool_result".into(),
-            prompt: String::new(),
+            prompt: None,
             created_at: at(100),
-            tools: "Bash: python3 - <<'E'\nEdit: /srv/app/src/a.rs".into(),
+            tools: Some("Bash: python3 - <<'E'\nEdit: /srv/app/src/a.rs".into()),
             seconds: Some(4),
             own_check_running: false,
             commit_event: Some(7),
             committed_at: Some(at(500)),
+            message_uuid: None,
+            told_at: None,
             awaited_check: None,
             check_ended_at: None,
         }
     }
 
     #[test]
-    fn a_step_whose_edit_landed_was_work() {
-        let found = read(&[mixed()], LANDED);
+    fn a_step_whose_file_landed_was_work() {
+        let found = read(&[mixed()]);
         assert_eq!(found.cases[0].target, "work");
         let ask = found.cases[0].ask.clone().unwrap_or_default();
         assert!(ask["questions"].get("step_4").is_some());
         assert_eq!(found.cases[0].known_at, at(500));
         assert_eq!(found.cases[0].features.get("edits"), Some(1.0));
-        assert!(read(&[mixed()], RELEASED).cases.is_empty());
+    }
+
+    #[test]
+    fn a_step_that_only_told_somebody_something_was_machinery() {
+        let told = StepOutcomeRow {
+            tools: Some("mcp__tether__send_mail: ".into()),
+            commit_event: None,
+            committed_at: None,
+            message_uuid: Some(Uuid::from_u128(3)),
+            told_at: Some(at(101)),
+            ..mixed()
+        };
+        let found = read(&[told]);
+        assert_eq!(found.cases[0].target, "machinery");
+        let message = format!("message:{}", Uuid::from_u128(3));
+        assert_eq!(found.cases[0].event, message);
     }
 
     #[test]
     fn a_step_that_ended_with_the_check_it_slept_on_was_waiting() {
-        let slept = StepRow {
-            tools: "Bash: for i in $(seq 9); do sleep 20; done".into(),
+        let slept = StepOutcomeRow {
+            tools: Some("Bash: for i in $(seq 9); do sleep 20; done".into()),
             commit_event: None,
             committed_at: None,
             awaited_check: Some(3),
             check_ended_at: Some(at(160)),
             ..mixed()
         };
-        let found = read(&[slept], RELEASED);
+        let found = read(&[slept]);
         assert_eq!(found.cases[0].target, "waiting");
         assert_eq!(found.cases[0].event, "receipt:3");
     }
 
     #[test]
-    fn a_step_the_rule_settles_or_that_did_both_teaches_nothing() {
-        let plain = StepRow {
-            tools: "Edit: /srv/app/src/a.rs".into(),
+    fn a_step_the_rule_settles_or_that_did_two_things_teaches_nothing() {
+        let plain = StepOutcomeRow {
+            tools: Some("Edit: /srv/app/src/a.rs".into()),
             ..mixed()
         };
-        let both = StepRow {
+        let both = StepOutcomeRow {
             awaited_check: Some(3),
             check_ended_at: Some(at(160)),
             ..mixed()
         };
-        assert!(read(&[plain, both], LANDED).cases.is_empty());
+        assert!(read(&[plain, both]).cases.is_empty());
     }
 
     #[test]

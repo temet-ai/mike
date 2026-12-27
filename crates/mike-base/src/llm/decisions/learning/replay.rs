@@ -7,10 +7,9 @@ use serde_json::Value;
 
 use super::evidence_store::Today;
 use super::features::stripped;
-use super::hydrate::text_of;
 pub use super::hydrate::{Rebuilder, Rebuilding, install_rebuilders};
+use super::hydrate::{about_its_question, text_of};
 pub use super::reading::Effective;
-use super::reading::THIS_QUESTION;
 use super::run_store::Asked;
 use crate::llm::decisions::ours::Ours;
 use crate::llm::decisions::{DecisionRequest, Question};
@@ -133,17 +132,6 @@ async fn store(
     .await
 }
 
-fn with_its_question(stored: &Value, ask: &Ask) -> Value {
-    let mut stored = stored.clone();
-    if let Some(key) = ask.questions.keys().next()
-        && ask.questions.len() == 1
-        && stored.get(THIS_QUESTION).is_none()
-    {
-        stored[THIS_QUESTION] = key.as_str().into();
-    }
-    stored
-}
-
 async fn answered(ours: &Ours, composer: Composer, stored: &Value) -> Answered {
     let failed = |why: &str, latency_ms, is_our_fault| Answered {
         answer: Err(why.to_owned()),
@@ -154,7 +142,9 @@ async fn answered(ours: &Ours, composer: Composer, stored: &Value) -> Answered {
     let Ok(ask) = serde_json::from_value::<Ask>(stored.clone()) else {
         return failed("the stored question cannot be read", None, true);
     };
-    let whole_ask = with_its_question(stored, &ask);
+    let Some(whole_ask) = about_its_question(stored.clone(), composer.axis) else {
+        return failed("the stored call does not ask this question", None, true);
+    };
     let request = DecisionRequest {
         model: ours.model().to_owned(),
         state: stripped(ask.state),

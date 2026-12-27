@@ -1,6 +1,14 @@
+mod asked_act;
+mod claims;
 pub mod composers;
 pub mod facts;
+mod links;
+mod live;
+mod natural;
+mod outcomes;
 pub mod rebuild;
+mod said_outright;
+mod sentences;
 pub mod unsettled;
 
 use std::collections::HashMap;
@@ -19,6 +27,8 @@ use crate::llm::decisions::trace;
 use crate::store::persistence::eval_repo::EvalPersist as _;
 use crate::store::persistence::{PersistError, PersistHandle};
 use facts::Funnel;
+use live::LiveAnswers;
+use natural::Natural;
 
 const HISTORY: Duration = Duration::days(45);
 const LOOKED_AT_AGAIN: Duration = Duration::days(3);
@@ -47,6 +57,8 @@ pub struct TurnExampleReport {
     pub effects: u64,
     pub observed: i64,
     pub facts: Synced,
+    pub natural: Synced,
+    pub compared: usize,
 }
 
 pub async fn sync(persist: &PersistHandle) -> Result<TurnExampleReport, PersistError> {
@@ -68,6 +80,35 @@ async fn settle_effects(persist: &PersistHandle, now: DateTime<Utc>) -> Result<u
     .await
 }
 
+#[derive(Default)]
+struct Gathered {
+    settled: Vec<NewExample>,
+    natural: Natural,
+}
+
+async fn look_at(
+    persist: &PersistHandle,
+    batch: Vec<(i64, String)>,
+    gathered: &mut Gathered,
+    report: &mut TurnExampleReport,
+) -> Result<(), PersistError> {
+    let mut observations = Vec::new();
+    let turns = read(persist, batch).await?;
+    for turn in &turns {
+        let found = facts::found(turn, &mut report.funnel);
+        gathered.settled.extend(found.examples);
+        observations.extend(found.observations);
+    }
+    let live = LiveAnswers::about(persist, &turns).await?;
+    let made = outcomes::made_in(persist, &natural::with_calls(&turns)).await?;
+    for turn in &turns {
+        gathered.natural.add(turn, &live, &made);
+    }
+    observations.append(&mut gathered.natural.observations);
+    report.observed += trace::observe(persist, &observations).await?;
+    Ok(())
+}
+
 pub async fn sync_at(
     persist: &PersistHandle,
     now: DateTime<Utc>,
@@ -77,7 +118,7 @@ pub async fn sync_at(
         ..TurnExampleReport::default()
     };
     let since = facts_since(persist, now).await?;
-    let mut examples = Vec::new();
+    let mut gathered = Gathered::default();
     let mut after = 0;
     loop {
         let batch = turns_after(persist, since, after).await?;
@@ -85,22 +126,20 @@ pub async fn sync_at(
             break;
         };
         after = *last;
-        let mut observations = Vec::new();
-        for turn in read(persist, batch).await? {
-            let found = facts::found(&turn, &mut report.funnel);
-            examples.extend(found.examples);
-            observations.extend(found.observations);
-        }
-        report.observed += trace::observe(persist, &observations).await?;
+        look_at(persist, batch, &mut gathered, &mut report).await?;
     }
-    report.facts = store(
-        persist,
-        POINT,
-        (EXTRACTOR, facts::SOURCE_VERSION),
-        since,
-        &examples,
-    )
-    .await?;
+    let pointed = links::pointed(persist, since, now).await?;
+    report.observed += trace::observe(persist, &pointed.observations).await?;
+    gathered.natural.take_all(pointed.examples);
+    let of_receipts = (EXTRACTOR, facts::SOURCE_VERSION);
+    report.facts = store(persist, POINT, of_receipts, since, &gathered.settled).await?;
+    report.compared = gathered.natural.compared;
+    report.natural = store_natural(persist, since, &gathered.natural.examples).await?;
+    log(&report);
+    Ok(report)
+}
+
+fn log(report: &TurnExampleReport) {
     tracing::info!(
         turns = report.funnel.turns,
         settled = ?report.funnel.settled,
@@ -108,9 +147,28 @@ pub async fn sync_at(
         effects = report.effects,
         observed = report.observed,
         facts = ?report.facts,
+        natural = ?report.natural,
+        beside_a_live_answer = report.compared,
         "turn evidence collected"
     );
-    Ok(report)
+}
+
+async fn store_natural(
+    persist: &PersistHandle,
+    since: DateTime<Utc>,
+    examples: &[NewExample],
+) -> Result<Synced, PersistError> {
+    let mut synced = Synced::default();
+    for (point, source) in natural::SOURCES {
+        let own: Vec<NewExample> = examples
+            .iter()
+            .filter(|example| (example.point.as_str(), example.source.as_str()) == (point, source))
+            .cloned()
+            .collect();
+        let version = natural::SOURCE_VERSION;
+        synced = synced.and(store(persist, point, (source, version), since, &own).await?);
+    }
+    Ok(synced)
 }
 
 async fn store(
@@ -136,16 +194,21 @@ async fn facts_since(
     now: DateTime<Utc>,
 ) -> Result<DateTime<Utc>, PersistError> {
     crate::metrics::time_db("turn_examples_since", async move {
-        let newest: Option<DateTime<Utc>> = sqlx::query_scalar(
-            "SELECT max(decided_at) FROM decisions.learning_examples
-              WHERE point = $1 AND source = $2 AND source_version = $3",
+        let newest: Vec<Option<DateTime<Utc>>> = sqlx::query_scalar(
+            "SELECT max(e.decided_at)
+               FROM unnest($2::text[], $3::int[]) AS s (source, version)
+               LEFT JOIN decisions.learning_examples e
+                 ON e.point = $1 AND e.source = s.source AND e.source_version = s.version
+              GROUP BY s.source",
         )
         .bind(POINT)
-        .bind(EXTRACTOR)
-        .bind(facts::SOURCE_VERSION)
-        .fetch_one(persist.pool())
+        .bind(vec![EXTRACTOR.to_owned(), natural::STORED_LAST.to_owned()])
+        .bind(vec![facts::SOURCE_VERSION, natural::SOURCE_VERSION])
+        .fetch_all(persist.pool())
         .await?;
-        Ok(newest.map_or(now - HISTORY, |at| at.min(now) - LOOKED_AT_AGAIN))
+        let of_each = newest.into_iter().collect::<Option<Vec<_>>>();
+        let oldest = of_each.and_then(|newest| newest.into_iter().min());
+        Ok(oldest.map_or(now - HISTORY, |at| at.min(now) - LOOKED_AT_AGAIN))
     })
     .await
 }
@@ -195,5 +258,7 @@ async fn read(
 
 #[cfg(test)]
 mod effects_tests;
+#[cfg(test)]
+mod natural_db_tests;
 #[cfg(test)]
 mod tests;

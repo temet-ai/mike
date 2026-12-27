@@ -5,159 +5,114 @@ use serde_json::{Value, json};
 
 use super::example::{Case, Found, run_of, sessions_behind};
 use super::needs_operator::Settler;
-use super::outcome;
-use super::{effort, gate_blame, leaf_checks, needs_operator, solver, stop, triage, wake};
-use crate::launch::fleet::decisions::{
-    effort as effort_point, stop as stop_point, triage as triage_point, wake as wake_point,
+use super::origins::{ORIGINS, Origin};
+use super::{
+    caveats, docs_pass, effort, exceptions, gate_blame, leaf_checks, needs_operator, outcome,
+    remedy, rewritten, solver, stop, stop_reported, triage, triage_persisted, triage_retry, wake,
+    woken,
 };
-use crate::launch::fleet::leaves::{judge_jev, solver_jev};
-use crate::launch::fleet::{gate_blame_jev, operator_route};
 use crate::llm::decisions;
-use crate::llm::decisions::learning::{NewExample, SyncScope, Synced, made_from, origin_there};
+use crate::llm::decisions::learning::{
+    NewExample, SyncScope, Synced, made_from, origin_there, upsert_examples,
+};
 use crate::llm::decisions::trace::{Delivery, Observation, Seen, confirm, observe};
 use crate::store::persistence::fleet::learned::SeatOfRun;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::{PersistError, PersistHandle};
 
-const LOOK_BACK: Duration = Duration::days(120);
 const EFFECTS_FROM: Duration = Duration::days(3);
 const OBSERVED_AT_ONCE: usize = 500;
-const VERSION: i32 = 1;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Origin {
-    pub point: &'static str,
-    pub variant: &'static str,
-    pub source: &'static str,
-    pub writer: &'static str,
-    pub teaches: bool,
+fn unread(source: &str) -> Result<Found, PersistError> {
+    Err(PersistError::DataInvariant(format!(
+        "no fleet evidence is read from {source}"
+    )))
 }
 
-impl Origin {
-    const fn that_teaches(self) -> Self {
-        Self {
-            teaches: true,
-            ..self
-        }
-    }
-}
-
-const fn origin(
-    point: &'static str,
-    variant: &'static str,
-    source: &'static str,
-    writer: &'static str,
-) -> Origin {
-    Origin {
-        point,
-        variant,
-        source,
-        writer,
-        teaches: false,
-    }
-}
-
-pub const ORIGINS: [Origin; 12] = [
-    origin(
-        "fleet_triage",
-        triage_point::QUESTION_SET,
-        triage::SOURCE,
-        "code",
-    )
-    .that_teaches(),
-    origin(
-        "fleet_stop_check",
-        stop_point::QUESTION_SET,
-        stop::SOURCE,
-        "session",
-    ),
-    origin(
-        "fleet_stop_check",
-        stop_point::QUESTION_SET,
-        stop::OWN_WORK,
-        "code",
-    ),
-    origin(
-        "fleet_wake_check",
-        wake_point::QUESTION_SET,
-        wake::SOURCE,
-        "session",
-    ),
-    origin(
-        operator_route::POINT,
-        operator_route::QUESTION_SET,
-        needs_operator::BY_NAME,
-        "session",
-    )
-    .that_teaches(),
-    origin(
-        operator_route::POINT,
-        operator_route::QUESTION_SET,
-        needs_operator::BY_COORDINATOR,
-        "session",
-    ),
-    origin(
-        operator_route::POINT,
-        operator_route::QUESTION_SET,
-        needs_operator::BY_OPERATOR,
-        "operator",
-    ),
-    origin(
-        "fleet_effort",
-        effort_point::QUESTION_SET,
-        effort::LANDED,
-        "git",
-    ),
-    origin(
-        "fleet_effort",
-        effort_point::QUESTION_SET,
-        effort::RELEASED,
-        "code",
-    ),
-    origin(
-        judge_jev::POINT,
-        judge_jev::QUESTION_SET,
-        leaf_checks::SOURCE,
-        "code",
-    )
-    .that_teaches(),
-    origin(
-        gate_blame_jev::POINT,
-        gate_blame_jev::QUESTION_SET,
-        gate_blame::SOURCE,
-        "code",
-    )
-    .that_teaches(),
-    origin(
-        solver_jev::POINT,
-        solver_jev::QUESTION_SET,
-        solver::SOURCE,
-        "session",
-    ),
-];
-
-async fn find(
+async fn from_checks(
     persist: &PersistHandle,
     source: &'static str,
     since: DateTime<Utc>,
 ) -> Result<Found, PersistError> {
     match source {
         triage::SOURCE => triage::find(persist, since).await,
-        stop::SOURCE | stop::OWN_WORK => stop::find(persist, since, source).await,
-        wake::SOURCE => wake::find(persist, since).await,
-        needs_operator::BY_NAME => {
-            needs_operator::find(persist, since, Settler::CoordinatorByName).await
-        }
-        needs_operator::BY_COORDINATOR => {
-            needs_operator::find(persist, since, Settler::Coordinator).await
-        }
-        needs_operator::BY_OPERATOR => {
-            needs_operator::find(persist, since, Settler::Operator).await
-        }
+        triage_persisted::SOURCE => triage_persisted::find(persist, since).await,
+        triage_retry::SOURCE => triage_retry::find(persist, since).await,
         leaf_checks::SOURCE => leaf_checks::find(persist, since).await,
+        leaf_checks::BEFORE => leaf_checks::find_before(persist, since).await,
+        caveats::SOURCE => caveats::find(persist, since).await,
         gate_blame::SOURCE => gate_blame::find(persist, since).await,
+        remedy::SOURCE => remedy::find(persist, since).await,
         solver::SOURCE => solver::find(persist, since).await,
-        landed_or_released => effort::find(persist, since, landed_or_released).await,
+        unknown => unread(unknown),
+    }
+}
+
+async fn from_seats(
+    persist: &PersistHandle,
+    source: &'static str,
+    since: DateTime<Utc>,
+) -> Result<Found, PersistError> {
+    match source {
+        stop::SOURCE | stop::OWN_WORK => stop::find(persist, since, source).await,
+        stop_reported::SOURCE => stop_reported::find(persist, since).await,
+        wake::SOURCE => wake::find(persist, since).await,
+        woken::SOURCE => woken::find(persist, since).await,
+        effort::SOURCE => effort::find(persist, since).await,
+        unknown => unread(unknown),
+    }
+}
+
+async fn from_the_operator(
+    persist: &PersistHandle,
+    source: &'static str,
+    since: DateTime<Utc>,
+) -> Result<Found, PersistError> {
+    let settler = match source {
+        needs_operator::IN_HIS_WORDS => {
+            return needs_operator::find_his_words(persist, since).await;
+        }
+        needs_operator::BY_NAME => Settler::CoordinatorByName,
+        needs_operator::BY_COORDINATOR => Settler::Coordinator,
+        needs_operator::BY_OPERATOR => Settler::Operator,
+        unknown => return unread(unknown),
+    };
+    needs_operator::find(persist, since, settler).await
+}
+
+async fn from_the_code(
+    persist: &PersistHandle,
+    source: &'static str,
+    since: DateTime<Utc>,
+) -> Result<Found, PersistError> {
+    match source {
+        rewritten::REWORDED | rewritten::SPLIT => rewritten::find(persist, since, source).await,
+        exceptions::ACCEPTED | exceptions::REVERSED => {
+            exceptions::find(persist, since, source).await
+        }
+        docs_pass::FOLLOWED | docs_pass::UNCHANGED => docs_pass::find(persist, since, source).await,
+        unknown => unread(unknown),
+    }
+}
+
+async fn find(
+    persist: &PersistHandle,
+    origin: &Origin,
+    since: DateTime<Utc>,
+) -> Result<Found, PersistError> {
+    let source = origin.source;
+    match origin.point {
+        "fleet_triage" | "leaf_judge" | "gate_blame" | "problem_solver" => {
+            from_checks(persist, source, since).await
+        }
+        "fleet_stop_check" | "fleet_wake_check" | "fleet_effort" => {
+            from_seats(persist, source, since).await
+        }
+        "needs_operator" => from_the_operator(persist, source, since).await,
+        "fleet_commit_message" | "code_finding_keep" | "docs_agent" => {
+            from_the_code(persist, source, since).await
+        }
+        _ => unread(source),
     }
 }
 
@@ -184,7 +139,7 @@ pub fn example(origin: &Origin, case: Case, seats: &[SeatOfRun]) -> NewExample {
         ask: Some(made_from(text, rows)),
         writer: origin.writer.to_owned(),
         source: origin.source.to_owned(),
-        source_version: VERSION,
+        source_version: origin.version,
         source_key: case.event,
     }
 }
@@ -198,7 +153,7 @@ pub fn observation(origin: &Origin, case: &Case, state: Seen) -> Observation {
         value: Some(case.target.clone()),
         writer: origin.writer,
         source: origin.source,
-        source_version: VERSION,
+        source_version: origin.version,
         source_key: case.event.clone(),
         assisted: false,
         partial: true,
@@ -232,41 +187,79 @@ async fn seats_behind(
     Ok(seats)
 }
 
-async fn keep(
+async fn no_longer_shown(
+    persist: &PersistHandle,
+    scope: &SyncScope,
+    read_here: &BTreeSet<String>,
+    examples: &[NewExample],
+) -> Result<Vec<i64>, PersistError> {
+    let given: BTreeSet<(&str, &str)> = examples
+        .iter()
+        .map(|example| (example.item_key.as_str(), example.source_key.as_str()))
+        .collect();
+    let items: Vec<String> = read_here.iter().cloned().collect();
+    let standing = persist.fleet().learned_from(scope, &items).await?;
+    Ok(standing
+        .into_iter()
+        .filter(|(_, item, event)| !given.contains(&(item.as_str(), event.as_str())))
+        .map(|(id, _, _)| id)
+        .collect())
+}
+
+async fn observe_all(
     persist: &PersistHandle,
     origin: &Origin,
-    since: DateTime<Utc>,
-) -> Result<Synced, PersistError> {
-    let mut found = find(persist, origin.source, since).await?.distinct();
-    let seen: Vec<Observation> = found
-        .cases
-        .iter()
-        .map(|case| observation(origin, case, Seen::Settled))
-        .chain(
-            found
-                .ruled_out
-                .iter()
-                .map(|case| observation(origin, case, Seen::Excluded)),
-        )
+    found: &Found,
+) -> Result<(), PersistError> {
+    let settled = found.cases.iter().map(|case| (case, Seen::Settled));
+    let excluded = found.ruled_out.iter().map(|case| (case, Seen::Excluded));
+    let seen: Vec<Observation> = settled
+        .chain(excluded)
+        .map(|(case, state)| observation(origin, case, state))
         .collect();
     for some in seen.chunks(OBSERVED_AT_ONCE) {
         observe(persist, some).await?;
     }
-    let scope = SyncScope {
-        point: origin.point.to_owned(),
-        source: origin.source.to_owned(),
-        source_version: VERSION,
-        since,
+    Ok(())
+}
+
+async fn store_examples(
+    persist: &PersistHandle,
+    scope: &SyncScope,
+    read_here: Option<&BTreeSet<String>>,
+    examples: &[NewExample],
+) -> Result<Synced, PersistError> {
+    let Some(read_here) = read_here else {
+        return decisions::store(persist)
+            .sync_learning_examples(scope, examples)
+            .await;
     };
+    let gone = no_longer_shown(persist, scope, read_here, examples).await?;
+    let withdrawn = persist.fleet().withdraw_learned(&gone).await?;
+    let written = upsert_examples(persist, examples).await?;
+    Ok(Synced {
+        withdrawn,
+        ..written
+    })
+}
+
+async fn keep(persist: &PersistHandle, origin: &Origin) -> Result<Synced, PersistError> {
+    let since = Utc::now() - origin.look_back();
+    let mut found = find(persist, origin, since).await?.distinct();
+    observe_all(persist, origin, &found).await?;
     let seats = seats_behind(persist, &mut found).await?;
     let examples: Vec<NewExample> = found
         .cases
         .into_iter()
         .map(|case| example(origin, case, &seats))
         .collect();
-    let synced = decisions::store(persist)
-        .sync_learning_examples(&scope, &examples)
-        .await?;
+    let scope = SyncScope {
+        point: origin.point.to_owned(),
+        source: origin.source.to_owned(),
+        source_version: origin.version,
+        since,
+    };
+    let synced = store_examples(persist, &scope, found.read_here.as_ref(), &examples).await?;
     tracing::info!(
         point = origin.point,
         source = origin.source,
@@ -323,11 +316,10 @@ fn told<T>(result: Result<T, PersistError>, source: &'static str) -> Result<T, &
 }
 
 pub async fn sync(persist: &PersistHandle) -> Result<Synced, PersistError> {
-    let since = Utc::now() - LOOK_BACK;
     let mut all = Synced::default();
     let mut failed = Vec::new();
     for origin in &ORIGINS {
-        match told(keep(persist, origin, since).await, origin.source) {
+        match told(keep(persist, origin).await, origin.source) {
             Ok(synced) => all = all.and(synced),
             Err(source) => failed.push(source),
         }

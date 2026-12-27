@@ -23,6 +23,11 @@ fn search(used: &[&str]) -> UsedSearch {
         ])),
         turn_prompt: Some("why is the cache cold".to_owned()),
         answers: Some(json!({ "result_1": { "noul": 0.9 }, "result_2": { "noul": 0.2 } })),
+        record_id: Some(55),
+        asked_state: Some(json!({ "query": "cache rules" })),
+        asked_questions: Some(
+            json!({ "result_1": { "type": "noul" }, "result_2": { "type": "noul" } }),
+        ),
         decided_as: None,
         decided_on: None,
         turn_id: Some(40),
@@ -63,6 +68,27 @@ fn a_used_result_is_relevant_and_the_others_are_left_open() {
     assert_eq!(row.item_key, "search_event:7/result:lesson:a");
     assert_eq!(row.incumbent.as_deref(), Some("false"));
     assert_eq!(row.available_at, DateTime::UNIX_EPOCH + Duration::hours(2));
+}
+
+#[test]
+fn a_graded_result_leads_back_to_the_whole_page_that_was_asked() {
+    let asked = search(&["lesson:a"]);
+    let row = &asked.of_results()[0];
+    assert_eq!(row.source_key, "search_event:7/record:55/result_2");
+    let whole = (&asked.asked_state, &asked.asked_questions);
+    let digest = digest_of(&json!(whole.0), whole.1);
+    let ask = row.ask.clone().unwrap_or_default();
+    assert_eq!(ask["digest"], digest);
+
+    let never_asked = UsedSearch {
+        record_id: None,
+        asked_state: None,
+        asked_questions: None,
+        ..asked
+    };
+    let row = &never_asked.of_results()[0];
+    assert_eq!(row.source_key, "search_event:7");
+    assert_ne!(row.ask.clone().unwrap_or_default()["digest"], digest);
 }
 
 #[test]

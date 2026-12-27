@@ -186,3 +186,19 @@ fn what_came_of_a_lesson_never_decides_which_of_two_equal_ones_goes_in() {
     assert_eq!(with(Verdict::Used, Verdict::Ignored), Some(10.0));
     assert_eq!(with(Verdict::Ignored, Verdict::Used), Some(0.0));
 }
+
+#[test]
+fn a_lesson_that_stayed_back_is_in_no_count_of_use_or_text() {
+    let rows = sent_beside_a_held_one(true, 100);
+    let mut with_one_that_stayed = rows.clone();
+    with_one_that_stayed.extend(rows.iter().map(|row| {
+        let mut stayed = row.clone();
+        stayed.item_id = -row.item_id - 1;
+        stayed.kept_back = true;
+        stayed
+    }));
+    assert_eq!(
+        at_equal_text(&keeps(), &with_one_that_stayed),
+        at_equal_text(&keeps(), &rows)
+    );
+}

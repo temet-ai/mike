@@ -33,8 +33,9 @@ fn past(message: &str) -> Past {
         ties: Json(BTreeMap::new()),
         threads: vec![Some(21), Some(22)],
         tool: None,
+        checkpointed: None,
         used_slug: None,
-        used_at: None,
+        known_at: None,
         use_id: None,
         use_row: None,
         earlier_turns: vec![3, 8],
@@ -47,7 +48,7 @@ fn then_used(message: &str, tool: &str, slug: &str) -> Past {
     Past {
         tool: Some(tool.to_owned()),
         used_slug: Some(slug.to_owned()),
-        used_at: Some(at(4)),
+        known_at: Some(at(4)),
         use_id: Some("toolu_1".to_owned()),
         use_row: Some(71),
         thread_created_at: Some(at(0) - Duration::days(6)),
@@ -96,15 +97,73 @@ fn a_thread_the_message_names_but_that_was_not_offered_is_left_to_the_rule() {
     assert_eq!(source_and_answer(&named), None);
 }
 
+fn then_checkpointed(slug: &str, threads: i64) -> Past {
+    Past {
+        checkpointed: Some(threads),
+        ..then_used("go on", "work_thread_checkpoint", slug)
+    }
+}
+
+#[test]
+fn the_only_thread_a_turn_checkpointed_is_the_right_one() {
+    assert_eq!(
+        source_and_answer(&then_checkpointed("ui-polish", 1)),
+        Some((Source::Checkpointed, "ui-polish".to_owned()))
+    );
+    assert_eq!(
+        source_and_answer(&then_checkpointed("deploys", 1)),
+        Some((Source::CheckpointedAnother, NONE_KEY.to_owned()))
+    );
+    assert_eq!(source_and_answer(&then_checkpointed("ui-polish", 2)), None);
+}
+
+#[test]
+fn a_checkpoint_of_a_thread_whose_card_was_sent_and_an_entry_on_another_say_nothing() {
+    let carded = Past {
+        had_its_card: true,
+        ..then_checkpointed("ui-polish", 1)
+    };
+    assert_eq!(source_and_answer(&carded), None);
+    let entry = then_used("go on", "work_thread_add_entry", "ui-polish");
+    assert_eq!(source_and_answer(&entry), None);
+}
+
+#[test]
+fn the_key_of_an_example_leads_back_to_what_was_asked() {
+    for past in [
+        past("read ui-polish and check the index"),
+        then_checkpointed("ui-polish", 1),
+    ] {
+        for row in examples(&past) {
+            let Some(key) = RecordKey::read(&row.source_key) else {
+                panic!("cannot be read: {}", row.source_key);
+            };
+            assert_eq!((key.record, key.question), (5, row.axis.as_str()));
+            let is_masked = key.event.starts_with(NAMED_IN);
+            assert_eq!(is_masked, row.source == "thread_named");
+        }
+    }
+}
+
 #[test]
 fn a_thread_started_in_the_turn_makes_none_right_and_a_write_to_an_old_one_says_nothing() {
     let started = Past {
         thread_created_at: Some(at(4)),
-        ..then_used("a new idea", "work_thread_checkpoint", "new-idea")
+        ..then_checkpointed("new-idea", 1)
     };
     assert_eq!(
         source_and_answer(&started),
         Some((Source::Started, NONE_KEY.to_owned()))
+    );
+    let read_only = Past {
+        tool: Some("work_thread_get".to_owned()),
+        checkpointed: Some(0),
+        ..started
+    };
+    assert_eq!(
+        source_and_answer(&read_only),
+        None,
+        "somebody else started it"
     );
     let wrote = then_used("go on", "work_thread_checkpoint", "ui-polish");
     assert_eq!(source_and_answer(&wrote), None);

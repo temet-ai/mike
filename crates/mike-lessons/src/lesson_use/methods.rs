@@ -114,27 +114,53 @@ fn method(name: &str, rows: &[Row<'_>]) -> Method {
         auc,
         fitted_minus_this,
         applied_kept: BUDGETS
-            .map(|budget| kept(rows, budget, |said| said.applied == Some(true)))
+            .map(|budget| kept(rows, budget, THAT_APPLIED))
             .to_vec(),
         used_kept: BUDGETS
-            .map(|budget| kept(rows, budget, |said| said.used == Some(true)))
+            .map(|budget| kept(rows, budget, THAT_WERE_USED))
             .to_vec(),
     }
 }
 
-fn kept(rows: &[Row<'_>], budget: f64, is: fn(&Said) -> bool) -> Option<f64> {
+#[derive(Clone, Copy)]
+struct Wanted {
+    is: fn(&Said) -> bool,
+    among: fn(&Example) -> bool,
+    weight: fn(&Example) -> f64,
+}
+
+const THAT_APPLIED: Wanted = Wanted {
+    is: |said| said.applied == Some(true),
+    among: |_| true,
+    weight: Example::weight,
+};
+const THAT_WERE_USED: Wanted = Wanted {
+    is: |said| said.used == Some(true),
+    among: Example::reached_the_session,
+    weight: Example::weight_of_use,
+};
+
+fn kept(rows: &[Row<'_>], budget: f64, wanted: Wanted) -> Option<f64> {
     let score: HashMap<i64, f64> = rows
         .iter()
         .map(|row| (row.example.item_id, row.this))
         .collect();
     let of = |row: &Example| score.get(&row.item_id).copied().unwrap_or(0.0);
     let (mut kept, mut all) = (0.0, 0.0);
-    for mut prompt in by_prompt(rows.iter().map(|row| row.example)) {
+    let counted = rows.iter().map(|row| row.example);
+    for mut prompt in by_prompt(counted.filter(|row| (wanted.among)(row))) {
         prompt.sort_by(|a, b| of(b).total_cmp(&of(a)));
-        let texts: Vec<(f64, f64)> = prompt.iter().map(|row| (1.0, text_of(row))).collect();
+        let texts: Vec<(f64, f64)> = prompt
+            .iter()
+            .map(|row| (1.0, text_of(row, (wanted.weight)(row))))
+            .collect();
         let room = budget * texts.iter().map(|(_, text)| text).sum::<f64>();
         for (row, share) in prompt.iter().zip(within(room, &texts)) {
-            let weight = if is(&row.said) { row.weight() } else { 0.0 };
+            let weight = if (wanted.is)(&row.said) {
+                (wanted.weight)(row)
+            } else {
+                0.0
+            };
             kept += share * weight;
             all += weight;
         }

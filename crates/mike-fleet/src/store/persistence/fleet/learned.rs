@@ -97,24 +97,6 @@ pub struct OperatorNoteRow {
     pub answer: Option<f64>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct StepRow {
-    pub request_id: i64,
-    pub run_id: String,
-    pub seat: String,
-    pub session_id: i64,
-    pub trigger: String,
-    pub prompt: String,
-    pub created_at: DateTime<Utc>,
-    pub tools: String,
-    pub seconds: Option<i64>,
-    pub own_check_running: bool,
-    pub commit_event: Option<i64>,
-    pub committed_at: Option<DateTime<Utc>>,
-    pub awaited_check: Option<i64>,
-    pub check_ended_at: Option<DateTime<Utc>>,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct GateRun {
     pub sha: String,
@@ -338,19 +320,6 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
             Ok(sqlx::query_file_as!(
                 OperatorNoteRow,
                 "src/store/persistence/fleet/learned_sql/operator_notes_since.sql",
-                since,
-            )
-            .fetch_all(&self.pool)
-            .await?)
-        })
-        .await
-    }
-
-    pub async fn steps_since(self, since: DateTime<Utc>) -> Result<Vec<StepRow>, PersistError> {
-        crate::metrics::time_db("learned_steps_since", async move {
-            Ok(sqlx::query_file_as!(
-                StepRow,
-                "src/store/persistence/fleet/learned_sql/steps_since.sql",
                 since,
             )
             .fetch_all(&self.pool)

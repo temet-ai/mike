@@ -8,6 +8,7 @@ use crate::store::persistence::test_support::{
 const FIRST: &str = "show the red marker on the map";
 const AGAIN: &str = "show the red marker on the map now";
 const ADDED: &str = "also show the wind arrows";
+const ANOTHER_WAY: &str = "where did the boat go yesterday";
 const TYPED_SQL: &str = "WITH said AS (
     UPDATE memory.operator_turns t SET user_prompt = g.words, opened_by = 'operator'
       FROM unnest($1::bigint[], $2::text[]) AS g(id, words)
@@ -26,12 +27,28 @@ SELECT g.turn_id, 0, r.id, g.words,
   FROM unnest($1::bigint[], $2::text[], $3::real[], $4::text[]) AS g(turn_id, words, towards, model),
        memory.chunk_roles r
  WHERE r.code = 'prompt'";
-const STANDING_SQL: &str = "SELECT source, target FROM decisions.learning_examples
- WHERE point = 'repeats_group' AND item_key = $1 AND NOT withdrawn
-   AND decisions.learning_example_stands(id)
+// Include review-only observations. As in learning_evidence, only the
+// latest revision counts, even when an older answer becomes true again.
+const STANDING_SQL: &str = "SELECT source, target FROM (
+    SELECT DISTINCT ON (variant, axis, source, source_version, source_key)
+           id, source, target, withdrawn
+      FROM decisions.learning_examples
+     WHERE point = 'repeats_group' AND item_key = $1
+     ORDER BY variant, axis, source, source_version, source_key, revision DESC
+) current_examples
+ WHERE NOT withdrawn AND decisions.learning_example_stands(id)
  ORDER BY id";
 const RESOLVED_SQL: &str = "SELECT value, conflicting FROM decisions.resolved_evidence
  WHERE point = 'repeats_group' AND item_key = $1";
+
+const ANSWERED_SQL: &str =
+    "UPDATE memory.turn_facts SET text_chars = $2 WHERE operator_turn_id = $1";
+const BOTH_FOLLOW_SQL: &str = "UPDATE requests.requests r SET predecessor_request_id = earlier.id
+  FROM memory.operator_turns t
+ CROSS JOIN LATERAL (
+       SELECT min(o.start_request_id) AS id
+         FROM memory.operator_turns o WHERE o.session_id = t.session_id) earlier
+ WHERE t.id IN ($1, $2) AND r.id = t.start_request_id";
 
 type Chunk = (&'static str, f32, &'static str);
 
@@ -66,9 +83,9 @@ impl World {
         .bind(project)
         .fetch_one(pool)
         .await?;
-        seed_session_turns(pool, &uuid.to_string(), project, 2).await?;
+        seed_session_turns(pool, &uuid.to_string(), project, 3).await?;
         let turns: Vec<i64> = sqlx::query_scalar(
-            "SELECT id FROM memory.operator_turns WHERE session_id = $1 ORDER BY created_at, id",
+            "SELECT id FROM memory.operator_turns WHERE session_id = $1 ORDER BY created_at, id OFFSET 1",
         )
         .bind(session)
         .fetch_all(pool)
@@ -108,6 +125,24 @@ impl World {
         sqlx::query("UPDATE memory.operator_turns SET user_prompt = $2 WHERE id = $1")
             .bind(turn)
             .bind(words)
+            .execute(self.persist.pool())
+            .await?;
+        Ok(())
+    }
+
+    async fn second_took_the_place(
+        &self,
+        pair: (i64, i64),
+        answered_chars: i32,
+    ) -> anyhow::Result<()> {
+        sqlx::query(ANSWERED_SQL)
+            .bind(pair.0)
+            .bind(answered_chars)
+            .execute(self.persist.pool())
+            .await?;
+        sqlx::query(BOTH_FOLLOW_SQL)
+            .bind(pair.0)
+            .bind(pair.1)
             .execute(self.persist.pool())
             .await?;
         Ok(())
@@ -192,5 +227,19 @@ async fn a_copied_pair_syncs_once_over_retries_and_a_changed_verdict_replaces_th
     world.now_says(pair.1, AGAIN).await?;
     sync_repeats_group_examples(&world.persist).await?;
     assert_eq!(world.known_of(pair).await?, only("ask_sent_again", "true"));
+
+    world.now_says(pair.1, ANOTHER_WAY).await?;
+    sync_repeats_group_examples(&world.persist).await?;
+    assert_eq!(world.known_of(pair).await?.standing, []);
+    world.second_took_the_place(pair, 0).await?;
+    sync_repeats_group_examples(&world.persist).await?;
+    assert_eq!(world.known_of(pair).await?, only("ask_replaced", "true"));
+    world.second_took_the_place(pair, 40).await?;
+    sync_repeats_group_examples(&world.persist).await?;
+    assert_eq!(
+        world.known_of(pair).await?.standing,
+        [],
+        "the first message got an answer after all"
+    );
     world.db.cleanup().await
 }

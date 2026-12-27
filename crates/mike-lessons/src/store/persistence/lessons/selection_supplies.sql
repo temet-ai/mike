@@ -17,6 +17,8 @@
 -- lesson had been useful in such a situation before, then the match with the prompt.
 -- A supply counts when one decision is known to have sent exactly these words with a prompt. Rows from before
 -- supplies said so (decision_known IS NULL) count by the older rule.
+-- kept_back_are_read: the decision that sent it is a live one, so the lessons it kept back are read as well
+-- (selection_kept_back.sql) and a drawn lesson does not have to stand for them.
 WITH settled AS MATERIALIZED (
     SELECT g.supplied_item_id AS item_id, max(g.available_at) AS at
       FROM decisions.lesson_receipt_log g
@@ -28,7 +30,8 @@ WITH settled AS MATERIALIZED (
 given AS MATERIALIZED (
     SELECT i.id AS item_id, i.lesson_id, i.session_id, i.request_id, i.supplied_at, i.item_text,
            coalesce(i.chance, 1) AS chance, i.decision_attempt, i.score::float8 AS match_score,
-           CASE WHEN i.chosen_by = 'situation' THEN i.situation_score::float8 END AS place_score
+           CASE WHEN i.chosen_by = 'situation' THEN i.situation_score::float8 END AS place_score,
+           coalesce(i.decision_known, false) AS kept_back_are_read
       FROM settled
       JOIN memory.supplied_items i ON i.id = settled.item_id
       JOIN memory.lessons rule ON rule.id = i.lesson_id
@@ -115,7 +118,7 @@ reworded AS MATERIALIZED (
      GROUP BY r.from_lesson_id
 )
 SELECT s.item_id, s.lesson_id, s.session_id, s.family_id, s.request_id, s.supplied_at, s.chance,
-       s.place_score, s.match_score,
+       s.place_score, s.match_score, s.kept_back_are_read,
        k.code AS kind, s.item_text AS lesson, coalesce(p.project_path, '') AS project,
        coalesce(reworded.at <= s.supplied_at, false) AS reworded,
        coalesce(sess.kind = 'fleet_seat'

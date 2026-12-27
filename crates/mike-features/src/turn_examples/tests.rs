@@ -12,13 +12,13 @@ use crate::llm::decisions::learning::{digest_of, origin_read, origin_there};
 use crate::llm::decisions::trace::Seen;
 use crate::wire::genuine::PromptAuthor;
 
-fn at() -> DateTime<Utc> {
+pub(super) fn at() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 12, 20, 9, 0, 0)
         .single()
         .unwrap_or_default()
 }
 
-fn bash(command: &str, output: &str) -> Call {
+pub(super) fn bash(command: &str, output: &str) -> Call {
     Call {
         use_id: 71,
         tool_name: "Bash".to_owned(),
@@ -31,7 +31,7 @@ fn bash(command: &str, output: &str) -> Call {
     }
 }
 
-fn turn(calls: &[Call], said: &str, next: Option<&str>) -> Turn {
+pub(super) fn turn(calls: &[Call], said: &str, next: Option<&str>) -> Turn {
     Turn {
         group_key: "session:3".to_owned(),
         context: JudgeTurnContext {

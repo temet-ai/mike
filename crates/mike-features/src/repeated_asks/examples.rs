@@ -6,8 +6,9 @@ use serde_json::{Value, json};
 
 use super::things::{name_other_things, things_named};
 use super::{CONSUMER, POINT, QUESTION_SET, item_key, question_key, questions, state_of_texts};
-use crate::llm::decisions::learning::{NewExample, Synced, axis_of, made_from, upsert_examples};
+use crate::llm::decisions::learning::{NewExample, SyncScope, Synced, axis_of, made_from};
 use crate::llm::decisions::likeness::{Numbers, Words, flag};
+use crate::llm::decisions::store;
 use crate::llm::decisions::trace::{Delivery, Observation, Seen, confirm, observe};
 use crate::store::persistence::{PersistError, PersistHandle};
 
@@ -22,6 +23,7 @@ const SOURCE_VERSION: i32 = 1;
 const HISTORY_DAYS: i64 = 120;
 const CONFIRMED_DAYS: i64 = 3;
 const LOOK_BACK_AGAIN_DAYS: i64 = 2;
+const FURTHEST_APART_HOURS: i64 = 6;
 const ADDS: &str = r"^\s*((oh|ok|okay|and|yes|no|so)[ ,.]+)*(also\M|one more thing|another thing|separately\M|on another note|unrelated\M|different topic|new topic|something else)";
 const AGAINST: [&str; 9] = [
     "not", "don", "dont", "never", "stop", "no", "without", "undo", "instead",
@@ -42,6 +44,7 @@ pub struct TwoAsks {
     pub at_a: DateTime<Utc>,
     pub at_b: DateTime<Utc>,
     pub adds: bool,
+    pub replaces: bool,
     pub alike: f64,
     pub distance: f64,
     pub origins: sqlx::types::Json<Vec<Value>>,
@@ -84,24 +87,46 @@ fn without_adding_words(text: &str) -> String {
         .to_owned()
 }
 
-fn verdict(adds: bool) -> (&'static str, bool) {
-    if adds {
-        ("ask_added", false)
-    } else {
-        ("ask_sent_again", true)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Said {
+    Added,
+    Replaced,
+    SentAgain,
+}
+
+impl Said {
+    pub const ALL: [Self; 3] = [Self::Added, Self::Replaced, Self::SentAgain];
+
+    fn of(asks: &TwoAsks) -> Self {
+        match (asks.adds, asks.replaces) {
+            (true, _) => Self::Added,
+            (false, true) => Self::Replaced,
+            (false, false) => Self::SentAgain,
+        }
+    }
+
+    pub fn source(self) -> &'static str {
+        match self {
+            Self::Added => "ask_added",
+            Self::Replaced => "ask_replaced",
+            Self::SentAgain => "ask_sent_again",
+        }
+    }
+
+    fn is_the_same(self) -> bool {
+        self != Self::Added
     }
 }
 
-fn observation(asks: &TwoAsks, adds: bool) -> Observation {
-    let (source, same) = verdict(adds);
+fn observation(asks: &TwoAsks, said: Said) -> Observation {
     Observation {
         point: POINT.to_owned(),
         axis: axis_of(&question_key(0)),
         item_key: item_key(asks.turn_a, asks.turn_b),
         state: Seen::Settled,
-        value: Some(same.to_string()),
+        value: Some(said.is_the_same().to_string()),
         writer: WRITER,
-        source,
+        source: said.source(),
         source_version: SOURCE_VERSION,
         source_key: source_key(asks),
         assisted: false,
@@ -109,7 +134,7 @@ fn observation(asks: &TwoAsks, adds: bool) -> Observation {
         observed_at: asks.at_b,
         available_at: asks.at_b,
         detail: json!({}),
-        withdrawn: adds != asks.adds,
+        withdrawn: said != Said::of(asks),
     }
 }
 
@@ -117,14 +142,14 @@ fn source_key(asks: &TwoAsks) -> String {
     format!("turn:{}", asks.turn_b)
 }
 
-pub fn observations(asks: &TwoAsks) -> [Observation; 2] {
-    [observation(asks, asks.adds), observation(asks, !asks.adds)]
+pub fn observations(asks: &TwoAsks) -> [Observation; 3] {
+    Said::ALL.map(|said| observation(asks, said))
 }
 
 pub fn example(asks: &TwoAsks) -> NewExample {
     let second = without_adding_words(&asks.text_b);
     let key = question_key(0);
-    let (source, target) = verdict(asks.adds);
+    let said = Said::of(asks);
     NewExample {
         point: POINT.to_owned(),
         variant: QUESTION_SET.to_owned(),
@@ -135,7 +160,7 @@ pub fn example(asks: &TwoAsks) -> NewExample {
         decided_at: asks.at_b,
         available_at: asks.at_b,
         features: numbers(&asks.text_a, &second, 1.0 - asks.distance),
-        target: target.to_string(),
+        target: said.is_the_same().to_string(),
         incumbent: None,
         ask: Some(made_from(
             json!({
@@ -145,7 +170,7 @@ pub fn example(asks: &TwoAsks) -> NewExample {
             asks.origins.0.iter().cloned(),
         )),
         writer: WRITER.to_owned(),
-        source: source.to_owned(),
+        source: said.source().to_owned(),
         source_version: SOURCE_VERSION,
         source_key: source_key(asks),
     }
@@ -199,7 +224,25 @@ pub async fn sync_repeats_group_examples(persist: &PersistHandle) -> Result<Sync
     let observed: Vec<Observation> = asks.iter().flat_map(observations).collect();
     observe(persist, &observed).await?;
     let examples: Vec<NewExample> = asks.iter().map(example).collect();
-    let synced = upsert_examples(persist, &examples).await?;
+    let mut synced = Synced::default();
+    for said in Said::ALL {
+        let of_source: Vec<NewExample> = examples
+            .iter()
+            .filter(|example| example.source == said.source())
+            .cloned()
+            .collect();
+        let scope = SyncScope {
+            point: POINT.to_owned(),
+            source: said.source().to_owned(),
+            source_version: SOURCE_VERSION,
+            since: since + Duration::hours(FURTHEST_APART_HOURS),
+        };
+        synced = synced.and(
+            store(persist)
+                .sync_learning_examples(&scope, &of_source)
+                .await?,
+        );
+    }
     *SWEPT_AT.lock().unwrap_or_else(PoisonError::into_inner) = Some(now);
     Ok(synced)
 }

@@ -114,14 +114,14 @@ impl Asking<'_, '_> {
             .lessons
             .iter()
             .map(|lesson| {
-                let of = subject_key
-                    .clone()
-                    .unwrap_or_else(|| context.session.to_owned());
+                let known_as = subject_key
+                    .as_ref()
+                    .map_or_else(String::new, |of| format!("{of}/lesson:{}", lesson.id));
                 let item = ItemTrace {
                     revision: chosen_choice(context.session, lesson.id)
                         .and_then(|choice| choice.revision)
                         .map(|revision| revision.to_string()),
-                    ..ItemTrace::of(format!("{of}/lesson:{}", lesson.id))
+                    ..ItemTrace::of(known_as)
                 };
                 (key(lesson.id), item)
             })
@@ -129,11 +129,7 @@ impl Asking<'_, '_> {
         DecisionSubject {
             session_id: self.session_id,
             trace: Trace {
-                items: if subject_key.is_some() {
-                    items
-                } else {
-                    BTreeMap::new()
-                },
+                items,
                 subject_key,
                 feature_version: Some(FEATURES.to_owned()),
                 ..Trace::default()
@@ -310,3 +306,7 @@ pub(super) fn record_later(
         pending.record_items(composed, applied, &effects).await;
     });
 }
+
+#[cfg(test)]
+#[path = "asking_tests.rs"]
+mod tests;

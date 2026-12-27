@@ -124,6 +124,17 @@ pub const RESULT_UNCLEAR: &str = "result_does_not_say";
 pub const CALLS_MISSING: &str = "tool_calls_not_captured";
 pub const NOT_LOADED: &str = "receipts_not_read";
 
+#[derive(Debug, Clone, Copy)]
+pub struct EffectsOf {
+    pub step: fn(&Call, &Step) -> Effect,
+    pub tool: fn(&Call) -> Effect,
+}
+
+const AS_THE_JUDGE_READS: EffectsOf = EffectsOf {
+    step: |_, step| effect::effect(step),
+    tool: |call| tool_effect(&call.tool_name, call.file_path.as_deref()),
+};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Receipts {
     pub check: Option<CheckReceipt>,
@@ -149,9 +160,13 @@ impl Receipts {
     }
 
     pub fn of(calls: &[Call], calls_made: usize) -> Self {
+        Self::read(calls, calls_made, AS_THE_JUDGE_READS)
+    }
+
+    pub fn read(calls: &[Call], calls_made: usize, effects: EffectsOf) -> Self {
         let mut found = Found::default();
         for call in calls {
-            found.add(call);
+            found.add(call, effects);
         }
         found.settle(calls.len() >= calls_made)
     }
@@ -207,24 +222,21 @@ enum Ran {
 }
 
 impl Found {
-    fn add(&mut self, call: &Call) {
+    fn add(&mut self, call: &Call, effects: EffectsOf) {
         match &call.command {
-            Some(command) => self.add_command(call, command),
-            None => self.add_tool(call),
+            Some(command) => self.add_command(call, command, effects.step),
+            None => self.add_tool(call, (effects.tool)(call)),
         }
         for event in &call.git_events {
             self.add_git_event(call.use_id, *event);
         }
     }
 
-    fn add_tool(&mut self, call: &Call) {
+    fn add_tool(&mut self, call: &Call, effect: Effect) {
         if edits_the_tree(&call.tool_name) && call.result.as_ref().is_some_and(|r| !r.is_error) {
             self.tree_changed(call.use_id, call.file_path.as_deref());
         }
-        self.open(
-            tool_effect(&call.tool_name, call.file_path.as_deref()),
-            UNKNOWN_COMMAND,
-        );
+        self.open(effect, UNKNOWN_COMMAND);
     }
 
     fn tree_changed(&mut self, use_id: i64, path: Option<&str>) {
@@ -246,14 +258,14 @@ impl Found {
         }
     }
 
-    fn add_command(&mut self, call: &Call, command: &str) {
+    fn add_command(&mut self, call: &Call, command: &str, effect_of: fn(&Call, &Step) -> Effect) {
         let Some(steps) = steps(command) else {
             self.check_open.get_or_insert(UNKNOWN_COMMAND);
             self.ship_open.get_or_insert(UNKNOWN_COMMAND);
             return;
         };
         for (at, step) in steps.iter().enumerate() {
-            let effect = effect::effect(step);
+            let effect = effect_of(call, step);
             let ran = match ran(&steps, at, call.result.as_ref()) {
                 Ran::Passed if call.hides_its_exit_code => Ran::Hidden,
                 other => other,

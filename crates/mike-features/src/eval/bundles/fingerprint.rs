@@ -64,6 +64,7 @@ pub fn session_exchanges() -> Vec<Exchange> {
             closed: true,
             closing_reply: (i % 7 != 0).then(|| format!("Finished step {i}. ").repeat(20)),
             missing: (i % 7 == 0).then(|| "still_working".to_owned()),
+            ..Exchange::default()
         })
         .collect()
 }

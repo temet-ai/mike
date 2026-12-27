@@ -50,3 +50,36 @@ fn a_check_that_pipes_its_own_output_away_proves_nothing_and_a_quoted_bar_is_no_
     let quoted = "scripts/cx nextest run -E 'test(a) | test(b)'";
     assert_eq!(runs(quoted, quoted), Runs::Exactly);
 }
+
+#[test]
+fn a_command_that_only_mentions_the_check_or_runs_a_part_of_it_imitates_it() {
+    for ran in [
+        "echo cargo test",
+        "echo 'cargo test'",
+        "false && cargo test",
+        "true || cargo test",
+        "! cargo test",
+        "cargo test one_test",
+        "cargo test --lib parser::tests::reads_commas",
+        "cd app && cargo test one_test 2>&1",
+        "timeout 600 cargo test -- --skip slow",
+        "ONLY=one cargo test",
+        "bash -c \"cargo test one_test\"",
+        "cd $(false) && cargo test",
+    ] {
+        assert_eq!(runs(ran, "cargo test"), Runs::Imitated, "{ran}");
+    }
+}
+
+#[test]
+fn a_plain_wrapper_still_runs_the_whole_check() {
+    assert_eq!(runs("cargo test 2>&1", "cargo test"), Runs::Exactly);
+    for ran in [
+        "cd app && cargo test",
+        "set -euo pipefail; cd app && cargo test 2>&1",
+        "timeout 600 cargo test",
+        "cd app && timeout 10m cargo test 2>&1",
+    ] {
+        assert_eq!(runs(ran, "cargo test"), Runs::Within, "{ran}");
+    }
+}

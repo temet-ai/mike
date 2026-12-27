@@ -1,6 +1,8 @@
 -- A receipt that says something new is the item's next revision and is available from now. The first
 -- receipt of an item whose window had closed before its source was installed is available from that
--- close plus the 30 minutes the sweep waits. A receipt that says the same is only marked as checked.
+-- close plus the 30 minutes the sweep waits. So is a receipt of a newer source over one from before that source
+-- was installed, as long as it takes nothing back: what it reads had happened by then. One that says otherwise is
+-- a correction and is available from now. A receipt that says the same is only marked as checked.
 WITH given AS (
     SELECT * FROM jsonb_to_recordset($1::jsonb) AS g(
         supplied_item_id bigint, verdict text, unsettled text, closed_at timestamptz, source text,
@@ -9,9 +11,13 @@ WITH given AS (
 ),
 compared AS (
     SELECT g.*, coalesce(held.revision, 0) + 1 AS revision,
-           CASE WHEN held.supplied_item_id IS NULL
-                 AND g.closed_at + interval '30 minutes' < s.installed_at
-                THEN g.closed_at + interval '30 minutes' ELSE $2::timestamptz END AS available_at,
+           CASE WHEN g.closed_at + interval '30 minutes' < s.installed_at
+                 AND (held.supplied_item_id IS NULL
+                      OR (held.recorded_at < s.installed_at
+                          AND (held.verdict IS NULL OR held.verdict = g.verdict)
+                          AND (held.applicable IS NULL OR held.applicable = g.applicable)))
+                THEN greatest(g.closed_at + interval '30 minutes', held.available_at)
+                ELSE $2::timestamptz END AS available_at,
            held.supplied_item_id IS NOT NULL
            AND (held.verdict, held.unsettled, held.source, held.source_key, held.exposed_at,
                 held.applicable, held.both_ways, held.followed, held.before_supply, held.accessed,

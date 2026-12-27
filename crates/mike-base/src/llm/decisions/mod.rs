@@ -107,6 +107,7 @@ pub fn store(persist: &crate::store::persistence::PersistHandle) -> DecisionStor
 }
 
 pub mod ambient;
+pub mod ask_of_record;
 mod asked;
 pub mod asked_for;
 pub mod breaker;
@@ -128,11 +129,13 @@ mod outcome_sync_anchor;
 mod outcome_sync_events;
 pub mod point;
 pub mod proposal_queue;
+pub mod proposal_said;
 pub mod record;
 mod recorded;
 pub mod registry;
 pub mod remembered;
 pub mod reuse;
+pub mod said;
 pub mod seen;
 pub mod text;
 pub mod this_answer;

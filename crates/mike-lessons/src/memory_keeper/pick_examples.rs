@@ -12,6 +12,8 @@ use super::pick_named::is_named;
 use super::pick_numbers::{Tie, Ties, of_any, of_the_choice};
 use super::pick_outcome::confirm_sent_cards;
 use crate::llm::decisions::Answer;
+use crate::llm::decisions::ask_of_record::{RecordKey, ask_of_record};
+use crate::llm::decisions::learning::replay::{Rebuilder, Rebuilding};
 use crate::llm::decisions::learning::text::{DIGEST, digest_of, made_from, origin_there};
 use crate::llm::decisions::learning::{NewExample, SyncScope, Synced};
 use crate::llm::decisions::likeness::{short_hash, without_mentions};
@@ -23,20 +25,25 @@ const SETTLED_SQL: &str = include_str!("pick_settled.sql");
 const HISTORY_DAYS: i64 = 60;
 const SOURCE_VERSION: i32 = 1;
 const LONG_ENOUGH_TO_BE_ONE_TASK: usize = 80;
+const NAMED_IN: &str = "turn:";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Source {
     Named,
     Opened,
     OpenedAnother,
+    Checkpointed,
+    CheckpointedAnother,
     Started,
 }
 
 impl Source {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 6] = [
         Self::Named,
         Self::Opened,
         Self::OpenedAnother,
+        Self::Checkpointed,
+        Self::CheckpointedAnother,
         Self::Started,
     ];
 
@@ -45,6 +52,8 @@ impl Source {
             Self::Named => "thread_named",
             Self::Opened => "thread_opened",
             Self::OpenedAnother => "thread_opened_not_offered",
+            Self::Checkpointed => "thread_checkpointed",
+            Self::CheckpointedAnother => "thread_checkpointed_not_offered",
             Self::Started => "thread_started",
         }
     }
@@ -52,7 +61,11 @@ impl Source {
     fn writer(self) -> &'static str {
         match self {
             Self::Named => "operator",
-            Self::Opened | Self::OpenedAnother | Self::Started => "session",
+            Self::Opened
+            | Self::OpenedAnother
+            | Self::Checkpointed
+            | Self::CheckpointedAnother
+            | Self::Started => "session",
         }
     }
 }
@@ -72,8 +85,9 @@ pub struct Past {
     pub ties: Json<BTreeMap<String, StoredTie>>,
     pub threads: Vec<Option<i64>>,
     pub tool: Option<String>,
+    pub checkpointed: Option<i64>,
     pub used_slug: Option<String>,
-    pub used_at: Option<DateTime<Utc>>,
+    pub known_at: Option<DateTime<Utc>>,
     pub use_id: Option<String>,
     pub use_row: Option<i64>,
     pub earlier_turns: Vec<i64>,
@@ -133,7 +147,7 @@ fn named_by_the_operator(past: &Past) -> Option<Settled> {
             source: Source::Named,
             right: only.to_owned(),
             known_at: past.decided_at,
-            event: format!("turn:{}", past.turn_id),
+            event: format!("{NAMED_IN}{}", past.turn_id),
         }),
         _ => None,
     }
@@ -146,17 +160,23 @@ fn used_by_the_session(past: &Past) -> Option<Settled> {
     if !is_offered && is_named(message(&past.state), slug) {
         return None;
     }
+    let is_the_only_one = past.checkpointed == Some(1);
     let (source, right) = match (tool, is_new, is_offered) {
-        (_, true, _) => (Source::Started, NONE_KEY),
-        ("work_thread_get", false, _) if past.had_its_card => return None,
+        ("work_thread_checkpoint", true, _) if is_the_only_one => (Source::Started, NONE_KEY),
+        (_, true, _) => return None,
+        _ if past.had_its_card => return None,
         ("work_thread_get", false, true) => (Source::Opened, slug),
         ("work_thread_get", false, false) => (Source::OpenedAnother, NONE_KEY),
+        ("work_thread_checkpoint", false, true) if is_the_only_one => (Source::Checkpointed, slug),
+        ("work_thread_checkpoint", false, false) if is_the_only_one => {
+            (Source::CheckpointedAnother, NONE_KEY)
+        }
         _ => return None,
     };
     Some(Settled {
         source,
         right: right.to_owned(),
-        known_at: past.used_at?,
+        known_at: past.known_at?,
         event: format!("tool_use:{}", past.use_id.as_deref()?),
     })
 }
@@ -223,6 +243,45 @@ fn came_from(past: &Past, state: &Value) -> Option<Value> {
     Some(made_from(ask, rows))
 }
 
+fn source_key(past: &Past, settled: &Settled, question: &str) -> String {
+    let key = RecordKey {
+        event: &settled.event,
+        record: past.record_id,
+        question,
+    };
+    key.written()
+}
+
+async fn asked_then(
+    persist: &PersistHandle,
+    source_key: &str,
+) -> Result<Option<Value>, PersistError> {
+    let Some(key) = RecordKey::read(source_key) else {
+        return Ok(None);
+    };
+    let mut ask = ask_of_record(persist, POINT, key).await?;
+    if key.event.starts_with(NAMED_IN)
+        && let Some(ask) = &mut ask
+    {
+        ask["state"] = without_names(&ask["state"]);
+    }
+    Ok(ask)
+}
+
+fn rebuilt<'a>(persist: &'a PersistHandle, source_key: &'a str) -> Rebuilding<'a> {
+    Box::pin(asked_then(persist, source_key))
+}
+
+pub fn rebuilders() -> Vec<Rebuilder> {
+    Source::ALL
+        .map(|source| Rebuilder {
+            source: source.as_str(),
+            source_version: SOURCE_VERSION,
+            rebuild: rebuilt,
+        })
+        .to_vec()
+}
+
 pub fn examples(past: &Past) -> Vec<NewExample> {
     let Some(settled) = settled(past) else {
         return Vec::new();
@@ -259,7 +318,7 @@ pub fn examples(past: &Past) -> Vec<NewExample> {
             writer: settled.source.writer().to_owned(),
             source: settled.source.as_str().to_owned(),
             source_version: SOURCE_VERSION,
-            source_key: settled.event.clone(),
+            source_key: source_key(past, &settled, axis),
         };
     let mut rows = vec![
         example(

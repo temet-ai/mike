@@ -9,4 +9,5 @@ SELECT b.id AS check_id, decisions.blind_source(b.is_uniform) AS source,
   JOIN decisions.decided_items d ON d.item_id = b.item_id
   LEFT JOIN launch.fleets f ON f.id = d.fleet_run_id
  WHERE d.decided_at >= $1
+   AND (d.point <> 'semantic_tag' OR decisions.is_typed_correction(d.item_key))
  ORDER BY b.id

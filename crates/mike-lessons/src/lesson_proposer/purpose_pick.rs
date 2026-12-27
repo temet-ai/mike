@@ -32,7 +32,7 @@ const CONSUMER: &str = "topic_merges";
 const MAX_CALLS: usize = 12;
 const REMEMBER_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 const REUSE_WITHIN: Duration = Duration::from_secs(7 * 24 * 60 * 60);
-const SAMPLE_LESSONS: usize = 3;
+pub const SAMPLE_LESSONS: usize = 3;
 const SAMPLE_CHARS: usize = 120;
 
 struct Verdict {
@@ -94,7 +94,7 @@ pub fn questions(count: usize) -> BTreeMap<String, Question> {
         .collect()
 }
 
-fn first_line(text: &str) -> String {
+pub fn first_line(text: &str) -> String {
     let line = text.lines().map(str::trim).find(|l| !l.is_empty());
     head_chars(line.unwrap_or_default(), SAMPLE_CHARS)
 }

@@ -36,6 +36,7 @@ WITH reviewer AS MATERIALIZED (
                           AND s.source = 'blind_check' AND s.role = 'fit')
            AND (d.point = 'probe_session' OR d.session_id IS NULL
                 OR NOT sessions.a_program_drives(d.session_id))
+           AND (d.point <> 'semantic_tag' OR decisions.is_typed_correction(d.item_key))
            AND NOT EXISTS (SELECT 1
                              FROM decisions.blind_checks b
                              JOIN decisions.items i ON i.id = b.item_id

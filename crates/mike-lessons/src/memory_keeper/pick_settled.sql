@@ -1,16 +1,17 @@
 WITH calls AS MATERIALIZED (
-    SELECT DISTINCT ON (q.operator_turn_id)
-           q.operator_turn_id AS turn_id, u.id AS use_id, u.wire_tool_use_id, u.created_at AS used_at,
+    -- Reads and checkpoints of the main chat that came back without an error. The result is the receipt.
+    SELECT q.operator_turn_id AS turn_id, u.id AS use_id, u.wire_tool_use_id, u.created_at AS used_at,
+           r.created_at AS known_at,
            regexp_replace(u.tool_name, '^.*__', '') AS tool, u.input ->> 'slug' AS slug
       FROM tools.uses u
       JOIN requests.requests q ON q.id = u.request_id
+      JOIN tools.results r ON r.tool_use_id = u.id AND NOT r.is_error
      WHERE u.tool_name IN ('mcp__tether__work_thread_get', 'mcp__tether__work_thread_checkpoint',
-                           'mcp__tether__work_thread_add_entry', 'mcp__mike__work_thread_get',
-                           'mcp__mike__work_thread_checkpoint', 'mcp__mike__work_thread_add_entry')
+                           'mcp__mike__work_thread_get', 'mcp__mike__work_thread_checkpoint')
        AND u.created_at >= $1
        AND q.operator_turn_id IS NOT NULL
+       AND q.claude_code_agent_id IS NULL
        AND COALESCE(u.input ->> 'slug', '') <> ''
-     ORDER BY q.operator_turn_id, u.id
 ), asked AS MATERIALIZED (
     SELECT r.id, r.created_at, r.session_id, r.state, r.questions, r.answers,
            right(btrim(r.state ->> 'operator_message'), 200) AS ending,
@@ -55,6 +56,32 @@ WITH calls AS MATERIALIZED (
       JOIN turns t ON t.id = p.turn_id
       JOIN sessions.sessions s ON s.id = t.session_id
      WHERE p.nth_turn = 1 AND p.nth_ask = 1 AND p.turns = 1
+), confirmed AS MATERIALIZED (
+    -- What the session did with a thread of its project after the question was asked. A checkpoint counts
+    -- when the thread's own history has it from this session.
+    SELECT l.id AS record_id, c.use_id, c.wire_tool_use_id, c.used_at, c.known_at, c.tool, c.slug,
+           w.id AS thread_id, w.created_at AS thread_created_at
+      FROM linked l
+      JOIN calls c ON c.turn_id = l.turn_id AND c.used_at >= l.created_at
+      JOIN work.threads w ON w.project_id = l.project_id AND w.slug = c.slug
+     WHERE c.tool = 'work_thread_get'
+        OR EXISTS (SELECT 1 FROM work.thread_log g
+                    WHERE g.thread_id = w.id AND g.session_uuid = l.session_uuid
+                      AND g.kind = 'checkpoint'
+                      AND g.created_at BETWEEN c.used_at - interval '5 seconds'
+                                           AND c.known_at + interval '5 seconds')
+), kept_up AS (
+    SELECT c.record_id, count(DISTINCT c.thread_id) AS threads
+      FROM confirmed c
+     WHERE c.tool = 'work_thread_checkpoint'
+     GROUP BY c.record_id
+), settling AS (
+    -- The thread whose state the session replaced is the one the turn worked on, when there is only one.
+    -- Otherwise the first call says which thread the session turned to.
+    SELECT DISTINCT ON (c.record_id) c.*, COALESCE(k.threads, 0) AS checkpointed
+      FROM confirmed c
+      LEFT JOIN kept_up k ON k.record_id = c.record_id
+     ORDER BY c.record_id, (k.threads = 1 AND c.tool = 'work_thread_checkpoint') IS TRUE DESC, c.use_id
 ), offered AS (
     SELECT l.id AS record_id, w.id AS thread_id, c ->> 'slug' AS slug,
            EXISTS (SELECT 1 FROM work.thread_sessions x
@@ -86,28 +113,19 @@ SELECT l.id AS record_id, l.created_at AS decided_at, l.state, l.questions, l.an
        COALESCE(k.ties, '{}'::jsonb) AS ties,
        -- The threads on offer, whose titles and goals are among the facts. An empty place: that thread is gone.
        COALESCE(k.threads, '{}') AS threads,
-       c.tool, c.slug AS used_slug, c.used_at, c.wire_tool_use_id AS use_id, c.use_id AS use_row,
+       c.tool, c.checkpointed, c.slug AS used_slug, c.known_at, c.wire_tool_use_id AS use_id, c.use_id AS use_row,
        earlier.turns AS earlier_turns,
-       w.created_at AS thread_created_at,
+       c.thread_created_at,
        EXISTS (SELECT 1 FROM memory.keeper_supplies ks
-                WHERE ks.session_uuid = l.session_uuid AND ks.thread_id = w.id
+                WHERE ks.session_uuid = l.session_uuid AND ks.thread_id = c.thread_id
                   AND ks.block_hash IS NOT NULL AND ks.created_at < c.used_at) AS had_its_card
   FROM linked l
-  LEFT JOIN calls c ON c.turn_id = l.turn_id
+  LEFT JOIN settling c ON c.record_id = l.id
  -- The operator's last messages are among the facts. mike reads at most four.
  CROSS JOIN LATERAL (
        SELECT coalesce(array_agg(before.id ORDER BY before.id), '{}') AS turns
          FROM (SELECT t.id FROM memory.operator_turns t
                 WHERE t.session_id = l.asker AND t.id < l.turn_id
                 ORDER BY t.id DESC LIMIT 4) before) earlier
-  LEFT JOIN LATERAL (
-       SELECT t.id, t.created_at
-         FROM work.threads t
-        WHERE t.slug = c.slug
-          AND (t.project_id = l.project_id
-               OR EXISTS (SELECT 1 FROM work.thread_sessions x
-                           WHERE x.thread_id = t.id AND x.session_uuid = l.session_uuid))
-        ORDER BY (t.project_id = l.project_id) DESC, t.id
-        LIMIT 1) w ON true
   LEFT JOIN ties k ON k.record_id = l.id
  ORDER BY l.id

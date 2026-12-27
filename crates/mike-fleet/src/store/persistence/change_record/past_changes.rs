@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
@@ -28,15 +29,20 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
 
     pub async fn past_hard_changes(
         self,
-        before: i64,
-        now: DateTime<Utc>,
-        most: i64,
+        ids: Range<i64>,
+        (from, until): (DateTime<Utc>, DateTime<Utc>),
+        (most, one_edit_in): (i64, i64),
+        only_proven: bool,
     ) -> Result<Vec<PastChange>, PersistError> {
         crate::metrics::time_db("change_record_past_hard_changes", async move {
             Ok(sqlx::query_as(include_str!("past_hard_changes.sql"))
-                .bind(before)
-                .bind(now)
+                .bind(ids.end)
+                .bind(ids.start)
+                .bind(from)
+                .bind(until)
                 .bind(most)
+                .bind(one_edit_in)
+                .bind(only_proven)
                 .fetch_all(self.background_pool())
                 .await?)
         })

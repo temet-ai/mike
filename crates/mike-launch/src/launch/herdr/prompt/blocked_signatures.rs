@@ -65,6 +65,14 @@ pub fn find(screen: &str) -> Option<&'static str> {
     waits.then_some(dialog)
 }
 
+pub fn without_signatures(screen: &str) -> String {
+    plain(screen)
+        .split('\n')
+        .filter(|line| !SIGNATURES.iter().any(|(phrase, _)| line.contains(phrase)))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn is_secret(word: &str) -> bool {
     word.contains("://")
         || (word.chars().count() >= LONG_WORD

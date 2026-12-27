@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -6,15 +6,16 @@ use serde_json::{Value, json};
 use super::answer::as_answer;
 use super::case::{Case, Cases};
 use super::evidence_store::Today;
+use super::hydrate::{about_its_question, texts_of};
 use super::model::Told;
 use super::policy::Policy;
 use super::reading::{Effective, THIS_QUESTION};
 use super::run_store::Asked;
-use super::split::split;
 use crate::llm::decisions::{Answer, Question};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const MOST_CALLS: usize = 4_000;
+const MOST_BUILT_AGAIN: usize = 800;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Beside {
@@ -29,17 +30,20 @@ struct Stored {
     id: i64,
     answers: Option<Value>,
     ask: Option<Value>,
+    has_only_a_digest: bool,
+}
+
+struct Calls {
+    by_case: HashMap<i64, Beside>,
+    built_again: usize,
 }
 
 impl Beside {
-    pub fn read(answers: Value, ask: Value) -> Option<Self> {
-        let questions = ask.get("questions")?;
-        let mut questions = BTreeMap::<String, Question>::deserialize(questions).ok()?;
-        let question_key = match ask.get(THIS_QUESTION).and_then(Value::as_str) {
-            Some(key) => key.to_owned(),
-            None if questions.len() == 1 => questions.keys().next()?.clone(),
-            None => return None,
-        };
+    pub fn read(answers: Value, ask: Value, axis: &str) -> Option<Self> {
+        let ask = about_its_question(ask, axis)?;
+        let question_key = ask.get(THIS_QUESTION)?.as_str()?.to_owned();
+        let mut questions =
+            BTreeMap::<String, Question>::deserialize(ask.get("questions")?).ok()?;
         Some(Self {
             question: questions.remove(&question_key)?,
             answers: serde_json::from_value(answers).ok()?,
@@ -80,7 +84,7 @@ async fn stored(
 }
 
 fn compared(cases: &Cases, policy: &Policy) -> Vec<i64> {
-    let Some(split) = split(&cases.usable, policy) else {
+    let Some(split) = super::split::for_study(cases, policy) else {
         return Vec::new();
     };
     let newest_first = split.test.iter().rev();
@@ -89,8 +93,39 @@ fn compared(cases: &Cases, policy: &Policy) -> Vec<i64> {
         .chain(split.reserved.iter().rev())
         .filter(|case| case.incumbent.is_some())
         .map(|case| case.id)
-        .take(MOST_CALLS)
         .collect()
+}
+
+async fn calls(
+    persist: &PersistHandle,
+    (asked, today): (&Asked, &Today),
+    newest_first: &[i64],
+) -> Result<Calls, PersistError> {
+    let rows = stored(persist, asked, today, newest_first).await?;
+    let with_a_digest: BTreeSet<i64> = rows
+        .iter()
+        .filter(|row| row.has_only_a_digest)
+        .map(|row| row.id)
+        .collect();
+    let to_build: Vec<i64> = newest_first
+        .iter()
+        .copied()
+        .filter(|id| with_a_digest.contains(id))
+        .take(MOST_BUILT_AGAIN)
+        .collect();
+    let mut texts = texts_of(persist, &to_build, false).await?;
+    let built_again = texts.len();
+    let by_case = rows
+        .into_iter()
+        .filter_map(|row| {
+            let ask = row.ask.or_else(|| texts.remove(&row.id))?;
+            Some((row.id, Beside::read(row.answers?, ask, &asked.axis)?))
+        })
+        .collect();
+    Ok(Calls {
+        by_case,
+        built_again,
+    })
 }
 
 pub fn put_in_their_calls(
@@ -116,16 +151,19 @@ pub async fn read_as_the_caller_does(
     policy: &Policy,
     effective: Effective,
 ) -> Result<Value, PersistError> {
-    let ids = compared(cases, policy);
-    let calls = stored(persist, asked, today, &ids)
-        .await?
-        .into_iter()
-        .filter_map(|row| Some((row.id, Beside::read(row.answers?, row.ask?)?)))
-        .collect();
-    let known = put_in_their_calls(&mut cases.usable, calls, effective);
+    let answered = compared(cases, policy);
+    let read = answered.get(..MOST_CALLS).unwrap_or(&answered);
+    let calls = calls(persist, (asked, today), read).await?;
+    let with_a_call = calls.by_case.len();
+    let known = put_in_their_calls(&mut cases.usable, calls.by_case, effective);
     Ok(json!({
-        "answered_before": ids.len(),
+        "answered_before": answered.len(),
         "read_as_the_caller_does": known,
-        "counted_as_unchanged": ids.len() - known,
+        "texts_built_again": calls.built_again,
+        "left_out_of_the_comparison": {
+            "their_call_is_missing": read.len() - with_a_call,
+            "their_call_gives_another_answer": with_a_call - known,
+            "past_the_most_that_are_read": answered.len() - read.len(),
+        },
     }))
 }

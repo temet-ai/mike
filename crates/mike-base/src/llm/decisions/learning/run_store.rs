@@ -108,6 +108,10 @@ pub async fn policy(persist: &PersistHandle, asked: &Asked) -> Result<Policy, Pe
     .await
 }
 
+// A new split or admission rule gets an immediate pass over existing
+// evidence. Earlier looks still count when we test a proposed change.
+pub const LEARNER_VERSION: i32 = 2;
+
 pub async fn last_run(
     persist: &PersistHandle,
     asked: &Asked,
@@ -118,12 +122,14 @@ pub async fn last_run(
                     metrics ? 'held_back' AS held_back, metrics->'timing_wait' AS timing_wait, finished_at
                FROM decisions.learning_runs
               WHERE point = $1 AND variant = $2 AND axis = $3
+                AND metrics -> 'learner_version' = to_jsonb($4::integer)
               ORDER BY id DESC
               LIMIT 1",
         )
         .bind(&asked.point)
         .bind(&asked.variant)
         .bind(&asked.axis)
+        .bind(LEARNER_VERSION)
         .fetch_optional(persist.pool())
         .await?)
     })
@@ -313,7 +319,8 @@ async fn changed(
                 SELECT f.artifact_id FROM decisions.learning_in_force f
                  WHERE f.point = $1 AND f.variant = $2 AND f.axis = $3)
             AND $4 IS DISTINCT FROM $5
-            AND ($4 IS NULL OR decisions.learning_artifact_stands($4))",
+            AND ($4 IS NULL OR (decisions.learning_artifact_stands($4)
+                                 AND ($6 = 'by_hand' OR NOT decisions.learning_proof_changed($4))))",
     )
     .bind(&asked.point)
     .bind(&asked.variant)

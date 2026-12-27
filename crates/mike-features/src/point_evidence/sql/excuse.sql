@@ -11,6 +11,11 @@ WITH named AS (
            AND NOT eval.is_excluded(n.session_id, f.operator_turn_id)
            AND char_length(n.user_prompt) <= 1500
            AND n.user_prompt ~* '\mexcuses?\M'
+    ), findings AS (
+        SELECT request_id, category, matched_text, match_range FROM requests.diagnostics
+        UNION
+        SELECT request_id, category, matched_text, match_range FROM requests.diagnostic_withdrawals
+         WHERE restored_at IS NULL
     ), found AS (
         SELECT n.next_turn_id, n.said_at, n.user_prompt, t.session_id, t.id AS reply_turn_id, r.id AS request_id,
                d.category, d.matched_text,
@@ -20,7 +25,7 @@ WITH named AS (
           FROM named n
           JOIN memory.operator_turns t ON t.id = n.operator_turn_id
           JOIN requests.requests r ON r.operator_turn_id = t.id
-          JOIN requests.diagnostics d ON d.request_id = r.id
+          JOIN findings d ON d.request_id = r.id
          WHERE d.category IN ('deflecting_blame', 'avoiding_work', 'justifying_shortcuts')
     )
 SELECT f.next_turn_id, f.said_at, f.user_prompt, f.session_id, f.reply_turn_id, f.request_id, f.category,

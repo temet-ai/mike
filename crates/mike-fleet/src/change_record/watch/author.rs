@@ -11,12 +11,13 @@ use crate::store::persistence::change_record::EditCall;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const RUN_SLACK_MS: i64 = 1000;
-const LATE_ROW_MS: i64 = 60_000;
+pub const LATE_ROW_MS: i64 = 60_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Proof {
     PushOutput,
     CommandText,
+    WholeText,
 }
 
 impl Proof {
@@ -24,6 +25,7 @@ impl Proof {
         match self {
             Self::PushOutput => "push_output",
             Self::CommandText => "command_text",
+            Self::WholeText => "whole_text",
         }
     }
 }
@@ -440,7 +442,14 @@ async fn proven_by_command_text(
     }
     let after = blob_text(git, change.after_sha).await?;
     let before = blob_text(git, change.before_sha).await;
-    super::author_text::proven_by_text(runs, before.as_deref(), &after)
+    let who = super::author_text::proven_by_text(runs, before.as_deref(), &after)?;
+    let texts = (before.as_deref(), after.as_str());
+    Some(super::author_trace::whole_only_if_written(
+        who,
+        runs,
+        change.absolute_path,
+        texts,
+    ))
 }
 
 async fn proven_late_by_content(

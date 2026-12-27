@@ -1,14 +1,16 @@
+use std::collections::HashMap;
+
 use chrono::{DateTime, Duration, Utc};
-use futures::future::join_all;
 use sqlx::postgres::PgRow;
 
 use super::examples::{
     self, BLIND_REVIEW, BLIND_SOURCES, CALLED_AN_EXCUSE, COMMITTED, DECLARED_TEST, FOLLOWED_UP,
     ISSUE_LANDED, RESTATED, Source, VERSION,
 };
+use super::later::{self, whole_sessions};
+use super::phrases::of_excuse;
 use super::rows::{BlindRow, ExcuseRow, LandedRow, ProbeRow, RestatedRow, ReviewedRow};
 use crate::dossier::directive_point::state::units;
-use crate::judge_worker::session_poll::jev::ledger;
 use crate::llm::decisions::learning::{NewExample, SyncScope, Synced};
 use crate::store::persistence::dossier_repo::DossierPersist as _;
 use crate::store::persistence::steerer_repo::SteererPersist as _;
@@ -18,7 +20,7 @@ const LOOK_BACK: Duration = Duration::days(180);
 const LONGEST_BEFORE_IT_IS_ASKED: Duration = Duration::days(30);
 const RECONCILE_BACK: Duration = Duration::days(2);
 
-async fn rows<R>(
+pub(super) async fn rows<R>(
     persist: &PersistHandle,
     sql: &'static str,
     since: DateTime<Utc>,
@@ -35,21 +37,56 @@ where
     .await
 }
 
-async fn stored(
+async fn acted_on(
+    persist: &PersistHandle,
+    point: &str,
+    examples: &[NewExample],
+) -> Result<HashMap<(String, String, String), String>, PersistError> {
+    let mut items: Vec<String> = examples.iter().map(|e| e.item_key.clone()).collect();
+    items.sort_unstable();
+    items.dedup();
+    if items.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let acted: Vec<(String, String, String, String)> =
+        crate::metrics::time_db("point_evidence_acted_on", async move {
+            sqlx::query_as(include_str!("sql/acted.sql"))
+                .bind(point)
+                .bind(items)
+                .fetch_all(persist.pool())
+                .await
+        })
+        .await?;
+    Ok(acted
+        .into_iter()
+        .map(|(variant, axis, item, answer)| ((variant, axis, item), answer))
+        .collect())
+}
+
+pub(super) async fn stored(
     persist: &PersistHandle,
     source: Source,
     found: &[NewExample],
     since: DateTime<Utc>,
 ) -> Result<Synced, PersistError> {
-    let of_source: Vec<NewExample> = found
+    let mut of_source: Vec<NewExample> = found
         .iter()
-        .filter(|example| example.source == source.name)
+        .filter(|example| example.point == source.point && example.source == source.name)
         .cloned()
         .collect();
+    let acted = acted_on(persist, source.point, &of_source).await?;
+    for example in &mut of_source {
+        let item = (
+            example.variant.clone(),
+            example.axis.clone(),
+            example.item_key.clone(),
+        );
+        example.incumbent = acted.get(&item).cloned();
+    }
     let scope = SyncScope {
         point: source.point.to_owned(),
         source: source.name.to_owned(),
-        source_version: VERSION,
+        source_version: source.version,
         since,
     };
     crate::llm::decisions::store(persist)
@@ -82,7 +119,7 @@ async fn directives(persist: &PersistHandle, since: DateTime<Utc>) -> Result<Syn
 
 async fn phrases(persist: &PersistHandle, since: DateTime<Utc>) -> Result<Synced, PersistError> {
     let rows: Vec<ExcuseRow> = rows(persist, include_str!("sql/excuse.sql"), since).await?;
-    let found: Vec<NewExample> = rows.iter().filter_map(examples::of_excuse).collect();
+    let found: Vec<NewExample> = rows.iter().filter_map(of_excuse).collect();
     stored(persist, CALLED_AN_EXCUSE, &found, since).await
 }
 
@@ -96,15 +133,12 @@ async fn reviews(persist: &PersistHandle, since: DateTime<Utc>) -> Result<Synced
 async fn sessions(persist: &PersistHandle, since: DateTime<Utc>) -> Result<Synced, PersistError> {
     let rows: Vec<LandedRow> =
         rows(persist, include_str!("sql/own_issue_landed.sql"), since).await?;
-    let ledgers = join_all(
-        rows.iter()
-            .map(|row| ledger::load(persist, row.session_id, row.decided_at)),
-    )
-    .await;
+    let about = rows.iter().map(|row| (row.session_id, row.decided_at));
+    let wholes = whole_sessions(persist, about.collect()).await?;
     let found: Vec<NewExample> = rows
         .iter()
-        .zip(ledgers)
-        .filter_map(|(row, ledger)| Some(examples::of_landed(row, &ledger?)))
+        .zip(&wholes)
+        .filter_map(|(row, whole)| examples::of_landed(row, whole))
         .collect();
     stored(persist, ISSUE_LANDED, &found, since).await
 }
@@ -170,7 +204,8 @@ pub async fn sync_behavior_examples(persist: &PersistHandle) -> Result<Synced, P
     synced = synced.and(directives(persist, since).await?);
     synced = synced.and(phrases(persist, since).await?);
     synced = synced.and(reviews(persist, since).await?);
-    Ok(synced.and(sessions(persist, since).await?))
+    synced = synced.and(sessions(persist, since).await?);
+    Ok(synced.and(later::sync(persist, now).await?))
 }
 
 pub async fn sync_blind_examples(persist: &PersistHandle) -> Result<Synced, PersistError> {

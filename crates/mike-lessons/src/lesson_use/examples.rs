@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
 
-use super::evidence::{Evidence, LeftOutCase, ReceiptRow, Said, Supply};
+use super::evidence::{Evidence, KeptBack, LeftOutCase, ReceiptRow, Said, Supply};
 use super::ledger::{Ledger, LessonRecord};
 use crate::lesson_cache::SelectionInputs;
 
@@ -29,6 +29,8 @@ pub struct Example {
     pub lesson_row: Option<serde_json::Value>,
     pub said: Said,
     pub chance: f64,
+    pub kept_back: bool,
+    pub kept_back_are_read: bool,
     pub revision: i32,
     pub writer: String,
     pub source: String,
@@ -39,11 +41,27 @@ pub struct Example {
 
 impl Example {
     pub fn weight(&self) -> f64 {
+        if self.kept_back_are_read {
+            1.0
+        } else {
+            self.weight_of_use()
+        }
+    }
+
+    pub fn weight_of_use(&self) -> f64 {
         1.0 / self.chance.clamp(LEAST_CHANCE, 1.0)
     }
 
+    pub fn reached_the_session(&self) -> bool {
+        !self.kept_back
+    }
+
     pub fn was_drawn(&self) -> bool {
-        self.chance < 1.0
+        self.reached_the_session() && self.chance < 1.0
+    }
+
+    pub fn was_chosen(&self) -> bool {
+        self.reached_the_session() && self.chance >= 1.0
     }
 
     pub fn asked_our_model(&self) -> Option<f64> {
@@ -146,7 +164,45 @@ pub fn examples(evidence: &Evidence, known_at: DateTime<Utc>) -> Vec<Example> {
             found.extend(example(supply, receipt, inputs));
         }
     }
+    let stayed_back = evidence
+        .kept_back
+        .iter()
+        .filter(|one| one.available_at <= known_at)
+        .filter(|one| !ledger.once_counted(&evidence.left_out, (one.lesson_id, one.decided_at)));
+    found.extend(stayed_back.filter_map(kept_back));
+    found.sort_by_key(|row| (row.supplied_at, row.item_id));
     found
+}
+
+fn kept_back(one: &KeptBack) -> Option<Example> {
+    let inputs = SelectionInputs::from_flat(one.recorded.as_ref()?)?;
+    Some(Example {
+        item_id: -one.candidate_id,
+        lesson_id: one.lesson_id,
+        session_id: one.session_id,
+        family_id: one.family_id,
+        request_id: one.request_id,
+        place: Place::default(),
+        supplied_at: one.decided_at,
+        available_at: one.available_at,
+        inputs,
+        rebuilt: false,
+        turns: one.turns.clone(),
+        lesson_row: one.lesson_row.clone(),
+        said: Said {
+            applied: Some(one.applied),
+            used: None,
+        },
+        chance: 1.0,
+        kept_back: true,
+        kept_back_are_read: true,
+        revision: one.revision,
+        writer: one.writer.clone(),
+        source: one.source.clone(),
+        source_key: one.source_key.clone(),
+        asked_model: one.asked_model.clone(),
+        asked_chance: one.asked_chance,
+    })
 }
 
 fn inputs_of(
@@ -155,7 +211,8 @@ fn inputs_of(
     left_out: &[LeftOutCase],
 ) -> (SelectionInputs, bool) {
     let seen = supply.inputs_seen();
-    if let Some(seen) = seen.filter(|_| !ledger.once_counted(left_out, supply)) {
+    let of = (supply.lesson_id, supply.supplied_at);
+    if let Some(seen) = seen.filter(|_| !ledger.once_counted(left_out, of)) {
         return (seen, false);
     }
     let (record, situation) = ledger.known_to(supply);
@@ -194,6 +251,8 @@ fn example(
         lesson_row: supply.lesson_row.clone(),
         said,
         chance: supply.chance,
+        kept_back: false,
+        kept_back_are_read: supply.kept_back_are_read,
         revision: receipt.revision,
         writer: receipt.writer.clone(),
         source: receipt.source.clone(),
@@ -226,6 +285,7 @@ pub fn manifest(examples: &[Example]) -> String {
         digest.update(row.supplied_at.timestamp_micros().to_le_bytes());
         digest.update(row.available_at.timestamp_micros().to_le_bytes());
         digest.update(row.chance.to_le_bytes());
+        digest.update([u8::from(row.kept_back_are_read)]);
         digest.update(format!("{}|{}|", row.source, row.source_key));
         digest.update(format!("{:?}{:?}", row.said, row.inputs));
     }

@@ -21,7 +21,7 @@ use super::verdict_write::JudgeCall;
 use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::decisions::trace::{ItemEffect, NotAsked, Trace};
-use crate::point_evidence::numbers::with_numbers;
+use crate::point_evidence::numbers::{Numbers, with_numbers};
 use crate::store::persistence::PersistHandle;
 pub use compose::{SessionDecision, compose, held_to_the_ledger};
 use exchanges::Exchange;
@@ -39,12 +39,17 @@ pub fn subject_key(session_id: i64, turns: i64) -> String {
     format!("session:{session_id}/turns:{turns}")
 }
 
+pub fn numbers_of(ledger: &Ledger, exchanges: &[Exchange]) -> Numbers {
+    let mut numbers = ledger.numbers();
+    numbers.extend(exchanges::numbers(exchanges));
+    numbers
+}
+
 fn numbered(facts: Value, ledger: Option<&Ledger>, exchanges: &[Exchange]) -> Value {
     let Some(ledger) = ledger else {
         return facts;
     };
-    let mut numbers = ledger.numbers();
-    numbers.extend(exchanges::numbers(exchanges));
+    let numbers = numbers_of(ledger, exchanges);
     let of_each = [OUTCOME, QUALITY].map(|question| (question.to_owned(), numbers.clone()));
     with_numbers(facts, of_each.into())
 }

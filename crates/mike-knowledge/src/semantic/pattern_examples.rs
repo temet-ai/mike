@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Duration, Utc};
 
+use super::stated_examples;
 use super::tag_decide::{CONSUMER, POINT, destination, item_key, question_key};
 use crate::llm::decisions::learning::axis_of;
 use crate::llm::decisions::trace::{Delivery, Observation, Seen, confirm, observe};
@@ -101,7 +102,9 @@ async fn note_named_groups(
 pub async fn sync_semantic_tag_evidence(persist: &PersistHandle) -> Result<(), PersistError> {
     let now = Utc::now();
     confirm_stored_tags(persist, now).await?;
-    note_named_groups(persist, now - Duration::days(HISTORY_DAYS)).await?;
+    let since = now - Duration::days(HISTORY_DAYS);
+    note_named_groups(persist, since).await?;
+    stated_examples::sync(persist, since).await?;
     Ok(())
 }
 

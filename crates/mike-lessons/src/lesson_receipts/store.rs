@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::action::bare_tool;
 use super::moment::Vocabulary;
-use super::settle::{self, Call, Receipt};
+use super::settle::{self, Call, GitMove, Receipt};
 use crate::judge_worker::supply_verdict::traced::{CONSUMER, stored_as};
 use crate::llm::decisions::trace::Delivery;
 use crate::store::persistence::PersistError;
@@ -76,6 +76,7 @@ impl Due {
 pub(super) struct Calls {
     pub seen: Vec<Call>,
     pub after: Vec<Call>,
+    pub proven: Vec<GitMove>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -89,6 +90,8 @@ struct CallRow {
     slug: Option<String>,
     failed: Option<bool>,
     phase: String,
+    did: Vec<String>,
+    event_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -196,6 +199,13 @@ impl LessonsDb<'_> {
         .await?;
         for row in rows {
             let calls = found.entry(row.key).or_default();
+            if let Some(event_id) = row.event_id {
+                calls.proven.push(GitMove {
+                    use_id: row.use_id,
+                    did: row.did,
+                    event_id,
+                });
+            }
             let list = if row.phase == "after" {
                 &mut calls.after
             } else {

@@ -240,6 +240,19 @@ async fn carry_location_links(tx: &mut Tx<'_>, pairs: &Pairs) -> Result<(), sqlx
     )
     .execute(&mut **tx)
     .await?;
+    sqlx::query(
+        "INSERT INTO projects.location_origins (location_uuid, remote, first_known_at)
+         SELECT p.winner, o.remote, min(o.first_known_at)
+           FROM unnest($1::uuid[], $2::uuid[]) AS p(loser, winner)
+           JOIN projects.location_origins o ON o.location_uuid = p.loser
+          GROUP BY p.winner, o.remote
+         ON CONFLICT (location_uuid, remote) DO UPDATE
+            SET first_known_at = least(location_origins.first_known_at, EXCLUDED.first_known_at)",
+    )
+    .bind(&pairs.losers)
+    .bind(&pairs.winners)
+    .execute(&mut **tx)
+    .await?;
     sqlx::query!(
         "UPDATE launch.fleets f SET location_uuid = p.winner
            FROM unnest($1::uuid[], $2::uuid[]) AS p(loser, winner)

@@ -21,6 +21,8 @@ pub mod record;
 pub mod retrieve;
 pub mod sections;
 pub mod source_steps;
+pub mod stated_examples;
+pub mod stated_mistakes;
 pub mod tag_decide;
 pub mod tag_job;
 pub mod tagger;
