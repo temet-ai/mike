@@ -14,11 +14,12 @@ from pathlib import Path
 import artifacts
 import cohort
 import handoff
+import resume
 import verified
 from cohort import Unavailable
 from compare import experiment
 from questions import QUESTION
-from reader import RANK, Budget, check_base, load_base, tokenize
+from reader import RANK, Budget, check_base, load_base, tokenize, watch_layers
 
 
 class Insufficient(Unavailable):
@@ -71,6 +72,8 @@ def replay(args, report, guard=None):
     report["evidence_digest"] = cohort.digest([run, rows])
     if run["axis"] not in QUESTION:
         raise Unavailable("This axis needs a reviewed question")
+    if run.get("refused"):
+        report["refused"] = run["refused"]
     if run.get("left_out"):
         report["text_not_verified"] = verified.summary(run)
     if partial:
@@ -114,19 +117,33 @@ def replay(args, report, guard=None):
                   tokenized_digest=cohort.digest([(e.id, e.tokens) for e in chosen]))
     budget()
     guard(force=True, before_loading=True)
+    pending = resume.Pending(report, budget) if getattr(args, "run_on", None) else None
+    try:
+        fit(args, report, guard, budget, run, rows, chosen, pending, start)
+    except (verified.Changed, cohort.Refused):
+        if pending:
+            pending.clear()
+        raise
+    if pending:
+        pending.clear()
+
+
+def fit(args, report, guard, budget, run, rows, chosen, pending, start):
     model = load_base(args.base)
+    if pending:
+        watch_layers(model, budget)
     readers, predictions = {}, {}
-    metrics = experiment(chosen, model, seed, run["policy"]["min_class_examples"], budget,
-                         run["policy"], readers, predictions)
+    metrics = experiment(chosen, model, report["seed"], run["policy"]["min_class_examples"], budget,
+                         run["policy"], readers, predictions, pending)
     budget()
     # A superseding label or a changed input during a slow fit voids the comparison.
     if cohort.digest(list(cohort.read_run(args.run_id))) != report["evidence_digest"]:
-        raise Unavailable("Evidence changed during fitting. Repeat with the newest trainer manifest.")
+        raise verified.Changed("Evidence changed during fitting. Repeat with the newest trainer manifest.")
     if guard is not None:
         guard(force=True)
     if artifacts.code_digest() != report["code_digest"]:
-        raise Unavailable("Reader code changed during fitting. Retry with the new reader.")
-    if partial:
+        raise verified.Changed("Reader code changed during fitting. Retry with the new reader.")
+    if "projection_digest" in report:
         verified.confirm(run, rows, report["projection_digest"])
         report.update(verified.measurements(metrics), status="compared",
                       _fit_groups=sorted(verified.training_groups(chosen)),

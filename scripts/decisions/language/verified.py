@@ -1,9 +1,10 @@
-"""An offline benchmark on the turn receipts whose text can still be verified.
+"""An offline benchmark on the facts about turns whose text can still be verified.
 
 The direct comparison needs the text of every example in a run. A short request
 that followed a machine's turn can never supply it. This benchmark keeps the
 run's split, leaves those examples out by name and compares the language readers
-on the rest. It saves measurements only: no weights, no handoff.
+on the rest. It saves measurements only: no weights, no handoff. The main test
+holds receipts. Facts about turns that a receipt left open are scored apart.
 """
 import os
 import tempfile
@@ -12,13 +13,12 @@ from collections import Counter
 
 import artifacts
 import cohort
-from cohort import PARTS, Unavailable
-from questions import source_for
+from cohort import PARTS, Refused, Unavailable
+from questions import RECEIPTS, source_for
 
-PROJECTION = "turn-receipts-verified-1"
-SOURCE = ("turn_receipts_v1", "code")
+PROJECTION = "turn-facts-verified-2"
 # Why text can be missing while the dialogue still has the digest it had at the
-# decision and the receipt still proves the label. manifest.sql names every reason
+# decision and the label still has its proof. manifest.sql names every reason
 # it finds. One that is not listed here refuses the whole benchmark.
 STRUCTURAL = {
     "previous_turn_by_machine", "previous_turn_left_out", "previous_turn_reclassified",
@@ -35,17 +35,19 @@ class Changed(Unavailable):
 
 
 def applies(run):
-    return source_for(run["point"], run["variant"], run["axis"]) == SOURCE
+    return source_for(run["point"], run["variant"], run["axis"]) == RECEIPTS
 
 
 def summary(run):
     """Counts only. One example can have several reasons."""
     parts = {i: part for part in PARTS for i in run[part + "_ids"]}
-    report = {part: {"examples": len(run[part + "_ids"]), "left_out": 0, "reasons": Counter()} for part in PARTS}
+    report = {part: {"examples": len(run[part + "_ids"]), "left_out": 0, "reasons": Counter(), "sources": Counter()}
+              for part in PARTS}
     for row in run.get("left_out") or []:
         if row["id"] in parts:
             report[parts[row["id"]]]["left_out"] += 1
             report[parts[row["id"]]]["reasons"].update(row["reasons"])
+            report[parts[row["id"]]]["sources"][row["source"]] += 1
     return report
 
 
@@ -54,16 +56,16 @@ def check(run, rows):
     if not applies(run):
         raise Unavailable("Only turn receipts have a benchmark on verified text")
     left_out = run.get("left_out") or []
+    changed = Counter(reason for row in left_out for reason in row["reasons"] or ["unexplained"]
+                      if reason not in STRUCTURAL)
+    if changed:
+        raise Refused("Evidence changed or cannot be explained: "
+                      + ", ".join(f"{reason} ({n})" for reason, n in sorted(changed.items())))
     # The original cutoffs, proofs and groups apply to the whole run.
     without = {row["id"] for row in left_out}
     checked = cohort.validate(dict(run, left_out=[]), [*rows, *left_out], omitted_ids=without)
     if not left_out:
         raise Unavailable("All text is verified. Use the direct comparison")
-    refused = Counter(reason for row in left_out for reason in row["reasons"] or ["unexplained"]
-                      if reason not in STRUCTURAL)
-    if refused:
-        raise Unavailable("Evidence changed or cannot be explained: "
-                          + ", ".join(f"{reason} ({n})" for reason, n in sorted(refused.items())))
     return [(row, part) for row, part in checked if row["id"] not in without]
 
 
@@ -154,5 +156,8 @@ def language_only(examples):
 
 def measurements(metrics):
     """Drop the empty column for recorded answers, which came from other models."""
-    return dict(metrics, scores={k: v for k, v in metrics["scores"].items() if k != "recorded"},
+    kept = dict(metrics, scores={k: v for k, v in metrics["scores"].items() if k != "recorded"},
                 comparisons={k: v for k, v in metrics["comparisons"].items() if not k.endswith("_vs_recorded")})
+    if "test_apart" in metrics:
+        kept["test_apart"] = {source: measurements(own) for source, own in metrics["test_apart"].items()}
+    return kept

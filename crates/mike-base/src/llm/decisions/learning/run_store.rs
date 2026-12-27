@@ -110,7 +110,7 @@ pub async fn policy(persist: &PersistHandle, asked: &Asked) -> Result<Policy, Pe
 
 // A new split or admission rule gets an immediate pass over existing
 // evidence. Earlier looks still count when we test a proposed change.
-pub const LEARNER_VERSION: i32 = 2;
+pub const LEARNER_VERSION: i32 = 3;
 
 pub async fn last_run(
     persist: &PersistHandle,

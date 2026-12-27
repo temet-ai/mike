@@ -35,8 +35,11 @@ python3 -B scripts/decisions/language/replay.py "$RUN_ID" \
 ## What goes into a comparison
 
 - The receipt axes are `check_happened` and `shipment_happened`. They use
-  `turn_receipts_v1`. Reactions, fault, delivery, claims and corrections require
-  operator review. A uniform draw (`blind_check`) can contribute to every
+  `turn_receipts_v1`. For questions left open by a receipt, the newest
+  `turn_outcomes_v1` observation must still settle the label. The report
+  shows these test cases separately under `test_apart`. Indirect evidence
+  and session observations can teach the reader only in training.
+  A reviewer cannot establish an independent test outcome. A uniform draw (`blind_check`) can contribute to every
   partition. A deliberately difficult case (`blind_check_hard`) can contribute
   to training only. Each proof must still stand and match the checked item,
   sampling method, answer and timestamp.
@@ -52,7 +55,9 @@ python3 -B scripts/decisions/language/replay.py "$RUN_ID" \
 - Mike's own lesson selector also learns from receipts that these readers cannot
   use, such as a supply on a task notification or of a lesson that has since been
   retired. The view `decisions.lesson_comparison_scope` holds the rule for both
-  sides. It has one row per receipt example, with the first check it fails as
+  sides. A turn assembled after supply can qualify if the original start
+  request arrived in time, the prompt matches exactly and the turn was
+  present by the time the example was recorded. It has one row per receipt example, with the first check it fails as
   `reason`, or NULL when a comparison may use it. The trainer leaves the others
   out before it draws the partitions, and the manifest query asks the view again
   when it reads the text. An example that became ineligible in between invalidates
@@ -101,7 +106,7 @@ also read the answer before it. If a machine opened that earlier turn, the rules
 above do not allow its text, and new data will not change this. The direct
 comparison then refuses the run. Handoffs and saved models keep that rule.
 
-`verified.py` makes a separate benchmark, `turn-receipts-verified-1`, from the
+`verified.py` makes a separate benchmark, `turn-facts-verified-2`, from the
 examples of such a run whose text was verified. It covers `check_happened` and
 `shipment_happened` only. To see what it would use, without a fit, run:
 
@@ -127,7 +132,9 @@ python3 -B scripts/decisions/language/replay.py "$RUN_ID" --verified-only
 - The benchmark compares the frozen reader, the tuned reader and the most common
   training answer on the same examples. Recorded answers came from other models
   and stored vectors may not cover every example, so neither takes part.
-- It saves measurements and no weights, so it cannot be handed off, used by
+- Only measurements survive a completed benchmark. Temporary
+  [checkpoints](RESUME.md) allow the scheduled worker to resume a fit.
+  A benchmark cannot be handed off, used by
   `predict.py` or activated. Its scores describe the verified examples only. They
   say nothing about short requests that followed a machine's turn.
 - To decide when to fit again, the worker counts new training families after
@@ -202,7 +209,7 @@ a live request or replace an activated model.
 
 ```sh
 cd scripts/decisions/language
-python3 -B -m unittest -v test_replay test_worker test_artifacts test_schedule test_verified
+python3 -B -m unittest -v test_replay test_worker test_artifacts test_schedule test_verified test_mixed test_resume test_fast_reader test_side_studies
 ```
 
 The tests include a tiny, randomly initialized CPU model that exercises the
@@ -257,11 +264,23 @@ next timer tick. To turn scheduling off and stop an ongoing fit, run
 the user manager is active. A missed tick is caught up when it starts again.
 
 For one manual sweep run `"$PYTHON" -B "$lang/worker.py" --run-on "$TRAINING_HOST" --base "$QWEN_BASE" --pause-file "$HOME/.pause-decider-fit"`.
-A sweep starts at most one comparison and picks
+Before loading a language model, the scheduled worker checks for a new
+[numeric fit](../challengers/README.md), a [fast text comparison](FAST_READER.md)
+and a [lesson comparison](../lesson_pairs/README.md). The comparison of
+lessons waits for idle service and enough outcomes in each group. Its last
+completed check or result is in `lesson-pairs.json` in the private language
+state directory. A failed study cannot promote a model. The pause file and
+capacity checks apply to all three.
+
+A sweep starts at most one Qwen comparison and picks
 the least recently attempted question first. Each sweep reads the latest run
 for each question. After interruption the next writer marks the unfinished
 attempt and retries only after all checks pass again. A newer manifest cancels
 a running comparison at its next check. The next sweep skips superseded work.
+
+A `refused` entry means a source or outcome failed a proof check. The
+report counts the reasons. A previously settled event that reopened needs a
+new training manifest. It cannot be skipped to make a comparison succeed.
 
 When a direct comparison finds text it cannot verify, the sweep records it as
 `partial` and goes on to the benchmark on verified text for the same manifest.

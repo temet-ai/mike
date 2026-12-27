@@ -3,11 +3,12 @@ import collections
 import operator
 import re
 
-from . import capture, contract, verdict
+from . import capture, contract, seal, verdict
 
 AT_ONCE = 500
 NAMES = ("question", "point", "variant", "axis", "target", "basis", "use", "accepted", "collected", "fitted", "last_fit", "agrees_with_proof", "opened_by",
          "prompt_kind", "session", "author", "note", "item_id", "turn_id", "recorded_at", "decided_at")
+DRAWN = tuple(f"draw.{name}" for name in seal.NAMES)
 WHERE = re.compile(r"([A-Za-z][A-Za-z0-9_.-]*?)\s*(!=|>=|<=|=|>|<|~)(.*)", re.S)
 ORDERED = {">": operator.gt, "<": operator.lt, ">=": operator.ge, "<=": operator.le}
 
@@ -17,12 +18,14 @@ class Unknown(Exception):
 
 
 def known(name):
-    if name not in NAMES and not (name.startswith("fact.") and contract.FACT_KEY.fullmatch(name[5:])):
-        raise Unknown(f"no dimension {name!r}. Use fact.<key>, or one of: {', '.join(NAMES)}")
+    if name not in NAMES and name not in DRAWN and not (name.startswith("fact.") and contract.FACT_KEY.fullmatch(name[5:])):
+        raise Unknown(f"no dimension {name!r}. Use fact.<key>, or one of: {', '.join((*NAMES, *DRAWN))}")
     return name
 
 
 def value_of(row, name):
+    if name in DRAWN:
+        return (row["draw"] or {}).get(name[5:])
     return row["facts"].get(name[5:]) if name.startswith("fact.") else row.get(name)
 
 
@@ -98,6 +101,7 @@ def row_of(note, one, facts, accepted):
         "note": note["note"], "author": note["author"], "recorded_at": note["recorded_at"],
         "question": note["data"]["question"], "item_id": one.get("item_id"), "turn_id": one["turn_id"],
         "basis": one["basis"], "target": one["target"], "reason": one["reason"], "facts": one.get("facts", {}),
+        "draw": seal.opened(one.get("facts", {}).get(seal.FACT), one.get("item_id")),
         "use": use, "why": why, "accepted": None if accepted is None else (note["note"], one.get("item_id")) in accepted,
         "collected": None if accepted is None else attribution.get("example") is not None,
         "fitted": None if accepted is None else attribution.get("last_fit") is not None,
@@ -151,6 +155,8 @@ def fact_values(group, most=8):
     values = collections.defaultdict(collections.Counter)
     for row in group:
         for key, value in row["facts"].items():
+            if key == seal.FACT:
+                continue
             values[key][shown(value)] += 1
     return {key: dict(found.most_common(most)) | ({"…": len(found) - most} if len(found) > most else {})
             for key, found in sorted(values.items())}

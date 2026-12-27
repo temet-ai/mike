@@ -3,6 +3,7 @@ pub mod effects;
 pub mod program_questions;
 pub mod questions;
 pub mod state;
+mod subjects;
 mod unjudged;
 
 #[cfg(test)]
@@ -19,12 +20,11 @@ use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::analysis::exchange::{sources, turns_around, turns_before};
-use crate::analysis::judge::cues::{Fact, with_numbers};
+use crate::analysis::judge::compared::Compared;
+use crate::analysis::judge::cues::{self, Fact, with_numbers};
 use crate::dossier::turn_receipts::EXTRACTOR;
 use crate::llm::decisions::point::{Asked, Decider};
-use crate::llm::decisions::record::DecisionSubject;
-use crate::llm::decisions::trace::{ByRule, ItemEffect, NotAsked, Trace};
+use crate::llm::decisions::trace::{ByRule, ItemEffect, NotAsked};
 use crate::llm::decisions::{Answer, Question};
 use crate::steerer::correction_classifier;
 use crate::wire::genuine::PromptAuthor;
@@ -34,6 +34,7 @@ pub use compose::{
 };
 pub use questions::{Open, POINT, QUESTION_SET, Shape};
 pub use state::{NextPrompt, Stop, TurnFacts};
+use subjects::{reply_subject, stop_subject};
 pub use unjudged::{Unjudged, decide};
 
 const ANSWERS_STAY_GOOD_FOR: Duration = Duration::from_secs(24 * 60 * 60);
@@ -94,38 +95,6 @@ impl JevVerdict {
             });
         }
         all
-    }
-}
-
-pub const OLDER_TURN: &str = "older_turn";
-const NEW_FOR: chrono::Duration = chrono::Duration::days(1);
-
-fn is_older(facts: &TurnFacts<'_>) -> bool {
-    let closed_at = facts.stop.closed_at;
-    closed_at.is_some_and(|at| at + NEW_FOR < Utc::now())
-}
-
-fn subject(facts: &TurnFacts<'_>, beside: Vec<i64>) -> DecisionSubject {
-    DecisionSubject {
-        session_id: facts.session_id,
-        operator_turn_id: Some(facts.turn_id),
-        trace: Trace {
-            trigger: is_older(facts).then_some(OLDER_TURN),
-            sources: sources(std::iter::once(facts.turn_id).chain(beside)),
-            ..Trace::default()
-        },
-        ..DecisionSubject::default()
-    }
-}
-
-fn stop_subject(facts: &TurnFacts<'_>) -> DecisionSubject {
-    subject(facts, turns_before(&facts.turn()))
-}
-
-fn reply_subject(facts: &TurnFacts<'_>) -> DecisionSubject {
-    DecisionSubject {
-        request_id: facts.stop.reply_request_id,
-        ..subject(facts, turns_around(&facts.turn()))
     }
 }
 
@@ -221,7 +190,9 @@ impl Call<'_> {
         questions: BTreeMap<String, Question>,
     ) -> Asked {
         let mut about = if set == stop_set(self.facts) {
-            stop_subject(self.facts)
+            let mut about = stop_subject(self.facts);
+            about.trace.feature_version = Some(cues::VERSION.to_owned());
+            about
         } else {
             reply_subject(self.facts)
         };
@@ -245,16 +216,18 @@ impl Call<'_> {
         let open = open(self.facts);
         let state = state::stop_state(self.facts, self.facts.receipts());
         let questions = stop_questions(self.facts, open);
-        let about = stop_subject(self.facts);
+        let mut about = stop_subject(self.facts);
+        about.trace.feature_version = Some(cues::VERSION.to_owned());
+        about.trace.known_until = self.known_until(set);
         let by_receipts = self.settled_by_receipts(set, &state).await;
+        let numbered = with_numbers(state, &open.facts(), &Compared::of(self.facts));
         let kept = self
             .decider
-            .reuse(set, &state, &questions, &about, ANSWERS_STAY_GOOD_FOR)
+            .reuse(set, &numbered, &questions, &about, ANSWERS_STAY_GOOD_FOR)
             .await;
         if let Some(asked) = kept {
             return (asked, by_receipts);
         }
-        let numbered = with_numbers(state, &open.facts());
         (self.ask(set, numbered, questions).await, by_receipts)
     }
 

@@ -1,4 +1,6 @@
-use std::collections::{BTreeMap, BTreeSet};
+mod ngrams;
+
+use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 
@@ -8,7 +10,6 @@ use super::model::rounded;
 pub const OWN_NUMBERS: &str = "_learning";
 
 const DEEPEST: usize = 4;
-const WORD_PLACES: u64 = 256;
 const MOST_WORDS: usize = 400;
 const MOST_TEXTS: usize = 40;
 const MOST_BEFORE_WORDS: usize = MOST_FEATURES / 2;
@@ -31,7 +32,7 @@ pub fn features_of(question_key: &str, state: &Value) -> Value {
             .filter(|(_, value)| value.is_number());
         return Value::Object(numbers.map(|(k, v)| (k.clone(), v.clone())).collect());
     }
-    let mut found = Found(Map::new());
+    let mut found = Found(Map::new(), Map::new());
     if let Some(fields) = state.as_object() {
         if let Some(item) = item_of(question_key, fields) {
             found.read(ITEM, item, 1);
@@ -42,6 +43,10 @@ pub fn features_of(question_key: &str, state: &Value) -> Value {
             }
         }
     }
+    let remaining = MOST_FEATURES
+        .saturating_sub(found.0.len())
+        .min(MOST_FEATURES / 3);
+    found.0.extend(found.1.into_iter().take(remaining));
     Value::Object(found.0)
 }
 
@@ -50,33 +55,14 @@ fn is_a_category(text: &str) -> bool {
     !text.is_empty() && text.len() <= LONGEST_CATEGORY && text.chars().all(letter)
 }
 
-fn places_in(text: &str) -> BTreeSet<u64> {
-    text.split(|c: char| !c.is_alphanumeric())
-        .filter(|word| word.len() > 1 && word.chars().all(char::is_alphabetic))
-        .take(MOST_WORDS)
-        .map(|word| place_of(&word.to_lowercase()))
-        .collect()
-}
-
 pub fn words_of<'a>(name: &str, texts: impl IntoIterator<Item = &'a str>) -> Map<String, Value> {
-    let of_each: Vec<BTreeSet<u64>> = texts.into_iter().take(MOST_TEXTS).map(places_in).collect();
-    let mut times: BTreeMap<u64, u32> = BTreeMap::new();
-    for place in of_each.iter().flatten() {
-        *times.entry(*place).or_default() += 1;
-    }
-    let share = |times: u32| rounded(f64::from(times) / of_each.len() as f64);
-    times
-        .into_iter()
-        .map(|(place, times)| {
-            (
-                format!("{name}~{}", letters_for(place)),
-                share(times).into(),
-            )
-        })
-        .collect()
+    let (mut singles, mut phrases) = (Map::new(), Map::new());
+    ngrams::collect(name, texts, &mut singles, &mut phrases);
+    singles.extend(phrases);
+    singles
 }
 
-struct Found(Map<String, Value>);
+struct Found(Map<String, Value>, Map<String, Value>);
 
 fn plain(name: &str) -> String {
     axis_of(&name.replace('/', "."))
@@ -84,13 +70,6 @@ fn plain(name: &str) -> String {
 
 fn squashed(value: f64) -> f64 {
     value.signum() * value.abs().ln_1p()
-}
-
-fn place_of(word: &str) -> u64 {
-    let hash = word.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    });
-    hash % WORD_PLACES
 }
 
 fn letters_for(mut place: u64) -> String {
@@ -111,7 +90,7 @@ impl Found {
 
     fn put_words<'a>(&mut self, name: &str, texts: impl IntoIterator<Item = &'a str>) {
         if self.0.len() < MOST_BEFORE_WORDS {
-            self.0.extend(words_of(name, texts));
+            ngrams::collect(name, texts, &mut self.0, &mut self.1);
         }
     }
 

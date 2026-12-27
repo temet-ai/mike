@@ -1,70 +1,24 @@
-use std::collections::HashMap;
-
 use chrono::Utc;
 use sqlx::PgPool;
 
-use super::{Page, weaker_labels_replaced};
+use super::Page;
 use crate::analysis::judge::cues::Fact;
+use crate::dossier::turn_receipts::EXTRACTOR;
 use crate::dossier::turn_receipts::effect::ShipKind;
-use crate::dossier::turn_receipts::{Call, EXTRACTOR, GitEvent};
 use crate::judge_worker::ownership_test_support::seed_turns;
 use crate::store::persistence::test_support::TestDb;
-use crate::turn_examples::live::LiveAnswers;
-use crate::turn_examples::natural::Natural;
-use crate::turn_examples::outcomes::{DIRECT, Made, READ, made_in};
+use crate::turn_examples::outcomes::{DIRECT, made_in};
 use crate::turn_examples::sync_at;
-use crate::turn_examples::tests::{bash, turn};
 
 const COMMITS_QUIETLY: &str = "git -C /x commit -qm x && git -C /x log --oneline -1";
 const SHOWS_A_COMMIT: &str = "git log --oneline -1 && ./report.sh";
-
-fn read_again(made: Made) -> Natural {
-    let turn = turn(&[bash("./ship.sh", "done")], "Pushed.", None);
-    let mut natural = Natural::default();
-    let made = HashMap::from([(turn.context.turn_id, made)]);
-    natural.add(&turn, &LiveAnswers::default(), &made);
-    natural
-}
-
-#[test]
-fn a_direct_label_replaces_the_weaker_one_of_the_same_question() {
-    let event = GitEvent {
-        id: 4,
-        kind: ShipKind::Push,
-    };
-    let direct = read_again(Made {
-        calls: vec![Call {
-            git_events: vec![event],
-            ..bash("./ship.sh", "done")
-        }],
-        ..Made::default()
-    });
-    let replaced: Vec<_> = weaker_labels_replaced(&direct)
-        .into_iter()
-        .map(|key| (key.axis, key.item_key, key.source, key.source_key))
-        .collect();
-    let of_the_push = (
-        "shipment_happened".to_owned(),
-        "turn:9".to_owned(),
-        READ.to_owned(),
-        "turn:9/shipment_happened".to_owned(),
-    );
-    assert_eq!(replaced, [of_the_push]);
-
-    let weaker = read_again(Made {
-        likely_moved_by: Some(71),
-        ..Made::default()
-    });
-    assert_eq!(weaker.examples.len(), 1);
-    assert!(weaker_labels_replaced(&weaker).is_empty());
-}
 
 #[test]
 fn a_page_of_refused_turns_still_moves_the_saved_place_down() {
     let refused = Page::of(vec![(4, None), (9, None)]);
     let expected = Page {
         lowest: 4,
-        looked_at: 2,
+        looked_at: vec![4, 9],
         standing: Vec::new(),
     };
     assert_eq!(refused, Some(expected));
@@ -113,6 +67,16 @@ async fn ran_long_ago(
     .bind(commit)
     .execute(pool)
     .await?;
+    Ok(())
+}
+
+async fn nobody_can_tell_what_it_did(pool: &PgPool) -> anyhow::Result<()> {
+    sqlx::query("UPDATE tools.uses SET input = jsonb_build_object('command', './ship.sh')")
+        .execute(pool)
+        .await?;
+    sqlx::query("DELETE FROM workspace.change_events")
+        .execute(pool)
+        .await?;
     Ok(())
 }
 
@@ -189,7 +153,21 @@ async fn older_turns_resume_from_the_last_completed_page_even_if_evidence_was_wr
     let under_new_rules = sync_at(&persist, now).await?.earlier;
     assert_eq!((under_new_rules.read, under_new_rules.is_done), (2, true));
     assert_eq!(under_new_rules.kept.written(), 0);
+    assert_eq!(
+        shipment_labels(pool).await?,
+        std::slice::from_ref(&of_the_commit)
+    );
+
+    nobody_can_tell_what_it_did(pool).await?;
+    let mut only_observed = super::Gathered::default();
+    let turn = vec![(committed, "session:1".to_owned())];
+    super::look_at(&persist, turn, &mut only_observed, &mut Default::default()).await?;
     assert_eq!(shipment_labels(pool).await?, [of_the_commit]);
+    let reread = sync_at(&persist, now).await?;
+    assert_eq!(reread.earlier.looked_at, 0);
+    assert!(reread.reopened > 0);
+    assert!(shipment_labels(pool).await?.is_empty());
+    assert_eq!(sync_at(&persist, now).await?.reopened, 0);
     persist.pool().close().await;
     db.cleanup().await
 }

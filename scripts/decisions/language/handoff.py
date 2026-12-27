@@ -14,6 +14,7 @@ import artifacts
 import cohort
 import reader
 from cohort import Unavailable
+from questions import TRAINS_ONLY
 
 FORMAT = "mike-language-handoff-1"
 
@@ -98,7 +99,7 @@ def comparison(doc, data, examples, run):
     for row, partition in examples:
         if row["id"] not in predictions:
             continue
-        if partition == "train" or row["source"] == "blind_check_hard":
+        if partition == "train" or row["source"] in {"blind_check_hard", *TRAINS_ONLY}:
             raise Unavailable("Ineligible comparison row")
         scores = predictions[row["id"]]
         if (sorted(scores) != doc["classes"]
@@ -107,7 +108,7 @@ def comparison(doc, data, examples, run):
             raise Unavailable("Invalid calibrated probabilities")
         fields = cohort.spans_for(doc["variant"], row["spans"])
         chosen.append(cohort.Example(row["id"], partition, row["group_key"], row["target"],
-                                     row["incumbent"], fields, None))
+                                     row["incumbent"], fields, None, source=row["source"]))
     if create(run, doc, chosen, predictions, examples) != candidate:
         raise Unavailable("The comparison does not match this artifact and its examples")
 

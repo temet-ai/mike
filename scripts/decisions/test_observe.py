@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from observing import analysis, capture, contract, notebook, verdict
+from observing import analysis, capture, contract, notebook, seal, verdict
 
 SCRIPT = pathlib.Path(__file__).with_name("observe")
 OWN = "00000000-0000-4000-8000-000000000001"
@@ -522,6 +522,12 @@ class Command(WithMike):
                     done = self.run_script("record", "-", "--keep-the-rest", data=data)
                     self.assertEqual((done.returncode, self.mike.changes), (1, []))
                     self.assertIn("the words of", done.stdout + done.stderr)
+
+    def test_the_draw_of_a_sample_belongs_to_its_decision(self):
+        text = seal.close(1, "26b0d04dc9", "random", None, 0.5)
+        for item, code, notes in ((2, 1, 0), (1, 0, 1)):
+            done = self.run_script("record", "-", data=document(observation(item, facts={seal.FACT: text})))
+            self.assertEqual((done.returncode, len(self.mike.notes)), (code, notes), done.stdout + done.stderr)
 
     def test_a_note_goes_only_in_the_callers_notebook(self):
         data = document(observation())

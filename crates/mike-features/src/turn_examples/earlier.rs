@@ -1,10 +1,11 @@
 use chrono::{DateTime, Utc};
 
-use super::natural::Natural;
 use super::{
     Candidates, Gathered, TURNS_AT_ONCE, TurnExampleReport, facts, look_at, natural, outcomes,
+    reopened,
 };
-use crate::llm::decisions::learning::{ExampleKey, Synced, upsert_examples, withdraw_examples};
+use crate::analysis::judge::cues;
+use crate::llm::decisions::learning::{NewExample, Synced, upsert_examples};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const A_PASS: usize = 8_000;
@@ -24,10 +25,11 @@ pub struct EarlierTurns {
 
 fn job() -> String {
     format!(
-        "turn_examples/{}/{}/{}",
+        "turn_examples/{}/{}/{}/{}",
         facts::SOURCE_VERSION,
         natural::SOURCE_VERSION,
-        outcomes::RULES_REVISION
+        outcomes::RULES_REVISION,
+        cues::VERSION
     )
 }
 
@@ -73,16 +75,18 @@ async fn save(persist: &PersistHandle, job: &str, place: Place) -> Result<(), Pe
 #[derive(Debug, PartialEq, Eq)]
 struct Page {
     lowest: i64,
-    looked_at: usize,
+    looked_at: Vec<i64>,
     standing: Vec<(i64, String)>,
 }
 
 impl Page {
     fn of(rows: Vec<(i64, Option<String>)>) -> Option<Self> {
+        let lowest = rows.iter().map(|(turn, _)| *turn).min()?;
+        let page = Candidates::of(rows);
         Some(Self {
-            lowest: rows.iter().map(|(turn, _)| *turn).min()?,
-            looked_at: rows.len(),
-            standing: Candidates::of(rows).standing,
+            lowest,
+            looked_at: page.looked_at,
+            standing: page.standing,
         })
     }
 }
@@ -104,30 +108,20 @@ async fn page_before(
     .await
 }
 
-fn weaker_labels_replaced(natural: &Natural) -> Vec<ExampleKey> {
-    natural
-        .examples
-        .iter()
-        .filter(|example| example.source == outcomes::DIRECT)
-        .map(|example| ExampleKey {
-            source: outcomes::READ.to_owned(),
-            ..example.key()
-        })
-        .collect()
-}
-
-async fn keep(persist: &PersistHandle, gathered: Gathered) -> Result<Synced, PersistError> {
-    let replaced = weaker_labels_replaced(&gathered.natural);
+pub(super) async fn keep(
+    persist: &PersistHandle,
+    looked_at: &[i64],
+    gathered: Gathered,
+) -> Result<Synced, PersistError> {
     let mut examples = gathered.settled;
     examples.extend(gathered.natural.examples);
-    if examples.is_empty() {
-        return Ok(Synced::default());
-    }
-    let kept = upsert_examples(persist, &examples).await?;
-    if replaced.is_empty() {
-        return Ok(kept);
-    }
-    let withdrawn = withdraw_examples(persist, &replaced).await?;
+    let kept = if examples.is_empty() {
+        Synced::default()
+    } else {
+        upsert_examples(persist, &examples).await?
+    };
+    let given = examples.iter().map(NewExample::key).collect();
+    let withdrawn = reopened::withdraw(persist, looked_at, &given).await?;
     Ok(Synced { withdrawn, ..kept })
 }
 
@@ -144,17 +138,17 @@ pub async fn look_back(
     while pass.looked_at < A_PASS && !pass.is_done {
         let page = page_before(persist, since, before).await?;
         pass.is_done = page.is_none();
-        let standing = page.map_or_else(Vec::new, |page| {
+        let (looked_at, standing) = page.map_or_else(Default::default, |page| {
             before = page.lowest;
-            pass.looked_at += page.looked_at;
-            page.standing
+            pass.looked_at += page.looked_at.len();
+            (page.looked_at, page.standing)
         });
         let mut gathered = Gathered::default();
         let mut seen = TurnExampleReport::default();
         for batch in standing.chunks(TURNS_AT_ONCE) {
             look_at(persist, batch.to_vec(), &mut gathered, &mut seen).await?;
         }
-        let kept = keep(persist, gathered).await?;
+        let kept = keep(persist, &looked_at, gathered).await?;
         let place = Place {
             before,
             is_done: pass.is_done,

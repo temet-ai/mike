@@ -6,12 +6,14 @@ use serde_json::{Value, json};
 use crate::llm::LlmError;
 use crate::store::persistence::operator_turns::JudgeCandidateRow;
 
+pub mod compared;
 pub mod cues;
 pub mod evidence;
 pub mod input_v2;
 #[cfg(test)]
 pub mod input_v2_tests;
 pub mod jev;
+mod mentions;
 #[cfg(test)]
 pub mod message_tests;
 pub mod outcome;
@@ -24,9 +26,11 @@ pub mod rubric_tests;
 pub mod run_v2;
 #[cfg(test)]
 pub mod schema_tests;
+pub mod sentences;
 pub mod slices;
 #[cfg(test)]
 pub mod slices_tests;
+mod statements;
 pub mod two_axis;
 #[cfg(test)]
 pub mod two_axis_tests;

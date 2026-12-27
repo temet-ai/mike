@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 
 use super::{POINT, Turn, rebuild};
 use crate::analysis::exchange::turns_before;
+use crate::analysis::judge::compared::{Compared, closing_before, earlier_request, turns_behind};
 use crate::analysis::judge::cues::{Fact, numbers};
 use crate::analysis::judge::jev::{self, TurnFacts, questions, state};
 use crate::dossier::turn_receipts::{EXTRACTOR, Receipts, Settled};
@@ -105,7 +106,15 @@ pub fn asked(turn: &Turn, fact: Fact) -> Value {
     })
 }
 
-pub(super) fn origins(turn: &Turn) -> Vec<Value> {
+pub(super) fn origins_of_the_stop(turn: &Turn) -> Vec<Value> {
+    origins(turn, &turns_behind(&turn.facts()))
+}
+
+pub(super) fn origins_shown(turn: &Turn) -> Vec<Value> {
+    origins(turn, &turns_before(&turn.facts().turn()))
+}
+
+fn origins(turn: &Turn, read_before: &[i64]) -> Vec<Value> {
     let judged = &turn.context;
     let answer = judged.final_answer.as_deref().unwrap_or_default();
     let mut origins = vec![
@@ -116,25 +125,20 @@ pub(super) fn origins(turn: &Turn) -> Vec<Value> {
     let Some(exchange) = &turn.evidence.exchange else {
         return origins;
     };
-    let shown = turns_before(&turn.facts().turn());
     let beside = [
-        (
-            REQUEST_OF,
-            exchange.earlier_turn_id,
-            &exchange.earlier_request,
-        ),
-        (ANSWER_OF, exchange.before_turn_id, &exchange.answer_before),
+        (REQUEST_OF, earlier_request(exchange)),
+        (ANSWER_OF, closing_before(exchange)),
     ];
-    origins.extend(beside.into_iter().filter_map(|(kind, id, text)| {
-        let id = id.filter(|id| shown.contains(id))?;
-        Some(origin_read(kind, id, text.as_deref()?))
+    origins.extend(beside.into_iter().filter_map(|(kind, read)| {
+        let read = read.filter(|read| read_before.contains(&read.turn_id))?;
+        Some(origin_read(kind, read.turn_id, read.text))
     }));
     origins
 }
 
 fn without_its_text(turn: &Turn, asked: &Value) -> Value {
     let digest = digest_of(&asked["state"], &asked["questions"]);
-    made_from(json!({ "digest": digest }), origins(turn))
+    made_from(json!({ "digest": digest }), origins_of_the_stop(turn))
 }
 
 fn example(turn: &Turn, facts: &TurnFacts<'_>, fact: Fact, happened: bool) -> NewExample {
@@ -148,7 +152,7 @@ fn example(turn: &Turn, facts: &TurnFacts<'_>, fact: Fact, happened: bool) -> Ne
         session_id: Some(turn.context.session_id),
         decided_at: turn.context.closed_at,
         available_at: turn.context.closed_at,
-        features: numbers(&asked["state"], fact),
+        features: numbers(&asked["state"], fact, &Compared::of(facts)),
         target: target(happened),
         incumbent: None,
         ask: Some(without_its_text(turn, &asked)),

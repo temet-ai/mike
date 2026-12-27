@@ -1,9 +1,9 @@
 use serde_json::json;
 
-use super::case::Inputs;
+use super::case::{Inputs, Named};
 use super::compare::{GroupSum, Pair, chance_of_as_many_wins, compare, interval};
 use super::cutoffs::Cutoffs;
-use super::model::{Input, Kind, Model, Told};
+use super::model::{Input, Kind, Model, Told, scaled_inputs, shares};
 use super::policy::Policy;
 
 fn model() -> Model {
@@ -170,4 +170,99 @@ fn calibration_chances_match_the_served_answers_at_each_temperature() -> anyhow:
         }
     }
     Ok(())
+}
+
+fn compare_with_lookups(reader: &Model, named: &Named) {
+    let mut any = false;
+    let mut required = true;
+    let mut sum = -0.0;
+    let found: Vec<_> = scaled_inputs(&reader.inputs, named).collect();
+    assert_eq!(found.len(), reader.inputs.len());
+    for (i, input) in reader.inputs.iter().enumerate() {
+        let present = named.contains_key(&input.name);
+        let value = input.scaled(named);
+        any |= present;
+        required &= present || !input.always;
+        assert_eq!(found[i].0, present);
+        assert_eq!(found[i].1.to_bits(), value.to_bits());
+        sum += value * reader.weights[0][i];
+    }
+    let got = reader
+        .tell(&Inputs::Plain(named.clone()))
+        .map(|t| t.chances);
+    let logit = (sum + reader.base[0]) / reader.temperature;
+    let reference = shares(&[("false".to_owned(), 0.0), ("true".to_owned(), logit)]);
+    assert_eq!(got, if any && required { reference } else { None });
+}
+
+#[test]
+fn merge_matches_lookups_for_sparse_dense_and_legacy_columns() {
+    let mut reader = model();
+    reader.inputs = (0..16)
+        .map(|i| Input {
+            name: format!("ng2.role~{:02}", i / 2),
+            always: i == 4,
+            low: if i == 1 { 1.0 } else { -3.0 },
+            high: if i == 15 { -1.0 } else { 6.0 },
+            spread: 0.25 + f64::from(i),
+        })
+        .collect();
+    reader.weights = vec![(0..16).map(|i| (f64::from(i) - 7.5) / 20.0).collect()];
+    let values = |width: i32| -> Named {
+        (0..width)
+            .map(|i| (format!("ng2.role~{i:02}"), f64::from(i * i - 4)))
+            .collect()
+    };
+    let sparse: Named = [
+        ("before".to_owned(), -1.0),
+        ("ng2.role~02".to_owned(), -0.0),
+        ("ng2.role~02a".to_owned(), 0.3),
+        ("ng2.role~04".to_owned(), 1.5),
+    ]
+    .into();
+    for features in [&sparse, &values(0), &values(2), &values(8), &values(75)] {
+        compare_with_lookups(&reader, features);
+        reader.inputs.reverse();
+        compare_with_lookups(&reader, features);
+        reader.inputs.reverse();
+    }
+    reader.inputs[4].always = false;
+    compare_with_lookups(&reader, &[("absent".to_owned(), 1.0)].into());
+    reader.inputs.truncate(4);
+    reader.weights[0].truncate(4);
+    compare_with_lookups(&reader, &values(3));
+}
+
+#[test]
+fn missing_required_column_withholds_the_whole_ranked_or_fixed_answer() {
+    let mut reader = model();
+    let empty = Named::new();
+    let zero = Named::from([("age".to_owned(), 0.0)]);
+    reader.kind = Kind::Ranked;
+    let options =
+        |other| Inputs::PerOption([("a".to_owned(), zero.clone()), ("b".to_owned(), other)].into());
+    assert!(
+        reader
+            .tell(&Inputs::PerOption(Default::default()))
+            .is_none()
+    );
+    assert!(reader.tell(&options(empty.clone())).is_none());
+    assert_eq!(
+        reader
+            .tell(&options(zero.clone()))
+            .map(|t| t.answer)
+            .as_deref(),
+        Some("a")
+    );
+    reader.kind = Kind::Fixed;
+    reader.weights.push(vec![-2.0]);
+    reader.base.push(1.0);
+    assert!(reader.tell(&Inputs::Plain(empty)).is_none());
+    assert_eq!(
+        reader
+            .tell(&Inputs::Plain(zero))
+            .map(|t| t.answer)
+            .as_deref(),
+        Some("true")
+    );
 }

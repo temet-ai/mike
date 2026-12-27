@@ -8,8 +8,8 @@ mod live;
 mod natural;
 mod outcomes;
 pub mod rebuild;
+mod reopened;
 mod said_outright;
-mod sentences;
 pub mod unsettled;
 
 use std::collections::HashMap;
@@ -66,6 +66,7 @@ pub struct TurnExampleReport {
     pub facts: Synced,
     pub natural: Synced,
     pub compared: usize,
+    pub reopened: u64,
     pub earlier: EarlierTurns,
 }
 
@@ -127,6 +128,7 @@ pub async fn sync_at(
     };
     let since = facts_since(persist, now).await?;
     let mut gathered = Gathered::default();
+    let mut looked_at = Vec::new();
     let mut after = 0;
     loop {
         let page = candidates_after(persist, since, after, CANDIDATES_AT_ONCE).await?;
@@ -137,6 +139,7 @@ pub async fn sync_at(
         for batch in page.standing.chunks(TURNS_AT_ONCE) {
             look_at(persist, batch.to_vec(), &mut gathered, &mut report).await?;
         }
+        looked_at.extend(page.looked_at);
     }
     let pointed = links::pointed(persist, since, now).await?;
     report.observed += trace::observe(persist, &pointed.observations).await?;
@@ -145,6 +148,10 @@ pub async fn sync_at(
     report.facts = store(persist, POINT, of_receipts, since, &gathered.settled).await?;
     report.compared = gathered.natural.compared;
     report.natural = store_natural(persist, since, &gathered.natural.examples).await?;
+    let given = gathered.settled.iter().chain(&gathered.natural.examples);
+    let given = given.map(NewExample::key).collect();
+    report.reopened = reopened::withdraw(persist, &looked_at, &given).await?;
+    report.reopened += reopened::look_again(persist).await?.withdrawn;
     log(&report);
     report.earlier = earlier::look_back(persist, since).await?;
     Ok(report)
@@ -160,6 +167,7 @@ fn log(report: &TurnExampleReport) {
         facts = ?report.facts,
         natural = ?report.natural,
         beside_a_live_answer = report.compared,
+        reopened = report.reopened,
         "turn evidence collected"
     );
 }
@@ -228,6 +236,7 @@ async fn facts_since(
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Candidates {
     last: Option<i64>,
+    looked_at: Vec<i64>,
     standing: Vec<(i64, String)>,
 }
 
@@ -235,6 +244,7 @@ impl Candidates {
     fn of(page: Vec<(i64, Option<String>)>) -> Self {
         Self {
             last: page.last().map(|(turn, _)| *turn),
+            looked_at: page.iter().map(|(turn, _)| *turn).collect(),
             standing: page
                 .into_iter()
                 .filter_map(|(turn, group_key)| Some((turn, group_key?)))

@@ -104,10 +104,10 @@ def writer(given):
     return found
 
 
-def notes(session, **filters):
+def notes(session, kind=contract.KIND, **filters):
     found = []
     while True:
-        page = call("GET", f"/api/sessions/{session}/notes", kind=contract.KIND, order="asc",
+        page = call("GET", f"/api/sessions/{session}/notes", kind=kind, order="asc",
                     limit=PAGE, offset=len(found), **filters)
         found += page
         if len(page) < PAGE:
@@ -156,6 +156,15 @@ def record(session, data):
             written.append(stored["note_uuid"])
     return {"session": session, "recorded": len(new), "already_recorded": len(keys) - len(new), "notes": written,
             "standing_notes": sorted({same[key] for key in keys if key in same})}
+
+
+def log_sample(session, note):
+    """Keeps which decisions were drawn, once for each sample, so that the ones nobody reviewed can be counted."""
+    with one_writer(session):
+        for held in notes(session, kind=note["kind"], status="done", tag=note["tags"][0]):
+            if held["data"].get("sample") == note["data"]["sample"]:
+                return held["note_uuid"]
+        return call("POST", f"/api/sessions/{session}/notes", note)["note_uuid"]
 
 
 def withdraw(session, note):

@@ -161,7 +161,8 @@ impl World {
             missing_evidence: (!evidence_is_whole).then_some("receipts could not be read"),
             now: Utc::now(),
         };
-        Ok(learn_from_new_evidence(&self.persist, asked, &terms).await?)
+        let run = learn_from_new_evidence(&self.persist, asked, &terms);
+        Ok(super::speed::FIXTURE_LOOKUP_MICROS.scope(100, run).await?)
     }
 
     async fn reload(&self) -> anyhow::Result<Reloaded> {
@@ -235,6 +236,7 @@ async fn new_evidence_is_fitted_served_and_fitted_again_once_it_is_corrected() -
     )
     .fetch_one(world.persist.pool())
     .await?;
+    assert_eq!(speed["fit_only"]["p95_us"], 100);
     assert_eq!(speed["overlaid"], 30);
     assert_eq!(speed["fully_fitted"], 0);
     assert!(
@@ -279,7 +281,8 @@ async fn a_corrupt_a_worse_and_an_unwanted_model_are_each_taken_back() -> anyhow
     let Some(world) = World::with_evidence().await? else {
         return Ok(());
     };
-    world.learn().await?;
+    let (step, reason) = world.learn().await?;
+    assert_eq!(step, Step::Activated, "{reason}");
     world.reload().await?;
     let good = served(POINT, VARIANT, AXIS).ok_or_else(|| anyhow::anyhow!("not served"))?;
 
@@ -376,7 +379,8 @@ async fn a_model_whose_evidence_went_answers_nowhere_and_nobody_can_bring_it_bac
     let Some(world) = World::with_evidence().await? else {
         return Ok(());
     };
-    world.learn().await?;
+    let (step, reason) = world.learn().await?;
+    assert_eq!(step, Step::Activated, "{reason}");
     world.reload().await?;
     let model = served(POINT, VARIANT, AXIS).ok_or_else(|| anyhow::anyhow!("not served"))?;
     let id = Some(model.artifact_id);
@@ -405,7 +409,8 @@ async fn models_that_cannot_be_checked_are_out_until_they_can() -> anyhow::Resul
     let Some(world) = World::with_evidence().await? else {
         return Ok(());
     };
-    world.learn().await?;
+    let (step, reason) = world.learn().await?;
+    assert_eq!(step, Step::Activated, "{reason}");
     world.reload().await?;
     assert!(served(POINT, VARIANT, AXIS).is_some());
 

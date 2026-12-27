@@ -3,8 +3,13 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
+use super::compared::Compared;
 use super::jev::questions::{CHECK_HAPPENED, CHECKED, DELIVERY, SHIPMENT_HAPPENED, SHIPPED};
 use crate::llm::decisions::learning::words_of;
+
+pub const VERSION: &str = "turn_cues_2";
+
+const STEPS: f64 = 1e9;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fact {
@@ -154,15 +159,34 @@ fn text_at<'a>(state: &'a Value, keys: &[&str]) -> &'a str {
 
 const ASKED_FOR: &str = "was_asked_for";
 
-fn log_of(count: usize) -> f64 {
-    (count as f64).ln_1p()
+pub(super) fn asks_for(fact: Fact, request: &str) -> bool {
+    match fact {
+        Fact::Shipment => ASKS_TO_SHIP.is_match(request),
+        Fact::Check => ASKS_TO_CHECK.is_match(request),
+    }
+}
+
+fn steady(value: f64) -> f64 {
+    (value * STEPS).round() / STEPS
+}
+
+pub(super) fn log_of(count: usize) -> f64 {
+    steady((count as f64).ln_1p())
+}
+
+pub(super) fn share_of(part: usize, whole: usize) -> f64 {
+    steady(part as f64 / whole.max(1) as f64)
+}
+
+pub(super) fn yes(holds: bool) -> f64 {
+    f64::from(u8::from(holds))
 }
 
 fn count_cues(numbers: &mut Map<String, Value>, cues: &[Cue], text: &str) {
     for (name, cue) in cues {
         let seen = cue.find_iter(text).count();
         numbers.insert((*name).to_owned(), json!(log_of(seen)));
-        numbers.insert(format!("has_{name}"), json!(f64::from(u8::from(seen > 0))));
+        numbers.insert(format!("has_{name}"), json!(yes(seen > 0)));
     }
 }
 
@@ -182,22 +206,21 @@ fn words_by_role(state: &Value) -> Map<String, Value> {
         .collect()
 }
 
-pub fn numbers(state: &Value, fact: Fact) -> Value {
+pub fn numbers(state: &Value, fact: Fact, compared: &Compared) -> Value {
     let text = text_at(state, &["assistant_turn_end"]);
     let request = text_at(state, &["operator_request", "program_request"]);
     let mut numbers = words_by_role(state);
     count_cues(&mut numbers, &OF_BOTH, text);
-    let (own, asks) = match fact {
-        Fact::Shipment => (&OF_A_SHIPMENT, &ASKS_TO_SHIP),
-        Fact::Check => (&OF_A_CHECK, &ASKS_TO_CHECK),
+    let own = match fact {
+        Fact::Shipment => &OF_A_SHIPMENT,
+        Fact::Check => &OF_A_CHECK,
     };
     count_cues(&mut numbers, own, text);
-    let yes = |holds: bool| json!(f64::from(u8::from(holds)));
     for (name, value) in [
-        ("text_length", json!(log_of(text.chars().count()))),
-        ("request_length", json!(log_of(request.chars().count()))),
+        ("text_length", log_of(text.chars().count())),
+        ("request_length", log_of(request.chars().count())),
         ("ends_with_a_question", yes(text.trim_end().ends_with('?'))),
-        (ASKED_FOR, yes(asks.is_match(request))),
+        (ASKED_FOR, yes(asks_for(fact, request))),
         (
             "asked_by_a_program",
             yes(state.get("program_request").is_some()),
@@ -207,8 +230,9 @@ pub fn numbers(state: &Value, fact: Fact) -> Value {
             yes(state["how_the_turn_stopped"] == "ended by itself"),
         ),
     ] {
-        numbers.insert(name.to_owned(), value);
+        numbers.insert(name.to_owned(), json!(value));
     }
+    numbers.extend(compared.numbers(fact));
     Value::Object(numbers)
 }
 
@@ -223,8 +247,8 @@ fn of_both(shipment: &Value, check: &Value) -> Value {
     )
 }
 
-pub fn with_numbers(mut state: Value, open: &[Fact]) -> Value {
-    let [shipment, check] = Fact::ALL.map(|fact| numbers(&state, fact));
+pub fn with_numbers(mut state: Value, open: &[Fact], compared: &Compared) -> Value {
+    let [shipment, check] = Fact::ALL.map(|fact| numbers(&state, fact, compared));
     let mut by_question = Map::from_iter([
         (DELIVERY.to_owned(), of_both(&shipment, &check)),
         (SHIPPED.to_owned(), shipment.clone()),

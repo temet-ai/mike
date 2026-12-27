@@ -47,6 +47,8 @@ def store(run, report, readers, handoff):
         "embedding_model", "vector_scope", "seed", "max_tokens", "torch", "transformers",
         "validation_winner", "scores", "comparisons", "comparison", "available_text", "matched",
     )})
+    if "test_apart" in report:
+        metadata["test_apart"] = report["test_apart"]
     metadata.update(format=FORMAT, shadow_only=True, question=QUESTION[run["axis"]],
                     handoff_digest=cohort.digest(handoff),
                     created_at=datetime.now(UTC).isoformat(), weights={})
