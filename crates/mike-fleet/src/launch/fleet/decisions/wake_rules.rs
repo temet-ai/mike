@@ -32,6 +32,13 @@ fn names_an_owned_file(files: &[String], body: &str) -> bool {
         .any(|file| file.contains('/') && body.contains(file))
 }
 
+pub fn rule_on_the_text(files: &[String], body: &str) -> Option<&'static str> {
+    if STOPS_THE_SEAT.as_ref().is_some_and(|re| re.is_match(body)) {
+        return Some("stops_the_seat");
+    }
+    names_an_owned_file(files, body).then_some("names_an_owned_file")
+}
+
 pub fn must_wake(
     seat: &SeatContext,
     mail: &Mail<'_>,
@@ -40,14 +47,9 @@ pub fn must_wake(
     if dependency.sender_waits {
         return Some("sender_is_blocked");
     }
-    if STOPS_THE_SEAT
-        .as_ref()
-        .is_some_and(|re| re.is_match(mail.body))
-    {
-        return Some("stops_the_seat");
-    }
-    let task = seat.def.tasks.get(&seat.task)?;
-    names_an_owned_file(&task.files, mail.body).then_some("names_an_owned_file")
+    let task = seat.def.tasks.get(&seat.task);
+    let files = task.map_or(&[][..], |task| task.files.as_slice());
+    rule_on_the_text(files, mail.body)
 }
 
 pub async fn dependency(

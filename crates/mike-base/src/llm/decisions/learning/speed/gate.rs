@@ -79,6 +79,7 @@ pub(super) fn proven(study: &Study, policy: &Policy) -> bool {
     };
     let metrics = &study.metrics;
     metrics["try_speed"] == true
+        && (metrics["live_test"].is_null() || metrics["live_test"]["worst_case"]["unknown"] == 0)
         && policy.cutoffs.is_some()
         && metrics["whole_fit_coverage"]
             .as_f64()
@@ -90,6 +91,21 @@ pub(super) fn proven(study: &Study, policy: &Policy) -> bool {
 }
 
 fn better(study: &Study, policy: &Policy) -> bool {
+    let live = &study.metrics["live_test"];
+    if !live.is_null() {
+        let worst = &live["worst_case"];
+        let sufficient = worst["gain_low"]
+            .as_f64()
+            .is_some_and(|gain| gain > policy.min_gain)
+            && worst["veto"].is_null()
+            && worst["chance_of_luck"]
+                .as_f64()
+                .zip(study.metrics["compared"]["certainty"].as_f64())
+                .is_some_and(|(p, certainty)| p <= (1.0 - certainty) / 2.0);
+        if !sufficient {
+            return false;
+        }
+    }
     study.metrics["compared"]["gain_low"]
         .as_f64()
         .is_some_and(|gain| gain > policy.min_gain)

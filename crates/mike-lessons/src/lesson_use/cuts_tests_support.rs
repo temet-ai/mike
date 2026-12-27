@@ -34,6 +34,8 @@ pub fn example(family: i64, verdict: Verdict, chance: f64) -> Example {
             },
         },
         chance,
+        kept_back: false,
+        kept_back_are_read: false,
         revision: 1,
         writer: "session".to_owned(),
         source: "lesson_action_v1".to_owned(),

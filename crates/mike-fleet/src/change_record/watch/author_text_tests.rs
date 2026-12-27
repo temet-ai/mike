@@ -30,7 +30,7 @@ fn by(session: i64, tool_use: i64) -> Option<Authorship> {
     Some(Authorship::Proven {
         session,
         tool_use_id: tool_use,
-        by: Proof::CommandText,
+        by: Proof::WholeText,
     })
 }
 
@@ -64,6 +64,18 @@ fn a_command_with_less_than_half_of_the_added_lines_proves_nobody() {
     let after = format!("{AFTER}let third_new_line = 3;\nlet fourth_new_line = 4;\n");
     let part = run(7, 70, "echo 'let first_new_line = 1;' >> x");
     assert_eq!(proven_by_text(&[part], Some(BEFORE), &after), None);
+}
+
+#[test]
+fn a_command_with_most_of_the_added_lines_names_a_session_without_being_the_whole_text() {
+    let after = format!("{AFTER}let third_new_line = 3;\n");
+    let found = proven_by_text(&[writes(7, 70)], Some(BEFORE), &after);
+    let part = Authorship::Proven {
+        session: 7,
+        tool_use_id: 70,
+        by: Proof::CommandText,
+    };
+    assert_eq!(found, Some(part));
 }
 
 #[test]

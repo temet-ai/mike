@@ -185,11 +185,11 @@ fn when_asked(running: &ActiveSelection, call: SelectionCall, row: &Example, app
         .of(row.inputs.record)
         .keep
         .map(|keep| keep.bar)
-        .filter(|_| was_not_asked && !row.was_drawn());
+        .filter(|_| was_not_asked && row.was_chosen());
     match bar {
         Some(bar) if applied => bar.reader_sends_applied,
         Some(bar) => bar.reader_sends_beside,
-        None => f64::from(u8::from(!row.was_drawn())),
+        None => f64::from(u8::from(row.was_chosen())),
     }
 }
 

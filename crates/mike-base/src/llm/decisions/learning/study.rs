@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::benchmark::measured;
-use super::calibration::{Calibration, whole_point};
+use super::calibration::Calibration;
 use super::case::{Case, Cases, Inputs, groups_in};
 use super::compare::{Comparison, Pair, compare, doubt_after};
 use super::draw::wanted;
@@ -17,7 +17,7 @@ use super::offered::Offered;
 use super::policy::Policy;
 use super::reading::Reader;
 use super::simple::{best_simple_rule, commonest_answer};
-use super::split::{Split, split};
+use super::split::Split;
 
 const FLAWLESS_FROM: usize = 50;
 pub(super) const MOST_MICROS: u64 = 5_000;
@@ -89,6 +89,9 @@ fn counts(cases: &Cases, split: &Split<'_>) -> Value {
         "writers": cases.writers,
         "sources": cases.sources,
     });
+    if let Some(live) = split.census {
+        counts["live_test_items"] = json!(live.groups_since(split.windows.test_from).count());
+    }
     if !cases.ineligible.is_empty() {
         counts["ineligible"] = json!(cases.ineligible);
     }
@@ -123,6 +126,9 @@ pub fn manifest_digest(split: &Split<'_>, policy: &Policy) -> String {
         "{FORMAT}:{}",
         serde_json::to_string(policy).unwrap_or_default()
     ));
+    if let Some(live) = split.census {
+        live.fingerprint(&mut digest, split);
+    }
     let parts = [
         &split.train,
         &split.calibration,
@@ -179,19 +185,8 @@ pub(super) fn missing_to_train(
     missing
 }
 
-fn missing_evidence(split: &Split<'_>, policy: &Policy) -> Vec<String> {
-    let mut missing = missing_to_train(&split.train, &split.calibration, policy);
-    let groups = groups_in(&split.test).len();
-    if groups < policy.test_groups() {
-        missing.push(format!(
-            "{} more separate groups in the newest weeks",
-            policy.test_groups() - groups
-        ));
-    }
-    missing
-}
-
 struct Figures {
+    bound: Option<super::bound::Bound>,
     compared: Comparison,
     on_part_of_the_point: Comparison,
     commonest: Option<Comparison>,
@@ -207,117 +202,9 @@ struct Figures {
     unproven: Vec<String>,
 }
 
-fn judged(figures: &mut Figures, setting: &Setting<'_>) -> (Decision, String) {
-    let compared = &figures.compared;
-    let policy = setting.policy;
-    if compared.groups < policy.test_groups() {
-        let mut reason = format!(
-            "only {} of the {} groups needed have an answer of today to compare with",
-            compared.groups,
-            policy.test_groups()
-        );
-        let partly = figures.on_part_of_the_point.pairs;
-        if partly > 0 {
-            reason.push_str(&format!(
-                "; {partly} more cases come from sources that prove only part of what is asked"
-            ));
-        }
-        return (Decision::Kept, reason);
-    }
-    if let Some(reason) = veto(figures, policy) {
-        return (Decision::Kept, reason);
-    }
-    let range = format!(
-        "{:+.1} points right by cost, {:.1}% interval {:+.1} to {:+.1}, on {} cases of {} groups",
-        compared.gain * 100.0,
-        compared.certainty * 100.0,
-        compared.gain_low * 100.0,
-        compared.gain_high * 100.0,
-        compared.pairs,
-        compared.groups
-    );
-    let lucky = compared.chance_of_luck > (1.0 - compared.certainty) / 2.0;
-    if compared.gain_low > policy.min_gain && !lucky {
-        return (Decision::Better, range);
-    }
-    figures.try_speed = policy.speed_margin.is_some_and(|margin| {
-        setting.in_force.is_none()
-            && figures.coverage >= LEAST_COVERAGE_FOR_SPEED
-            && compared.gain_low >= -margin
-    });
-    if figures.try_speed {
-        return (
-            Decision::Kept,
-            format!("needs comparable timing measurements, {range}"),
-        );
-    }
-    (
-        Decision::Kept,
-        format!(
-            "not shown to be better by {:.1} points: {range}",
-            policy.min_gain * 100.0
-        ),
-    )
-}
-
-fn veto(figures: &Figures, policy: &Policy) -> Option<String> {
-    if let Some(mistake) = &figures.never_allowed {
-        return Some(format!("in a test case {mistake}"));
-    }
-    if figures.calibration_cases_missing > 0 {
-        return Some(format!(
-            "its chances were not measured on enough cases that stand for everything the point is asked: \
-             {} more are needed in the weeks before the test",
-            figures.calibration_cases_missing
-        ));
-    }
-    if !figures.unproven.is_empty() {
-        return Some(format!(
-            "the test has too few cases to show how it does where the right answer is {}",
-            figures.unproven.join(", ")
-        ));
-    }
-    if figures.lost_answers > 0 {
-        return Some(format!(
-            "{} earlier answers have no proven replacement or fallback",
-            figures.lost_answers
-        ));
-    }
-    let worse = figures.compared.worse_answers(policy);
-    if !worse.is_empty() {
-        return Some(format!(
-            "it is wrong more often than today where the right answer is {}",
-            worse.join(", ")
-        ));
-    }
-    let commonest = [&figures.commonest, &figures.commonest_on_the_whole_point];
-    if let Some(commonest) = commonest.into_iter().flatten().find(|c| c.gain <= 0.0) {
-        return Some(format!(
-            "always giving the commonest answer is right as often ({} against {} of {})",
-            commonest.before_right, commonest.after_right, commonest.pairs
-        ));
-    }
-    if figures.is_flawless {
-        return Some(
-            "it is right in every test case, which usually means that an input shows how the label was made; \
-             if that is not so, put it in force by hand"
-                .to_owned(),
-        );
-    }
-    let reserved = &figures.reserved;
-    if reserved.losses > reserved.wins && reserved.pairs > 0 {
-        return Some(format!(
-            "on the cases kept only for testing it loses {} and wins {}",
-            reserved.losses, reserved.wins
-        ));
-    }
-    (figures.micros > MOST_MICROS).then(|| {
-        format!(
-            "it takes {} microseconds for an answer, {MOST_MICROS} at most",
-            figures.micros
-        )
-    })
-}
+#[path = "judgement.rs"]
+mod judgement;
+use judgement::judged;
 
 fn unproven(cases: &[&Case], policy: &Policy) -> Vec<String> {
     let enough = policy.proving_cases();
@@ -361,24 +248,22 @@ fn evaluated(
         .as_ref()
         .map(|rule| versus(against_rule(&split.test, model, rule)));
     let alone = alone(&split.test, reader, model);
-    let (whole, part): (Vec<&Case>, Vec<&Case>) = split
-        .test
-        .iter()
-        .copied()
-        .partition(|case| case.whole_point);
-    let effective = pairs(&whole, reader, model, setting.in_force);
+    let sample = super::census::Sample::of(split, setting, model, seed);
+    let (whole, part) = (sample.measured, sample.remaining);
+    let effective = sample.observed;
     let lost_answers = effective
         .iter()
         .filter(|p| p.before.is_some() && p.after.is_none())
         .count();
     let figures = Figures {
+        bound: sample.bound,
         compared: versus(effective),
         lost_answers,
         try_speed: false,
         on_part_of_the_point: versus(pairs(&part, reader, model, setting.in_force)),
         commonest: against_always(&split.test),
-        commonest_on_the_whole_point: against_always(&whole_point(&split.test)),
-        calibration_cases_missing: calibration.missing,
+        commonest_on_the_whole_point: against_always(&whole),
+        calibration_cases_missing: calibration.required_for(split, policy),
         reserved: versus(pairs(&split.reserved, reader, model, setting.in_force)),
         micros: slowest_micros(model, &split.test),
         coverage: whole
@@ -392,6 +277,7 @@ fn evaluated(
         is_flawless: split.test.len() >= FLAWLESS_FROM && alone["right"] == split.test.len(),
     };
     let metrics = json!({
+        "live_test": sample.report,
         "compared": figures.compared,
         "compared_on_part_of_the_point": figures.on_part_of_the_point,
         "model": alone,
@@ -429,19 +315,19 @@ pub struct Plan {
 }
 
 pub fn plan(cases: &Cases, policy: &Policy) -> Option<Plan> {
-    let split = split(&cases.usable, policy)?;
+    let split = super::split::for_study(cases, policy)?;
     Some(Plan {
         manifest_digest: manifest_digest(&split, policy),
         groups: groups_in(&cases.usable.iter().collect::<Vec<_>>()).len(),
         test_ids: ids(&split.test),
-        is_enough: missing_evidence(&split, policy).is_empty(),
+        is_enough: missing_to_train(&split.train, &split.calibration, policy).is_empty(),
         wanted_from_today: wanted(&split.test, &split.calibration),
     })
 }
 
 pub fn study(cases: &Cases, setting: &Setting<'_>) -> Option<Study> {
     let policy = setting.policy;
-    let split = split(&cases.usable, policy)?;
+    let split = super::split::for_study(cases, policy)?;
     let manifest_digest = manifest_digest(&split, policy);
     let mut study = Study {
         train_ids: ids(&split.train),
@@ -456,7 +342,7 @@ pub fn study(cases: &Cases, setting: &Setting<'_>) -> Option<Study> {
         model: None,
         manifest_digest,
     };
-    let missing = missing_evidence(&split, policy);
+    let missing = missing_to_train(&split.train, &split.calibration, policy);
     if !missing.is_empty() {
         if let Some(curve) = super::figures::early_curve(&split) {
             study.metrics["learning_curve"] = curve.into();

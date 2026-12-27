@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::offers::{self, NOT_SHOWN, UNKNOWN};
-use super::rules;
+use super::{remotes, rules};
 use crate::api::handlers::project_merge_suggest::{self, POINT, QUESTION_SET, SAME};
 use crate::llm::decisions::learning::{NewExample, SyncScope, Synced, made_from, origin_there};
 use crate::state::AppState;
@@ -181,7 +181,7 @@ pub(crate) async fn sync(persist: &PersistHandle) -> Result<Synced, PersistError
         synced = synced.and(store.sync_learning_examples(&scope, &examples).await?);
     }
     offers::confirm_offered(persist).await?;
-    Ok(synced)
+    Ok(synced.and(remotes::sync(persist).await?))
 }
 
 #[cfg(test)]

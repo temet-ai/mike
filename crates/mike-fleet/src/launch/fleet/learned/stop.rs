@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 
 use super::composers::stored;
-use super::example::{Case, Found, ask_of, fleet_group, yes_or_no};
+use super::example::{Case, Found, ask_of, fleet_group, under_their_items, yes_or_no};
 use super::features::{Features, items, says_any, text};
 use crate::launch::fleet::decisions::stop::{QUESTION_SET, UNANSWERED, WAITING, questions};
 use crate::launch::fleet::decisions::stop_trace::acted_on;
@@ -168,7 +168,7 @@ fn item_of(row: &StopRow) -> String {
     row.item_of_the_rule.clone().unwrap_or_else(record)
 }
 
-fn case(row: &StopRow, axis: &'static str, shown: Shown) -> Case {
+pub(super) fn case(row: &StopRow, axis: &'static str, shown: Shown) -> Case {
     let is_todays = row.variant == QUESTION_SET;
     let has_message = !text(&row.state, "final_message").is_empty();
     Case {
@@ -241,15 +241,7 @@ pub async fn find(
         read(&rows)
     };
     let records: Vec<i64> = rows.iter().filter_map(|row| row.id).collect();
-    let named = persist.fleet().items_of_records(&records).await?;
-    for case in &mut found.cases {
-        let item = named
-            .iter()
-            .find(|(record, key, _)| case.item == format!("record:{record}") && key == case.axis);
-        if let Some((_, _, item)) = item {
-            case.item.clone_from(item);
-        }
-    }
+    under_their_items(persist, &mut found, &records).await?;
     Ok(found)
 }
 

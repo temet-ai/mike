@@ -16,7 +16,7 @@ fn main() -> anyhow::Result<()> {
         args.into_iter().partition(|arg| arg == "--research");
     let [folder, known_at] = args.as_slice() else {
         anyhow::bail!(
-            "usage: lesson_use_fit <folder with supplies, receipts, rewrites .jsonl> <known at> [--research]"
+            "usage: lesson_use_fit <folder with supplies, receipts, rewrites and, where there are any, kept_back .jsonl> <known at> [--research]"
         );
     };
     let folder = Path::new(folder);
@@ -24,6 +24,7 @@ fn main() -> anyhow::Result<()> {
     let evidence = Evidence {
         supplies: lines(&folder.join("supplies.jsonl"))?,
         receipts: lines(&folder.join("receipts.jsonl"))?,
+        kept_back: lines_if_there(&folder.join("kept_back.jsonl"))?,
         rewrites: lines(&folder.join("rewrites.jsonl"))?,
         left_out: Vec::new(),
         basis: Basis::default(),
@@ -35,6 +36,7 @@ fn main() -> anyhow::Result<()> {
     let summary = json!({
         "supplies": evidence.supplies.len(),
         "receipts": evidence.receipts.len(),
+        "kept_back": evidence.kept_back.len(),
         "examples": first.len(),
         "manifest": manifest(&first),
         "same_again": manifest(&first) == manifest(&second),
@@ -56,6 +58,14 @@ fn main() -> anyhow::Result<()> {
     };
     writeln!(out, "{}", serde_json::to_string_pretty(&result)?)?;
     Ok(())
+}
+
+fn lines_if_there<T: DeserializeOwned>(path: &Path) -> anyhow::Result<Vec<T>> {
+    if path.exists() {
+        lines(path)
+    } else {
+        Ok(Vec::new())
+    }
 }
 
 fn lines<T: DeserializeOwned>(path: &Path) -> anyhow::Result<Vec<T>> {

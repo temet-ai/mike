@@ -133,6 +133,13 @@ async fn a_reference_is_built_again_and_must_be_the_same_text() -> anyhow::Resul
     assert!(world.texts().await?.is_empty());
 
     let ids = world.ids().await?;
+    let headers = super::population::restored_questions(&world.persist, AXIS, &ids).await?;
+    assert_eq!(
+        headers,
+        json!({(ids[0].to_string()): {
+            "question_key": AXIS, "questions": questions
+        }})
+    );
     let found = text_of(&world.persist, ids[0], false).await?;
     assert_eq!(found.map(|text| text["state"].clone()), Some(state));
     assert_eq!(text_of(&world.persist, ids[1], false).await?, None);

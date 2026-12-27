@@ -63,8 +63,7 @@ fn claims_done(answers: &Answers, _: &Value) -> Option<String> {
 }
 
 fn wakes(answers: &Answers, _: &Value) -> Option<String> {
-    let asked = Asked::answered(answers.clone());
-    wake::acted_on(&asked, wake::compose(&asked).0)
+    super::wake::in_effect(&Asked::answered(answers.clone()))
 }
 
 fn describes(answers: &Answers, ask: &Value) -> Option<String> {
@@ -128,7 +127,10 @@ const fn composer(
 pub fn composers() -> Vec<Composer> {
     vec![
         composer("fleet_triage", NEXT_STEP, triage),
-        composer(judge_jev::POINT, leaf_checks::AXIS, criterion),
+        Composer {
+            version: 2,
+            ..composer(judge_jev::POINT, leaf_checks::AXIS, criterion)
+        },
         composer("fleet_stop_check", WAITING, waiting),
         composer("fleet_stop_check", UNANSWERED, unanswered),
         composer("fleet_effort", effort::AXIS, step),

@@ -4,12 +4,13 @@ use chrono::{DateTime, Duration, Utc};
 
 use super::blocked_features::numbers;
 use super::blocked_jev::{POINT, QUESTION_SET, WHICH};
-use super::blocked_signatures;
+use super::blocked_signatures::{self, SIGNATURES};
 use crate::llm::decisions;
 use crate::llm::decisions::learning::{NewExample, SyncScope, Synced};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 pub const LATER_SIGNATURE: &str = "later_signature";
+pub const HIDDEN_SIGNATURE: &str = "hidden_signature";
 const VERSION: i32 = 1;
 const LOOK_BACK_DAYS: i64 = 180;
 
@@ -20,10 +21,23 @@ pub struct OpenScreen {
     pub decided_at: DateTime<Utc>,
     pub screen: String,
     pub incumbent: Option<String>,
+    pub signature: Option<String>,
+}
+
+fn shown_by(open: &OpenScreen) -> Option<(&'static str, &'static str)> {
+    let Some(signature) = open.signature.as_deref() else {
+        return Some((LATER_SIGNATURE, blocked_signatures::find(&open.screen)?));
+    };
+    let is_hidden = blocked_signatures::find(&open.screen).is_none();
+    let dialog = SIGNATURES
+        .iter()
+        .find(|(_, dialog)| *dialog == signature)
+        .filter(|_| is_hidden)?;
+    Some((HIDDEN_SIGNATURE, dialog.1))
 }
 
 pub fn example(open: &OpenScreen) -> Option<NewExample> {
-    let dialog = blocked_signatures::find(&open.screen)?;
+    let (source, dialog) = shown_by(open)?;
     Some(NewExample {
         point: POINT.to_owned(),
         variant: QUESTION_SET.to_owned(),
@@ -35,10 +49,10 @@ pub fn example(open: &OpenScreen) -> Option<NewExample> {
         available_at: open.decided_at,
         features: numbers(&open.screen),
         target: dialog.to_owned(),
-        incumbent: open.incumbent.clone(),
+        incumbent: open.incumbent.clone().filter(|_| source == LATER_SIGNATURE),
         ask: None,
         writer: "code".to_owned(),
-        source: LATER_SIGNATURE.to_owned(),
+        source: source.to_owned(),
         source_version: VERSION,
         source_key: open.item_key.clone(),
     })
@@ -54,21 +68,28 @@ pub async fn sync(persist: &PersistHandle) -> Result<Synced, PersistError> {
         Ok::<_, PersistError>(rows)
     })
     .await?;
-    let examples: BTreeMap<String, NewExample> = open
+    let examples: BTreeMap<(String, String), NewExample> = open
         .iter()
         .filter_map(example)
-        .map(|one| (one.item_key.clone(), one))
+        .map(|one| ((one.source.clone(), one.item_key.clone()), one))
         .collect();
-    let scope = SyncScope {
-        point: POINT.to_owned(),
-        source: LATER_SIGNATURE.to_owned(),
-        source_version: VERSION,
-        since,
-    };
-    let examples: Vec<NewExample> = examples.into_values().collect();
-    decisions::store(persist)
-        .sync_learning_examples(&scope, &examples)
-        .await
+    let mut synced = Synced::default();
+    for source in [LATER_SIGNATURE, HIDDEN_SIGNATURE] {
+        let scope = SyncScope {
+            point: POINT.to_owned(),
+            source: source.to_owned(),
+            source_version: VERSION,
+            since,
+        };
+        let of_source: Vec<NewExample> = examples
+            .values()
+            .filter(|one| one.source == source)
+            .cloned()
+            .collect();
+        let store = decisions::store(persist);
+        synced = synced.and(store.sync_learning_examples(&scope, &of_source).await?);
+    }
+    Ok(synced)
 }
 
 #[cfg(test)]

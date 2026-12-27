@@ -18,6 +18,7 @@ pub struct Supply {
     pub request_id: i64,
     pub supplied_at: DateTime<Utc>,
     pub chance: f64,
+    pub kept_back_are_read: bool,
     #[serde(default)]
     pub place_score: Option<f64>,
     #[serde(default)]
@@ -105,6 +106,27 @@ impl ReceiptRow {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Deserialize, sqlx::FromRow)]
+pub struct KeptBack {
+    pub candidate_id: i64,
+    pub lesson_id: i64,
+    pub session_id: i64,
+    pub family_id: i64,
+    pub request_id: i64,
+    pub decided_at: DateTime<Utc>,
+    pub applied: bool,
+    pub revision: i32,
+    pub available_at: DateTime<Utc>,
+    pub writer: String,
+    pub source: String,
+    pub source_key: String,
+    pub turns: Vec<i64>,
+    pub lesson_row: Option<serde_json::Value>,
+    pub recorded: Option<serde_json::Value>,
+    pub asked_model: Option<String>,
+    pub asked_chance: Option<f64>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, sqlx::FromRow)]
 pub struct Rewrite {
     pub newer: i64,
@@ -128,6 +150,7 @@ pub struct Basis {
 pub struct Evidence {
     pub supplies: Vec<Supply>,
     pub receipts: Vec<ReceiptRow>,
+    pub kept_back: Vec<KeptBack>,
     pub rewrites: Vec<Rewrite>,
     pub left_out: Vec<LeftOutCase>,
     pub basis: Basis,

@@ -127,3 +127,17 @@ fn a_lesson_the_model_does_not_decide_about_is_neither_held_nor_kept() {
     assert_eq!(left_alone.proof, Proof::SparesTooLittle);
     assert_eq!(cheapest_hold(&scored), None);
 }
+
+#[test]
+fn a_cut_answers_for_the_applying_lessons_that_stayed_back_too() {
+    let mut rows = told_apart(200);
+    let stayed_back = many(30, Verdict::Applied, 1.0, |_| 0.1);
+    rows.extend(stayed_back.into_iter().map(|mut row| {
+        row.example.family_id += 50_000;
+        row.example.kept_back = true;
+        row
+    }));
+    let check = check_hold(&scored(&rows), Some(0.4));
+    assert_eq!(check.proof, Proof::LosesTooMuch, "{check:?}");
+    assert_eq!((check.applied_families, check.used_families), (230, 200));
+}

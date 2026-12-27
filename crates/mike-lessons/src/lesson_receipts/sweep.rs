@@ -2,10 +2,11 @@ use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Duration, Utc};
 
+use super::candidates::sweep_kept_back;
 use super::draws::sweep_draws;
 use super::moment::Vocabulary;
 use super::obligation::{self, Checkable};
-use super::questions::{PHRASE, Questions};
+use super::questions::{NAMES, PHRASE, Questions};
 use super::settle::{self, Receipt, Window};
 use super::store::{Due, Mentions, Span, Written};
 use crate::llm::decisions::trace;
@@ -23,6 +24,7 @@ pub struct Settled {
     pub settled: usize,
     pub confirmed: u64,
     pub draws: u64,
+    pub kept_back: u64,
 }
 
 impl Settled {
@@ -50,6 +52,7 @@ pub async fn sweep(persist: &PersistHandle, now: DateTime<Utc>) -> Result<Settle
         }
     }
     total.draws = sweep_draws(persist, &known, now).await?;
+    total.kept_back = sweep_kept_back(persist, &known, now).await?;
     Ok(total)
 }
 
@@ -128,6 +131,10 @@ fn window(due: &Due, mentions: &Mentions, checkable: Option<&Checkable>) -> Wind
         moment_seen: checkable
             .and_then(|checkable| checkable.moment.as_ref())
             .and_then(|moment| mentions.of(due.item_id, moment.kind(), &moment.seen_by())),
+        names_seen: checkable
+            .and_then(Checkable::names_pattern)
+            .and_then(|names| mentions.of(due.item_id, NAMES, &names)),
+        proven: Vec::new(),
     }
 }
 
@@ -152,7 +159,8 @@ async fn settle_due(
         .map(|item| {
             let checkable = checkables.get(&item.item_text);
             let mut window = window(item, &mentions, checkable);
-            window.calls = calls.remove(&item.item_id).unwrap_or_default().seen;
+            let found = calls.remove(&item.item_id).unwrap_or_default();
+            (window.calls, window.proven) = (found.seen, found.proven);
             receipt(item, checkable, &window, recalled.contains(&item.item_id))
                 .beside_the_operator(item.hand_verdict.as_deref())
         })

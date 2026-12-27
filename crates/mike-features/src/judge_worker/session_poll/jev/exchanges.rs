@@ -11,6 +11,7 @@ const LAUNCHER: &str = "launcher";
 
 #[derive(Debug, Clone, Default, PartialEq, sqlx::FromRow)]
 pub struct Exchange {
+    pub turn_id: i64,
     pub opened_by: Option<String>,
     pub prompt_kind: Option<String>,
     pub message: String,

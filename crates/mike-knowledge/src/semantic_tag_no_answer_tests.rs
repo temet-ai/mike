@@ -149,6 +149,9 @@ async fn seed_corrections(pool: &PgPool, count: i64) -> anyhow::Result<()> {
     .execute(pool)
     .await?;
     seed_session_turns(pool, &session, project, count + 1).await?;
+    sqlx::query("UPDATE memory.operator_turns SET opened_by = 'operator'")
+        .execute(pool)
+        .await?;
     sqlx::query(
         "INSERT INTO memory.turn_facts
                 (operator_turn_id, session_id, builder_version, built_at, max_request_id,
@@ -309,5 +312,43 @@ async fn tag_tick_with_the_point_switched_off_stores_the_nearest_pattern_that_is
     assert_eq!(world.stored(CHOSEN).await?, corrections[..1]);
     assert_eq!(world.stored(NEAREST).await?, corrections[1..]);
     assert_eq!(world.calls().await, 0);
+    world.close().await
+}
+
+#[tokio::test]
+async fn tag_tick_asks_only_about_messages_known_to_be_the_operators_own() -> anyhow::Result<()> {
+    let world = World::with_corrections(4).await?;
+    world.model_is(Model::Chooses);
+    let corrections = world.corrections().await?;
+    sqlx::query(
+        "UPDATE memory.operator_turns t SET opened_by = a.author
+           FROM unnest($1::bigint[], $2::text[]) AS a (item, author)
+           JOIN memory.semantic_items i ON i.id = a.item
+          WHERE t.id = i.operator_turn_id",
+    )
+    .bind(&corrections[..3])
+    .bind(vec![Some("machine"), Some("launcher"), None])
+    .execute(world.persist.pool())
+    .await?;
+
+    let first = world.pass(Some(&world.env)).await?;
+
+    assert_eq!((first.corrections, first.written), (1, 1));
+    assert_eq!(world.stored(CHOSEN).await?, corrections[3..]);
+    let known: Vec<bool> = sqlx::query_scalar(
+        "SELECT decisions.is_typed_correction('correction:' || i.id)
+           FROM memory.semantic_items i WHERE i.kind = 'turn_prompt' ORDER BY i.id",
+    )
+    .fetch_all(world.persist.pool())
+    .await?;
+    assert_eq!(known, [false, false, false, true]);
+
+    sqlx::query("UPDATE memory.operator_turns SET opened_by = 'operator' WHERE opened_by IS NULL")
+        .execute(world.persist.pool())
+        .await?;
+    let once_known = world.pass(Some(&world.env)).await?;
+
+    assert_eq!((once_known.corrections, once_known.written), (1, 1));
+    assert_eq!(world.stored(CHOSEN).await?, corrections[2..]);
     world.close().await
 }

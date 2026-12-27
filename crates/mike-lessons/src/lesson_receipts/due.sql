@@ -1,5 +1,6 @@
 -- The supplied items whose window has closed and that have no receipt of a current source, or whose
--- turn was read again or that the operator judged since. The window is the turn that carried the item and
+-- turn was read again or that the operator judged since, or whose receipt rests on a push or commit that is no
+-- longer proven to be this session's. The window is the turn that carried the item and
 -- the machine turns after it, up to the operator's next message. The model saw the item in the first
 -- complete request that held it: the one that carried it, or, where that one failed, a later one of the
 -- same agent with the very message that holds the item. What the proxy adds is in no stored message, so
@@ -10,7 +11,11 @@ WITH known AS MATERIALIZED (
            CASE i.item_kind WHEN 'lesson' THEN '\[lesson:' || i.lesson_id || '[] ]'
                             WHEN 'card' THEN '\[keeper:' || i.card_hash || '\]' END AS marked,
            i.chance, g.checked_at, g.source, v.hand_verdict,
-           coalesce(v.hand_checked_at > g.checked_at, false) AS judged_since
+           coalesce(v.hand_checked_at > g.checked_at, false)
+               OR (g.evidence ? 'change_event' AND NOT EXISTS (
+                   SELECT 1 FROM decisions.proven_git_moves m
+                    WHERE m.event_id = (g.evidence ->> 'change_event')::bigint
+                      AND m.session_id = i.session_id)) AS judged_since
       FROM memory.supplied_items i
       LEFT JOIN decisions.lesson_receipts g ON g.supplied_item_id = i.id
       LEFT JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id
@@ -19,6 +24,7 @@ WITH known AS MATERIALIZED (
        AND (g.supplied_item_id IS NULL
             OR g.source <> ALL ($3::text[])
             OR v.hand_checked_at > g.checked_at
+            OR g.evidence ? 'change_event'
             OR i.supplied_at > $2::timestamptz - interval '14 days')
 ),
 windows AS (

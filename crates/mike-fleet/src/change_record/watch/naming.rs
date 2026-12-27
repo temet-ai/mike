@@ -10,7 +10,6 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use super::author::{self, Authorship, FileChange, Window};
-use super::author_evidence;
 use super::author_git::{self, Brought};
 use super::author_jev::{self, Facts};
 use super::author_ref::{self, Moved};
@@ -36,6 +35,7 @@ pub struct AuthorFacts {
     pub calls: Vec<EditCall>,
     pub runs: Arc<Vec<ShellRun>>,
     pub changed: Window,
+    pub before_sha: Option<String>,
     pub after_sha: Option<String>,
 }
 
@@ -153,9 +153,10 @@ pub async fn look(
                 calls,
                 runs: shells.clone(),
                 changed: windows.edits().span(windows.shells()),
+                before_sha: before_sha.clone(),
                 after_sha: after_sha.clone(),
             };
-            if let Authorship::Proven { .. } = who {
+            if who.stands_in_its_text() {
                 return Ok(Look {
                     proven: Some(facts),
                     ..who.into()
@@ -387,7 +388,6 @@ impl Namer {
                 .await?;
             return Ok(Some(ASKED));
         }
-        author_evidence::keep_proof(&self.persist, unnamed.id, &look).await;
         let finished = this.second
             || look
                 .who
@@ -421,6 +421,17 @@ impl Namer {
 }
 
 impl Authorship {
+    fn stands_in_its_text(&self) -> bool {
+        matches!(
+            self,
+            Authorship::Proven { .. }
+                | Authorship::Edit {
+                    content_verified: true,
+                    ..
+                }
+        )
+    }
+
     fn settled_by(&self) -> &'static str {
         match self {
             Authorship::Edit { .. } => "edit_call",

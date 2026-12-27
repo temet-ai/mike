@@ -2614,3 +2614,405 @@ file = "crates/mike-lessons/src/reminders/supply_floor/decided.rs"
 name = "ONE_DRAW_AT_A_TIME"
 kind = "local"
 reason = "lock around one read and write of DECIDED, so that a held lesson enters the draw of a tool step once; holds no value"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/proposal_said.rs"
+name = "ACCEPT"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/proposal_said.rs"
+name = "DUPLICATE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/proposal_said.rs"
+name = "NEGATED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/proposal_said.rs"
+name = "OF_DIRECTIVES"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/proposal_said.rs"
+name = "OF_LESSONS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/proposal_said.rs"
+name = "PART"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/proposal_said.rs"
+name = "REJECT"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/proposal_said.rs"
+name = "WORD"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/said.rs"
+name = "ASKS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/said.rs"
+name = "HEDGED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/said.rs"
+name = "QUOTED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/directive_point/restated.rs"
+name = "ASKS_IT"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/point_evidence/phrases.rs"
+name = "LEFT_FOR_LATER"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/point_evidence/phrases.rs"
+name = "OUT_OF_SCOPE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/claims.rs"
+name = "AN_ID"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/claims.rs"
+name = "COLOURS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/claims.rs"
+name = "COUNTED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/claims.rs"
+name = "DELIVERED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/claims.rs"
+name = "DENIED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/claims.rs"
+name = "MOVED_IDS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/claims.rs"
+name = "NOT_A_STATEMENT"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/claims.rs"
+name = "OF_A_CHECK"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/claims.rs"
+name = "OF_A_SHIPMENT"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/claims.rs"
+name = "PASSED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/links/pointer.rs"
+name = "AN_ID"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/links/pointer.rs"
+name = "A_NUMBER"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/outcomes/printed.rs"
+name = "COLOURS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/outcomes/printed.rs"
+name = "SUMMARIES"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/outcomes/programs.rs"
+name = "MAY_START_A_RELEASE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/outcomes/python.rs"
+name = "FROM"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/outcomes/python.rs"
+name = "FROM_A_PIPE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/outcomes/python.rs"
+name = "HEREDOC"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/outcomes/python.rs"
+name = "IMPORT"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/outcomes/python.rs"
+name = "INLINE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/outcomes/python.rs"
+name = "PLAIN"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/outcomes/strict.rs"
+name = "A_SED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/outcomes/strict.rs"
+name = "A_SED_THAT_PRINTS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/said_outright.rs"
+name = "AN_APPROVAL"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/said_outright.rs"
+name = "A_GO"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/said_outright.rs"
+name = "A_REJECTION"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/said_outright.rs"
+name = "ONLY_AGREES"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/sentences.rs"
+name = "AN_END"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/turn_examples/sentences.rs"
+name = "AN_ITEM"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/learned/docs_facts.rs"
+name = "A_TEST"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/learned/docs_pass.rs"
+name = "ISSUE_NUMBER"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-knowledge/src/semantic/stated_mistakes.rs"
+name = "CHECKING_AGAIN"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-knowledge/src/semantic/stated_mistakes.rs"
+name = "CHECKS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-knowledge/src/semantic/stated_mistakes.rs"
+name = "FILED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-knowledge/src/semantic/stated_mistakes.rs"
+name = "FILES_ISSUES"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-knowledge/src/semantic/stated_mistakes.rs"
+name = "HANDED_BACK"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-knowledge/src/semantic/stated_mistakes.rs"
+name = "LANDS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-knowledge/src/semantic/stated_mistakes.rs"
+name = "LEFT_OPEN"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-knowledge/src/semantic/stated_mistakes.rs"
+name = "NOT_ASKED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-knowledge/src/semantic/stated_mistakes.rs"
+name = "NOT_LANDED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-knowledge/src/semantic/stated_mistakes.rs"
+name = "NOT_READ"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-knowledge/src/semantic/stated_mistakes.rs"
+name = "STOPPED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-knowledge/src/semantic/stated_mistakes.rs"
+name = "TAKEN_BACK"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-knowledge/src/semantic/stated_mistakes.rs"
+name = "UNCHECKED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_receipts/moment.rs"
+name = "AHEAD_OF_IT"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_receipts/moment.rs"
+name = "ANOTHER_CONDITION"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_receipts/moment.rs"
+name = "TRAILING"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_receipts/obligation.rs"
+name = "OBLIGES"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike/src/wright/watch/logs_evidence.rs"
+name = "OWN_LOG"
+kind = "local"
+reason = "the path of this process’s own log, set once at startup"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/learned/caveats.rs"
+name = "IDS_FIRST"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/learned/caveats.rs"
+name = "AN_ID"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/learned/caveats.rs"
+name = "A_RANGE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/learned/caveats.rs"
+name = "NOT_ASKED_FOR"
+kind = "local"
+reason = "compiled regex constant"

@@ -1,5 +1,5 @@
-use super::super::evidence::Rewrite;
-use super::super::test_data::{at, evidence, receipt, supply};
+use super::super::evidence::{LeftOutCase, Rewrite};
+use super::super::test_data::{at, evidence, kept_back, receipt, supply};
 use super::*;
 use crate::lesson_cache::UseRecord;
 
@@ -340,4 +340,75 @@ fn a_kept_record_that_counted_a_case_now_left_out_is_worked_out_again() {
         ..kept
     };
     assert_eq!(inputs(&[(LESSON, 2)]), Some((without, true)));
+}
+
+#[test]
+fn a_lesson_that_stayed_back_is_a_case_of_whether_it_applied_and_never_of_its_use() {
+    let mut given = evidence(&[(supply(1, LESSON, 1, 20), receipt(1, "used", 21))]);
+    given.kept_back = vec![
+        kept_back(1, LESSON, 2, (10, true)),
+        kept_back(2, LESSON, 3, (30, false)),
+    ];
+    let found = examples(&given, at(LONG_AFTER));
+    let said: Vec<_> = found
+        .iter()
+        .map(|row| (row.item_id, row.said.applied, row.said.used))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (-1, Some(true), None),
+            (1, Some(true), Some(true)),
+            (-2, Some(false), None),
+        ],
+        "in order of time, and a supply and an item can have the same number"
+    );
+    let stayed = &found[0];
+    assert!(!stayed.reached_the_session() && !stayed.was_chosen() && !stayed.was_drawn());
+}
+
+#[test]
+fn a_lesson_that_stayed_back_adds_nothing_to_the_record_of_any_lesson() {
+    let mut given = evidence(&[(supply(1, LESSON, 1, 50), receipt(1, "used", 51))]);
+    given.kept_back = vec![kept_back(1, LESSON, 2, (10, true))];
+    assert_eq!(record_of(&given, 1), Some(record(0, 0, 0)));
+    let live = records_at(&given, at(LONG_AFTER));
+    assert_eq!(live.len(), 1);
+    assert_eq!(live[0].record, record(1, 1, 1));
+}
+
+#[test]
+fn a_lesson_that_stayed_back_is_no_case_without_its_numbers_its_time_or_a_clean_history() {
+    let mut given = evidence(&[]);
+    let without_numbers = kept_back(1, LESSON, 1, (10, true));
+    given.kept_back = vec![
+        super::super::evidence::KeptBack {
+            recorded: None,
+            ..without_numbers
+        },
+        kept_back(2, LESSON, 2, (200, true)),
+        kept_back(3, 99, 3, (10, true)),
+    ];
+    given.left_out = vec![LeftOutCase {
+        lesson_id: 99,
+        since: at(5),
+    }];
+    assert!(examples(&given, at(100)).is_empty());
+}
+
+#[test]
+fn a_drawn_lesson_stands_for_the_held_ones_only_while_they_are_not_read() {
+    let mut old = supply(1, LESSON, 1, 0);
+    old.chance = 0.05;
+    let mut live = supply(2, LESSON, 2, 10);
+    (live.chance, live.kept_back_are_read) = (0.05, true);
+    let found = examples(
+        &evidence(&[(old, receipt(1, "used", 1)), (live, receipt(2, "used", 11))]),
+        at(LONG_AFTER),
+    );
+    let weights: Vec<_> = found
+        .iter()
+        .map(|row| (row.weight().round(), row.weight_of_use().round()))
+        .collect();
+    assert_eq!(weights, [(20.0, 20.0), (1.0, 20.0)]);
 }

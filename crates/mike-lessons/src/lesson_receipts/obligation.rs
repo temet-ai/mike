@@ -2,8 +2,8 @@ use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
 
-use super::action::Action;
-use super::moment::{Moment, Vocabulary, moment_of};
+use super::action::{Action, bare_tool};
+use super::moment::{Moment, Vocabulary, is_due_ahead_of_its_moment, moment_of};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Polarity {
@@ -22,6 +22,8 @@ pub struct Obligation {
 pub struct Checkable {
     pub obligations: Vec<Obligation>,
     pub moment: Option<Moment>,
+    pub names: Vec<String>,
+    pub can_be_missed: bool,
 }
 
 impl Checkable {
@@ -33,6 +35,16 @@ impl Checkable {
         self.moment
             .as_ref()
             .is_some_and(|moment| moment.is_exact() || shows_it_applied)
+    }
+
+    pub fn exact_moment(&self) -> Option<&Moment> {
+        self.moment.as_ref().filter(|moment| moment.is_exact())
+    }
+
+    pub fn names_pattern(&self) -> Option<String> {
+        self.exact_moment()?;
+        let names: Vec<String> = self.names.iter().map(|name| regex::escape(name)).collect();
+        (!names.is_empty()).then(|| names.join("|"))
     }
 }
 
@@ -87,6 +99,7 @@ const ORDERS: &[&str] = &[
     "wait",
     "write",
 ];
+const SHORTEST_NAME: usize = 3;
 const LEAD_INS: [&str; 7] = ["always", "first", "then", "also", "instead", "only", "just"];
 
 fn pattern(text: &str) -> Option<Regex> {
@@ -126,6 +139,9 @@ static BY_MEANS_OF: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 static CLAUSE_STARTS: LazyLock<Option<Regex>> =
     LazyLock::new(|| pattern(r"(?i)[,:(]\s+|\b(?:and|then)\s+"));
+static OBLIGES: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    pattern(r"(?i)\b(?:must|should|never|always|don't|do not|avoid|make sure|only)\b")
+});
 static DENIED: LazyLock<Option<Regex>> =
     LazyLock::new(|| pattern(r"(?i)\b(?:never|not|cannot|no longer)\b|n't\b"));
 static LIMITED: LazyLock<Option<Regex>> = LazyLock::new(|| {
@@ -206,6 +222,54 @@ pub(super) fn sentences(text: &str) -> Vec<&str> {
     found
 }
 
+fn opens_with_an_order(clause: &str) -> bool {
+    let first = clause
+        .split_whitespace()
+        .map(str::to_lowercase)
+        .find(|word| !LEAD_INS.contains(&word.as_str()));
+    first.is_some_and(|word| ORDERS.contains(&word.as_str()))
+}
+
+fn orders_only_what_it_names(first: &str, others: &[&str]) -> bool {
+    let Some(starts) = CLAUSE_STARTS.as_ref() else {
+        return false;
+    };
+    let is_named = |clause: &str| {
+        clause.contains('§')
+            || clause.trim_start().to_lowercase().starts_with("before")
+            || !clause.chars().any(char::is_alphabetic)
+    };
+    let is_no_order = |sentence: &&str| {
+        !says(&OBLIGES, sentence) && !starts.split(sentence).any(opens_with_an_order)
+    };
+    starts.split(first).all(is_named) && others.iter().all(is_no_order)
+}
+
+fn can_be_missed(sentences: &[&str], obligations: &[Obligation], moment: Option<&Moment>) -> bool {
+    let (Some((first, others)), [only]) = (sentences.split_first(), obligations) else {
+        return false;
+    };
+    only.polarity == Polarity::Require
+        && moment.is_some_and(Moment::is_exact)
+        && is_due_ahead_of_its_moment(first)
+        && orders_only_what_it_names(first, others)
+}
+
+fn name_in(span: &str) -> Option<String> {
+    let word = span.split_whitespace().next()?;
+    let name = bare_tool(word.rsplit('/').next()?);
+    let name = name.trim_matches(|c: char| !c.is_alphanumeric());
+    (name.len() >= SHORTEST_NAME).then(|| name.to_owned())
+}
+
+fn names(spans: &[String]) -> Vec<String> {
+    let found: Option<Vec<String>> = spans.iter().map(|span| name_in(span)).collect();
+    let mut found = found.unwrap_or_default();
+    found.sort();
+    found.dedup();
+    found
+}
+
 fn is_an_order(before: &str) -> bool {
     let Some(starts) = CLAUSE_STARTS.as_ref() else {
         return false;
@@ -218,11 +282,7 @@ fn is_an_order(before: &str) -> bool {
     else {
         return false;
     };
-    let first = clause
-        .split_whitespace()
-        .map(str::to_lowercase)
-        .find(|word| !LEAD_INS.contains(&word.as_str()));
-    first.is_some_and(|word| ORDERS.contains(&word.as_str())) && !says(&DENIED, clause)
+    opens_with_an_order(clause) && !says(&DENIED, clause)
 }
 
 fn denied_just_before(before: &str) -> bool {
@@ -285,11 +345,14 @@ pub fn read(text: &str, known: &Vocabulary) -> Checkable {
             }
         }
     }
+    let moment = sentences
+        .first()
+        .and_then(|first| moment_of(first, &marked.spans, known));
     Checkable {
+        names: names(&marked.spans),
+        can_be_missed: can_be_missed(&sentences, &obligations, moment.as_ref()),
         obligations,
-        moment: sentences
-            .first()
-            .and_then(|first| moment_of(first, &marked.spans, known)),
+        moment,
     }
 }
 

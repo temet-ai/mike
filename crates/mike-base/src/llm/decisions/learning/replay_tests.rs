@@ -9,9 +9,9 @@ use super::case::{Case, cases_of};
 use super::cycle::{Step, Terms, learn_from_new_evidence};
 use super::draw::wanted;
 use super::made_up_cases::{answered_by_todays_model, day, yes_no};
-use super::replay::{Composer, install};
+use super::replay::{Composer, Rebuilder, install, install_rebuilders};
 use super::run_store::questions;
-use super::{NewExample, made_from, origin_there, upsert_examples};
+use super::{NewExample, digest_of, made_from, origin_there, upsert_examples};
 use crate::llm::decisions::Answer;
 use crate::settings::SettingsOverlay;
 use crate::store::persistence::PersistHandle;
@@ -27,11 +27,29 @@ fn always_no(answers: &BTreeMap<String, Answer>, _: &Value) -> Option<String> {
         .map(|noul| (noul > 0.9).to_string())
 }
 
+fn the_ask() -> Value {
+    json!({
+        "state": {"text": "a case", "_learning": {"right": {"signal": 1}}},
+        "questions": {"right": {
+            "type": "noul", "instructions": "Is it?", "criteria": {"true": "Yes.", "false": "No."},
+        }},
+    })
+}
+
+fn its_text_or_only_a_digest(at: usize) -> Value {
+    let ask = the_ask();
+    if at.is_multiple_of(2) {
+        return ask;
+    }
+    json!({"digest": digest_of(&ask["state"], &ask["questions"])})
+}
+
 fn examples_without_todays_answer(session: i64) -> Vec<NewExample> {
     let later = Utc::now() - day(61);
     yes_no(600, 0.6)
         .into_iter()
-        .map(|row| NewExample {
+        .enumerate()
+        .map(|(at, row)| NewExample {
             point: POINT.to_owned(),
             variant: "v1".to_owned(),
             axis: "right".to_owned(),
@@ -44,12 +62,10 @@ fn examples_without_todays_answer(session: i64) -> Vec<NewExample> {
             features: row.features,
             target: row.target,
             incumbent: None,
-            ask: Some(made_from(json!({
-                "state": {"text": "a case", "_learning": {"right": {"signal": 1}}},
-                "questions": {"right": {
-                    "type": "noul", "instructions": "Is it?", "criteria": {"true": "Yes.", "false": "No."},
-                }},
-            }), [origin_there("session", session)])),
+            ask: Some(made_from(
+                its_text_or_only_a_digest(at),
+                [origin_there("session", session)],
+            )),
             writer: row.writer,
             source: row.source,
             source_version: 1,
@@ -76,7 +92,7 @@ fn wanted_draws_a_fixed_number_and_the_same_ones_each_time() {
     assert!(wanted(&answered, &answered).is_empty());
 }
 
-async fn a_session(persist: &PersistHandle) -> anyhow::Result<i64> {
+pub(super) async fn a_session(persist: &PersistHandle) -> anyhow::Result<i64> {
     let project = seed_project(persist.pool(), "/a").await?;
     Ok(sqlx::query_scalar(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
@@ -85,6 +101,45 @@ async fn a_session(persist: &PersistHandle) -> anyhow::Result<i64> {
     .bind(project)
     .fetch_one(persist.pool())
     .await?)
+}
+
+async fn a_source_and_its_policy(persist: &PersistHandle) -> anyhow::Result<()> {
+    sqlx::query(
+        "INSERT INTO decisions.learning_sources
+                (point, source, version, writer, role, observes, reason, whole_point)
+         VALUES ($1, 'receipt', 1, 'session', 'fit', 'a test event', 'a test', true)",
+    )
+    .bind(POINT)
+    .execute(persist.pool())
+    .await?;
+    sqlx::query(
+        "INSERT INTO decisions.learning_policies (point, protected, cutoffs)
+         VALUES ($1, '{true}', '{\"*\": 0}')",
+    )
+    .bind(POINT)
+    .execute(persist.pool())
+    .await?;
+    Ok(())
+}
+
+async fn every_replay_was_compared(persist: &PersistHandle, replays: i64) -> anyhow::Result<()> {
+    let composition: Value = sqlx::query_scalar(
+        "SELECT metrics -> 'composition' FROM decisions.learning_runs ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_one(persist.pool())
+    .await?;
+    assert_eq!(composition["read_as_the_caller_does"], replays);
+    assert_eq!(composition["answered_before"], replays);
+    let built_again: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM decisions.learning_replays r
+           LEFT JOIN decisions.learning_texts t ON t.example_id = r.example_id
+          WHERE t.ask IS NULL",
+    )
+    .fetch_one(persist.pool())
+    .await?;
+    assert_ne!(built_again, 0);
+    assert_eq!(composition["texts_built_again"], built_again);
+    Ok(())
 }
 
 #[tokio::test]
@@ -120,21 +175,12 @@ async fn cases_mike_never_answered_are_put_to_todays_model_before_the_comparison
         version: 1,
         effective: always_no,
     }]);
-    sqlx::query(
-        "INSERT INTO decisions.learning_sources
-                (point, source, version, writer, role, observes, reason, whole_point)
-         VALUES ($1, 'receipt', 1, 'session', 'fit', 'a test event', 'a test', true)",
-    )
-    .bind(POINT)
-    .execute(persist.pool())
-    .await?;
-    sqlx::query(
-        "INSERT INTO decisions.learning_policies (point, protected, cutoffs)
-         VALUES ($1, '{true}', '{\"*\": 0}')",
-    )
-    .bind(POINT)
-    .execute(persist.pool())
-    .await?;
+    install_rebuilders(vec![Rebuilder {
+        source: "receipt",
+        source_version: 1,
+        rebuild: |_, _| Box::pin(async { Ok(Some(the_ask())) }),
+    }]);
+    a_source_and_its_policy(&persist).await?;
     let session = a_session(&persist).await?;
     upsert_examples(&persist, &examples_without_todays_answer(session)).await?;
     let asked = questions(&persist).await?.remove(0);
@@ -178,6 +224,7 @@ async fn cases_mike_never_answered_are_put_to_todays_model_before_the_comparison
         replays >= 60 && replays == no,
         "{replays} replays, {no} of them no"
     );
+    every_replay_was_compared(&persist, replays).await?;
     let requests = server.received_requests().await.unwrap_or_default();
     let leaked = requests
         .iter()

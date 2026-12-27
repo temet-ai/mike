@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::Decide;
 use super::author::{Authorship, blob_text};
+use super::author_asked;
 use super::author_evidence;
 use super::author_history;
 use super::author_jev::{self, Facts, Verdict};
@@ -17,12 +18,15 @@ use super::waiting::{Waiting, bursts};
 use crate::change_record::ShellRun;
 use crate::llm::decisions::point::Decider;
 use crate::mike_state::InForce;
+use crate::store::persistence::change_record::asked_changes::ReadUpTo;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const EVERY: Duration = Duration::from_secs(15);
 const MOST_BETWEEN: Duration = Duration::from_secs(300);
 const FORGET_EVERY_HOURS: i64 = 1;
+const SWEEP_EVERY_HOURS: i64 = 1;
+const READ_AGAIN_EVERY_HOURS: i64 = 24;
 
 #[derive(Debug, Clone)]
 pub struct Open {
@@ -95,6 +99,10 @@ pub struct Asker {
     decide: Decide,
     forgot_at: Option<DateTime<Utc>>,
     past_is_read: bool,
+    asked_read_up_to: Option<ReadUpTo>,
+    recent: author_history::Recent,
+    swept_at: Option<DateTime<Utc>>,
+    read_again_at: Option<DateTime<Utc>>,
 }
 
 impl Asker {
@@ -104,6 +112,10 @@ impl Asker {
             decide,
             forgot_at: None,
             past_is_read: false,
+            asked_read_up_to: None,
+            recent: author_history::Recent::default(),
+            swept_at: None,
+            read_again_at: None,
         }
     }
 
@@ -155,8 +167,11 @@ impl Asker {
                 Err(err) => self.try_later(&waiting, &err, now).await?,
             }
         }
-        if rows.is_empty() && decider.is_some() && !self.past_is_read {
-            self.learn(machine, now).await;
+        if rows.is_empty() {
+            self.sweep(machine, now).await;
+            if decider.is_some() && !self.past_is_read {
+                self.learn(machine, now).await;
+            }
         }
         Ok(Pass::Through)
     }
@@ -176,6 +191,43 @@ impl Asker {
             self.forgot_at = Some(now);
         }
         Ok(())
+    }
+
+    async fn sweep(&mut self, machine: Uuid, now: DateTime<Utc>) {
+        let every = chrono::Duration::hours(SWEEP_EVERY_HOURS);
+        if self.swept_at.is_some_and(|at| now - at < every) {
+            return;
+        }
+        let again = chrono::Duration::hours(READ_AGAIN_EVERY_HOURS);
+        if self.read_again_at.is_none_or(|at| now - at >= again) {
+            self.asked_read_up_to = None;
+            self.recent = author_history::Recent::default();
+            self.read_again_at = Some(now);
+        }
+        match self.sweep_a_page(machine, now).await {
+            Ok(false) => {}
+            Ok(true) => self.swept_at = Some(now),
+            Err(error) => {
+                self.swept_at = Some(now);
+                tracing::warn!(%error, "change record: settled changes could not be learnt from");
+            }
+        }
+    }
+
+    async fn sweep_a_page(
+        &mut self,
+        machine: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<bool, PersistError> {
+        let from = self
+            .asked_read_up_to
+            .unwrap_or_else(|| author_asked::start(now));
+        let next = author_asked::learn_from_asked(&self.persist, machine, from, now).await?;
+        if next.is_some() {
+            self.asked_read_up_to = next;
+            return Ok(false);
+        }
+        author_history::learn_from_recent(&self.persist, &mut self.recent, now).await
     }
 
     async fn try_later(

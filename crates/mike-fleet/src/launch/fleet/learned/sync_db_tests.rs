@@ -1,6 +1,7 @@
 use serde_json::json;
 
 use super::*;
+use crate::launch::fleet::decisions::commit_message::DESCRIBES;
 use crate::launch::fleet::decisions::test_support::{DecisionsFixture, shared_db};
 use crate::launch::fleet::learned::Features;
 use crate::store::persistence::fleet::NewTreeChange;
@@ -151,6 +152,62 @@ async fn a_check_names_every_seat_of_its_run_and_goes_when_one_is_left_out() -> 
     fx.finish().await
 }
 
+fn reworded(sha: &str, session: i64) -> Case {
+    let at = Utc::now() - Duration::days(1);
+    Case {
+        axis: DESCRIBES,
+        item: format!("commit:{sha}"),
+        group: format!("session:{session}"),
+        session_id: Some(session),
+        decided_at: at,
+        known_at: at,
+        features: Features::default().flag("is_vague", true),
+        target: "false".to_owned(),
+        incumbent: Some("true".to_owned()),
+        ask: None,
+        event: format!("rewording:{sha}"),
+    }
+}
+
+#[tokio::test]
+async fn a_label_goes_only_where_its_commit_was_read_again_and_shows_it_no_more()
+-> anyhow::Result<()> {
+    let Some(fx) = DecisionsFixture::boot(json!({})).await? else {
+        return Ok(());
+    };
+    let session = fx
+        .handle
+        .resolve_session_db_id(&fx.worker.to_string())
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("the worker has no session"))?;
+    let origin = ORIGINS
+        .iter()
+        .find(|origin| origin.source == rewritten::REWORDED)
+        .ok_or_else(|| anyhow::anyhow!("no such origin"))?;
+    let [here, elsewhere] = ["here", "elsewhere"].map(|place| format!("{place}-{}", fx.run));
+    let examples = [&here, &elsewhere].map(|sha| example(origin, reworded(sha, session), &[]));
+    assert_eq!(upsert_examples(&fx.handle, &examples).await?.added, 2);
+    let scope = SyncScope {
+        point: origin.point.to_owned(),
+        source: origin.source.to_owned(),
+        source_version: origin.version,
+        since: Utc::now() - Duration::days(3),
+    };
+    let read_here = BTreeSet::from([format!("commit:{here}")]);
+    let still_shown = no_longer_shown(&fx.handle, &scope, &read_here, &examples).await?;
+    assert!(still_shown.is_empty());
+
+    let gone = no_longer_shown(&fx.handle, &scope, &read_here, &[]).await?;
+    assert_eq!(fx.handle.fleet().withdraw_learned(&gone).await?, 1);
+    let both = [&here, &elsewhere].map(|sha| format!("commit:{sha}"));
+    let left = fx.handle.fleet().learned_from(&scope, &both).await?;
+    let items: Vec<&str> = left.iter().map(|(_, item, _)| item.as_str()).collect();
+    assert_eq!(items, [both[1].as_str()]);
+    let again = upsert_examples(&fx.handle, &examples).await?;
+    assert_eq!((again.revised, again.unchanged), (1, 1));
+    fx.finish().await
+}
+
 fn given(source: &str, incumbent: Option<&str>) -> Option<Value> {
     let origin = ORIGINS.iter().find(|origin| origin.source == source)?;
     let at = DateTime::UNIX_EPOCH;
@@ -178,7 +235,7 @@ fn a_text_is_handed_over_only_when_todays_model_still_has_to_answer() {
     assert_eq!(open["origins"], rows);
     let only_rows = Some(json!({ "origins": rows }));
     assert_eq!(given(triage::SOURCE, Some("retry")), only_rows);
-    assert_eq!(given(stop::SOURCE, None), only_rows, "only reviewed");
+    assert_eq!(given(stop::OWN_WORK, None), only_rows, "only reviewed");
 }
 
 #[test]
@@ -189,6 +246,9 @@ fn every_origin_is_registered_as_a_source() {
         ),
         include_str!(
             "../../../../../mike-base/src/store/persistence/migrations/20270101012500_fleet_stop_own_work.sql"
+        ),
+        include_str!(
+            "../../../../../mike-base/src/store/persistence/migrations/20270101020104_fleet_outcome_sources.sql"
         )
     );
     for origin in ORIGINS {
@@ -198,6 +258,29 @@ fn every_origin_is_registered_as_a_source() {
             origin.source
         );
     }
+}
+
+#[tokio::test]
+async fn a_replaced_source_stays_on_record_and_teaches_nothing() -> anyhow::Result<()> {
+    let Some(handle) = shared_db().await? else {
+        return Ok(());
+    };
+    let retired: Vec<(String, String, bool, String)> = sqlx::query_as(
+        "SELECT source, role, whole_point, reason FROM decisions.learning_sources
+          WHERE point = 'fleet_effort' AND source LIKE 'fleet_step_%'
+            AND source <> 'fleet_step_outcome_v1'
+          ORDER BY source",
+    )
+    .fetch_all(handle.pool())
+    .await?;
+    let sources: Vec<&str> = retired.iter().map(|(source, ..)| source.as_str()).collect();
+    assert_eq!(sources, ["fleet_step_landed_v1", "fleet_step_released_v1"]);
+    for (source, role, whole_point, reason) in &retired {
+        assert_eq!((role.as_str(), *whole_point), ("review", false), "{source}");
+        assert!(reason.starts_with("Retired: "), "{source}: {reason}");
+        assert!(ORIGINS.iter().all(|origin| origin.source != source));
+    }
+    Ok(())
 }
 
 #[tokio::test]

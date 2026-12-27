@@ -50,14 +50,22 @@ pub fn proven_by_text(runs: &[ShellRun], before: Option<&str>, after: &str) -> O
         .map(|(session, found)| (*session, found.len() as f64 / lines.len() as f64))
         .collect();
     let session = clear_winner(&shares)?;
+    let nobody_else = held
+        .iter()
+        .all(|(other, found)| *other == session || found.is_empty());
     let run = runs
         .iter()
         .filter(|run| run.session_id == session)
         .max_by_key(|run| (holds(run, &lines).len(), run.started, run.tool_use_id))?;
+    let is_whole = nobody_else && holds(run, &lines).len() == lines.len();
     Some(Authorship::Proven {
         session,
         tool_use_id: run.tool_use_id,
-        by: Proof::CommandText,
+        by: if is_whole {
+            Proof::WholeText
+        } else {
+            Proof::CommandText
+        },
     })
 }
 

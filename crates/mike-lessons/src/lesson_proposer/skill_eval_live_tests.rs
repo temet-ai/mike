@@ -105,9 +105,43 @@ fn a_skill_put_to_work_counts_and_one_only_loaded_is_kept_apart() -> anyhow::Res
 fn a_program_that_names_a_skill_is_not_the_operator() {
     let program = Due {
         opened_by: Some("machine".to_owned()),
-        ..due("use phone", "phone")
+        ..due("use the phone skill", "phone")
     };
-    assert_eq!(source_of(&program, "use phone"), Source::LoadedOnly);
+    assert_eq!(
+        source_of(&program, "use the phone skill"),
+        Source::LoadedOnly
+    );
+}
+
+#[test]
+fn a_word_that_is_also_a_skill_does_not_make_it_the_operators_choice() {
+    let word = due("is my phone charged", "phone");
+    assert_eq!(source_of(&word, "is my phone charged"), Source::LoadedOnly);
+}
+
+#[test]
+fn a_skill_asked_for_that_the_session_never_loaded_is_the_operators_answer() -> anyhow::Result<()> {
+    let asked = |prompt: &str| Due {
+        use_id: String::new(),
+        loaded_at: at(20, 0),
+        ..due(prompt, "")
+    };
+    let missed = never_loaded(asked("use the deploy skill on the proxy"));
+    let row = only(missed.iter().flat_map(|due| examples(due, &[])).collect())?;
+    assert_eq!(
+        (row.source.as_str(), row.target.as_str(), row.source_version),
+        ("skill_named", "kit:deploy", 2)
+    );
+    assert_eq!(row.source_key, "turn:9");
+    assert_eq!(
+        never_loaded(asked("deploy the proxy")).map(|due| due.skill),
+        None
+    );
+    assert_eq!(
+        never_loaded(asked("use the gone skill")).map(|due| due.skill),
+        None
+    );
+    Ok(())
 }
 
 #[test]
@@ -124,7 +158,7 @@ fn a_skill_missing_from_the_list_the_session_saw_gives_no_example() {
 fn several_skills_in_one_turn_settle_it_only_when_one_was_named() {
     let two = |prompt: &str| vec![due(prompt, "kit:deploy"), due(prompt, "phone")];
     assert!(of_turns(&two("make it ready"), &[]).is_empty());
-    let named = of_turns(&two("make it ready with phone"), &[]);
+    let named = of_turns(&two("use the phone skill to make it ready"), &[]);
     assert_eq!(named.len(), 1);
     assert_eq!(named[0].target, "phone");
 }

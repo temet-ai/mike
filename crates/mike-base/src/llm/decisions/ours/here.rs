@@ -1,9 +1,13 @@
-use std::net::{IpAddr, UdpSocket};
+use std::net::{SocketAddr, UdpSocket};
 
 use crate::analysis::embeddings::egress::{is_loopback_url, url_host};
 
-fn belongs_to_this_machine(address: IpAddr) -> bool {
-    address.is_loopback() || UdpSocket::bind((address, 0)).is_ok()
+fn all_here(
+    addresses: impl Iterator<Item = SocketAddr>,
+    mut can_bind: impl FnMut(SocketAddr) -> bool,
+) -> bool {
+    let mut addresses = addresses.peekable();
+    addresses.peek().is_some() && addresses.all(|addr| addr.ip().is_loopback() || can_bind(addr))
 }
 
 pub async fn is_on_this_machine(url: &str) -> bool {
@@ -16,13 +20,24 @@ pub async fn is_on_this_machine(url: &str) -> bool {
     let Ok(addresses) = tokio::net::lookup_host((host.as_str(), 0)).await else {
         return false;
     };
-    let addresses: Vec<IpAddr> = addresses.map(|address| address.ip()).collect();
-    !addresses.is_empty() && addresses.into_iter().all(belongs_to_this_machine)
+    all_here(addresses, |addr| UdpSocket::bind(addr).is_ok())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_link_addresses_keep_their_interface_and_every_route_must_be_local()
+    -> anyhow::Result<()> {
+        let local: SocketAddr = "[fe80::1%3]:0".parse()?;
+        let other: SocketAddr = "[fe80::1%4]:0".parse()?;
+        let can_bind = |address| address == local;
+        assert!(all_here([local].into_iter(), can_bind));
+        assert!(!all_here([local, other].into_iter(), can_bind));
+        assert!(!all_here([].into_iter(), can_bind));
+        Ok(())
+    }
 
     #[tokio::test]
     async fn only_an_address_of_this_machine_is_here() {

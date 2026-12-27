@@ -57,6 +57,7 @@ pub struct Scored<'a> {
 }
 
 pub type Is = fn(&Example) -> bool;
+type Weight = fn(&Example) -> f64;
 
 pub const APPLIED: Is = |example| example.said.applied == Some(true);
 pub const BESIDE: Is = |example| example.said.applied == Some(false);
@@ -138,15 +139,15 @@ fn steps(rows: &[Scored<'_>]) -> Vec<Step> {
     steps
 }
 
-fn shares_below(rows: &[Scored<'_>], below: f64, each: [Is; 3]) -> [Option<Interval>; 3] {
+fn shares_below(rows: &[Scored<'_>], below: f64, each: [(Is, Weight); 3]) -> [Option<Interval>; 3] {
     by_sums(
         rows,
         family,
         |row| {
             let is_held = row.decided && row.applicable < below;
-            let [first, second, third] = each.map(|is| {
+            let [first, second, third] = each.map(|(is, weight)| {
                 if is(row.example) {
-                    row.example.weight()
+                    weight(row.example)
                 } else {
                     0.0
                 }
@@ -167,7 +168,12 @@ fn shares_below(rows: &[Scored<'_>], below: f64, each: [Is; 3]) -> [Option<Inter
 pub fn check_hold(rows: &[Scored<'_>], below: Option<f64>) -> HoldCheck {
     let (applied, used) = (families(rows, APPLIED), families(rows, USED));
     let [lost, used_lost, spared] = below.map_or([None; 3], |below| {
-        shares_below(rows, below, [APPLIED, USED, BESIDE])
+        let of_each: [(Is, Weight); 3] = [
+            (APPLIED, Example::weight),
+            (USED, Example::weight_of_use),
+            (BESIDE, Example::weight),
+        ];
+        shares_below(rows, below, of_each)
     });
     let lost = lost.map(|lost| lost.no_narrower_than(applied));
     let used_lost = used_lost.map(|lost| lost.no_narrower_than(used));

@@ -34,6 +34,7 @@ fn facts(runs: Vec<ShellRun>) -> AuthorFacts {
             from: at(98),
             to: at(102),
         },
+        before_sha: None,
         after_sha: Some("aa".to_owned()),
     }
 }
@@ -42,7 +43,7 @@ fn wrote(session: i64) -> Authorship {
     Authorship::Proven {
         session,
         tool_use_id: session * 10,
-        by: Proof::CommandText,
+        by: Proof::WholeText,
     }
 }
 
@@ -71,6 +72,46 @@ fn a_proven_author_among_several_is_an_example_that_does_not_show_the_proof() {
             .get("opt/unknown/none")
             .is_some_and(Value::is_number)
     );
+}
+
+#[test]
+fn a_command_that_holds_only_part_of_the_text_is_no_example() {
+    let part = Authorship::Proven {
+        session: 7,
+        tool_use_id: 70,
+        by: Proof::CommandText,
+    };
+    let both = facts(vec![run(3, "ls"), run(7, "cat > src/a.rs <<E")]);
+    assert_eq!(example(5, &part, &both), None);
+}
+
+#[test]
+fn an_edit_that_explains_the_change_shows_that_the_others_did_not_make_it() {
+    let mut known = facts(vec![run(3, "cat src/a.rs; cargo test"), run(4, "ls")]);
+    known.calls = vec![edit(7, 71, false)];
+    let Some(found) = without_its_author(8, (7, 71), &known) else {
+        panic!("no example");
+    };
+    assert_eq!(
+        (found.source.as_str(), found.target.as_str()),
+        (OTHERS_DID_NOT, UNKNOWN)
+    );
+    assert_eq!(found.item_key, "change:8/without_author");
+    let features = found.features.to_string();
+    let ask = found.ask.unwrap_or_default();
+    assert_eq!(found.features["opt/s3/names_path"], 1.0);
+    assert!(!features.contains("s7"), "{features}");
+    assert!(
+        !ask["state"].to_string().contains("s7"),
+        "the author is not shown"
+    );
+}
+
+#[test]
+fn nothing_is_asked_about_others_who_ran_nothing_near_the_file() {
+    let mut known = facts(vec![run(3, "ls /tmp")]);
+    known.calls = vec![edit(7, 71, false)];
+    assert_eq!(without_its_author(8, (7, 71), &known), None);
 }
 
 #[test]
@@ -115,7 +156,7 @@ fn an_example_names_every_session_and_tool_use_it_was_made_from() {
     let proof_seen_later = Authorship::Proven {
         session: 7,
         tool_use_id: 77,
-        by: Proof::CommandText,
+        by: Proof::WholeText,
     };
     let ask = example(5, &proof_seen_later, &known).and_then(|found| found.ask);
     let named: BTreeSet<(String, String)> = ask

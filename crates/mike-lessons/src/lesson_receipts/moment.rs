@@ -21,6 +21,9 @@ pub enum Activity {
     Rebase,
     Subagent,
     Release,
+    Commit,
+    Review,
+    Issue,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,7 +33,7 @@ pub enum Moment {
     Repository(String),
 }
 
-const ACTIVITIES: [Activity; 7] = [
+const ACTIVITIES: [Activity; 10] = [
     Activity::Push,
     Activity::Deploy,
     Activity::PullRequest,
@@ -38,15 +41,57 @@ const ACTIVITIES: [Activity; 7] = [
     Activity::Rebase,
     Activity::Subagent,
     Activity::Release,
+    Activity::Commit,
+    Activity::Review,
+    Activity::Issue,
 ];
-const REQUEST_STEPS: [&str; 7] = [
-    "close", "comment", "create", "edit", "merge", "ready", "review",
+const NO_ACT: [&str; 4] = ["--dry-run", "--help", "--version", "-h"];
+const NO_DEPLOY: [&str; 4] = ["--check", "--list", "--plan", "--status"];
+const NO_COMMIT: [&str; 3] = ["--long", "--porcelain", "--short"];
+const NO_MERGE: [&str; 6] = [
+    "--abort",
+    "--continue",
+    "--disable-auto",
+    "--no-commit",
+    "--quit",
+    "--undo",
+];
+const NO_REBASE: [&str; 6] = [
+    "--abort",
+    "--continue",
+    "--edit-todo",
+    "--quit",
+    "--show-current-patch",
+    "--skip",
+];
+const ONLY_IN_THE_BROWSER: [&str; 2] = ["--web", "-w"];
+const NO_TARGET: [&str; 21] = [
+    "build", "check", "config", "diff", "history", "info", "key", "keys", "list", "log", "logs",
+    "plan", "preview", "run", "runs", "show", "status", "test", "tests", "verify", "watch",
 ];
 const PLAIN_WORDS: &[&str] = &[
     "a", "an", "and", "another", "any", "branch", "change", "changes", "commit", "commits",
-    "every", "first", "it", "marking", "of", "off", "on", "open", "opening", "or", "out", "ready",
-    "starting", "the", "to", "work", "your",
+    "every", "first", "it", "of", "off", "on", "open", "opening", "or", "out", "starting", "the",
+    "to", "work", "your",
 ];
+
+fn is_a_deploy(program: &str) -> bool {
+    let name = program.strip_suffix(".sh").unwrap_or(program);
+    name == "deploy"
+        || name == "start-proxy"
+        || name.strip_prefix("deploy-").is_some_and(|target| {
+            !target.is_empty()
+                && target.chars().all(|c| c.is_ascii_lowercase())
+                && !NO_TARGET.contains(&target)
+        })
+}
+
+fn only_removes(given: &[String]) -> bool {
+    given.iter().any(|word| {
+        let is_short = word.starts_with('-') && !word.starts_with("--");
+        word == "--delete" || word.starts_with(':') || (is_short && word.contains(['d', 'n']))
+    })
+}
 
 impl Activity {
     fn said(self) -> &'static str {
@@ -58,6 +103,13 @@ impl Activity {
             Self::Rebase => r"(?i)\brebas(?:e|es|ed|ing)\b",
             Self::Subagent => r"(?i)\bsubagents?\b",
             Self::Release => r"(?i)\breleas(?:e|es|ed|ing)\b",
+            Self::Commit => {
+                r"(?i)\bcommitting\b|^(?:(?:a|an|the|any|every|each|your)\s+)?(?:git\s+)?commit\b"
+            }
+            Self::Review => r"(?i)\breview(?:s|ed|ing)?\b",
+            Self::Issue => {
+                r"(?i)\b(?:fil(?:e|es|ed|ing)|open(?:s|ed|ing)?|creat(?:e|es|ed|ing))\s+(?:(?:a|an|the|any|new|another|github)\s+)*issues?\b"
+            }
         }
     }
 
@@ -72,6 +124,9 @@ impl Activity {
             Self::Rebase => r"\mrebas",
             Self::Subagent => r"subagent|^(?:agent|task|workflow)\M",
             Self::Release => r"\mreleas",
+            Self::Commit => "commit",
+            Self::Review => "review",
+            Self::Issue => r"\missues?\M",
         }
     }
 
@@ -84,28 +139,43 @@ impl Activity {
             Self::Rebase => &["rebase"],
             Self::Subagent => &["Agent", "Task", "Workflow"],
             Self::Release => &[],
+            Self::Commit => &["commit"],
+            Self::Review => &["review"],
+            Self::Issue => &["issue"],
         }
     }
 
     fn is_run_by(self, run: &[String]) -> bool {
-        let mut words = run.iter().map(String::as_str);
-        let program = words
-            .next()
-            .map_or("", |word| word.rsplit('/').next().unwrap_or(word));
-        let mut plain = words.filter(|word| !word.starts_with('-'));
-        let (first, second) = (plain.next(), plain.next());
+        let Some((program, given)) = run.split_first() else {
+            return false;
+        };
+        let program = program.rsplit('/').next().unwrap_or(program);
+        let has = |flags: &[&str]| given.iter().any(|word| flags.contains(&word.as_str()));
+        if has(&NO_ACT) {
+            return false;
+        }
+        let mut plain = given
+            .iter()
+            .map(String::as_str)
+            .filter(|word| !word.starts_with('-'));
+        let ran = (program, plain.next(), plain.next());
+        let on_a_request = matches!(ran, ("gh", Some("pr"), _) | ("glab", Some("mr"), _));
+        let step = ran.2.filter(|_| on_a_request);
         match self {
-            Self::Push => program == "git" && first == Some("push"),
-            Self::Deploy => program.contains("deploy") || program.starts_with("start-proxy"),
-            Self::PullRequest => {
-                matches!((program, first), ("gh", Some("pr")) | ("glab", Some("mr")))
-                    && second.is_some_and(|step| REQUEST_STEPS.contains(&step))
-            }
+            Self::Push => matches!(ran, ("git", Some("push"), _)) && !only_removes(given),
+            Self::Deploy => is_a_deploy(program) && !has(&NO_DEPLOY),
+            Self::PullRequest => step == Some("create") && !has(&ONLY_IN_THE_BROWSER),
             Self::Merge => {
-                (program == "git" && first == Some("merge"))
-                    || (matches!(program, "gh" | "glab") && second == Some("merge"))
+                let by_git = matches!(ran, ("git", Some("merge"), _)) && !has(&["--squash"]);
+                (by_git || step == Some("merge")) && !has(&NO_MERGE)
             }
-            Self::Rebase => program == "git" && first == Some("rebase"),
+            Self::Rebase => matches!(ran, ("git", Some("rebase"), _)) && !has(&NO_REBASE),
+            Self::Commit => matches!(ran, ("git", Some("commit"), _)) && !has(&NO_COMMIT),
+            Self::Review => step == Some("review") && !has(&ONLY_IN_THE_BROWSER),
+            Self::Issue => {
+                matches!(ran, ("gh" | "glab", Some("issue"), Some("create")))
+                    && !has(&ONLY_IN_THE_BROWSER)
+            }
             Self::Subagent | Self::Release => false,
         }
     }
@@ -113,7 +183,7 @@ impl Activity {
     fn done_by(self, call: &Called<'_>) -> bool {
         let tool = bare_tool(call.tool);
         match self {
-            Self::Push if tool == "fleet_commit" => true,
+            Self::Commit if tool == "fleet_commit" => true,
             Self::Subagent => matches!(tool, "Agent" | "Task" | "Workflow"),
             _ => call.command.is_some_and(|command| {
                 simple_commands(command)
@@ -133,6 +203,18 @@ static LEADING: LazyLock<Option<Regex>> = LazyLock::new(|| {
         r"(?i)^(?:before|after|when|whenever|while|once|during)\s+(?:you\s+)?([^,:;.]{3,160}?)[,:;.]",
     )
 });
+static TRAILING: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    pattern(
+        r"(?i)^(.*)\b(?:before|after|when|whenever|while|once|during)\s+(?:you\s+)?([^,:;.]{3,160}?)[.:;!]?$",
+    )
+});
+static AHEAD_OF_IT: LazyLock<Option<Regex>> =
+    LazyLock::new(|| pattern(r"(?i)^before\b[^§]*§\d+§\W*$|^[^§]*§\d+§\W*before\b[^§]*$"));
+static ANOTHER_CONDITION: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    pattern(
+        r"(?i)^\W*(?:in|on|at|for|from|if|with|as|under|inside|per)\b|\b(?:if|unless|except|before|after|when|whenever|while|once|during|until|where|only)\b",
+    )
+});
 static SOMEONE_SAYS: LazyLock<Option<Regex>> = LazyLock::new(|| {
     pattern(r"(?i)\b(?:asks?|asked|says?|said|told|tells?|wants?|dawid|operator)\b")
 });
@@ -146,11 +228,16 @@ static KNOWN: LazyLock<Vec<(Option<Regex>, Activity)>> = LazyLock::new(|| {
 });
 
 fn activities(text: &str) -> Vec<Activity> {
-    KNOWN
+    let mut found: Vec<Activity> = KNOWN
         .iter()
         .filter(|(said, _)| said.as_ref().is_some_and(|said| said.is_match(text)))
         .map(|(_, activity)| *activity)
-        .collect()
+        .collect();
+    let is_done_to_a_request = |one: &Activity| matches!(one, Activity::Merge | Activity::Review);
+    if !text.contains(" or ") && found.iter().any(is_done_to_a_request) {
+        found.retain(|one| *one != Activity::PullRequest);
+    }
+    found
 }
 
 fn says_nothing_more(clause: &str) -> bool {
@@ -204,12 +291,33 @@ fn repository_of(sentence: &str, repositories: &[String]) -> Option<Moment> {
         .map(|name| Moment::Repository(name.clone()))
 }
 
+pub(super) fn is_due_ahead_of_its_moment(sentence: &str) -> bool {
+    AHEAD_OF_IT
+        .as_ref()
+        .is_some_and(|ahead| ahead.is_match(sentence))
+}
+
 pub(super) fn moment_of(sentence: &str, spans: &[String], known: &Vocabulary) -> Option<Moment> {
     if let Some(repository) = repository_of(sentence, &known.repositories) {
         return Some(repository);
     }
-    let leading = LEADING.as_ref()?.captures(sentence)?;
-    let clause = leading.get(1)?.as_str();
+    if let Some(leading) = LEADING.as_ref()?.captures(sentence) {
+        return of_clause(leading.get(1)?.as_str(), spans, known);
+    }
+    let trailing = TRAILING.as_ref()?.captures(sentence)?;
+    let is_the_only_condition = !ANOTHER_CONDITION
+        .as_ref()?
+        .is_match(trailing.get(1)?.as_str());
+    match of_clause(trailing.get(2)?.as_str(), spans, known)? {
+        Moment::Activity { any_of, exact } => Some(Moment::Activity {
+            any_of,
+            exact: exact && is_the_only_condition,
+        }),
+        other => Some(other),
+    }
+}
+
+fn of_clause(clause: &str, spans: &[String], known: &Vocabulary) -> Option<Moment> {
     if SOMEONE_SAYS.as_ref()?.is_match(clause) {
         return None;
     }
@@ -259,6 +367,15 @@ impl Moment {
             } => any_of.iter().any(|activity| activity.done_by(call)),
             _ => false,
         }
+    }
+
+    pub fn came_with_a(&self, move_of_git: &str) -> bool {
+        let made = match move_of_git {
+            "push" => Activity::Push,
+            "commit" => Activity::Commit,
+            _ => return false,
+        };
+        matches!(self, Self::Activity { any_of, exact: true } if any_of.contains(&made))
     }
 
     pub fn is_exact(&self) -> bool {

@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 
-use super::{Call, Receipt, Unsettled, Verdict, Window, card, lesson, topic};
+use super::{Call, GitMove, Receipt, Unsettled, Verdict, Window, card, lesson, topic};
 use crate::lesson_receipts::moment::Vocabulary;
 use crate::lesson_receipts::obligation::read;
 
@@ -212,4 +212,130 @@ fn topic_recalled_is_access_and_never_use() {
     let recalled = topic(true, &window(Vec::new()));
     assert_eq!(recalled.result, Err(Unsettled::AccessedOnly));
     assert_eq!(recalled.accessed, Some(true));
+}
+
+const AHEAD: &str = "Before pushing, run `make check`.";
+
+fn pushed(calls: Vec<Call>) -> Window {
+    Window {
+        moment_seen: Some(true),
+        names_seen: Some(false),
+        ..window(calls)
+    }
+}
+
+fn acted(window: &Window) -> Option<bool> {
+    settle(AHEAD, window).evidence["acted"].as_bool()
+}
+
+#[test]
+fn an_order_whose_moment_passed_without_a_trace_of_it_was_missed() {
+    let missed = pushed(vec![bash(4, "git push -q", false)]);
+    assert_eq!(acted(&missed), Some(false));
+    let receipt = settle(AHEAD, &missed);
+    assert_eq!(receipt.result, Err(Unsettled::AdherenceUnknown));
+    assert_eq!(receipt.evidence["names"], serde_json::json!(["make"]));
+
+    let followed = Window {
+        names_seen: Some(true),
+        ..pushed(vec![
+            bash(3, "make check", false),
+            bash(4, "git push", false),
+        ])
+    };
+    assert_eq!(acted(&followed), Some(true));
+}
+
+#[test]
+fn an_order_is_not_missed_while_anything_could_still_explain_it() {
+    let push = || bash(4, "git push -q", false);
+    let mut blocked = push();
+    blocked.failed = Some(true);
+    let seen = |names_seen| Window {
+        names_seen,
+        ..pushed(vec![push()])
+    };
+    let gaps = Window {
+        unfinished_requests: 1,
+        ..pushed(vec![push()])
+    };
+    for (why, window) in [
+        ("the push was refused", pushed(vec![blocked])),
+        ("someone named the command", seen(Some(true))),
+        ("nobody looked for the names", seen(None)),
+        ("the capture has gaps", gaps),
+        (
+            "it was done before the lesson came",
+            pushed(vec![bash(1, "make check", true), push()]),
+        ),
+        ("the moment never came", pushed(Vec::new())),
+    ] {
+        assert_eq!(acted(&window), None, "{why}");
+    }
+}
+
+#[test]
+fn a_receipt_notes_whether_the_moment_itself_came_and_not_what_was_ordered() {
+    let came = |window: &Window| settle(AHEAD, window).evidence["moment_came"].as_bool();
+    assert_eq!(came(&pushed(vec![bash(4, "git push", false)])), Some(true));
+    assert_eq!(came(&pushed(vec![bash(4, "make check", false)])), None);
+    let nowhere = Window {
+        moment_seen: Some(false),
+        ..pushed(vec![bash(4, "make check", false)])
+    };
+    assert_eq!(came(&nowhere), Some(false), "though it applied");
+    assert_eq!(settle(AHEAD, &nowhere).applicable, Some(true));
+}
+
+fn moved(use_id: i64, did: &str) -> GitMove {
+    GitMove {
+        use_id,
+        did: vec![did.to_owned()],
+        event_id: 77,
+    }
+}
+
+#[test]
+fn a_script_that_is_proven_to_have_pushed_is_the_moment_and_names_its_event() {
+    let shipped = |proven| Window {
+        proven,
+        moment_seen: Some(true),
+        ..window(vec![bash(4, "scripts/ship", false)])
+    };
+    let receipt = settle(MOMENT, &shipped(vec![moved(4, "push")]));
+    assert_eq!(receipt.applicable, Some(true));
+    assert_eq!(receipt.source_key, "tool:4", "the call is still the proof");
+    assert_eq!(receipt.evidence["moment_came"], true);
+    assert_eq!(receipt.evidence["change_event"], 77);
+
+    for (why, proven) in [
+        ("nothing proves it", Vec::new()),
+        ("another call pushed", vec![moved(5, "push")]),
+        ("it only committed", vec![moved(4, "commit")]),
+    ] {
+        let receipt = settle(MOMENT, &shipped(proven));
+        assert_eq!(receipt.applicable, None, "{why}");
+        assert_eq!(receipt.evidence.get("moment_came"), None, "{why}");
+    }
+}
+
+#[test]
+fn a_push_that_its_own_command_shows_rests_on_no_event() {
+    let pushed = Window {
+        proven: vec![moved(4, "push")],
+        ..window(vec![bash(4, "git push -q origin main", false)])
+    };
+    let receipt = settle(MOMENT, &pushed);
+    assert_eq!(receipt.evidence["moment_came"], true);
+    assert_eq!(receipt.evidence.get("change_event"), None);
+}
+
+#[test]
+fn a_proven_push_before_the_lesson_came_is_not_its_moment() {
+    let earlier = Window {
+        proven: vec![moved(1, "push")],
+        moment_seen: Some(true),
+        ..window(vec![bash(1, "scripts/ship", true)])
+    };
+    assert_eq!(settle(MOMENT, &earlier).applicable, None);
 }

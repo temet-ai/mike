@@ -144,6 +144,8 @@ fn lesson_caller(point: &str, axis: &str) -> Option<Caller> {
             )
         },
         ("lesson_relation", "cites") => yes_or_no("cites"),
+        ("lesson_supply", "lesson_*") => yes_or_no("lesson_7"),
+        ("lesson_supply", "situation_*") => yes_or_no("situation_7"),
         ("lesson_supply", "step_*") => yes_or_no("step_7"),
         ("lesson_shape", "lesson_*") => yes_or_no("lesson_3"),
         ("recall_topic", "typed_*") => Caller {
@@ -358,7 +360,12 @@ fn drift(caller: &Caller, composer: &Composer, cutoffs: &Cutoffs) -> Vec<String>
         } else {
             (cut + A_HAIR).max(LEAST_PICKED)
         };
-        let counts = |read: &Option<String>| read.as_deref() == Some(text);
+        // Both reasons for holding mail produce the same action.
+        let action = match (composer.point, text) {
+            ("fleet_wake_check", "unrelated") => "not_yet",
+            _ => text,
+        };
+        let counts = |read: &Option<String>| read.as_deref() == Some(action);
         let read = caller.reads(composer, text, above);
         if !read.iter().all(counts) {
             found.push(format!("{named}: {text} at {above:.2} is read as {read:?}"));

@@ -77,6 +77,37 @@ fn examples_unlike_words_are_no_pair_to_decide() {
 }
 
 #[tokio::test]
+async fn own_lines_of_mikes_log_prove_pairs_without_a_running_log_check() -> anyhow::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let written = |minute: i64, number: u64, level: &str, message: &str| {
+        json!({
+            "timestamp": DateTime::UNIX_EPOCH + Duration::minutes(minute),
+            "level": level,
+            "target": "mike_fleet::watch",
+            "fields": { "message": message },
+            "filename": FILE,
+            "line_number": number,
+        })
+        .to_string()
+    };
+    let lines = [
+        written(1, 40, "WARN", "an older line"),
+        written(10, 40, "WARN", REFS),
+        written(12, 90, "ERROR", PATHS),
+        written(13, 91, "INFO", PATHS),
+        written(14, 40, "WARN", REFS),
+    ];
+    std::fs::write(folder.path().join("mike.2026-12-27.log"), lines.join("\n"))?;
+    let since = DateTime::UNIX_EPOCH + Duration::minutes(5);
+    let own = own_lines(folder.path(), Uuid::from_u128(1), since)
+        .await
+        .map_err(anyhow::Error::msg)?;
+    assert_eq!(own.len(), 3, "warnings and errors since then");
+    assert_eq!(targets(&own), ["false"]);
+    Ok(())
+}
+
+#[tokio::test]
 async fn sync_keeps_a_proven_pair_once_as_evidence_for_part_of_the_point() -> anyhow::Result<()> {
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());

@@ -12,6 +12,7 @@ pub mod lifecycle_completion;
 pub mod lifecycle_launch;
 pub mod lifecycle_rows;
 pub mod lifecycle_start;
+pub mod outcomes;
 pub mod read;
 pub mod retrospective;
 pub mod revision_checks;

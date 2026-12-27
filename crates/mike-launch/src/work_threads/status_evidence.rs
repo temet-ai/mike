@@ -14,6 +14,7 @@ use crate::store::persistence::work_threads::{ThreadIdentity, ThreadState};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 pub const STATUS_WITH_STATE: &str = "status_with_state";
+pub const STATUS_SET_LATER: &str = "status_set_later";
 pub const WORK_CONTINUED: &str = "work_continued";
 const VERSION: i32 = 1;
 const LOOK_BACK_DAYS: i64 = 365;
@@ -25,9 +26,25 @@ pub struct KeptState {
     pub thread: ThreadIdentity,
     pub kept: sqlx::types::Json<Kept>,
     pub ended_as: Option<String>,
+    pub ended_later: bool,
     pub known_at: DateTime<Utc>,
     pub event: String,
     pub origins: sqlx::types::Json<Vec<Value>>,
+    pub answered: sqlx::types::Json<BTreeMap<String, String>>,
+}
+
+impl KeptState {
+    fn is_soon(&self) -> bool {
+        self.known_at - self.kept.updated_at <= Duration::hours(SAME_WORK_HOURS)
+    }
+
+    fn source(&self) -> &'static str {
+        match (&self.ended_as, self.ended_later) {
+            (Some(_), false) => STATUS_WITH_STATE,
+            (Some(_), true) => STATUS_SET_LATER,
+            (None, _) => WORK_CONTINUED,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -55,19 +72,17 @@ impl Kept {
     }
 }
 
-pub fn targets(kept: &KeptState) -> Vec<(&'static str, bool)> {
+pub fn targets(kept: &KeptState, work_is_left: bool) -> Vec<(&'static str, bool)> {
+    let is_done = kept.ended_as.as_deref() == Some(DONE);
+    if kept.ended_later && (!kept.is_soon() || (is_done && work_is_left)) {
+        return Vec::new();
+    }
     match kept.ended_as.as_deref() {
         Some(DONE) => vec![(FINISHED, true), (PARKED, false)],
         Some(PARKED_STATUS) => vec![(FINISHED, false), (PARKED, true)],
         Some(_) => Vec::new(),
-        None => {
-            let gap = kept.known_at - kept.kept.updated_at;
-            let mut open = vec![(FINISHED, false)];
-            if gap <= Duration::hours(SAME_WORK_HOURS) {
-                open.push((PARKED, false));
-            }
-            open
-        }
+        None if kept.is_soon() => vec![(FINISHED, false), (PARKED, false)],
+        None => vec![(FINISHED, false)],
     }
 }
 
@@ -79,13 +94,9 @@ fn examples_of(kept: &KeptState) -> Vec<NewExample> {
     };
     let shown = facts(&masked, &latest, latest.updated_at);
     let numbers = status_rules::numbers(&shown);
-    let source = if kept.ended_as.is_some() {
-        STATUS_WITH_STATE
-    } else {
-        WORK_CONTINUED
-    };
+    let work_is_left = status_rules::held_back(DONE, &shown).is_some();
     let questions = questions_about(&shown);
-    targets(kept)
+    targets(kept, work_is_left)
         .into_iter()
         .filter(|(axis, _)| questions.contains_key(*axis))
         .map(|(axis, target)| NewExample {
@@ -99,13 +110,13 @@ fn examples_of(kept: &KeptState) -> Vec<NewExample> {
             available_at: kept.known_at.max(latest.updated_at),
             features: numbers.clone(),
             target: target.to_string(),
-            incumbent: None,
+            incumbent: kept.answered.0.get(axis).cloned(),
             ask: Some(made_from(
                 asked(&shown, &questions, axis),
                 kept.origins.0.iter().cloned(),
             )),
             writer: "session".to_owned(),
-            source: source.to_owned(),
+            source: kept.source().to_owned(),
             source_version: VERSION,
             source_key: kept.event.clone(),
         })
@@ -151,19 +162,21 @@ pub async fn sync(persist: &PersistHandle) -> Result<Synced, PersistError> {
     })
     .await?;
     let examples: Vec<NewExample> = kept.iter().flat_map(examples_of).collect();
-    let (ended, continued): (Vec<_>, Vec<_>) = examples
-        .into_iter()
-        .partition(|example| example.source == STATUS_WITH_STATE);
     let store = crate::llm::decisions::store(persist);
     let mut synced = Synced::default();
-    for (source, examples) in [(STATUS_WITH_STATE, ended), (WORK_CONTINUED, continued)] {
+    for source in [STATUS_WITH_STATE, STATUS_SET_LATER, WORK_CONTINUED] {
+        let of_source: Vec<NewExample> = examples
+            .iter()
+            .filter(|example| example.source == source)
+            .cloned()
+            .collect();
         let scope = SyncScope {
             point: POINT.to_owned(),
             source: source.to_owned(),
             source_version: VERSION,
             since,
         };
-        synced = synced.and(store.sync_learning_examples(&scope, &examples).await?);
+        synced = synced.and(store.sync_learning_examples(&scope, &of_source).await?);
     }
     Ok(synced)
 }

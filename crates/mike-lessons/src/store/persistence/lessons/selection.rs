@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use crate::lesson_cache::selection_check::usable;
 use crate::lesson_cache::selection_model::{ActiveSelection, FEATURE_VERSION};
-use crate::lesson_use::evidence::{Basis, Evidence, LeftOutCase, ReceiptRow, Rewrite, Supply};
+use crate::lesson_use::evidence::Basis;
 use crate::lesson_use::ledger::LessonRecord;
 use crate::lesson_use::standing::{Learnt, Retired, Standing};
 use crate::store::persistence::PersistError;
@@ -14,10 +14,6 @@ use crate::store::persistence::lesson_fits::{
     ACTIVATED, CANDIDATE, GATES, InForce, LEFT_OUT_SINCE, UnusableFit, in_force, on_trial, standing,
 };
 
-const SUPPLIES: &str = include_str!("selection_supplies.sql");
-const RECEIPTS: &str = include_str!("selection_receipts.sql");
-const REWRITES: &str = include_str!("selection_rewrites.sql");
-const LEFT_OUT: &str = include_str!("selection_left_out.sql");
 const REACHED_BY_AN_EXCLUSION: &str = "SELECT f.id FROM memory.lesson_selection_fits f
                                         WHERE f.decision IN ('activated', 'candidate')
                                           AND f.taken_back_at IS NULL
@@ -27,22 +23,7 @@ const HELD_TO_OLDER_PROOFS: &str = "SELECT f.id FROM memory.lesson_selection_fit
                                      WHERE f.decision IN ('activated', 'candidate')
                                        AND f.taken_back_at IS NULL AND f.gates < $1
                                      ORDER BY f.id";
-const EXCLUSIONS_IN_FORCE: &str = "SELECT coalesce(array_agg(x.id ORDER BY x.id), '{}')
-                                     FROM eval.population_exclusions x
-                                    WHERE x.withdrawn_at IS NULL";
 const REPLACE_RECORDS: &str = include_str!("replace_receipt_records.sql");
-const NEWEST_RECEIPT: &str = "SELECT greatest(
-           (SELECT max(recorded_at) FROM decisions.lesson_receipt_log),
-           (SELECT max(hand_checked_at) FROM memory.supplied_item_verdicts))";
-const EVIDENCE_MARK: &str = "SELECT concat_ws('|',
-           (SELECT concat(count(*), ',', max(recorded_at)) FROM decisions.lesson_receipt_log),
-           (SELECT concat(count(hand_verdict), ',', max(hand_checked_at))
-              FROM memory.supplied_item_verdicts),
-           (SELECT concat(count(*), ',', max(reserved_at)) FROM decisions.learning_reserved_groups),
-           (SELECT concat(count(*), ',', max(id), ',', count(withdrawn_at), ',', max(withdrawn_at))
-              FROM eval.population_exclusions),
-           (SELECT concat(count(*), ',', sum(revision)) FROM memory.lessons WHERE revision > 1))";
-const REWORDED: &str = "SELECT id, revision FROM memory.lessons WHERE revision > 1";
 const HISTORY_STANDS: &str = "SELECT coalesce((
            SELECT NOT memory.lesson_receipts_see_excluded(b.known_at, b.exclusions_known)
              FROM memory.lesson_receipt_basis b), false)";
@@ -301,63 +282,6 @@ async fn keep_learnt_from(
 }
 
 impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
-    pub async fn selection_evidence(
-        self,
-        known_at: DateTime<Utc>,
-        (embedder_key, model): (&str, &str),
-    ) -> Result<Evidence, PersistError> {
-        crate::metrics::time_db("selection_evidence", async move {
-            let mut snapshot = self.pool().begin().await?;
-            sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-                .execute(&mut *snapshot)
-                .await?;
-            let evidence = Evidence {
-                supplies: sqlx::query_as::<_, Supply>(SUPPLIES)
-                    .bind(known_at)
-                    .bind(embedder_key)
-                    .bind(model)
-                    .fetch_all(&mut *snapshot)
-                    .await?,
-                receipts: sqlx::query_as::<_, ReceiptRow>(RECEIPTS)
-                    .bind(known_at)
-                    .fetch_all(&mut *snapshot)
-                    .await?,
-                rewrites: sqlx::query_as::<_, Rewrite>(REWRITES)
-                    .bind(known_at)
-                    .fetch_all(&mut *snapshot)
-                    .await?,
-                basis: Basis {
-                    exclusions: sqlx::query_scalar(EXCLUSIONS_IN_FORCE)
-                        .fetch_one(&mut *snapshot)
-                        .await?,
-                    reworded: sqlx::query_as(REWORDED).fetch_all(&mut *snapshot).await?,
-                },
-                left_out: sqlx::query_as::<_, LeftOutCase>(LEFT_OUT)
-                    .bind(known_at)
-                    .fetch_all(&mut *snapshot)
-                    .await?,
-            };
-            snapshot.commit().await?;
-            Ok(evidence)
-        })
-        .await
-    }
-
-    pub async fn newest_lesson_receipt_at(self) -> Result<Option<DateTime<Utc>>, PersistError> {
-        Ok(sqlx::query_scalar(NEWEST_RECEIPT)
-            .fetch_one(self.pool())
-            .await?)
-    }
-
-    pub async fn selection_evidence_mark(self) -> Result<String, PersistError> {
-        crate::metrics::time_db("selection_evidence_mark", async move {
-            Ok(sqlx::query_scalar(EVIDENCE_MARK)
-                .fetch_one(self.pool())
-                .await?)
-        })
-        .await
-    }
-
     pub async fn replace_lesson_receipt_records(
         self,
         records: &[LessonRecord],

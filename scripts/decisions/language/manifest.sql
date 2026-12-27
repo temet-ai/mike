@@ -112,14 +112,14 @@ WITH run AS (
                 WHEN e.source = 'lesson_applied' THEN
                      g.writer = 'session' AND g.source_key = e.source_key AND g.available_at = e.available_at
                      AND g.recorded_at <= e.created_at AND g.exposed_at <= g.available_at
-                     AND g.source IN ('lesson_action_v1', 'lesson_moment_v1')
+                     AND g.source IN ('lesson_action_v1', 'lesson_moment_v1', 'lesson_action_v2', 'lesson_moment_v2')
                      AND EXISTS (
                          SELECT FROM requests.requests seen
                          JOIN requests.statuses st ON st.id = seen.status_id AND st.code = 'complete'
                          WHERE seen.session_id = e.session_id AND seen.created_at = g.exposed_at
                            AND seen.id >= i.request_id AND seen.claude_code_agent_id IS NULL
                            AND (seen.operator_turn_id = t.id OR seen.operator_turn_id = ANY(f.reply_window_segment_ids)))
-                     AND ((g.source = 'lesson_moment_v1' AND g.source_key = 'turn:' || t.id) OR EXISTS (
+                     AND ((g.source IN ('lesson_moment_v1', 'lesson_moment_v2') AND g.source_key = 'turn:' || t.id) OR EXISTS (
                          SELECT FROM tools.uses u
                          JOIN requests.requests q ON q.id = u.request_id AND q.session_id = u.session_id
                          WHERE u.id = (substring(g.source_key FROM '^tool:([0-9]+)$'))::bigint

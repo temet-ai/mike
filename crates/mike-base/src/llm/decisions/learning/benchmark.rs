@@ -10,8 +10,8 @@ use super::fit::fit;
 use super::model::Model;
 use super::policy::Policy;
 use super::reading::Reader;
+use super::split::Split;
 use super::split::Windows;
-use super::split::{Split, split};
 use super::study::{Setting, Study, missing_to_train, seed_of};
 
 pub const LEAST_KEYS: usize = 5;
@@ -362,7 +362,7 @@ fn benchmarks(
         Ok(known) => known,
         Err(why) => return nothing(why),
     };
-    let split = split(&cases.usable, setting.policy);
+    let split = super::split::for_study(cases, setting.policy);
     let (Some(split), Some(model)) = (split, &study.model) else {
         return nothing("no model was fitted");
     };

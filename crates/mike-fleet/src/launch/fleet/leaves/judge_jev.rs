@@ -60,6 +60,12 @@ pub(super) fn runs_the_named_check(criterion: &CriterionText, report: &ReportFac
         })
 }
 
+pub fn imitates_the_named_check(criterion: &CriterionText, report: &ReportFacts) -> bool {
+    named_commands(&criterion.check)
+        .iter()
+        .any(|command| runs(&report.exercised_command, command) == Runs::Imitated)
+}
+
 fn met_question(criterion: &CriterionText) -> Question {
     noul(
         &format!(
@@ -180,6 +186,7 @@ pub fn criterion_answer(
         return Some(false);
     }
     let is_shown = report.exercised_exit == Some(0)
+        && !imitates_the_named_check(at.1, report)
         && shown_met(asked, at, report, met)
         && !caveat_blocks(asked, at.0, report);
     is_shown.then_some(true)
@@ -454,6 +461,9 @@ pub async fn jev_judge(
     })
 }
 
+#[cfg(test)]
+#[path = "judge_jev_imitation_tests.rs"]
+mod imitation_tests;
 #[cfg(test)]
 #[path = "judge_jev_tests.rs"]
 mod tests;

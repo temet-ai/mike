@@ -3,7 +3,8 @@ use std::collections::BTreeSet;
 use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
 
-use super::case::{Case, groups_in};
+use super::case::{Case, Cases, groups_in};
+use super::census::Census;
 use super::policy::Policy;
 
 const WEEK_DAYS: i64 = 7;
@@ -27,6 +28,7 @@ pub struct LeftOut {
 
 #[derive(Debug, Clone)]
 pub struct Split<'a> {
+    pub(super) census: Option<&'a Census>,
     pub windows: Windows,
     pub train: Vec<&'a Case>,
     pub calibration: Vec<&'a Case>,
@@ -92,35 +94,82 @@ fn start_with_enough<'a>(
 }
 
 pub fn split<'a>(cases: &'a [Case], policy: &Policy) -> Option<Split<'a>> {
+    divided(cases, policy, None)
+}
+
+pub(super) fn for_study<'a>(cases: &'a Cases, policy: &Policy) -> Option<Split<'a>> {
+    let ordinary = split(&cases.usable, policy)?;
+    if cases.census.items.is_empty() || representative(&ordinary, policy) {
+        return Some(ordinary);
+    }
+    divided(&cases.usable, policy, Some(&cases.census))
+}
+
+fn representative(parts: &Split<'_>, policy: &Policy) -> bool {
+    let count = |cases: &[&Case]| {
+        let whole = super::calibration::whole_point(cases);
+        (whole.len(), groups_in(&whole).len())
+    };
+    let (rows, groups) = count(&parts.calibration);
+    Minimum::calibration(policy).missing(rows, groups) == 0
+        && count(&parts.test).1 >= policy.test_groups()
+}
+
+fn divided<'a>(
+    cases: &'a [Case],
+    policy: &Policy,
+    census: Option<&'a Census>,
+) -> Option<Split<'a>> {
     let (reserved, open): (Vec<&Case>, Vec<&Case>) = cases.iter().partition(|case| case.reserved);
     let (first, last) = (open.first()?.decided_at, open.last()?.decided_at);
+    let last = census
+        .and_then(|live| live.items.last())
+        .map_or(last, |i| i.first_asked_at.max(last));
+    let first = census
+        .and_then(|live| live.items.first())
+        .map_or(first, |i| i.first_asked_at.min(first));
     let span = last - first;
-    let test_from = start_with_enough(
-        open.iter().rev().copied(),
-        last,
-        span,
-        Minimum {
-            rows: 0,
-            groups: policy.test_groups(),
-        },
-    );
+    let width = (span / 4).min(Duration::days(WEEK_DAYS));
+    let test_from = if census.is_some() {
+        last - width
+    } else {
+        start_with_enough(
+            open.iter().rev().copied(),
+            last,
+            span,
+            Minimum {
+                rows: 0,
+                groups: policy.test_groups(),
+            },
+        )
+    };
     let at = open.partition_point(|case| case.decided_at < test_from);
     let (earlier, test) = open.split_at(at);
     let mut held_out = groups_in(test);
+    if let Some(live) = census {
+        held_out.extend(live.groups_since(test_from));
+    }
     let available = earlier
         .iter()
         .rev()
         .copied()
         .filter(|case| case.known_at <= test_from && !held_out.contains(&case.group));
-    let calibration_from =
-        start_with_enough(available, test_from, span, Minimum::calibration(policy));
+    let calibration_from = if census.is_some() {
+        test_from - width
+    } else {
+        start_with_enough(available, test_from, span, Minimum::calibration(policy))
+    };
     let at = earlier.partition_point(|case| case.decided_at < calibration_from);
     let (train, candidates) = earlier.split_at(at);
     let mut left_out = LeftOut::default();
     let calibration = placed(candidates, &held_out, test_from, &mut left_out);
     held_out.extend(candidates.iter().map(|case| case.group));
+    if let Some(live) = census {
+        held_out.extend(live.groups_since(calibration_from));
+    }
     let train = placed(train, &held_out, calibration_from, &mut left_out);
     Some(Split {
+        census,
         windows: Windows {
             from: first,
             calibration_from,

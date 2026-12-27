@@ -1,6 +1,7 @@
 use chrono::{DateTime, Duration, Utc};
 
-use super::evidence::{Basis, Evidence, ReceiptRow, Supply};
+use super::evidence::{Basis, Evidence, KeptBack, ReceiptRow, Supply};
+use crate::lesson_cache::SelectionInputs;
 
 pub fn at(hours: i64) -> DateTime<Utc> {
     DateTime::<Utc>::UNIX_EPOCH + Duration::hours(24 * 365 + hours)
@@ -39,10 +40,38 @@ pub fn receipt(item: i64, verdict: &str, known: i64) -> ReceiptRow {
     }
 }
 
+pub fn kept_back(
+    candidate: i64,
+    lesson: i64,
+    session: i64,
+    (hours, applied): (i64, bool),
+) -> KeptBack {
+    KeptBack {
+        candidate_id: candidate,
+        lesson_id: lesson,
+        session_id: session,
+        family_id: session,
+        request_id: candidate,
+        decided_at: at(hours),
+        applied,
+        revision: 1,
+        available_at: at(hours + 1),
+        writer: "session".to_owned(),
+        source: "lesson_moment_v2".to_owned(),
+        source_key: format!("turn:{candidate}"),
+        turns: vec![candidate],
+        lesson_row: None,
+        recorded: Some(SelectionInputs::default().flat()),
+        asked_model: Some("local/small".to_owned()),
+        asked_chance: Some(0.2),
+    }
+}
+
 pub fn evidence(rows: &[(Supply, ReceiptRow)]) -> Evidence {
     Evidence {
         supplies: rows.iter().map(|(supply, _)| supply.clone()).collect(),
         receipts: rows.iter().map(|(_, receipt)| receipt.clone()).collect(),
+        kept_back: Vec::new(),
         rewrites: Vec::new(),
         left_out: Vec::new(),
         basis: Basis::default(),

@@ -40,6 +40,19 @@ pub fn git_calls(command: &str, cwd: Option<&str>) -> Vec<GitCall> {
     calls
 }
 
+pub fn path_said(before: &str, target: &str) -> Option<String> {
+    let mut shell = Shell::starting_in(None);
+    for part in &parts(&without_heredoc_bodies(before)) {
+        if let Some((program, args)) = past_prefixes(shell.command(part)).split_first() {
+            shell.folders.follow(program, args);
+        }
+    }
+    match resolve(&shell.folders.here, target) {
+        Dir::Said(path) => Some(path),
+        Dir::Assumed(_) | Dir::Unknown => None,
+    }
+}
+
 fn is_git(word: &str) -> bool {
     word == "git" || word.ends_with("/git")
 }

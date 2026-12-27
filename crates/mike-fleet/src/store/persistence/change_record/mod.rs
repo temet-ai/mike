@@ -1,4 +1,5 @@
 pub use mike_launch::store::persistence::change_record::*;
+pub mod asked_changes;
 pub mod author_questions;
 pub mod code_answers;
 pub mod code_scan;

@@ -132,3 +132,48 @@ fn shows_both_only_when_the_text_lets_code_see_either_answer() {
     );
     assert!(!both("Keep answers short."));
 }
+
+#[test]
+fn an_order_can_be_missed_only_where_it_is_all_the_lesson_asks_before_one_moment() {
+    let can = |text: &str| read(text, &known()).can_be_missed;
+    for text in [
+        "Before pushing, run `make check`.",
+        "Run `make check` before pushing.",
+        "Before pushing a branch, run `make check`. It takes a minute.",
+    ] {
+        assert!(can(text), "{text}");
+    }
+    for text in [
+        "After pushing, run `make check`.",
+        "Before pushing, read the diff and run `make check`.",
+        "Before pushing, run `make check`. Read the diff first.",
+        "Before pushing, run `make check`. You must also ask.",
+        "Before pushing, run `make check` on the Mac.",
+        "Run `make check` on the Mac before pushing.",
+        "Before pushing Rust changes, run `make check`.",
+        "Before pushing, never run `make deploy`.",
+        "Run `make check` once a day.",
+    ] {
+        assert!(!can(text), "{text}");
+    }
+}
+
+#[test]
+fn names_are_looked_for_only_with_an_exact_moment_and_when_each_can_be() {
+    let names = |text: &str| read(text, &known()).names_pattern();
+    assert_eq!(
+        names("Before pushing, run `scripts/lint --all`, not `make check`."),
+        Some("lint|make".to_owned())
+    );
+    assert_eq!(
+        names("Before pushing, call `mcp__mike__send_session_message`."),
+        Some("send_session_message".to_owned())
+    );
+    assert_eq!(
+        names("Before pushing, pass `-q`."),
+        None,
+        "too short to look for"
+    );
+    assert_eq!(names("Before pushing, read the diff."), None);
+    assert_eq!(names("Run `make check` once a day."), None);
+}

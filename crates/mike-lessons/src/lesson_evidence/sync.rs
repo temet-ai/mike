@@ -10,7 +10,7 @@ use super::reviews::{
     OPERATOR_LESSON_REVIEW, OPERATOR_PLACEMENT, OPERATOR_RELATION, OPERATOR_RESTORED,
     OPERATOR_TOPIC, OPERATOR_TOPICS, RECALL_RETRY, RELATION_AXIS, TAGGED_TOPIC, VERSION,
 };
-use super::{authored_audience, keys};
+use super::{authored_audience, keys, unasked};
 use crate::lesson_proposer::relate::{NEIGHBOUR_MAX_DISTANCE, Relation};
 use crate::lesson_proposer::relate_items::neighbour_items;
 use crate::lesson_proposer::topic_offer::offers;
@@ -333,7 +333,7 @@ async fn written(
     .await
 }
 
-async fn stored(
+pub(super) async fn stored(
     persist: &PersistHandle,
     (point, source): (&str, &str),
     found: &[NewExample],
@@ -483,6 +483,7 @@ pub async fn sync_lesson_examples(persist: &PersistHandle) -> Result<Synced, Per
     let found: Vec<NewExample> = declared.iter().filter_map(of_declared_neighbour).collect();
     let source = (relate_pick::POINT, DECLARED_REPLACEMENT);
     synced = synced.and(stored(persist, source, &found, since).await?);
+    synced = synced.and(unasked::sync(persist, since).await?);
     Ok(synced.and(asked_items(persist, since).await?))
 }
 

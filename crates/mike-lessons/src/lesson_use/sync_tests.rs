@@ -102,3 +102,30 @@ fn a_lesson_whose_words_were_not_read_is_named_without_a_digest_so_that_it_is_re
     assert_eq!(ask["origins"][0]["id"], "7");
     assert_eq!(ask["origins"][0]["digest"], Value::Null);
 }
+
+#[test]
+fn a_lesson_that_stayed_back_has_a_source_and_a_key_of_its_own() {
+    let mut given = evidence(&[(supply(4, 7, 1, 0), receipt(4, "applied", 1))]);
+    given.kept_back = vec![super::super::test_data::kept_back(4, 7, 2, (5, false))];
+    let rows: Vec<_> = examples(&given, at(100))
+        .iter()
+        .flat_map(rows_of)
+        .map(|row| (row.item_key, row.source, row.target, row.incumbent))
+        .collect();
+    let named = |key: &str, source: &str, target: &str, incumbent: Option<&str>| {
+        let incumbent = incumbent.map(str::to_owned);
+        (
+            key.to_owned(),
+            source.to_owned(),
+            target.to_owned(),
+            incumbent,
+        )
+    };
+    assert_eq!(
+        rows,
+        [
+            named("supplied_item:4", SOURCE, "true", None),
+            named("lesson_candidate:4", KEPT_BACK, "false", Some("false")),
+        ]
+    );
+}

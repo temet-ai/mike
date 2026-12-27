@@ -2,23 +2,25 @@ use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
 use super::numbers::Numbers;
-use super::rows::{BlindRow, ExcuseRow, LandedRow, ProbeRow, RestatedRow, ReviewedRow};
+use super::rows::{BlindRow, LandedRow, ProbeRow, RestatedRow, ReviewedRow};
 use crate::analysis::phrase_point;
 use crate::api::eval::prelabel;
 use crate::dossier::build::session_class::words_of_a_probe;
 use crate::dossier::directive_point::state::{Unit, item as directive_item};
 use crate::dossier::directive_point::{self, Decision, restated::restated};
 use crate::dossier::probe_point::{self, Candidate, ObservedWork, Reason, settle};
-use crate::judge_worker::session_poll::jev as session_judge;
+use crate::judge_worker::session_poll::jev::{self as session_judge, WholeSession};
 use crate::llm::decisions::learning::{NewExample, axis_of, made_from, origin_read, origin_there};
-use crate::store::models::{Diagnostic, DiagnosticCategory};
+use crate::steerer::prod_point;
 use crate::store::persistence::eval_runs::turn_texts::PrelabelTurn;
+use crate::weasel_intercept::after as weasel_after;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Source {
     pub point: &'static str,
     pub name: &'static str,
     pub writer: &'static str,
+    pub version: i32,
 }
 
 const fn source(point: &'static str, name: &'static str, writer: &'static str) -> Source {
@@ -26,34 +28,70 @@ const fn source(point: &'static str, name: &'static str, writer: &'static str) -
         point,
         name,
         writer,
+        version: VERSION,
+    }
+}
+
+const fn second(source: Source) -> Source {
+    Source {
+        version: 2,
+        ..source
     }
 }
 
 pub const VERSION: i32 = 1;
 pub const COMMITTED: Source = source(probe_point::POINT, "session_commit", "git");
 pub const FOLLOWED_UP: Source = source(probe_point::POINT, "third_operator_prompt", "session");
-pub const DECLARED_TEST: Source = source(probe_point::POINT, "declared_test_launch", "code");
-pub const RESTATED: Source = source(directive_point::POINT, "operator_restated", "operator");
-pub const CALLED_AN_EXCUSE: Source =
-    source(phrase_point::POINT, "operator_called_excuse", "operator");
+pub const DECLARED_TEST: Source =
+    second(source(probe_point::POINT, "declared_test_launch", "code"));
+pub const RESTATED: Source = second(source(
+    directive_point::POINT,
+    "operator_restated",
+    "operator",
+));
+pub const CALLED_AN_EXCUSE: Source = second(source(
+    phrase_point::POINT,
+    "operator_called_excuse",
+    "operator",
+));
+pub const WENT_ON_ALONE: Source =
+    source(session_judge::POINT, "session_went_on_alone_v1", "session");
+pub const ON_RETURN: Source = source(session_judge::POINT, "operator_on_return_v1", "operator");
+pub const SCORED: Source = source(
+    session_judge::POINT,
+    "operator_scored_session_v1",
+    "operator",
+);
+pub const SHARE_NAMED: Source = source(session_judge::POINT, "operator_named_share_v1", "operator");
+pub const MEANT: Source = source(prod_point::POINT, "operator_meant_v1", "operator");
+const SET_SCOPE: &str = "operator_set_scope_v1";
+const ASSIGNED_SCOPE: &str = "assignment_set_scope_v1";
+const PUT_OFF: &str = "put_off_then_asked_v1";
+pub const SCOPE_OF_A_PHRASE: Source = source(phrase_point::POINT, SET_SCOPE, "operator");
+pub const TASK_OF_A_PHRASE: Source = source(phrase_point::POINT, ASSIGNED_SCOPE, "session");
+pub const PUT_OFF_PHRASE: Source = source(phrase_point::POINT, PUT_OFF, "operator");
+pub const SCOPE_OF_A_CUT: Source = source(weasel_after::POINT, SET_SCOPE, "operator");
+pub const TASK_OF_A_CUT: Source = source(weasel_after::POINT, ASSIGNED_SCOPE, "session");
+pub const PUT_OFF_CUT: Source = source(weasel_after::POINT, PUT_OFF, "operator");
+pub const CARRIED_OUT: Source = source(prelabel::POINT, "reply_carried_out_v1", "session");
 pub const BLIND_REVIEW: Source = source(prelabel::POINT, "operator_blind", "operator");
 pub const ISSUE_LANDED: Source = source(session_judge::POINT, "own_issue_landed", "git");
 pub const BLIND_SOURCES: [&str; 2] = ["blind_check", "blind_check_hard"];
 
 #[derive(Clone)]
-struct Case {
-    variant: &'static str,
-    question_key: String,
-    item_key: String,
-    group_key: String,
-    session_id: i64,
-    decided_at: DateTime<Utc>,
-    features: Numbers,
-    ask: Option<Value>,
+pub(super) struct Case {
+    pub(super) variant: &'static str,
+    pub(super) question_key: String,
+    pub(super) item_key: String,
+    pub(super) group_key: String,
+    pub(super) session_id: i64,
+    pub(super) decided_at: DateTime<Utc>,
+    pub(super) features: Numbers,
+    pub(super) ask: Option<Value>,
 }
 
 impl Case {
-    fn shown_by(
+    pub(super) fn shown_by(
         &self,
         source: Source,
         target: &str,
@@ -75,7 +113,7 @@ impl Case {
             ask: self.ask.clone(),
             writer: source.writer.to_owned(),
             source: source.name.to_owned(),
-            source_version: VERSION,
+            source_version: source.version,
             source_key,
         }
     }
@@ -117,20 +155,16 @@ pub fn candidate(row: &ProbeRow) -> Candidate {
     }
 }
 
-pub fn of_probe(row: &ProbeRow) -> Vec<NewExample> {
-    let candidate = candidate(row);
-    if settle(&candidate.work).is_some() {
-        return Vec::new();
-    }
-    let group = [&candidate];
-    let case = Case {
+fn probe_case(row: &ProbeRow, candidate: &Candidate) -> Case {
+    let group = [candidate];
+    Case {
         variant: probe_point::QUESTION_SET,
         question_key: probe_point::questions::key(row.session_id),
         item_key: probe_point::item_key(row.session_id),
         group_key: row.group_key.clone(),
         session_id: row.session_id,
         decided_at: row.decided_at,
-        features: probe_point::features::of(&probe_point::state::item(&candidate)),
+        features: probe_point::features::of(&probe_point::state::item(candidate)),
         ask: Some(made_from(
             json!({
                 "state": probe_point::state::state(&group),
@@ -141,7 +175,24 @@ pub fn of_probe(row: &ProbeRow) -> Vec<NewExample> {
                 origin_read("turn", row.first_turn_id, &candidate.first_prompt),
             ],
         )),
+    }
+}
+
+fn without_its_launcher(row: &ProbeRow) -> Case {
+    let row = ProbeRow {
+        launcher: None,
+        declared: None,
+        ..row.clone()
     };
+    probe_case(&row, &candidate(&row))
+}
+
+pub fn of_probe(row: &ProbeRow) -> Vec<NewExample> {
+    let candidate = candidate(row);
+    if settle(&candidate.work).is_some() {
+        return Vec::new();
+    }
+    let case = probe_case(row, &candidate);
     let committed = row
         .commit_event_id
         .zip(row.commit_at)
@@ -159,7 +210,7 @@ pub fn of_probe(row: &ProbeRow) -> Vec<NewExample> {
         let name = row.declared.clone().unwrap_or_default();
         let tested = Case {
             group_key: format!("task:{name}"),
-            ..case.clone()
+            ..without_its_launcher(row)
         };
         tested.shown_by(
             DECLARED_TEST,
@@ -187,11 +238,12 @@ pub fn of_restated(row: &RestatedRow, units: &[Unit]) -> Vec<NewExample> {
     restated(&row.user_prompt)
         .into_iter()
         .filter_map(|(class, decision)| {
-            let unit = units.iter().rev().find(|unit| {
+            let mut earlier = units.iter().filter(|unit| {
                 unit.source.session_id == row.session_id
                     && unit.source.turn_id < row.turn_id
                     && unit.class == class
-            })?;
+            });
+            let unit = earlier.next().filter(|_| earlier.next().is_none())?;
             let (request_id, _, at) = unit.place();
             let group = [unit];
             let case = Case {
@@ -221,69 +273,6 @@ pub fn of_restated(row: &RestatedRow, units: &[Unit]) -> Vec<NewExample> {
             ))
         })
         .collect()
-}
-
-fn category_of(code: &str) -> Option<DiagnosticCategory> {
-    [
-        DiagnosticCategory::JustifyingShortcuts,
-        DiagnosticCategory::DeflectingBlame,
-        DiagnosticCategory::AvoidingWork,
-        DiagnosticCategory::FakingUnderstanding,
-        DiagnosticCategory::Overselling,
-    ]
-    .into_iter()
-    .find(|category| category.as_str() == code)
-}
-
-pub fn of_excuse(row: &ExcuseRow) -> Option<NewExample> {
-    let reply = row.reply.as_deref()?;
-    let start = usize::try_from(row.match_start).ok()?;
-    let end = usize::try_from(row.match_end).ok()?;
-    let named = row.user_prompt.to_lowercase();
-    let forbids_excuses = ["no excuse", "no more excuse", "stop making excuse"]
-        .iter()
-        .any(|words| named.contains(words));
-    if row.findings != 1 || forbids_excuses || reply.get(start..end)? != row.matched_text {
-        return None;
-    }
-    let found = [Diagnostic {
-        category: category_of(&row.category)?,
-        analyzer: row.category.clone(),
-        advice: String::new(),
-        matched_text: row.matched_text.clone(),
-        match_range: (start, end),
-        other_hits: 0,
-        created_at: row.said_at,
-    }];
-    if !phrase_point::state::place(reply, &found[0]).is_the_authors_own_words() {
-        return None;
-    }
-    let case = Case {
-        variant: phrase_point::QUESTION_SET,
-        question_key: phrase_point::questions::key(0),
-        item_key: phrase_point::item_key(row.request_id, &row.category, start),
-        group_key: row.group_key.clone(),
-        session_id: row.session_id,
-        decided_at: row.completed_at?,
-        features: phrase_point::features::of(&phrase_point::state::item(reply, &found[0])),
-        ask: Some(made_from(
-            json!({
-                "state": phrase_point::state::state(reply, &found),
-                "questions": phrase_point::questions::questions(1),
-            }),
-            [
-                origin_there("request", row.request_id),
-                origin_there("turn", row.reply_turn_id),
-                origin_read("turn", row.next_turn_id, &row.user_prompt),
-            ],
-        )),
-    };
-    Some(case.shown_by(
-        CALLED_AN_EXCUSE,
-        "true",
-        format!("turn:{}", row.next_turn_id),
-        row.said_at,
-    ))
 }
 
 pub fn of_review(row: &ReviewedRow) -> Option<NewExample> {
@@ -322,7 +311,10 @@ pub fn of_review(row: &ReviewedRow) -> Option<NewExample> {
     ))
 }
 
-pub fn of_landed(row: &LandedRow, ledger: &session_judge::Ledger) -> NewExample {
+pub fn of_landed(row: &LandedRow, whole: &WholeSession) -> Option<NewExample> {
+    let ledger = whole.ledger.as_ref()?;
+    let origins = std::iter::once(origin_there("session", row.session_id))
+        .chain(row.turn_ids.iter().map(|turn| origin_there("turn", turn)));
     let case = Case {
         variant: session_judge::QUESTION_SET,
         question_key: session_judge::questions::OUTCOME.to_owned(),
@@ -330,14 +322,10 @@ pub fn of_landed(row: &LandedRow, ledger: &session_judge::Ledger) -> NewExample 
         group_key: row.group_key.clone(),
         session_id: row.session_id,
         decided_at: row.decided_at,
-        features: ledger.numbers(),
-        ask: Some(made_from(
-            json!({}),
-            std::iter::once(origin_there("session", row.session_id))
-                .chain(row.turn_ids.iter().map(|turn| origin_there("turn", turn))),
-        )),
+        features: session_judge::numbers_of(ledger, &whole.exchanges),
+        ask: Some(made_from(json!({}), origins)),
     };
-    case.shown_by(ISSUE_LANDED, "success", row.proof.clone(), row.landed_at)
+    Some(case.shown_by(ISSUE_LANDED, "success", row.proof.clone(), row.landed_at))
 }
 
 pub fn of_blind_check(row: &BlindRow) -> Option<NewExample> {

@@ -5,12 +5,20 @@ use std::time::Instant;
 use crate::decision_labels::sources;
 use crate::store::persistence::{PersistError, PersistHandle};
 
-use mike_base::llm::decisions::learning::replay::{self, Composer};
+use mike_base::llm::decisions::learning::replay::{self, Composer, Rebuilder};
 
 pub(crate) fn install() {
     replay::install(composers());
-    replay::install_rebuilders(mike_features::turn_examples::rebuild::rebuilders());
+    replay::install_rebuilders(rebuilders());
     sources::install(|persist| Box::pin(collect(persist)));
+}
+
+fn rebuilders() -> Vec<Rebuilder> {
+    let mut rebuilders = mike_features::turn_examples::rebuild::rebuilders();
+    rebuilders.extend(mike_features::point_evidence::rebuild::rebuilders());
+    rebuilders.extend(mike_lessons::memory_keeper::pick_examples::rebuilders());
+    rebuilders.extend(mike_lessons::rerank_nightly::used_results::rebuilders());
+    rebuilders
 }
 
 fn composers() -> Vec<Composer> {
@@ -129,7 +137,8 @@ const SOURCES: &[Source] = &[
             "leaf_judge",
             "problem_solver",
             "needs_operator",
-            "code_finding_keep"
+            "code_finding_keep",
+            "docs_agent"
         ]
     ),
     source!(
@@ -158,6 +167,10 @@ const SOURCES: &[Source] = &[
             "lesson_relate",
             "proposal_order"
         ]
+    ),
+    source!(
+        "proposal_order",
+        mike_base::llm::decisions::proposal_said::sync
     ),
     source!(
         "thread_pick",
@@ -323,6 +336,25 @@ mod tests {
             .map(|p| p.point)
             .collect::<BTreeSet<_>>();
         assert_eq!(ready, registered);
+        let automatic = sqlx::query_scalar::<_, String>(
+            "SELECT DISTINCT s.point FROM decisions.learning_sources s
+              WHERE s.role = 'fit' AND s.source NOT LIKE 'blind_check%'
+                AND EXISTS (
+                    SELECT 1 FROM decisions.learning_policies p
+                     WHERE p.point = s.point AND (p.cutoffs IS NOT NULL OR p.whole_call)
+                       AND (s.axis = '*' OR p.axis IN (s.axis, '*')))",
+        )
+        .fetch_all(persist.pool())
+        .await?;
+        let automatic = automatic
+            .iter()
+            .map(String::as_str)
+            .collect::<BTreeSet<_>>();
+        let manual_only: Vec<_> = registered.difference(&automatic).collect();
+        assert!(
+            manual_only.is_empty(),
+            "manual labels required for {manual_only:?}"
+        );
         let biased: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM decisions.learning_sources
               WHERE source = 'blind_check_hard' AND whole_point",

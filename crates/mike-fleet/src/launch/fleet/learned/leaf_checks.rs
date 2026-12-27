@@ -5,29 +5,42 @@ use super::composers::stored;
 use super::example::{Case, Found, ask_of, fleet_group, yes_or_no};
 use super::features::text;
 use super::leaf;
+use super::witness::{commands_alone, ran_exactly};
 use crate::launch::fleet::leaves::judge::{CriterionText, ReportFacts};
 use crate::launch::fleet::leaves::judge_jev::{QUESTION_SET, criterion_answer, questions_about};
 use crate::launch::fleet::leaves::named_check::{Runs, named_commands, runs};
 use crate::llm::decisions::point::Asked;
 use crate::store::persistence::fleet::judged_reports::{LaterCheck, ReportRow};
+use crate::store::persistence::fleet::outcomes::EarlierChecksRow;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 pub const SOURCE: &str = "leaf_named_check_after_v1";
+pub const BEFORE: &str = "leaf_named_check_before_v1";
 pub const AXIS: &str = "criterion_*";
 
-fn settled_by<'a>(command: &str, checks: &'a [LaterCheck]) -> Option<&'a LaterCheck> {
-    checks
-        .iter()
-        .filter(|check| matches!(runs(&check.command, command), Runs::Exactly | Runs::Within))
-        .min_by_key(|check| (check.at, check.receipt))
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pick {
+    FirstAfter,
+    NewestBefore,
 }
 
-pub fn met(check: &str, checks: &[LaterCheck]) -> Option<(bool, i64, DateTime<Utc>)> {
-    let commands = named_commands(check);
+fn settled_by<'a>(command: &str, checks: &'a [LaterCheck], pick: Pick) -> Option<&'a LaterCheck> {
+    let witnesses = checks
+        .iter()
+        .filter(|check| ran_exactly(&check.command, command));
+    let order = |check: &&LaterCheck| (check.at, check.receipt);
+    match pick {
+        Pick::FirstAfter => witnesses.min_by_key(order),
+        Pick::NewestBefore => witnesses.max_by_key(order),
+    }
+}
+
+pub fn met(check: &str, checks: &[LaterCheck], pick: Pick) -> Option<(bool, i64, DateTime<Utc>)> {
+    let commands = commands_alone(check);
     let ran: Vec<&LaterCheck> = commands
         .iter()
-        .map(|command| settled_by(command, checks))
+        .map(|command| settled_by(command, checks, pick))
         .collect::<Option<_>>()?;
     let decisive = ran
         .iter()
@@ -36,12 +49,12 @@ pub fn met(check: &str, checks: &[LaterCheck]) -> Option<(bool, i64, DateTime<Ut
     Some((decisive.exit == 0, decisive.receipt, decisive.at))
 }
 
-struct Judged {
-    criteria: Vec<CriterionText>,
-    report: ReportFacts,
+pub(super) struct Judged {
+    pub criteria: Vec<CriterionText>,
+    pub report: ReportFacts,
 }
 
-fn judged(state: &Value) -> Option<Judged> {
+pub(super) fn judged(state: &Value) -> Option<Judged> {
     Some(Judged {
         criteria: serde_json::from_value(state.get("criteria")?.clone()).ok()?,
         report: serde_json::from_value(state.get("report")?.clone()).ok()?,
@@ -88,20 +101,46 @@ fn incumbent(row: &ReportRow, place: usize) -> Option<String> {
         .map(yes_or_no)
 }
 
-pub fn read(rows: &[ReportRow]) -> Found {
+fn is_told_in_the_facts(state: &Value, criterion: &Value) -> bool {
+    let exercised = state
+        .get("report")
+        .map_or("", |report| text(report, "exercised_command"));
+    let ran_it = |command: &String| runs(exercised, command) != Runs::No;
+    let proofs = state.get("revision_proofs").and_then(Value::as_array);
+    let proven = proofs
+        .into_iter()
+        .flatten()
+        .any(|proof| text(proof, "criterion") == text(criterion, "id"));
+    proven || named_commands(text(criterion, "check")).iter().any(ran_it)
+}
+
+fn receipt_for(
+    row: &ReportRow,
+    criterion: &Value,
+    pick: Pick,
+) -> Result<(bool, i64, DateTime<Utc>), &'static str> {
+    let check = text(criterion, "check");
+    if commands_alone(check).is_empty() {
+        return Err("open: the check is prose, or asks for more than its commands");
+    }
+    if pick == Pick::NewestBefore && is_told_in_the_facts(&row.state, criterion) {
+        return Err("left out: the judge was told of the run");
+    }
+    met(check, &row.later.0, pick).ok_or("open: no run of exactly the named check on that commit")
+}
+
+fn read_by(rows: &[ReportRow], pick: Pick) -> Found {
     let mut found = Found::default();
     for row in rows {
         let criteria = row.state.get("criteria").and_then(Value::as_array);
         for (at, criterion) in criteria.into_iter().flatten().enumerate() {
             found.count("criteria judged");
-            let check = text(criterion, "check");
-            if named_commands(check).is_empty() {
-                found.count("open: the check is prose");
-                continue;
-            }
-            let Some((is_met, receipt, known_at)) = met(check, &row.later.0) else {
-                found.count("open: the named check did not run again on that commit");
-                continue;
+            let (is_met, receipt, ran_at) = match receipt_for(row, criterion, pick) {
+                Ok(receipt) => receipt,
+                Err(why) => {
+                    found.count(why);
+                    continue;
+                }
             };
             let key = format!("criterion_{}", at + 1);
             let Some(features) = leaf::features(&row.state, &key) else {
@@ -115,7 +154,7 @@ pub fn read(rows: &[ReportRow]) -> Found {
                 group: fleet_group(&row.run_id),
                 session_id: None,
                 decided_at: row.decided_at,
-                known_at,
+                known_at: ran_at.max(row.decided_at),
                 features,
                 target: yes_or_no(is_met),
                 ask: ask(&row.state, at + 1),
@@ -127,8 +166,28 @@ pub fn read(rows: &[ReportRow]) -> Found {
     found
 }
 
+pub fn read(rows: &[ReportRow]) -> Found {
+    read_by(rows, Pick::FirstAfter)
+}
+
+pub fn read_before(rows: Vec<EarlierChecksRow>) -> Found {
+    let rows: Vec<ReportRow> = rows.into_iter().map(ReportRow::from).collect();
+    read_by(&rows, Pick::NewestBefore)
+}
+
 pub async fn find(persist: &PersistHandle, since: DateTime<Utc>) -> Result<Found, PersistError> {
     Ok(read(&persist.fleet().judged_reports_since(since).await?))
+}
+
+pub async fn find_before(
+    persist: &PersistHandle,
+    since: DateTime<Utc>,
+) -> Result<Found, PersistError> {
+    let rows = persist
+        .fleet()
+        .checks_before_the_verdict_since(since)
+        .await?;
+    Ok(read_before(rows))
 }
 
 #[cfg(test)]
@@ -191,20 +250,78 @@ mod tests {
     fn the_first_later_run_counts_and_another_command_does_not() {
         let checks = [check(6, "make build", 1), check(5, "make build", 0)];
         assert_eq!(
-            met("make build", &checks).map(|(ok, id, _)| (ok, id)),
+            met("make build", &checks, Pick::FirstAfter).map(|(ok, id, _)| (ok, id)),
             Some((true, 5))
         );
-        assert_eq!(met("make build", &[check(5, "make lint", 0)]), None);
-        assert_eq!(met("A person reads it.", &checks), None);
+        assert_eq!(
+            met("make build", &[check(5, "make lint", 0)], Pick::FirstAfter),
+            None
+        );
+        assert_eq!(met("A person reads it.", &checks, Pick::FirstAfter), None);
+    }
+
+    fn before(checks: Vec<LaterCheck>) -> EarlierChecksRow {
+        let judged = row(Vec::new());
+        EarlierChecksRow {
+            note_uuid: judged.note_uuid,
+            run_id: judged.run_id,
+            decided_at: at(1000),
+            variant: judged.variant,
+            state: judged.state,
+            answers: judged.answers,
+            later: Json(checks),
+        }
+    }
+
+    #[test]
+    fn the_newest_run_before_the_verdict_settles_what_the_judge_was_not_told() {
+        let runs = vec![check(5, "make build", 1), check(6, "make build", 0)];
+        let found = read_before(vec![before(runs)]);
+        assert_eq!(found.cases.len(), 1);
+        assert_eq!(found.cases[0].target, "true");
+        assert_eq!(found.cases[0].event, "receipt:6");
+        assert_eq!(found.cases[0].known_at, at(1000));
+    }
+
+    #[test]
+    fn a_run_the_judge_was_told_of_is_left_out() {
+        let mut exercised = before(vec![check(5, "make build", 0)]);
+        exercised.state["report"]["exercised_command"] = json!("make build");
+        let mut proven = before(vec![check(5, "make build", 0)]);
+        proven.state["revision_proofs"] = json!([{"criterion": "C1", "standing": "passed"}]);
+        assert!(read_before(vec![exercised, proven]).cases.is_empty());
+    }
+
+    #[test]
+    fn a_told_criterion_stays_out_when_another_names_the_same_command() {
+        let mut shared = before(vec![check(5, "make build", 0)]);
+        shared.state["criteria"][1]["check"] = json!("make build");
+        shared.state["revision_proofs"] = json!([{"criterion": "C1", "standing": "passed"}]);
+        let found = read_before(vec![shared]);
+        assert_eq!(found.cases.len(), 1);
+        assert!(found.cases[0].item.ends_with("/C2"));
+        assert_eq!(found.funnel["left out: the judge was told of the run"], 1);
+    }
+
+    #[test]
+    fn a_wrapped_or_narrowed_command_settles_no_criterion() {
+        for ran in ["echo make build", "false && make build", "make build one"] {
+            let after = read(&[row(vec![check(5, ran, 1)])]);
+            let earlier = read_before(vec![before(vec![check(5, ran, 0)])]);
+            assert!(after.cases.is_empty() && earlier.cases.is_empty(), "{ran}");
+        }
     }
 
     #[test]
     fn every_named_command_has_to_have_run() {
         let both = "`make build` and `make lint` pass";
-        assert_eq!(met(both, &[check(5, "make build", 0)]), None);
+        assert_eq!(
+            met(both, &[check(5, "make build", 0)], Pick::FirstAfter),
+            None
+        );
         let one_red = [check(5, "make build", 0), check(6, "make lint", 1)];
         assert_eq!(
-            met(both, &one_red).map(|(ok, id, _)| (ok, id)),
+            met(both, &one_red, Pick::FirstAfter).map(|(ok, id, _)| (ok, id)),
             Some((false, 6))
         );
     }

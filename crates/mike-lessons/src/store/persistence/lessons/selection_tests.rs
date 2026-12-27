@@ -4,6 +4,8 @@ use super::{FitRow, TakenBackBy};
 use crate::analysis::embeddings::{EmbeddingConfig, EmbeddingService};
 use crate::lesson_cache::selection_model::{Cut, Cuts, INPUTS, Priors, SelectionModel};
 use crate::lesson_cache::{LessonRelevance, LessonSnapshot};
+use crate::lesson_receipts::candidates::tests::{hold, read_as};
+use crate::lesson_use::evidence::Said;
 use crate::lesson_use::examples::examples;
 use crate::lesson_use::standing::{Learnt, Retired};
 use crate::lesson_worker::relevance::refresh;
@@ -341,5 +343,60 @@ async fn a_lesson_that_matched_too_weakly_and_was_drawn_is_no_case_for_a_fit() -
         .execute(f.handle.pool())
         .await?;
     assert!(f.rebuilt().await?.supplies.is_empty());
+    f.db.cleanup().await
+}
+
+async fn left_out(f: &SituationFixture) -> anyhow::Result<()> {
+    sqlx::query(
+        "WITH batch AS (
+             INSERT INTO eval.import_batches (source_key, manifest, counts, imported_by)
+             VALUES ('test', '{}', '{}', 'test') RETURNING id)
+         INSERT INTO eval.population_exclusions (session_id, operator_turn_id, reason, import_batch_id)
+         SELECT s.id, NULL, 'probe_prompt', batch.id
+           FROM batch, sessions.sessions s WHERE s.session_uuid = $1",
+    )
+    .bind(f.session)
+    .execute(f.handle.pool())
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_lesson_kept_back_is_a_case_with_every_turn_it_came_from_until_its_session_is_left_out()
+-> anyhow::Result<()> {
+    let f = SituationFixture::isolated().await?;
+    let lessons = || f.handle.lessons();
+    sqlx::query(
+        "UPDATE requests.requests r SET operator_turn_id = t.id
+           FROM memory.operator_turns t WHERE t.start_request_id = r.id",
+    )
+    .execute(f.handle.pool())
+    .await?;
+    let before = lessons().selection_evidence_mark().await?;
+    let text = "Before deploying, read the log.";
+    let (item, _) = hold(&f.handle, f.requests[4], (text, json!({}))).await?;
+    let (bare, _) = hold(&f.handle, f.requests[4], (text, json!({"numbers": false}))).await?;
+    read_as(&f.handle, item, (false, true)).await?;
+    read_as(&f.handle, bare, (true, true)).await?;
+    assert_ne!(lessons().selection_evidence_mark().await?, before);
+
+    let evidence = f.rebuilt().await?;
+    let found = examples(&evidence, f.database_now().await?);
+    let cases: Vec<_> = found.iter().map(|row| (row.item_id, row.said)).collect();
+    let said = Said {
+        applied: Some(false),
+        used: None,
+    };
+    assert_eq!(cases, [(-item, said)], "without its numbers it is no case");
+    assert_eq!(found[0].turns.len(), 4, "its own and the three before it");
+
+    let mut fit = row("candidate", None)?;
+    fit.learnt_from = found.iter().map(Learnt::of).collect();
+    let fit = lessons().store_selection_fit(&fit).await?;
+    assert!(lessons().fits_that_cannot_run().await?.is_empty());
+    left_out(&f).await?;
+    let out = lessons().fits_that_cannot_run().await?;
+    assert_eq!(out.iter().map(|one| one.fit_id).collect::<Vec<_>>(), [fit]);
+    assert!(f.rebuilt().await?.kept_back.is_empty());
     f.db.cleanup().await
 }

@@ -31,6 +31,12 @@ pub const OPERATOR_TOPICS: &str = "operator_topics";
 pub const OPERATOR_LESSON_REVIEW: &str = "operator_lesson_review";
 pub const OPERATOR_AUDIENCE: &str = "operator_audience";
 pub const RECALL_RETRY: &str = "recall_retry";
+pub const FILED_AS_GUIDANCE: &str = "filed_as_guidance";
+pub const FILED_LATER: &str = "filed_later";
+pub const AGENT_DESCRIPTION: &str = "agent_description";
+pub const LOGGED_AS_PROGRESS: &str = "logged_as_progress";
+pub const FILED_APART: &str = "filed_apart";
+pub const TOPIC_TAKEN_OVER: &str = "topic_taken_over";
 
 pub const LESSON_AXIS: &str = "lesson_*";
 pub const AUDIENCE_AXIS: &str = "audience_*";

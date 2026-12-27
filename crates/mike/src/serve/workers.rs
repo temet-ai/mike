@@ -8,6 +8,7 @@ pub(super) fn spawn_background_workers_unless_smoke_run(state: &AppState) {
 
     crate::llm::decisions::ambient::install(state);
     crate::decision_sources::install();
+    crate::wright::watch::logs_evidence::read_own_log_in(state.config().log_dir.as_deref());
 
     crate::semantic::spawn_record_worker(&state.knowledge_state());
 

@@ -1,5 +1,6 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 mod as_it_was;
+mod asked;
 pub mod authors;
 mod brought;
 pub mod drill;

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
@@ -7,7 +9,7 @@ use crate::launch::fleet::hunks::words;
 use crate::launch::fleet::operator_route::{
     Asking, NEEDS, QUESTION_SET, questions, routes_to_coordinator, state,
 };
-use crate::launch::fleet::operator_rules::asked_before;
+use crate::launch::fleet::operator_rules::{asked_before, only_the_operator};
 use crate::store::persistence::fleet::learned::OperatorNoteRow;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -15,6 +17,7 @@ use crate::store::persistence::{PersistError, PersistHandle};
 pub const BY_COORDINATOR: &str = "fleet_coordinator_settled_v1";
 pub const BY_NAME: &str = "fleet_named_question_settled_v1";
 pub const BY_OPERATOR: &str = "fleet_operator_spoke_v1";
+pub const IN_HIS_WORDS: &str = "fleet_operator_answered_v1";
 
 const CHOICES: [&str; 6] = [
     "choose",
@@ -161,6 +164,40 @@ pub async fn find(
     ))
 }
 
+pub fn read_his_words(rows: &[OperatorNoteRow], said: &HashMap<i64, String>) -> Found {
+    let mut found = Found::default();
+    for row in rows {
+        let Some((Settler::Operator, event)) = settler(row) else {
+            found.count("open: the operator did not settle it first");
+            continue;
+        };
+        if only_the_operator(&row.title, &row.body).is_some() {
+            found.count("left out: a rule gives it to the operator");
+            continue;
+        }
+        let answers_it = row
+            .turn_id
+            .and_then(|turn| said.get(&turn))
+            .is_some_and(|words| asked_before(&row.title, words));
+        if answers_it {
+            found.settled(case(row, Settler::Operator, event));
+        } else {
+            found.count("open: what the operator wrote is not about the question");
+        }
+    }
+    found
+}
+
+pub async fn find_his_words(
+    persist: &PersistHandle,
+    since: DateTime<Utc>,
+) -> Result<Found, PersistError> {
+    let rows = persist.fleet().operator_notes_since(since).await?;
+    let turns: Vec<i64> = rows.iter().filter_map(|row| row.turn_id).collect();
+    let said = persist.fleet().prompts_of_turns(&turns).await?;
+    Ok(read_his_words(&rows, &said.into_iter().collect()))
+}
+
 #[cfg(test)]
 mod tests {
     use uuid::Uuid;
@@ -217,6 +254,30 @@ mod tests {
             Some((Settler::Operator, "turn:9".to_owned()))
         );
         assert!(read(&[spoken], Settler::Coordinator).cases.is_empty());
+    }
+
+    #[test]
+    fn only_an_operator_who_wrote_about_the_question_shows_it_was_his() {
+        let spoken = OperatorNoteRow {
+            turn_id: Some(9),
+            spoke_at: Some(at(150)),
+            ..note()
+        };
+        let read = |words: &str| {
+            let said = HashMap::from([(9, words.to_owned())]);
+            read_his_words(std::slice::from_ref(&spoken), &said).cases
+        };
+        let answered = read("The file that owns the parser is parser.rs, keep it there");
+        assert_eq!(answered.len(), 1);
+        assert_eq!(answered[0].target, "true");
+        assert!(read("Good morning, how far is the release?").is_empty());
+        let ruled = OperatorNoteRow {
+            body: "It needs the password of the parser host.".into(),
+            ..spoken.clone()
+        };
+        let said = HashMap::from([(9, "The file that owns the parser is parser.rs".to_owned())]);
+        assert!(read_his_words(&[ruled], &said).cases.is_empty());
+        assert!(read_his_words(&[note()], &HashMap::new()).cases.is_empty());
     }
 
     #[test]

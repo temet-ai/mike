@@ -320,3 +320,169 @@ async fn settle_items_takes_no_later_request_for_a_retry_without_the_message_tha
     assert_eq!((verdict, unsettled.as_deref()), (None, Some("not_exposed")));
     Ok(())
 }
+
+async fn install_a_newer_source(f: &Fixture, item: i64, held: &'static str) -> anyhow::Result<()> {
+    sqlx::query(held)
+        .bind(item)
+        .execute(f.handle.pool())
+        .await?;
+    sqlx::query(
+        "UPDATE decisions.lesson_receipt_sources SET installed_at = $1 WHERE source ~ '_v2$'",
+    )
+    .bind(Utc::now() + Duration::hours(2))
+    .execute(f.handle.pool())
+    .await?;
+    Ok(())
+}
+
+const KNEW_NOTHING: &str = "INSERT INTO decisions.lesson_receipts
+       (supplied_item_id, revision, unsettled, available_at, recorded_at, writer, source, source_key,
+        exposed_at, both_ways, checked_at)
+ VALUES ($1, 1, 'no_checkable_action', now() + interval '40 minutes', now() + interval '1 hour', 'session',
+        'lesson_action_v1', 'turn:1', now(), false, now() + interval '1 hour')";
+const SAID_USED: &str = "INSERT INTO decisions.lesson_receipts
+       (supplied_item_id, revision, verdict, available_at, recorded_at, writer, source, source_key,
+        exposed_at, applicable, both_ways, checked_at)
+ VALUES ($1, 1, 'used', now() + interval '40 minutes', now() + interval '1 hour', 'session',
+        'lesson_action_v1', 'tool:1', now(), true, false, now() + interval '1 hour')";
+
+#[tokio::test]
+async fn sweep_dates_a_newer_source_by_the_work_unless_it_takes_an_answer_back()
+-> anyhow::Result<()> {
+    let f = Fixture::boot().await?;
+    let text = "Read the log before deploying.";
+    let learnt = supplied(&f, f.requests[0], text).await?;
+    let corrected = supplied(&f, f.requests[1], text).await?;
+    install_a_newer_source(&f, learnt, KNEW_NOTHING).await?;
+    install_a_newer_source(&f, corrected, SAID_USED).await?;
+    let now = (Utc::now() + Duration::hours(3)).trunc_subsecs(0);
+    sweep(&f.handle, now).await?;
+
+    assert_eq!(held(&f, learnt).await?, settled("not_applicable", 2));
+    assert_eq!(held(&f, corrected).await?, settled("not_applicable", 2));
+    let dated_by_the_sweep: Vec<(i64, bool)> = sqlx::query_as(
+        "SELECT supplied_item_id, available_at = $1 FROM decisions.lesson_receipts ORDER BY 1",
+    )
+    .bind(now)
+    .fetch_all(f.handle.pool())
+    .await?;
+    assert_eq!(dated_by_the_sweep, [(learnt, false), (corrected, true)]);
+    f._db.cleanup().await
+}
+
+async fn pushed(f: &Fixture, request: i64, detail: serde_json::Value) -> anyhow::Result<i64> {
+    Ok(sqlx::query_scalar(
+        "WITH made AS (
+             SELECT r.project_id, r.session_id, r.operator_turn_id, max(u.id) AS call,
+                    max(u.created_at) AS at
+               FROM requests.requests r JOIN tools.uses u ON u.request_id = r.id
+              WHERE r.id = $1 GROUP BY 1, 2, 3),
+         still_open AS (
+             UPDATE memory.operator_turns ot SET closed_at = now()
+               FROM made WHERE ot.id = made.operator_turn_id)
+         INSERT INTO workspace.change_events
+                (project_id, checkout, at, kind, session_id, paths, subject, detail)
+         SELECT project_id, '/srv/tides', at, 'push', session_id, '{}', 'main',
+                jsonb_build_object('named_by_tool_use_id', call) || $2
+           FROM made
+         RETURNING id",
+    )
+    .bind(request)
+    .bind(detail)
+    .fetch_one(f.handle.pool())
+    .await?)
+}
+
+async fn is_proven(f: &Fixture, event: i64) -> anyhow::Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM decisions.proven_git_moves WHERE event_id = $1)",
+    )
+    .bind(event)
+    .fetch_one(f.handle.pool())
+    .await?)
+}
+
+#[tokio::test]
+async fn a_push_from_the_change_record_counts_until_it_is_given_to_nobody_sure()
+-> anyhow::Result<()> {
+    let f = Fixture::boot().await?;
+    let item = supplied(&f, f.requests[0], "Before pushing, read the diff.").await?;
+    bash(&f, f.requests[0], "scripts/ship").await?;
+    let proven = json!({"author": "shell", "proven_by": "push_output"});
+    let event = pushed(&f, f.requests[0], proven).await?;
+    let now = Utc::now() + Duration::hours(1);
+    sweep(&f.handle, now).await?;
+    assert_eq!(held(&f, item).await?, open("adherence_unknown", 1));
+    sweep(&f.handle, now + Duration::minutes(10)).await?;
+    assert_eq!(
+        held(&f, item).await?.2,
+        1,
+        "it stands, so it is not read again"
+    );
+
+    sqlx::query(
+        r#"UPDATE workspace.change_events SET detail = detail || '{"author": "jev"}' WHERE id = $1"#,
+    )
+    .bind(event)
+    .execute(f.handle.pool())
+    .await?;
+    sweep(&f.handle, now + Duration::minutes(20)).await?;
+    assert_eq!(
+        held(&f, item).await?,
+        open("opportunity_unclear", 2),
+        "taken back, and still no proof that nothing was pushed"
+    );
+    f._db.cleanup().await
+}
+
+#[tokio::test]
+async fn a_push_is_proven_only_by_a_call_of_the_session_that_shows_it() -> anyhow::Result<()> {
+    let f = Fixture::shared().await?;
+    let request = f.requests[0];
+    bash(&f, request, "scripts/ship").await?;
+    let own_output = json!({"author": "shell", "proven_by": "push_output"});
+    let event = pushed(&f, request, own_output).await?;
+    assert!(is_proven(&f, event).await?);
+    let [by_guess, by_model, unproven, no_call] = [
+        json!({"author": "shell", "proven_by": "push_output", "inferred": true}),
+        json!({"author": "jev", "proven_by": "push_output"}),
+        json!({"author": "shell"}),
+        json!({"author": "shell", "proven_by": "push_output", "named_by_tool_use_id": null}),
+    ];
+    assert!(!is_proven(&f, pushed(&f, request, by_guess).await?).await?);
+    assert!(!is_proven(&f, pushed(&f, request, by_model).await?).await?);
+    assert!(!is_proven(&f, pushed(&f, request, unproven).await?).await?);
+    assert!(!is_proven(&f, pushed(&f, request, no_call).await?).await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_fleet_push_is_proven_by_the_answer_that_names_its_commit_and_says_pushed()
+-> anyhow::Result<()> {
+    let f = Fixture::shared().await?;
+    let sha = |of: &str| of.repeat(40);
+    sqlx::query(
+        r#"WITH calls AS (
+             INSERT INTO tools.uses (wire_tool_use_id, request_id, ord, tool_name, input, session_id)
+             SELECT 'toolu_' || gen_random_uuid(), r.id, n, 'mcp__mike__fleet_commit', '{}', r.session_id
+               FROM requests.requests r, generate_series(1, 2) n WHERE r.id = $1
+             RETURNING id, request_id, session_id, ord)
+           INSERT INTO tools.results
+                  (request_id, tool_use_id, ord, is_error, content, content_sha256, content_bytes, session_id)
+           SELECT request_id, id, ord, false,
+                  to_jsonb('{"sha":"' || repeat(CASE ord WHEN 1 THEN 'a' ELSE 'b' END, 40) || '","pushed":'
+                           || CASE ord WHEN 1 THEN 'true' ELSE 'false' END || '}'),
+                  repeat(ord::text, 64), 1, session_id
+             FROM calls"#,
+    )
+    .bind(f.requests[0])
+    .execute(f.handle.pool())
+    .await?;
+    let by_trailer = |new: String| json!({"author": "fleet_seat_trailer", "new": new});
+    let [landed, refused, unknown] = ["a", "b", "c"].map(|of| by_trailer(sha(of)));
+    let request = f.requests[0];
+    assert!(is_proven(&f, pushed(&f, request, landed).await?).await?);
+    assert!(!is_proven(&f, pushed(&f, request, refused).await?).await?);
+    assert!(!is_proven(&f, pushed(&f, request, unknown).await?).await?);
+    Ok(())
+}

@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use super::cuts::{
-    APPLIED, BESIDE, FAMILIES_TO_SEE_HARM, Is, Proof, Scored, USE_KNOWN, USED, family, weight_of,
+    APPLIED, BESIDE, FAMILIES_TO_SEE_HARM, Is, Proof, Scored, USE_KNOWN, USED, family,
 };
 use super::examples::Example;
 use super::measure::Interval;
@@ -82,7 +82,7 @@ const THAT_WERE_USED: Share = Share {
 
 impl Share {
     fn parts(self, example: &Example) -> [f64; 2] {
-        let size = example.weight() * (self.size)(example);
+        let size = example.weight_of_use() * (self.size)(example);
         [self.is, self.known].map(|is| if is(example) { size } else { 0.0 })
     }
 
@@ -91,12 +91,18 @@ impl Share {
             rows.iter()
                 .map(|row| row.example)
                 .filter(|example| is(example))
-                .map(|example| example.weight() * (self.size)(example))
+                .map(|example| example.weight_of_use() * (self.size)(example))
                 .sum()
         };
         let known = sum(self.known);
         (known > 0.0).then(|| sum(self.is) / known)
     }
+}
+
+fn that_reached_a_session<'r, 'a>(rows: &'r [Scored<'a>]) -> Rows<'r, 'a> {
+    rows.iter()
+        .filter(|row| row.example.reached_the_session())
+        .collect()
 }
 
 fn families(rows: &[&Scored<'_>]) -> usize {
@@ -124,7 +130,7 @@ fn sent_today<'r, 'a>(rows: &[&'r Scored<'a>]) -> Rows<'r, 'a> {
 }
 
 pub fn lowest_keep(rows: &[Scored<'_>]) -> Option<f64> {
-    let rows: Rows<'_, '_> = rows.iter().collect();
+    let rows = that_reached_a_session(rows);
     let today = THAT_APPLIED.of(&sent_today(&rows))?;
     let mut drawn: Vec<f64> = drawn_from(&rows, 0.0)
         .iter()
@@ -182,19 +188,22 @@ fn compared(rows: &[&Scored<'_>], from: f64, share: Share) -> Option<Compared> {
     })
 }
 
+fn weight_of_uses(rows: &[&Scored<'_>]) -> f64 {
+    rows.iter().map(|row| row.example.weight_of_use()).sum()
+}
+
 fn reader_sends(rows: &[&Scored<'_>], from: f64, is: Is) -> f64 {
     let there = settled(rows, |row| reaches(row, from) && is(row.example));
-    let sent = there.iter().filter(|row| !row.example.was_drawn());
-    let all = weight_of(there.iter().copied());
+    let all = weight_of_uses(&there);
     if all > 0.0 {
-        weight_of(sent.copied()) / all
+        weight_of_uses(&settled(&there, |row| row.example.was_chosen())) / all
     } else {
         1.0
     }
 }
 
 pub fn check_keep(rows: &[Scored<'_>], from: Option<f64>) -> KeepCheck {
-    let rows: Rows<'_, '_> = rows.iter().collect();
+    let rows = that_reached_a_session(rows);
     let drawn = from.map(|from| drawn_from(&rows, from)).unwrap_or_default();
     let sent = sent_today(&rows);
     let compare = |share| compared(&rows, from?, share);
@@ -258,7 +267,7 @@ impl KeepCheck {
 }
 
 pub fn check_kept(rows: &[Scored<'_>], keep: Option<Keep>) -> KeptCheck {
-    let rows: Rows<'_, '_> = rows.iter().collect();
+    let rows = that_reached_a_session(rows);
     let kept = keep
         .map(|keep| {
             settled(&rows, |row| {

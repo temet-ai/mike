@@ -3,7 +3,9 @@ WITH turns AS (
                e.wait_backing, e.checks_count, e.checks_failed, e.interrupted OR e.aborted AS stopped
           FROM memory.operator_turns t
           JOIN memory.turn_facts f ON f.operator_turn_id = t.id
-          LEFT JOIN memory.turn_facts e ON e.operator_turn_id = t.id AND t.closed_at <= $2
+          LEFT JOIN requests.requests r ON r.id = f.stop_request_id
+          LEFT JOIN memory.turn_facts e
+            ON e.operator_turn_id = t.id AND (t.closed_at <= $2 OR r.completed_at <= $2)
          WHERE t.session_id = $1
            AND t.created_at <= $2
     ), last_turn AS (

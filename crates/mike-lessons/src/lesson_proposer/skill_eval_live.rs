@@ -4,6 +4,7 @@ use std::sync::{Mutex, PoisonError};
 use chrono::{DateTime, Duration, Utc};
 use serde_json::{Value, json};
 
+use super::asked_for::{asks_for, only_one_asked_for};
 use super::catalog::{LISTING_MARKER, listing_of};
 use super::numbers::{History, Loaded, of_message};
 use super::pick::{
@@ -14,13 +15,14 @@ use super::rounds::{self, Skill};
 use crate::llm::decisions::learning::{
     NewExample, Synced, axis_of, made_from, origin_read, upsert_examples,
 };
-use crate::llm::decisions::likeness::{mentions, without_mentions};
+use crate::llm::decisions::likeness::without_mentions;
 use crate::llm::decisions::seen::observe_examples;
 use crate::llm::decisions::trace::{Delivery, confirm};
 use crate::memory_keeper::resolve_text::typed_text;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const DUE_SQL: &str = include_str!("skill_eval_live.sql");
+const ASKED_SQL: &str = include_str!("skill_eval_asked_for.sql");
 const EARLIER_LOADS_SQL: &str = "SELECT u.session_id, u.input ->> 'skill' AS skill, u.created_at
   FROM tools.uses u
  WHERE u.tool_name = 'Skill' AND u.created_at >= $1 AND u.created_at < $2
@@ -31,7 +33,7 @@ const HISTORY_DAYS: i64 = 90;
 const CONFIRMED_DAYS: i64 = 3;
 const COUNTED_DAYS: i64 = 30;
 const TURNS_PER_PAGE: i64 = 40;
-const SOURCE_VERSION: i32 = 1;
+const MOST_ASKED: i64 = 400;
 const LATEST_CLOSE_HOURS: i64 = 12;
 
 static SWEPT_AT: Mutex<Option<DateTime<Utc>>> = Mutex::new(None);
@@ -59,6 +61,16 @@ pub struct Due {
     pub listing: Option<Value>,
 }
 
+impl Due {
+    fn source_key(&self) -> String {
+        if self.use_id.is_empty() {
+            format!("turn:{}", self.turn_id)
+        } else {
+            format!("tool_use:{}", self.use_id)
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     NamedByOperator,
@@ -72,6 +84,13 @@ impl Source {
             Self::NamedByOperator => "skill_named",
             Self::Applied => "skill_applied",
             Self::LoadedOnly => "skill_loaded",
+        }
+    }
+
+    fn version(self) -> i32 {
+        match self {
+            Self::NamedByOperator => 2,
+            Self::Applied | Self::LoadedOnly => 1,
         }
     }
 
@@ -140,8 +159,7 @@ pub fn short_name(skill: &str) -> &str {
 }
 
 pub fn source_of(due: &Due, message: &str) -> Source {
-    let is_named = mentions(message, &due.skill) || mentions(message, short_name(&due.skill));
-    if is_named && due.opened_by.as_deref() == Some("operator") {
+    if asks_for(message, &due.skill) && due.opened_by.as_deref() == Some("operator") {
         Source::NamedByOperator
     } else if due.applied_at.is_some() {
         Source::Applied
@@ -214,8 +232,8 @@ pub fn examples(due: &Due, loads: &[Load]) -> Vec<NewExample> {
             )),
             writer: source.writer().to_owned(),
             source: source.as_str().to_owned(),
-            source_version: SOURCE_VERSION,
-            source_key: format!("tool_use:{}", due.use_id),
+            source_version: source.version(),
+            source_key: due.source_key(),
         }
     };
     rounds::split(&skills)
@@ -249,6 +267,39 @@ pub fn of_turns(due: &[Due], loads: &[Load]) -> Vec<NewExample> {
             }
         })
         .collect()
+}
+
+pub fn never_loaded(asked: Due) -> Option<Due> {
+    let message = asked.user_prompt.as_deref().and_then(typed_text)?;
+    let skills = skills_offered(&asked);
+    let names = skills.iter().map(|(name, _)| name.as_str());
+    let skill = only_one_asked_for(&message, names)?.to_owned();
+    Some(Due { skill, ..asked })
+}
+
+async fn learn_from_unanswered_requests(
+    persist: &PersistHandle,
+    since: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> Result<Synced, PersistError> {
+    let asked: Vec<Due> = crate::metrics::time_db("skill_trigger_asked_for", async move {
+        sqlx::query_as(ASKED_SQL)
+            .bind(since)
+            .bind(QUESTION_SET)
+            .bind(MOST_ASKED)
+            .bind(LISTING_MARKER)
+            .fetch_all(persist.background_pool())
+            .await
+    })
+    .await?;
+    let asked: Vec<Due> = asked.into_iter().filter_map(never_loaded).collect();
+    let Some(first) = asked.iter().map(|due| due.asked_at).min() else {
+        return Ok(Synced::default());
+    };
+    let loads = loads_between(persist, first - Duration::days(COUNTED_DAYS), now).await?;
+    let examples: Vec<NewExample> = asked.iter().flat_map(|due| examples(due, &loads)).collect();
+    observe_examples(persist, examples.iter().map(|row| (row, json!({})))).await?;
+    upsert_examples(persist, &examples).await
 }
 
 async fn confirm_decided_drafts(
@@ -295,6 +346,7 @@ pub async fn sync_skill_trigger_examples(persist: &PersistHandle) -> Result<Sync
     });
     confirm_decided_drafts(persist, now).await?;
     let synced = sync_since(persist, since, now).await?;
+    let synced = synced.and(learn_from_unanswered_requests(persist, since, now).await?);
     *SWEPT_AT.lock().unwrap_or_else(PoisonError::into_inner) = Some(now);
     Ok(synced)
 }

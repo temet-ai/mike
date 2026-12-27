@@ -3,8 +3,9 @@ use serde_json::{Value, json};
 
 use super::example::{Case, Found, fleet_group};
 use super::features::{Features, items, says_any, share_named, text};
-use crate::launch::fleet::decisions::wake::WAKE_QUESTION;
+use crate::launch::fleet::decisions::wake::{WAKE_QUESTION, acted_on, compose};
 use crate::launch::fleet::hunks::words;
+use crate::llm::decisions::point::Asked;
 use crate::store::persistence::fleet::learned::AnsweredMailRow;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -30,6 +31,17 @@ const NEWS: [&str; 6] = [
     "for your information",
 ];
 const TROUBLE: [&str; 5] = ["broke", "fails", "conflict", "wrong", "red"];
+
+pub const HELD: &str = "not_yet";
+
+pub fn in_effect(asked: &Asked) -> Option<String> {
+    let reached = acted_on(asked, compose(asked).0)?;
+    Some(if reached == "wake" {
+        reached
+    } else {
+        HELD.to_owned()
+    })
+}
 
 fn known_flag(state: &Value, key: &str) -> Option<bool> {
     state.get(key).and_then(Value::as_bool)
@@ -158,6 +170,18 @@ mod tests {
         let reply = format!("message:{}", Uuid::from_u128(9));
         assert_eq!(found.cases[0].event, reply);
         assert_eq!(found.cases[0].features.get("asks"), Some(1.0));
+    }
+
+    #[test]
+    fn both_ways_to_hold_a_message_are_one_answer() {
+        let said = |picked: &str, p: f64| {
+            let answers = json!({WAKE_QUESTION: {
+                "type": "choice", "choice": picked, "probabilities": {picked: p}}});
+            in_effect(&super::super::composers::stored(&answers))
+        };
+        assert_eq!(said("unrelated", 0.8).as_deref(), Some(HELD));
+        assert_eq!(said("not_yet", 0.8).as_deref(), Some(HELD));
+        assert_eq!(said("unrelated", 0.4).as_deref(), Some("wake"));
     }
 
     #[test]

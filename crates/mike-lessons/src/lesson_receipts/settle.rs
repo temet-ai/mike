@@ -5,8 +5,8 @@ use super::action::{Action, Called};
 use super::moment::Moment;
 use super::obligation::{Checkable, Polarity};
 
-pub const LESSON_ACTION: &str = "lesson_action_v1";
-pub const LESSON_MOMENT: &str = "lesson_moment_v1";
+pub const LESSON_ACTION: &str = "lesson_action_v2";
+pub const LESSON_MOMENT: &str = "lesson_moment_v2";
 pub const CARD_THREAD: &str = "card_thread_v1";
 pub const TOPIC_RECALL: &str = "topic_recall_v1";
 
@@ -85,6 +85,33 @@ pub struct Window {
     pub calls: Vec<Call>,
     pub named_by_prompt: Vec<String>,
     pub moment_seen: Option<bool>,
+    pub names_seen: Option<bool>,
+    pub proven: Vec<GitMove>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitMove {
+    pub use_id: i64,
+    pub did: Vec<String>,
+    pub event_id: i64,
+}
+
+impl Window {
+    fn proof(&self, moment: &Moment, call: &Call) -> Option<&GitMove> {
+        self.proven.iter().find(|made| {
+            made.use_id == call.use_id && made.did.iter().any(|did| moment.came_with_a(did))
+        })
+    }
+
+    fn is_the_moment(&self, moment: &Moment, call: &Call) -> bool {
+        moment.came_with(&call.called()) || self.proof(moment, call).is_some()
+    }
+
+    fn moment_call(&self, moment: &Moment) -> Option<&Call> {
+        let mut later = self.calls.iter().filter(|call| !call.before);
+        let by_command = later.clone().find(|call| moment.came_with(&call.called()));
+        by_command.or_else(|| later.find(|call| self.proof(moment, call).is_some()))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -230,11 +257,7 @@ fn by_actions(checkable: &Checkable, window: &Window) -> Option<Receipt> {
 }
 
 fn by_moment(moment: &Moment, window: &Window) -> Option<Receipt> {
-    let came = window
-        .calls
-        .iter()
-        .find(|call| !call.before && moment.came_with(&call.called()));
-    if let Some(call) = came {
+    if let Some(call) = window.moment_call(moment) {
         let mut receipt = Receipt::of_call(
             Err(Unsettled::AdherenceUnknown),
             LESSON_MOMENT,
@@ -257,10 +280,67 @@ fn by_moment(moment: &Moment, window: &Window) -> Option<Receipt> {
 }
 
 pub fn lesson(checkable: &Checkable, window: &Window) -> Receipt {
-    Receipt {
-        both_ways: Some(checkable.shows_both()),
-        ..settled_lesson(checkable, window)
+    let mut receipt = settled_lesson(checkable, window);
+    receipt.both_ways = Some(checkable.shows_both());
+    if window.exposed_at.is_some() {
+        note_the_subject(&mut receipt, checkable, window);
     }
+    receipt
+}
+
+fn note_the_subject(receipt: &mut Receipt, checkable: &Checkable, window: &Window) {
+    let Some(moment) = checkable.exact_moment() else {
+        return;
+    };
+    let came = moment_came(moment, window);
+    let used = receipt.result == Ok(Verdict::Used);
+    let acted = if !checkable.can_be_missed {
+        None
+    } else if used {
+        Some(true)
+    } else {
+        was_missed(moment, checkable, window).then_some(false)
+    };
+    let known = [
+        ("moment_came", came),
+        ("names_seen", window.names_seen),
+        ("acted", acted),
+    ];
+    for (name, answer) in known {
+        if let Some(answer) = answer {
+            receipt.evidence[name] = answer.into();
+        }
+    }
+    let by_event = window
+        .moment_call(moment)
+        .filter(|call| !moment.came_with(&call.called()))
+        .and_then(|call| window.proof(moment, call));
+    if let Some(made) = by_event {
+        receipt.evidence["change_event"] = made.event_id.into();
+    }
+    if acted == Some(false) {
+        receipt.evidence["names"] = json!(checkable.names);
+    }
+}
+
+fn moment_came(moment: &Moment, window: &Window) -> Option<bool> {
+    let came = window.moment_call(moment).is_some();
+    let is_whole = window.unfinished_requests == 0;
+    came.then_some(true)
+        .or_else(|| (window.moment_seen == Some(false) && is_whole).then_some(false))
+}
+
+fn was_missed(moment: &Moment, checkable: &Checkable, window: &Window) -> bool {
+    let passed = window.calls.iter().any(|call| {
+        !call.before && call.failed != Some(true) && window.is_the_moment(moment, call)
+    });
+    let was_done = checkable.obligations.iter().any(|one| {
+        window
+            .calls
+            .iter()
+            .any(|call| one.action.done_by(&call.called()))
+    });
+    passed && !was_done && window.names_seen == Some(false) && window.unfinished_requests == 0
 }
 
 fn settled_lesson(checkable: &Checkable, window: &Window) -> Receipt {

@@ -2,6 +2,28 @@ use uuid::Uuid;
 
 use super::fixture::Fixture;
 
+async fn has_remote(fx: &Fixture, location: Uuid, url: &str) -> anyhow::Result<()> {
+    sqlx::query("UPDATE projects.locations SET origin_url = $2 WHERE location_uuid = $1")
+        .bind(location)
+        .bind(url)
+        .execute(fx.handle.pool())
+        .await?;
+    Ok(())
+}
+
+async fn known_since(
+    fx: &Fixture,
+    location: Uuid,
+) -> anyhow::Result<Vec<(String, chrono::DateTime<chrono::Utc>)>> {
+    Ok(sqlx::query_as(
+        "SELECT remote, first_known_at FROM projects.location_origins
+          WHERE location_uuid = $1 ORDER BY remote",
+    )
+    .bind(location)
+    .fetch_all(fx.handle.pool())
+    .await?)
+}
+
 async fn former_roots(fx: &Fixture, location: Uuid) -> anyhow::Result<Vec<String>> {
     Ok(sqlx::query_scalar(
         "SELECT root_path FROM projects.location_former_roots WHERE location_uuid = $1
@@ -154,6 +176,10 @@ async fn machine_merge_repoints_parent_former_roots_and_rearms_replacement() -> 
     .execute(fx.handle.pool())
     .await?;
     let winner = fx.location(project, &fx.root("mr/co")).await?;
+    has_remote(&fx, loser, "git@host.net:o/old.git").await?;
+    has_remote(&fx, loser, "git@host.net:o/new.git").await?;
+    has_remote(&fx, winner, "https://host.net/o/new").await?;
+    let first_known = known_since(&fx, loser).await?;
     let child = fx
         .location_on(fx.other_machine, project, &fx.root("mr/co/wt"))
         .await?;
@@ -184,6 +210,11 @@ async fn machine_merge_repoints_parent_former_roots_and_rearms_replacement() -> 
             .await?;
     assert_eq!(loser_left, 0);
     assert_eq!(former_roots(&fx, winner).await?, vec![fx.root("mr/co-old")]);
+    assert_eq!(
+        known_since(&fx, winner).await?,
+        first_known,
+        "the surviving folder knows every remote since the time the first of the two did"
+    );
     assert_eq!(
         select_on(&fx, fx.machine, &fx.root("mr/co-old")).await?,
         project

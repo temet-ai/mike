@@ -71,7 +71,39 @@ pub fn group_of(writer: &str) -> &'static str {
     }
 }
 
-fn fit_shown(fit: Fit, terms: &[Terms]) -> FitShown {
+fn test_scope(metrics: &Value) -> Option<String> {
+    let live = &metrics["live_test"];
+    let count = |field: &str| live[field].as_u64();
+    let paired = count("paired")?;
+    let eligible = count("eligible")?;
+    let pending = count("no_outcome")?;
+    let missing = count("no_reference")? + count("no_context")?;
+    let mut summary = format!("The live test compared {paired} of {eligible} eligible decisions.");
+    if pending > 0 {
+        summary.push_str(&format!(" {pending} lacked an independent outcome."));
+    }
+    if missing > 0 {
+        summary.push_str(&format!(
+            " {missing} lacked a matching answer or the original context."
+        ));
+    }
+    if let Some(gain) = live["worst_case"]["gain_low"]
+        .as_f64()
+        .filter(|_| paired > 0)
+        && paired < eligible
+    {
+        summary.push_str(&format!(
+            " Counting every gap as a loss puts the lower bound at {:+.1} points.",
+            gain * 100.0
+        ));
+    }
+    Some(summary)
+}
+
+fn fit_shown(mut fit: Fit, terms: &[Terms]) -> FitShown {
+    if let Some(summary) = test_scope(&fit.metrics) {
+        fit.reason = format!("{}. {summary}", fit.reason.trim_end_matches('.'));
+    }
     let compared = fit.metrics.get("compared");
     let count = |key: &str| compared.and_then(|c| c.get(key)).and_then(Value::as_i64);
     let gain = |key: &str| compared.and_then(|c| c.get(key)).and_then(Value::as_f64);
@@ -219,6 +251,23 @@ mod tests {
         assert_eq!((shown.gain_low, shown.gain_high), (Some(-0.02), Some(0.17)));
         let thin = fit_shown(fit(json!({})), &[]);
         assert_eq!((thin.before, thin.gain_low), (None, None));
+    }
+
+    #[test]
+    fn live_coverage_explains_the_gaps_without_inflating_the_score() {
+        let input = fit(json!({
+            "compared": {"pairs": 8, "before_right": 4, "after_right": 6},
+            "live_test": {"paired": 8, "eligible": 13, "no_outcome": 2, "no_reference": 1,
+                "no_context": 2, "worst_case": {"gain_low": -0.28}}
+        }));
+        let shown = fit_shown(input, &[]);
+        assert_eq!(shown.after, Some(Share { right: 6, total: 8 }));
+        let reason = &shown.fit.reason;
+        assert!(reason.contains("compared 8 of 13"));
+        assert!(reason.contains("2 lacked an independent outcome"));
+        assert!(reason.contains("3 lacked a matching answer"));
+        assert!(reason.contains("-28.0 points"));
+        assert_eq!(test_scope(&json!({})), None);
     }
 
     #[test]

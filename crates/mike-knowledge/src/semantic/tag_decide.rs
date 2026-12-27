@@ -44,7 +44,7 @@ pub fn question_key(item_id: i64) -> String {
     format!("correction_{item_id}")
 }
 
-fn patterns(unit: &Unit<'_>) -> Vec<String> {
+pub fn patterns(unit: &Unit<'_>) -> Vec<String> {
     let mut seen: Vec<String> = Vec::new();
     for (anchor, _) in &unit.anchors {
         if !anchor.pattern.is_empty() && !seen.contains(&anchor.pattern) {

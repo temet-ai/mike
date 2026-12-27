@@ -18,8 +18,6 @@ fn rows_of(rows: &[Example], score: impl Fn(&Example) -> f64) -> Vec<Row<'_>> {
         .collect()
 }
 
-const IS_USED: fn(&Said) -> bool = |said| said.used == Some(true);
-
 #[test]
 fn a_budget_is_spent_in_each_prompt_by_text_and_not_over_all_prompts_at_once() {
     let rows = [
@@ -34,14 +32,22 @@ fn a_budget_is_spent_in_each_prompt_by_text_and_not_over_all_prompts_at_once() {
         3 => 0.2,
         _ => 0.1,
     };
-    let kept = kept(&rows_of(&rows, all_of_one_prompt_first), 0.5, IS_USED);
+    let kept = kept(
+        &rows_of(&rows, all_of_one_prompt_first),
+        0.5,
+        THAT_WERE_USED,
+    );
     assert_eq!(kept, Some(1.0), "each prompt has room for its best one");
 
     let long = [
         case(1, 1, Verdict::Used, 300),
         case(1, 2, Verdict::NotApplicable, 100),
     ];
-    let kept = super::kept(&rows_of(&long, |row| -(row.item_id as f64)), 0.5, IS_USED);
+    let kept = super::kept(
+        &rows_of(&long, |row| -(row.item_id as f64)),
+        0.5,
+        THAT_WERE_USED,
+    );
     let wanted = 200.0 / 300.0;
     assert!(
         kept.is_some_and(|kept| (kept - wanted).abs() < 1e-9),

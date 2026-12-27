@@ -25,6 +25,7 @@ pub const MCP_SERVER: &str = "mcp_server_approval";
 pub const LOGIN: &str = "login";
 pub const FIRST_RUN: &str = "first_run_setup";
 pub const BYPASS_WARNING: &str = "bypass_permissions_warning";
+pub const SIGNATURE: &str = "signature";
 const BY_SIGNATURE: &str = "dialog_signature";
 
 const DIALOGS: &[(&str, &str, &str)] = &[
@@ -168,7 +169,8 @@ async fn record_signature(decider: &Decider, screen: &str, key: &'static str) ->
         rule: BY_SIGNATURE,
         answers: BTreeMap::from([(WHICH.to_owned(), answer)]),
     };
-    let seen = json!({ "signature": key });
+    let mut seen = state(&blocked_signatures::without_signatures(screen));
+    seen[SIGNATURE] = key.into();
     let asked = decider.settled_by_rule(QUESTION_SET, &seen, &questions(), &subject(screen), by);
     let composed = asked.composed(json!({"score": 1.0}));
     let named = decider.applies().then_some(Named {
