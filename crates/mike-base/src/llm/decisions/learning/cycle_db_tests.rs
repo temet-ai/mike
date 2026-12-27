@@ -452,17 +452,21 @@ async fn an_answer_of_another_model_is_not_todays_answer() -> anyhow::Result<()>
     .execute(world.persist.pool())
     .await?;
 
-    assert_eq!(
-        answered().await?.len(),
-        200,
-        "only today's model, with or without a fit"
-    );
+    let matched = answered().await?.len();
+    assert_eq!(matched, 200, "only today's model, with or without a fit");
     sqlx::query("UPDATE decisions.attempts SET answerer_revision = 'typesafe/jev-1.14+x'")
         .execute(world.persist.pool())
         .await?;
     let (step, reason) = world.learn().await?;
     assert_eq!(step, Step::Kept);
     assert!(reason.contains("only 0 of the 30 groups"), "{reason}");
+    let mut revised = world.examples[0].clone();
+    revised.features["noise"] = json!(0.25);
+    let synced = upsert_examples(&world.persist, &[revised]).await?;
+    assert_eq!(synced.revised, 1);
+    assert_eq!(world.learn().await?.0, Step::Kept);
+    assert_eq!(world.learn().await?.0, Step::Unchanged);
+    assert_eq!(world.runs().await?, 2);
     assert!(is_used_live(&world.persist, &asked()).await?);
     let pool = world.persist.pool();
     sqlx::query("UPDATE decisions.attempts SET outcome = 'timeout'")
@@ -481,11 +485,8 @@ async fn an_answer_of_another_model_is_not_todays_answer() -> anyhow::Result<()>
             .bind(by)
             .execute(pool)
             .await?;
-        assert_eq!(
-            is_used_live(&world.persist, &asked()).await?,
-            counts,
-            "{by}"
-        );
+        let used = is_used_live(&world.persist, &asked()).await?;
+        assert_eq!(used, counts, "{by}");
     }
     sqlx::query("UPDATE decisions.effects SET status = 'intended'")
         .execute(world.persist.pool())

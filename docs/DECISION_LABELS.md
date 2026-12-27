@@ -509,6 +509,8 @@ Before the live test, the registry allowed 24 of 41 points to train on ordinary 
 
 The trainer reconsiders existing examples on the first pass with new admission rules. It can save a candidate once the training and calibration sets suffice, even while the comparison is waiting for outcomes. A replay of a long input must reproduce its digest. Mike uses just the restored question and options when checking that the decision offered the same choices. The session judge gets every operator message and the closing answer to each turn. If the full input is too long, it stays unscored.
 
+When the evidence changes, Mike checks whether the last run still has the examples it used for training, calibration and testing. If a revision or withdrawal replaces even one of them, Mike studies that question again on the next pass. This also applies to a saved candidate that has never answered a live question. When the examples still stand, the usual requirements for new work or elapsed time apply. A fresh fit still has to pass the same checks before it can answer live questions.
+
 A commit or push can also establish the situation for a lesson. Mike follows the change record to the call and checks who made it and when. A fleet push needs confirmation of that commit in the tool result. An inferred change alone can prevent a false negative. It cannot earn a positive label. If the proof disappears, Mike checks the receipt again.
 
 ### Observations from sessions

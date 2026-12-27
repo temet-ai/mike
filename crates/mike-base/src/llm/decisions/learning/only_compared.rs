@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 use super::case::Cases;
 use super::run_store::Asked;
@@ -82,34 +82,6 @@ pub(super) async fn keep_eligible(
         "learning: chose the examples a comparison may use"
     );
     Ok(())
-}
-
-pub(super) async fn has_lost_a_case(
-    persist: &PersistHandle,
-    asked: &Asked,
-    good: &BTreeSet<i64>,
-) -> Result<bool, PersistError> {
-    if !asked.trains_separately() {
-        return Ok(false);
-    }
-    let used: Option<Vec<i64>> = crate::metrics::time_db("learning_compared_cases", async {
-        Ok::<_, PersistError>(
-            sqlx::query_scalar(
-                "SELECT train_ids || calibration_ids || test_ids
-                   FROM decisions.learning_runs
-                  WHERE point = $1 AND variant = $2 AND axis = $3
-                  ORDER BY id DESC
-                  LIMIT 1",
-            )
-            .bind(&asked.point)
-            .bind(&asked.variant)
-            .bind(&asked.axis)
-            .fetch_optional(persist.pool())
-            .await?,
-        )
-    })
-    .await?;
-    Ok(used.is_some_and(|used| used.iter().any(|id| !good.contains(id))))
 }
 
 #[cfg(test)]
