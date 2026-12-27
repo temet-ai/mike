@@ -52,7 +52,7 @@ const ROLES: &str = concat!(
       FROM eligible e
       JOIN memory.supplied_items i ON i.lesson_id = e.lesson_id AND i.item_kind='lesson'
       JOIN sessions.sessions s ON s.id=i.session_id AND s.kind='stage'
-     WHERE e.source IN ('judge','harvester')
+     WHERE e.source IN ('judge','harvester') AND e.named_file IS NULL
        AND e.text ~* '\m(refin(e|ing|ement)|reviewing)\M'
        AND e.revision = coalesce(i.lesson_revision,1)
        AND i.route <> 'standing' AND i.supplied_at >= $1 - interval '30 days'

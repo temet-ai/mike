@@ -72,6 +72,112 @@ async fn read_leaves_out_lessons_that_are_no_optional_local_hint() -> anyhow::Re
     Ok(())
 }
 
+pub(super) async fn placed(
+    f: &Fixture,
+    lesson: i64,
+    home: Option<&str>,
+    file: &str,
+) -> anyhow::Result<()> {
+    sqlx::query(
+        "UPDATE memory.lessons
+            SET placement_id = (SELECT id FROM memory.lesson_placements WHERE code = $2),
+                placed_at = CASE WHEN $2::text IS NOT NULL THEN now() END,
+                placement_covered_by = $3
+          WHERE id = $1",
+    )
+    .bind(lesson)
+    .bind(home)
+    .bind(file)
+    .execute(f.handle.pool())
+    .await?;
+    Ok(())
+}
+
+pub(super) async fn rules_file(f: &Fixture, turn: usize, lessons: &[i64]) -> anyhow::Result<()> {
+    sqlx::query(
+        "INSERT INTO memory.standing_lessons_seen AS seen
+                (session_id, first_request_id, lesson_ids, seen_at)
+         SELECT session_id, id, $2, now() - interval '20 minutes'
+           FROM requests.requests WHERE id = $1
+             ON CONFLICT (session_id) DO UPDATE
+            SET first_request_id = EXCLUDED.first_request_id, lesson_ids = EXCLUDED.lesson_ids",
+    )
+    .bind(f.requests[turn])
+    .bind(lessons)
+    .execute(f.handle.pool())
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn read_lesson_that_names_a_file_needs_a_record_of_it_for_a_success_without_it()
+-> anyhow::Result<()> {
+    let f = worked().await?;
+    let unaided = Some((Basis::Withheld, Outcome::Did));
+    let missed = Some((Basis::Withheld, Outcome::Missed));
+    let failed = Some((Basis::CheckedAbsent, Outcome::Missed));
+    let not_done = json!({"did": false});
+    let mut cases = Vec::new();
+    for (home, file, known) in [
+        (Some("memory"), STANDING_FILE, unaided),
+        (Some("skill"), STANDING_FILE, unaided),
+        (Some("nowhere"), STANDING_FILE, None),
+        (None, STANDING_FILE, None),
+        (Some("memory"), "feedback-checks.md", None),
+        (Some("rule"), ".claude/rules/checks.md", None),
+    ] {
+        let lesson = draw(&f, PROVEN, false, json!({})).await?;
+        placed(&f, lesson, home, file).await?;
+        cases.push((format!("{home:?} beside {file}"), lesson, None, known));
+    }
+    let given = Some((Basis::CheckedGiven, Outcome::Did));
+    let absent = Some((Basis::CheckedAbsent, Outcome::Did));
+    let held_task = compared(&f, PROVEN, false, false).await?;
+    let sent_task = compared(&f, PROVEN, true, false).await?;
+    let failed_task = compared(&f, FAILED, false, false).await?;
+    let not_carried_out = draw(&f, PROVEN, false, not_done.clone()).await?;
+    let (ordinary, _) = settled(&f, PROVEN, "no_checkable_action").await?;
+    let checked = Some((Basis::Checked, Outcome::Did));
+    for (why, lesson, unknown, known) in [
+        ("held task", held_task, None, absent),
+        ("sent task", sent_task, None, given),
+        ("failed task", failed_task, failed, failed),
+        ("held, missed", not_carried_out, missed, missed),
+        ("ordinary receipt", ordinary, checked, checked),
+    ] {
+        placed(&f, lesson, Some("memory"), STANDING_FILE).await?;
+        cases.push((why.to_owned(), lesson, unknown, known));
+    }
+    let unnamed = draw(&f, PROVEN, false, json!({})).await?;
+    cases.push(("names no file".to_owned(), unnamed, unaided, unaided));
+    let mut carried = Vec::new();
+    for (why, script, mut seen, result) in [
+        ("file holds it", "lint", json!({}), None),
+        ("file holds a copy", "format", json!({}), None),
+        ("file holds its words", "types", json!({}), None),
+        ("file holds it, missed", "links", not_done, missed),
+    ] {
+        seen["text"] = json!(format!("Run `scripts/{script}`."));
+        let lesson = draw(&f, PROVEN, false, seen).await?;
+        placed(&f, lesson, Some("memory"), STANDING_FILE).await?;
+        cases.push((why.to_owned(), lesson, result, result));
+        carried.push(match script {
+            "format" => copy_of(&f, lesson, "Tidy up before a push.").await?,
+            "types" => self::lesson(&f, "First,  run\n`Scripts/Types`. Then push.").await?,
+            _ => lesson,
+        });
+    }
+
+    let without_a_record = found(&f).await?;
+    rules_file(&f, PROVEN, &carried).await?;
+    let with_a_record = found(&f).await?;
+    for (why, lesson, unknown, known) in cases {
+        assert_eq!(only(&without_a_record, lesson), unknown, "{why}, no record");
+        assert_eq!(only(&with_a_record, lesson), known, "{why}, recorded");
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn read_names_the_receiving_model_and_the_work_within_its_window() -> anyhow::Result<()> {
     let f = worked().await?;
@@ -171,5 +277,12 @@ async fn correction_after_a_hint_in_a_continuation_restores_delivery() -> anyhow
     );
     let report = crate::model_need::policy::assess(vec![row.clone()], until);
     assert!(matches!(&report[..], [(r, None)] if r.action == "restore"));
+
+    placed(&f, hint, Some("memory"), STANDING_FILE).await?;
+    let rows = seen(&f, until).await?;
+    assert!(
+        !rows.iter().any(|r| r.cohort.contains("/role/")),
+        "a lesson beside the rules file is only compared by draws: {rows:?}"
+    );
     Ok(())
 }

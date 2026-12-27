@@ -4,6 +4,7 @@ use chrono::{DateTime, Duration, Utc};
 use serde_json::{Value, json};
 
 use super::{Basis, Observation, Outcome, read};
+use crate::lesson_promotion::STANDING_FILE;
 use crate::store::persistence::supplied_items::tests::Fixture;
 use crate::store::persistence::test_support::seed_corrections;
 
@@ -48,6 +49,20 @@ async fn lesson(f: &Fixture, text: &str) -> anyhow::Result<i64> {
     .bind(text)
     .fetch_one(f.handle.pool())
     .await?)
+}
+
+async fn copy_of(f: &Fixture, original: i64, text: &str) -> anyhow::Result<i64> {
+    let copy = lesson(f, text).await?;
+    sqlx::query(
+        "UPDATE memory.lessons
+            SET duplicate_of_id = $2, archived_reason_id = 1, archived_at = now(), stage_id = 4
+          WHERE id = $1",
+    )
+    .bind(copy)
+    .bind(original)
+    .execute(f.handle.pool())
+    .await?;
+    Ok(copy)
 }
 
 async fn draw(f: &Fixture, turn: usize, drawn: bool, changed: Value) -> anyhow::Result<i64> {
@@ -117,10 +132,10 @@ async fn receipt(f: &Fixture, item: i64, says: &str, action: &str) -> anyhow::Re
         "INSERT INTO decisions.lesson_receipts
                 (supplied_item_id, revision, verdict, unsettled, available_at, writer, source, source_key,
                  exposed_at, before_supply, action_failed, evidence)
-         SELECT $1, 1, CASE WHEN NOT doing.already THEN $2 END, CASE WHEN doing.already THEN $2 END, now(),
-                'session', 'lesson_action_v1', 'tool:1', now(), doing.already, false,
-                jsonb_build_object('action', $3::text)
-           FROM (SELECT $2::text = 'already_doing') doing(already)",
+         SELECT $1, 1, CASE WHEN NOT said.unsettled THEN $2 END, CASE WHEN said.unsettled THEN $2 END, now(),
+                'session', 'lesson_action_v1', 'tool:1', now() - interval '10 minutes',
+                $2 = 'already_doing', false, jsonb_build_object('action', $3::text)
+           FROM (SELECT $2::text IN ('already_doing', 'no_checkable_action')) said(unsettled)",
     )
     .bind(item)
     .bind(says)
@@ -252,16 +267,7 @@ async fn read_withheld_lesson_that_the_session_knew_from_elsewhere_gives_nothing
     let before = Duration::minutes(-10);
     moved(&f, supply(&f, PROVEN, given, TEXT).await?, before).await?;
     moved(&f, supply(&f, PROVEN, after, later).await?, -before).await?;
-    let copy = lesson(&f, "Run the check before a push.").await?;
-    sqlx::query(
-        "UPDATE memory.lessons
-            SET duplicate_of_id = $2, archived_reason_id = 1, archived_at = now(), stage_id = 4
-          WHERE id = $1",
-    )
-    .bind(copy)
-    .bind(copied)
-    .execute(f.handle.pool())
-    .await?;
+    let copy = copy_of(&f, copied, "Run the check before a push.").await?;
     moved(
         &f,
         supply(&f, PROVEN, copy, "Run the check before a push.").await?,
@@ -399,6 +405,24 @@ async fn read_earlier_work_counts_only_when_it_worked_and_nothing_named_it() -> 
     assert_eq!(only(&found, lessons["alone"]), earlier);
     for script in ["broken", "asked", "noted", "other"] {
         assert_eq!(only(&found, lessons[script]), None, "{script}");
+    }
+
+    let alone = lessons["alone"];
+    scope_tests::placed(&f, alone, Some("memory"), STANDING_FILE).await?;
+    let named = lesson(&f, "Start with Scripts/Alone here.").await?;
+    let unrelated = lesson(&f, "Start with scripts/other here.").await?;
+    for (turn, carried, wanted) in [
+        (UNCHECKED, unrelated, None),
+        (PROVEN, unrelated, earlier),
+        (PROVEN, named, None),
+    ] {
+        scope_tests::rules_file(&f, turn, &[carried]).await?;
+        let found = self::found(&f).await?;
+        assert_eq!(
+            only(&found, alone),
+            wanted,
+            "{carried} first seen in {turn}"
+        );
     }
     Ok(())
 }

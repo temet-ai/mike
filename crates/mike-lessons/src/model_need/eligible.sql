@@ -11,10 +11,15 @@ WITH RECURSIVE
 -- Lessons mike wrote or a session saved, that are given for a prompt or step in one project. A ban, or words
 -- about permission, secrets or loss, are no optional hint: such a lesson is never tried without. The revision
 -- here is the lesson's own. The revision of a receipt or an outcome counts how often that was read again.
+-- placement_covered_by names the document that says a lesson already, or only the nearest one it could go in.
+-- What a session read in a hand-written document is not known, so a lesson that names one stays out. mike's own
+-- rules file is recorded lesson by lesson for each session. A lesson that names it stays out only when it was
+-- placed nowhere, which is how the file saying it already is stored. Keep the path the same as STANDING_FILE.
 eligible AS MATERIALIZED (
     SELECT l.id AS lesson_id, coalesce(p.merged_into_id, p.id) AS project_id, l.revision, l.text,
            regexp_replace(btrim(l.text), '\s+', ' ', 'g') AS words, k.code AS kind, src.code AS source,
-           l.audience, l.audience_role, l.created_at, l.session_id AS written_in,
+           l.audience, l.audience_role, l.created_at, l.placement_covered_by AS named_file,
+           l.session_id AS written_in,
            learned.session_id AS learned_in
       FROM memory.lessons l
       JOIN projects.projects p ON p.id = l.project_id
@@ -22,12 +27,14 @@ eligible AS MATERIALIZED (
       JOIN memory.lesson_sources src ON src.id = l.source_id AND src.code NOT IN ('directive', 'worked_example')
       JOIN memory.lesson_stages st ON st.id = l.stage_id
       LEFT JOIN memory.lesson_routes r ON r.lesson_id = l.id
+      LEFT JOIN memory.lesson_placements home ON home.id = l.placement_id
       LEFT JOIN memory.operator_turns learned ON learned.id = l.source_turn_id
      WHERE (st.code IN ('daily', 'long_term') OR (st.code = 'raw' AND src.code = 'operator'))
        AND l.archived_at IS NULL AND l.retired_at IS NULL
        AND (l.expires_at IS NULL OR l.expires_at > greatest($1::timestamptz, now()))
        AND coalesce(r.route, 'injection') = 'injection'
-       AND l.placement_covered_by IS NULL
+       AND (l.placement_covered_by IS NULL
+            OR (l.placement_covered_by = '.claude/rules/mike-lessons.md' AND home.code <> 'nowhere'))
        AND coalesce(l.topic, '') NOT LIKE 'shared:%'
        AND coalesce(l.topic, '') NOT LIKE 'technique:%'
        AND l.text !~* ('\m(never|must not|mustn.?t|do not|don.?t|should not|shouldn.?t|avoid|forbid(den)?'

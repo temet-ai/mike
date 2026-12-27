@@ -27,6 +27,15 @@ pub struct WorkedFind {
     pub request_ids: Vec<i64>,
 }
 
+impl WorkedFind {
+    fn first_request(&self) -> i64 {
+        self.request_ids
+            .iter()
+            .copied()
+            .fold(self.request_id, i64::min)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct SavedExample {
     pub find: WorkedFind,
@@ -160,11 +169,15 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             let turns: Vec<i64> = finds.iter().map(|find| find.turn_id).collect();
             let kinds: Vec<&str> = finds.iter().map(|find| find.kind.as_str()).collect();
             let projects: Vec<i64> = finds.iter().map(|find| find.project_id).collect();
+            let last: Vec<i64> = finds.iter().map(|find| find.request_id).collect();
+            let first: Vec<i64> = finds.iter().map(WorkedFind::first_request).collect();
             let unread: HashSet<(i64, String)> =
                 sqlx::query_as(include_str!("worked_examples/unread.sql"))
                     .bind(&turns)
                     .bind(&kinds)
                     .bind(&projects)
+                    .bind(&first)
+                    .bind(&last)
                     .fetch_all(&self.pool)
                     .await?
                     .into_iter()
@@ -361,6 +374,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 sqlx::query_scalar(include_str!("worked_examples/independent.sql"))
                     .bind(lesson_id)
                     .bind(saved.find.session_id)
+                    .bind(saved.find.request_id)
                     .fetch_one(&mut *tx)
                     .await?;
             insert_proof(&mut tx, saved, lesson_id, reason, independent).await?;

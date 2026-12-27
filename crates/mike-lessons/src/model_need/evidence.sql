@@ -216,7 +216,7 @@ admitted AS MATERIALIZED (
 ),
 -- The work around the event: the turn of its request and the machine turns after it.
 placed AS MATERIALIZED (
-    SELECT ev.*, e.project_id, e.revision, e.text, e.kind, e.source, e.audience, e.audience_role,
+    SELECT ev.*, e.project_id, e.revision, e.text, e.kind, e.source, e.audience, e.audience_role, e.named_file, e.words,
            q.model, CASE WHEN ev.basis='checked' THEN ev.had_by ELSE q.created_at END AS began, q.claude_code_agent_id AS agent,
            array_append(f.reply_window_segment_ids, t.id) AS turns
       FROM admitted ev
@@ -253,6 +253,25 @@ SELECT w.lesson_id, w.project_id, w.revision, w.text, w.kind, w.source, w.audien
                    OR strpos(lower(i.item_text), lower(w.text)) > 0
                    OR i.lesson_id IN (SELECT kin.says_it FROM kin WHERE kin.lesson_id = w.lesson_id)))
        ) had(it)
+ -- A lesson that names mike's rules file may have been read there. Only a record of that file from before the
+ -- work, with neither the lesson, a copy nor its words under another id, rules it out. This holds back a success
+ -- and never a loss.
+ CROSS JOIN LATERAL (
+       SELECT w.named_file IS NOT NULL AND EXISTS (
+           SELECT 1
+             FROM lines n
+             LEFT JOIN memory.standing_lessons_seen file ON file.session_id = n.seen_id
+              AND file.first_request_id <= w.request_id AND file.seen_at < w.had_by
+            WHERE n.session_id = w.session_id
+              AND (file.session_id IS NULL OR EXISTS (
+                  SELECT 1
+                    FROM unnest(file.lesson_ids) carried(id)
+                    LEFT JOIN memory.lessons l ON l.id = carried.id
+                   WHERE l.id IS NULL
+                      OR l.id IN (SELECT kin.says_it FROM kin WHERE kin.lesson_id = w.lesson_id)
+                      OR strpos(lower(l.text), w.cue) > 0
+                      OR strpos(lower(regexp_replace(btrim(l.text), '\s+', ' ', 'g')), lower(w.words)) > 0)))
+       ) in_file(maybe)
  CROSS JOIN LATERAL (
        SELECT count(*) = cardinality(w.turns)
               AND NOT bool_or(f.aborted OR f.interrupted OR f.next_state = 'pending'
@@ -300,6 +319,7 @@ SELECT w.lesson_id, w.project_id, w.revision, w.text, w.kind, w.source, w.audien
    -- A success needs a proven result: the last check after the last change passed, and nobody is known to have
    -- corrected the work. A miss or a correction stands without one.
    AND (stop.loss OR w.outcome <> 'did' OR (
+       (w.basis IN ('checked', 'supplied') OR NOT in_file.maybe) AND
        (w.basis NOT IN ('checked','checked_given','checked_absent','other_given','other_absent')
          OR (NOT later.disputed AND last_check.checked_at >= greatest(w.began,assignment.offered_at)))
        AND work.whole AND last_check.exit_code = '0'
