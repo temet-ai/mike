@@ -93,6 +93,48 @@ python3 -B scripts/decisions/language/replay.py "$RUN_ID" \
   selects the temperature. Half-history and full-history curves use calibration
   scores and include entire session families.
 
+### When some text cannot be verified
+
+The direct comparison needs the verified text of every example in the run. A
+turn receipt can lose that for good. When the request was short, the decision
+also read the answer before it. If a machine opened that earlier turn, the rules
+above do not allow its text, and new data will not change this. The direct
+comparison then refuses the run. Handoffs and saved models keep that rule.
+
+`verified.py` makes a separate benchmark, `turn-receipts-verified-1`, from the
+examples of such a run whose text was verified. It covers `check_happened` and
+`shipment_happened` only. To see what it would use, without a fit, run:
+
+```sh
+python3 -B scripts/decisions/language/replay.py "$RUN_ID" --verified-only
+```
+
+- `text_not_verified` in the report counts the examples left out of each
+  partition, by reason. One example can have several reasons. Examples left out
+  later, for a possible secret, clipped text or the token limit, are counted by
+  partition in `omissions` and `over_token_limit_by_part`.
+- The partitions are those of the run. Every example must still count, with its
+  proof, cutoff and group intact, including the ones left out. One that was
+  withdrawn, reserved, disputed or revised refuses the whole benchmark.
+- Postgres rebuilds each left-out dialogue and compares it with the digest from
+  the decision. A changed dialogue refuses the benchmark, and so does a reason
+  that `STRUCTURAL` in `verified.py` does not list. The query returns the reasons
+  and the example's metadata. The text and the label stay in Postgres.
+- The first fit freezes the selection for that manifest in a private local file.
+  The file holds example IDs and digests. Every later fit on the manifest must
+  find the same selection, text, labels and reasons. The evidence is read again
+  before the base is loaded, every ten minutes during the fit and at the end.
+- The benchmark compares the frozen reader, the tuned reader and the most common
+  training answer on the same examples. Recorded answers came from other models
+  and stored vectors may not cover every example, so neither takes part.
+- It saves measurements and no weights, so it cannot be handed off, used by
+  `predict.py` or activated. Its scores describe the verified examples only. They
+  say nothing about short requests that followed a machine's turn.
+- To decide when to fit again, the worker counts new training families after
+  text and token checks. Their digests stay in the private history. The queue
+  that waited longer gets the first chance to run. A failing direct comparison
+  cannot hold up all the benchmarks.
+
 Test output includes coverage, accuracy, log loss, confidence bins, paired
 wins and losses, lost cases by class and a 95% session-family bootstrap interval.
 Recorded answers and earlier local replays have separate comparisons by model
@@ -160,7 +202,7 @@ a live request or replace an activated model.
 
 ```sh
 cd scripts/decisions/language
-python3 -B -m unittest -v test_replay test_worker test_artifacts test_schedule
+python3 -B -m unittest -v test_replay test_worker test_artifacts test_schedule test_verified
 ```
 
 The tests include a tiny, randomly initialized CPU model that exercises the
@@ -171,7 +213,9 @@ Run `python3 -B test_sources.py` in the same directory to check the database
 queries. This needs a current migrated Mike test template in `mike-test-pg`.
 It clones that template, inserts synthetic decisions and changes their sources
 one at a time. It verifies that revoked text never leaves the query and a
-model trained on the original run cannot be reused, then drops the clone.
+model trained on the original run cannot be reused. It also checks that an
+omission is named without its text, and that a later change to it no longer
+matches the frozen selection. Then it drops the clone.
 It does not open the capture database.
 
 ## Hourly comparisons on one training host
@@ -218,6 +262,13 @@ the least recently attempted question first. Each sweep reads the latest run
 for each question. After interruption the next writer marks the unfinished
 attempt and retries only after all checks pass again. A newer manifest cancels
 a running comparison at its next check. The next sweep skips superseded work.
+
+When a direct comparison finds text it cannot verify, the sweep records it as
+`partial` and goes on to the benchmark on verified text for the same manifest.
+That benchmark has its own SQLite file, so neither history counts as an earlier
+fit of the other. Before a sweep relies on a finished benchmark, it reads the
+run again and compares it with the frozen selection. `--history` lists both and
+marks the benchmark's rows with `projection`.
 
 The local SQLite history under `$XDG_STATE_HOME/mike/language` (default
 `~/.local/state/mike/language`) records digests, reasons and aggregate results.

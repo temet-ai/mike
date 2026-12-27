@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import artifacts
 import cohort
+import verified
 
 ROOT = cohort.ROOT
 CONTAINER = "mike-test-pg"
@@ -203,10 +204,55 @@ WHERE id=:run_id;
     assert revoked["context_head"] is None
 
 
+def by_machine(before="before"):
+    """The turn before the request was opened by a machine, and the decision read it as such."""
+    text = {"answer_before_the_request": before, "assistant_turn_end": "result", "operator_request": "do it"}
+    said = json.dumps(text, ensure_ascii=False, separators=(",", ":"))
+    earlier = "(SELECT id FROM memory.operator_turns WHERE user_prompt LIKE 'déjà%')"
+    return f"""UPDATE memory.operator_turns SET opened_by='machine' WHERE id={earlier};
+UPDATE memory.turn_facts SET prompt_kind='task-notification' WHERE operator_turn_id={earlier};
+CREATE TEMP TABLE receipt ON COMMIT DROP AS SELECT * FROM decisions.evidence;
+DELETE FROM decisions.evidence;
+UPDATE receipt SET detail = detail || jsonb_build_object('dialogue_digest',
+    encode(sha256(convert_to('{said}', 'UTF8')), 'hex'));
+INSERT INTO decisions.evidence OVERRIDING SYSTEM VALUE SELECT * FROM receipt"""
+
+
+def check_left_out():
+    """An omission is named without its words. Any later change refuses the frozen selection."""
+    changes = [change for run, change in revocations() if run == CHECK]
+    cases = [("SELECT", by_machine()), ("SELECT", by_machine("other")), *((c, by_machine()) for c in changes)]
+    lines = query(f"\\set run_id {CHECK}\n" + "".join(
+        f"BEGIN;\n{setup};\n{change};\n{TEST_BODY}\nROLLBACK;\n" for change, setup in cases))
+    assert len(lines) == len(cases), "Unverified text was exported"
+    frozen, stale, *changed = map(json.loads, lines)
+    [row] = frozen["left_out"]
+    assert row["reasons"] == ["previous_turn_by_machine"] and row["proof_valid"] is True
+    assert set(row) == {"id", "group_key", "family", "item_key", "decided_at", "known_at", "role", "writer",
+                        "source", "version", "revision", "proof_valid", "reasons"}
+    for words in ("do it", "result", "before", "déjà", "task-notification"):
+        assert words not in json.dumps(row, ensure_ascii=False), words
+    assert verified.check(frozen, []) == []
+    original = verified.selection(frozen, [])
+    for header, (change, _) in zip([stale, *changed], [("another dialogue", None), *cases[2:]], strict=True):
+        try:
+            cohort.validate(header, [])
+            raise AssertionError(f"The direct comparison accepted a run without its text after {change}")
+        except cohort.Unavailable:
+            pass
+        try:
+            assert verified.selection(header, []) != original, f"Kept the frozen selection after {change}"
+        except cohort.Unavailable:
+            pass
+    assert stale["left_out"][0]["reasons"] == ["dialogue_changed", "previous_turn_by_machine"]
+    print(f"Verified the reason for an omission and {len(changes)} later changes to it.")
+
+
 def check():
     check_vectors()
     check_compact()
     check_scope()
+    check_left_out()
     docs = {run: baseline(run) for run in RUNS}
     cases = list(revocations())
     # Each change is visible only inside its own rollback. Batch the calls to psql.
@@ -216,7 +262,8 @@ def check():
     for run, change in cases:
         header = json.loads(next(lines))
         assert header["id"] == run and next(lines) == "--end--", f"Private row exported after {change}"
-        for attempt in (lambda: cohort.validate(header, []), lambda: artifacts.verify_evidence(docs[run])):
+        for attempt in (lambda header=header: cohort.validate(header, []),
+                        lambda run=run: artifacts.verify_evidence(docs[run])):
             with patch.object(cohort, "read_run", return_value=(header, [])):
                 try:
                     attempt()

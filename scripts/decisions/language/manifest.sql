@@ -33,6 +33,48 @@ WITH run AS (
     -- lesson, a turn or a receipt can have changed since the run.
     SELECT s.id FROM usable e JOIN decisions.lesson_comparison_scope s ON s.id = e.id
     WHERE e.source = 'lesson_receipt' AND s.reason IS NULL
+), proven AS MATERIALIZED (
+    -- Ask for the proof of every turn receipt in the run, including one whose text
+    -- cannot be verified below.
+    SELECT e.id, receipt.detail->>'dialogue_digest' AS dialogue_digest,
+           coalesce(e.source_key = e.item_key || '/' || e.axis
+                AND e.ask_digest IS NOT NULL
+                AND (t.opened_by = 'launcher') = (e.variant = 'turn_judge_stop_program_v1')
+                AND t.closed_at = e.decided_at AND f.next_state IN ('resolved','none_session_settled')
+                AND t.final_assistant_text <> ''
+                AND t.tool_call_count > 0 AND receipt.state = 'settled' AND receipt.value = e.target
+                AND EXISTS (
+                    SELECT FROM tools.uses u JOIN requests.requests q ON q.id = u.request_id
+                    WHERE q.operator_turn_id = t.id AND u.session_id = e.session_id
+                      AND q.session_id = e.session_id AND q.claude_code_agent_id IS NULL
+                      AND u.created_at <= t.closed_at)
+                AND receipt.writer = 'code' AND NOT receipt.withdrawn AND NOT receipt.assisted
+                AND receipt.observed_at = t.closed_at AND receipt.recorded_at <= e.created_at
+                AND receipt.stated_at = e.available_at
+                AND jsonb_typeof(receipt.detail->'tool_uses') = 'array'
+                AND (e.target = 'false' OR jsonb_array_length(receipt.detail->'tool_uses') > 0)
+                AND NOT EXISTS (
+                    SELECT FROM jsonb_array_elements_text(receipt.detail->'tool_uses') used(id)
+                    WHERE NOT EXISTS (
+                        SELECT FROM tools.uses u JOIN requests.requests q ON q.id = u.request_id
+                        WHERE u.id = used.id::bigint AND u.session_id = e.session_id
+                          AND q.operator_turn_id = t.id AND q.claude_code_agent_id IS NULL
+                          AND q.session_id = e.session_id
+                          AND (e.axis <> 'check_happened' OR EXISTS (
+                              SELECT FROM tools.results a WHERE a.tool_use_id = u.id
+                                AND a.session_id = e.session_id AND a.created_at <= t.closed_at))
+                          AND u.created_at <= t.closed_at)), false) AS stands
+    FROM usable e
+    JOIN memory.operator_turns t ON t.id = e.original_turn AND t.session_id = e.session_id
+    JOIN memory.turn_facts f ON f.operator_turn_id = t.id AND f.session_id = t.session_id
+    LEFT JOIN LATERAL (
+        SELECT o.* FROM decisions.evidence o
+        WHERE o.point = e.point AND o.axis = e.axis
+          AND o.item_key = e.item_key AND o.source = e.source
+          AND o.source_key = e.item_key AND o.source_version = e.source_version
+        ORDER BY o.observation DESC LIMIT 1
+    ) receipt ON true
+    WHERE e.source = 'turn_receipts_v1'
 ), inputs AS (
     SELECT e.*,
            CASE WHEN e.source = 'turn_receipts_v1' OR (e.ask_digest IS NOT NULL AND e.ask IS NULL) THEN NULL
@@ -44,7 +86,7 @@ WITH run AS (
            t.id AS turn_id, t.start_request_id, t.project_id, t.closed_at, t.opened_by,
            i.item_text, i.chance, i.lesson_revision, g.revision AS receipt_revision,
            t.user_prompt AS original_prompt,
-           receipt.detail->>'dialogue_digest' AS dialogue_digest,
+           proven.dialogue_digest,
            e.source = 'turn_receipts_v1' AND char_length(t.user_prompt) < 200 AS short_request,
            CASE WHEN e.point = 'correction_classifier' THEN blind.request_id
                 WHEN e.point = 'turn_judge' AND e.axis IN ('reaction','finds_fault')
@@ -92,33 +134,7 @@ WITH run AS (
                            AND (g.verdict IS NULL OR g.verdict = 'not_applicable'
                                 OR g.verdict = CASE v.hand_verdict WHEN 'came_back' THEN 'used'
                                     WHEN 'corrected_anyway' THEN 'ignored' ELSE v.hand_verdict END)))
-                ELSE e.source = 'turn_receipts_v1' AND e.source_key = e.item_key || '/' || e.axis
-                     AND e.ask_digest IS NOT NULL
-                     AND (t.opened_by = 'launcher') = (e.variant = 'turn_judge_stop_program_v1')
-                     AND t.closed_at = e.decided_at AND f.next_state IN ('resolved','none_session_settled')
-                     AND t.final_assistant_text <> ''
-                     AND t.tool_call_count > 0 AND receipt.state = 'settled' AND receipt.value = e.target
-                     AND EXISTS (
-                         SELECT FROM tools.uses u JOIN requests.requests q ON q.id = u.request_id
-                         WHERE q.operator_turn_id = t.id AND u.session_id = e.session_id
-                           AND q.session_id = e.session_id AND q.claude_code_agent_id IS NULL
-                           AND u.created_at <= t.closed_at)
-                     AND receipt.writer = 'code' AND NOT receipt.withdrawn AND NOT receipt.assisted
-                     AND receipt.observed_at = t.closed_at AND receipt.recorded_at <= e.created_at
-                     AND receipt.stated_at = e.available_at
-                     AND jsonb_typeof(receipt.detail->'tool_uses') = 'array'
-                     AND (e.target = 'false' OR jsonb_array_length(receipt.detail->'tool_uses') > 0)
-                     AND NOT EXISTS (
-                         SELECT FROM jsonb_array_elements_text(receipt.detail->'tool_uses') used(id)
-                         WHERE NOT EXISTS (
-                             SELECT FROM tools.uses u JOIN requests.requests q ON q.id = u.request_id
-                             WHERE u.id = used.id::bigint AND u.session_id = e.session_id
-                               AND q.operator_turn_id = t.id AND q.claude_code_agent_id IS NULL
-                               AND q.session_id = e.session_id
-                               AND (e.axis <> 'check_happened' OR EXISTS (
-                                   SELECT FROM tools.results a WHERE a.tool_use_id = u.id
-                                     AND a.session_id = e.session_id AND a.created_at <= t.closed_at))
-                               AND u.created_at <= t.closed_at))
+                ELSE coalesce(proven.stands, false)
                 END AS proof_valid,
            CASE WHEN l.embedding_model IS NOT NULL AND l.embedding IS NOT NULL
                           AND l.embedded_at IS NOT NULL AND l.text = i.item_text THEN
@@ -130,13 +146,7 @@ WITH run AS (
         AND (sess.kind IN ('interactive','stage','unknown','codex')
              OR (e.point IN ('lesson_supply','supply_verdict') AND sess.kind = 'fleet_seat'))
     JOIN projects.projects project ON project.id = sess.project_id AND project.merged_into_id IS NULL
-    LEFT JOIN LATERAL (
-        SELECT o.* FROM decisions.evidence o
-        WHERE e.source = 'turn_receipts_v1' AND o.point = e.point AND o.axis = e.axis
-          AND o.item_key = e.item_key AND o.source = e.source
-          AND o.source_key = e.item_key AND o.source_version = e.source_version
-        ORDER BY o.observation DESC LIMIT 1
-    ) receipt ON true
+    LEFT JOIN proven ON proven.id = e.id
     LEFT JOIN decisions.blind_checks b ON e.source IN ('blind_check', 'blind_check_hard')
         AND b.id = (substring(e.source_key FROM '^blind_check:([0-9]+)$'))::bigint
     LEFT JOIN decisions.decided_items blind ON blind.item_id = b.item_id
@@ -309,15 +319,104 @@ WITH run AS (
                'stage', state->'stage'
            )) END AS spans
     FROM current_inputs e
+), unread AS MATERIALIZED (
+    -- A turn receipt whose text the rules above do not verify. Find its neighbours
+    -- as the decision did, to say why and whether the dialogue is still the same.
+    SELECT e.id, e.session_id, e.created_at, e.decided_at, t.id AS turn_id, t.project_id, t.opened_by,
+           t.start_request_id, t.user_prompt, t.created_at AS opened_at,
+           earlier.id AS earlier_id, earlier.user_prompt AS earlier_prompt, before.id AS before_id
+    FROM usable e
+    LEFT JOIN memory.operator_turns t ON t.id = e.original_turn AND t.session_id = e.session_id
+    LEFT JOIN LATERAL (
+        SELECT o.id, o.user_prompt FROM memory.operator_turns o
+        WHERE char_length(t.user_prompt) < 200 AND o.session_id = e.session_id
+          AND o.start_request_id < t.start_request_id
+          AND (o.opened_by IS NULL OR o.opened_by IN ('operator','launcher'))
+        ORDER BY o.start_request_id DESC LIMIT 1
+    ) earlier ON true
+    LEFT JOIN LATERAL (
+        SELECT o.id FROM memory.operator_turns o
+        WHERE char_length(t.user_prompt) < 200 AND o.session_id = e.session_id
+          AND o.start_request_id < t.start_request_id
+        ORDER BY o.start_request_id DESC LIMIT 1
+    ) before ON true
+    WHERE e.source = 'turn_receipts_v1' AND NOT EXISTS (SELECT FROM selected s WHERE s.id = e.id)
+), unread_closings AS MATERIALIZED (
+    SELECT turn_id, answer FROM memory.turn_closings(ARRAY(
+        SELECT turn_id FROM unread WHERE turn_id IS NOT NULL
+        UNION SELECT before_id FROM unread WHERE before_id IS NOT NULL))
+), dialogues AS MATERIALIZED (
+    -- Match the original role-labelled JSON without recovering questionnaire
+    -- text or the label from the receipt. Keep changed dialogue inside Postgres.
+    SELECT whole.id, encode(sha256(convert_to('{' || string_agg(
+        to_json(field)::text || ':' || to_json(body)::text, ',' ORDER BY field COLLATE "C") || '}', 'UTF8')), 'hex') AS digest
+    FROM (
+        SELECT id, spans FROM selected WHERE source = 'turn_receipts_v1'
+        UNION ALL
+        -- The decision left an excluded neighbour out. One excluded since then
+        -- makes the digest differ.
+        SELECT u.id, jsonb_strip_nulls(jsonb_build_object(
+            CASE WHEN u.opened_by = 'launcher' THEN 'program_request' ELSE 'operator_request' END,
+            u.user_prompt, 'assistant_turn_end', own.answer,
+            'earlier_request', CASE WHEN NOT eval.is_excluded(u.session_id, u.earlier_id)
+                THEN nullif(btrim(u.earlier_prompt, E' \t\n\r'), '') END,
+            'answer_before_the_request', CASE WHEN NOT eval.is_excluded(u.session_id, u.before_id)
+                THEN nullif(btrim(before.answer, E' \t\n\r'), '') END))
+        FROM unread u
+        LEFT JOIN unread_closings own ON own.turn_id = u.turn_id
+        LEFT JOIN unread_closings before ON before.turn_id = u.before_id
+    ) whole CROSS JOIN LATERAL jsonb_each_text(whole.spans) fields(field, body)
+    GROUP BY whole.id
 ), verified AS MATERIALIZED (
-    SELECT e.* FROM selected e
-    WHERE e.source <> 'turn_receipts_v1' OR e.dialogue_digest = (
-        -- Match the original role-labelled JSON without recovering questionnaire
-        -- text or the label from the receipt. Keep changed dialogue inside Postgres.
-        SELECT encode(sha256(convert_to('{' || string_agg(
-            to_json(field)::text || ':' || to_json(body)::text, ',' ORDER BY field COLLATE "C") || '}', 'UTF8')), 'hex')
-        FROM jsonb_each_text(e.spans) fields(field, body)
-    )
+    SELECT e.* FROM selected e LEFT JOIN dialogues d ON d.id = e.id
+    WHERE e.source <> 'turn_receipts_v1' OR e.dialogue_digest = d.digest
+), left_out AS MATERIALIZED (
+    -- Every reason for each example without verified text. The reader decides which
+    -- of them allow a comparison without it. No words or labels leave with them.
+    SELECT s.id, ARRAY['dialogue_changed'] AS reasons FROM selected s
+    WHERE s.source = 'turn_receipts_v1' AND NOT EXISTS (SELECT FROM verified v WHERE v.id = s.id)
+    UNION ALL
+    SELECT u.id, array_remove(ARRAY[
+        CASE WHEN proven.stands IS NOT TRUE THEN 'receipt_unproven' END,
+        CASE WHEN (proven.dialogue_digest = d.digest) IS NOT TRUE THEN 'dialogue_changed' END,
+        CASE WHEN eval.is_excluded(u.session_id, u.turn_id)
+                  OR decisions.learning_judged_turn_stands(u.turn_id) IS NOT TRUE THEN 'turn_withdrawn' END,
+        CASE WHEN prompt.human_prompt IS DISTINCT FROM u.user_prompt THEN 'request_changed' END,
+        CASE WHEN f.reclassified_at > u.created_at THEN 'reclassified' END,
+        CASE WHEN ((u.opened_by = 'operator' AND f.prompt_kind = 'genuine')
+                   OR (u.opened_by = 'launcher' AND f.prompt_kind = 'launcher')) IS NOT TRUE THEN 'author_unclear' END,
+        CASE WHEN (sess.project_id = u.project_id AND prompt.project_id = u.project_id
+                   AND project.merged_into_id IS NULL) IS NOT TRUE THEN 'project_moved' END,
+        CASE WHEN (prompt.session_id = u.session_id AND prompt.operator_turn_id = u.turn_id
+                   AND prompt.claude_code_agent_id IS NULL AND origin.code IN ('primary', 'primary_first')
+                   AND prompt.created_at <= u.decided_at AND u.opened_at <= u.decided_at) IS NOT TRUE
+             THEN 'start_request_unclear' END], NULL) || coalesce(beside.reasons, '{}')
+    FROM unread u
+    LEFT JOIN proven ON proven.id = u.id
+    LEFT JOIN dialogues d ON d.id = u.id
+    LEFT JOIN memory.turn_facts f ON f.operator_turn_id = u.turn_id AND f.session_id = u.session_id
+    LEFT JOIN requests.requests prompt ON prompt.id = u.start_request_id
+    LEFT JOIN requests.turn_origins origin ON origin.id = prompt.turn_origin_id
+    LEFT JOIN sessions.sessions sess ON sess.id = u.session_id
+    LEFT JOIN projects.projects project ON project.id = sess.project_id
+    LEFT JOIN LATERAL (
+        SELECT array_agg(DISTINCT why.reason ORDER BY why.reason) AS reasons
+        FROM memory.operator_turns o
+        LEFT JOIN memory.turn_facts n ON n.operator_turn_id = o.id AND n.session_id = o.session_id
+        LEFT JOIN requests.requests q ON q.id = o.start_request_id
+        CROSS JOIN LATERAL (SELECT CASE
+            WHEN eval.is_excluded(o.session_id, o.id) THEN 'previous_turn_left_out'
+            WHEN (o.opened_by IN ('operator', 'launcher')) IS NOT TRUE THEN 'previous_turn_by_machine'
+            WHEN n.reclassified_at > u.created_at THEN 'previous_turn_reclassified'
+            WHEN (n.prompt_kind = CASE o.opened_by WHEN 'operator' THEN 'genuine' ELSE 'launcher' END) IS NOT TRUE
+                THEN 'previous_turn_author_unclear'
+            WHEN q.human_prompt IS DISTINCT FROM o.user_prompt THEN 'previous_request_changed'
+            WHEN (q.session_id = o.session_id AND q.operator_turn_id = o.id AND q.claude_code_agent_id IS NULL
+                  AND q.project_id = o.project_id AND o.project_id = u.project_id
+                  AND o.created_at <= u.decided_at AND o.closed_at <= u.decided_at) IS NOT TRUE
+                THEN 'previous_turn_unsettled' END) why(reason)
+        WHERE o.id IN (u.earlier_id, u.before_id) AND why.reason IS NOT NULL
+    ) beside ON true
 ), native AS (
     SELECT json_build_object('model', a.model, 'digest', a.digest) AS head
     FROM run r JOIN decisions.learning_artifacts a
@@ -332,7 +431,13 @@ SELECT NULL::bigint AS position, json_build_object(
     'id', id, 'point', point, 'variant', variant, 'axis', axis,
     'manifest_digest', manifest_digest, 'windows', windows, 'policy', policy,
     'train_ids', train_ids, 'calibration_ids', calibration_ids, 'test_ids', test_ids,
-    'reserved', cardinality(reserved_ids), 'decision', decision, 'finished_at', finished_at
+    'reserved', cardinality(reserved_ids), 'decision', decision, 'finished_at', finished_at,
+    'left_out', (SELECT coalesce(json_agg(json_build_object(
+        'id', e.id, 'group_key', e.group_key, 'family', e.family, 'item_key', e.item_key,
+        'decided_at', e.decided_at, 'known_at', e.known_at, 'role', e.role, 'writer', e.writer,
+        'source', e.source, 'version', e.source_version, 'revision', e.revision,
+        'proof_valid', coalesce(p.stands, false), 'reasons', l.reasons) ORDER BY e.id), '[]'::json)
+        FROM left_out l JOIN usable e ON e.id = l.id LEFT JOIN proven p ON p.id = l.id)
 ) AS line FROM run LEFT JOIN native ON true
 UNION ALL
 SELECT e.id, json_build_object(
@@ -367,10 +472,13 @@ LEFT JOIN LATERAL (
     WITH roles AS (
         SELECT t.id, r.code AS role
         FROM memory.operator_turns t CROSS JOIN (VALUES ('prompt'), ('assistant')) r(code)
-        WHERE t.id = e.turn_id AND t.session_id = e.session_id
+        -- Only a direct comparison can use embeddings. A benchmark with
+        -- omissions compares the language readers on the same verified text.
+        WHERE NOT EXISTS (SELECT FROM left_out)
+          AND t.id = e.turn_id AND t.session_id = e.session_id
           AND (r.code = 'prompt' OR e.point <> 'lesson_supply')
         UNION ALL
-        SELECT e.reply_turn, 'reply' WHERE e.reply_turn IS NOT NULL
+        SELECT e.reply_turn, 'reply' WHERE e.reply_turn IS NOT NULL AND NOT EXISTS (SELECT FROM left_out)
     )
     SELECT json_object_agg(role, chunks) AS by_role FROM (
         SELECT role, json_build_object(

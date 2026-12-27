@@ -9,8 +9,8 @@ import sqlite3
 import subprocess
 import sys
 import time
-from importlib.util import find_spec
 from argparse import Namespace
+from importlib.util import find_spec
 from pathlib import Path
 
 import admission
@@ -18,6 +18,7 @@ import artifacts
 import cohort
 import replay
 import schedule
+import verified
 from cohort import ROOT, Unavailable
 from reader import base_files
 
@@ -53,7 +54,12 @@ class History:
         rows = self.db.execute("""SELECT seen_at, scope, run_id, digest, state, report
                                   FROM history ORDER BY id DESC LIMIT 50""")
         return [{"time": t, "scope": s, "run": i, "digest": d, "state": status,
-                 "report": json.loads(report)} for t, s, i, d, status, report in rows]
+                 "report": verified.public(json.loads(report))} for t, s, i, d, status, report in rows]
+
+    def last_attempt(self):
+        return self.db.execute("""
+            SELECT coalesce(max(seen_at), '') FROM history WHERE state IN ('running', 'interrupted', 'retry')
+        """).fetchone()[0]
 
     def completed(self):
         rows = self.db.execute("""
@@ -65,7 +71,7 @@ class History:
     def cached(self, job):
         return self.db.execute("""
             SELECT state FROM history WHERE scope = ? AND digest = ?
-                AND state IN ('compared', 'insufficient')
+                AND state IN ('compared', 'insufficient', 'partial')
             ORDER BY id DESC LIMIT 1""", (scope(job), job["manifest_digest"])).fetchone()
 
     def record(self, job, state, report):
@@ -114,8 +120,10 @@ def assess(args, job, history, previous):
     return {**summary, "state": "queued"}
 
 
-def attempt(args, job, history):
-    options = Namespace(**vars(args), run_id=job["id"])
+def attempt(args, job, history, previous=None, partial=False):
+    options = Namespace(**vars(args), run_id=job["id"], verified_only=partial,
+                        previous=None if job.get("prior_invalid") else previous)
+    result = "projection_digest" if partial else "artifact_digest"
     guard = admission.Guard(job)
     report = {}
     try:
@@ -124,10 +132,12 @@ def attempt(args, job, history):
         guard()
         history.record(job, "running", {})
         replay.replay(options, report, guard)
-        if (report.get("status") != "compared" or not report.get("artifact_digest")
+        if (report.get("status") != "compared" or not report.get(result)
                 or report.get("manifest_digest") != job["manifest_digest"]):
-            raise Unavailable("The comparison did not produce an artifact for the queued manifest")
+            raise Unavailable("The comparison did not produce a result for the queued manifest")
         return "compared", report
+    except cohort.Partial as exc:
+        return "partial", {**report, "reason": str(exc)}
     except replay.Insufficient as exc:
         return "insufficient", {**report, "reason": str(exc)}
     except Unavailable as exc:
@@ -137,20 +147,54 @@ def attempt(args, job, history):
         return "retry", {"reason": "Local replay failed (" + type(exc).__name__ + ")"}
 
 
-def cycle(args, history):
+def cycle(args, history, benchmark=None):
+    # Offer the slot to the less recently attempted queue first. A permanently
+    # failing direct replay cannot keep every verified comparison waiting.
+    first = benchmark is not None and benchmark.last_attempt() < history.last_attempt()
+    early = list(verified_cycle(args, history, benchmark, False)) if first else []
+    done = any("report" in result for result in early)
     queue = []
-    done = False
     for job, previous in pending(history):
         result = assess(args, job, history, previous)
         if result["state"] == "queued" and not done:
             state, report = attempt(args, job, history)
             history.record(job, state, report)
-            result.update(state=state, report=report)
-            done = True
+            result.update(state=state, report=verified.public(report))
+            # Finding unverified text costs one read, so the sweep can go on.
+            done = state != "partial"
         elif args.run_on and result["state"] in {"insufficient", "invalidated"}:
             history.record(job, result["state"], result)
         queue.append(result)
-    return queue
+    if benchmark is not None and not first:
+        early = list(verified_cycle(args, history, benchmark, done))
+    return queue + early
+
+
+def verified_cycle(args, direct, history, done):
+    """Benchmark a manifest on its verified text once the direct comparison has refused it."""
+    for job, previous in pending(history):
+        if not verified.applies(job) or direct.cached(job) != ("partial",):
+            continue
+        if args.run_on and previous is not None and not job.get("prior_invalid"):
+            try:
+                verified.recheck(previous)
+            except verified.Changed:
+                job = dict(job, prior_invalid=True)
+            except (Unavailable, OSError, subprocess.SubprocessError):
+                yield {"id": job["id"], "scope": scope(job), "projection": verified.PROJECTION,
+                       "state": "retry", "reason": "Cannot verify the previous comparison yet"}
+                continue
+        # The SQL count includes excluded groups, so check growth on the
+        # retained examples in replay before loading the model.
+        result = dict(assess(args, job, history, None), projection=verified.PROJECTION)
+        if result["state"] == "queued" and not done:
+            state, report = attempt(args, job, history, previous, partial=True)
+            history.record(job, state, report)
+            result.update(state=state, report=verified.public(report))
+            done = True
+        elif args.run_on and result["state"] in {"insufficient", "invalidated"}:
+            history.record(job, result["state"], result)
+        yield result
 
 
 def main(args):
@@ -160,12 +204,16 @@ def main(args):
         schedule.runtime()
     os.umask(0o077)
     root = artifacts.private_root(create=bool(args.run_on))
-    recipe = cohort.digest([artifacts.code_digest(), args.embedding_model, args.max_tokens, args.reconstruct_vectors])
-    path = root / f"history-{recipe}.sqlite3"
+    recipe = [artifacts.code_digest(), args.embedding_model, args.max_tokens, args.reconstruct_vectors]
+    path = root / f"history-{cohort.digest(recipe)}.sqlite3"
+    # The benchmark on verified text has a history of its own. Neither is a prior of the other.
+    benchmark_path = root / f"verified-{cohort.digest([verified.PROJECTION, *recipe])}.sqlite3"
     if not args.run_on:
         history = History(path, read_only=True)
+        benchmark = History(benchmark_path, read_only=True)
     if args.history:
-        print(json.dumps(history.list(), indent=2))
+        rows = [dict(row, projection=verified.PROJECTION) for row in benchmark.list()]
+        print(json.dumps(history.list() + rows, indent=2))
         return
     if not args.run_on:
         missing = [name for name in ("torch", "transformers", "safetensors") if find_spec(name) is None]
@@ -184,7 +232,7 @@ def main(args):
             except Unavailable as exc:
                 checks[name] = str(exc)
         try:
-            checks["latest"] = cycle(args, history)
+            checks["latest"] = cycle(args, history, benchmark)
         except Unavailable as exc:
             checks["latest"] = str(exc)
         print(json.dumps(checks, indent=2))
@@ -194,11 +242,12 @@ def main(args):
     with (root / "worker.lock").open("a") as lock, Path(replay.__file__).open("rb") as manual:
         for file in (lock, manual):
             fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        history = History(path)
+        history, benchmark = History(path), History(benchmark_path)
         history.recover()
+        benchmark.recover()
         while True:
             try:
-                result = cycle(args, history)
+                result = cycle(args, history, benchmark)
             except (Unavailable, OSError, subprocess.SubprocessError) as exc:
                 result = {"state": "retry", "reason": str(exc) if isinstance(exc, Unavailable) else type(exc).__name__}
             print(json.dumps(result, allow_nan=False), flush=True)
