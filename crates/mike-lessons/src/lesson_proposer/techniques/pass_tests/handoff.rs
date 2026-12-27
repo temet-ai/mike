@@ -5,7 +5,7 @@ async fn shared_note(
     writer: &WorkedFind,
     reader: &WorkedFind,
 ) -> anyhow::Result<()> {
-    let note = "/home/test/.claude/projects/-project/memory/fixture.md";
+    let note = "/tmp/fixture/.claude/projects/-project/memory/fixture.md";
     sqlx::query(
         "WITH calls AS (
              INSERT INTO tools.uses (wire_tool_use_id, request_id, ord, tool_name, input, session_id, created_at)

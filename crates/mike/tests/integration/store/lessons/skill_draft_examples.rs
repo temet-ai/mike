@@ -17,6 +17,7 @@ struct Row<'a> {
     topic: &'a str,
     text: &'a str,
     source: &'a str,
+    source_turn_id: Option<i64>,
     placement: &'a str,
     at: &'a [(usize, f32)],
 }
@@ -29,9 +30,9 @@ async fn insert(fx: &Fixture, row: Row<'_>) -> anyhow::Result<i64> {
     Ok(sqlx::query_scalar(
         "INSERT INTO memory.lessons
             (project_id, kind_id, topic, text, stage_id, source_id, placement_id, placed_at,
-             audience, embedding, embedding_model, embedded_at)
+             audience, embedding, embedding_model, embedded_at, source_turn_id)
          SELECT $1, k.id, $2, $3, st.id, src.id, p.id, now(),
-                'any', $6::vector, 'bge-small-en-v1.5', now()
+                'any', $6::vector, 'bge-small-en-v1.5', now(), $7
            FROM memory.lesson_kinds k, memory.lesson_stages st, memory.lesson_sources src,
                 memory.lesson_placements p
           WHERE k.code = 'convention' AND st.code = 'daily' AND src.code = $4 AND p.code = $5
@@ -43,6 +44,7 @@ async fn insert(fx: &Fixture, row: Row<'_>) -> anyhow::Result<i64> {
     .bind(row.source)
     .bind(row.placement)
     .bind(vector_to_text_literal(&vector))
+    .bind(row.source_turn_id)
     .fetch_one(fx.handle.pool())
     .await?)
 }
@@ -53,6 +55,7 @@ async fn rule(fx: &Fixture, topic: &str, at: &[(usize, f32)]) -> anyhow::Result<
         topic,
         text: "Check the applied version before changing it.",
         source: "judge",
+        source_turn_id: None,
         placement: "skill",
         at,
     };
@@ -67,10 +70,12 @@ async fn proving_turns(fx: &Fixture) -> anyhow::Result<Vec<i64>> {
         test_support::seed_session_turns(pool, session, fx.project_id, 1).await?;
     }
     Ok(
-        sqlx::query_scalar("SELECT id FROM memory.operator_turns WHERE project_id = $1")
-            .bind(fx.project_id)
-            .fetch_all(pool)
-            .await?,
+        sqlx::query_scalar(
+            "SELECT id FROM memory.operator_turns WHERE project_id = $1 ORDER BY id",
+        )
+        .bind(fx.project_id)
+        .fetch_all(pool)
+        .await?,
     )
 }
 
@@ -106,6 +111,7 @@ async fn example(
         topic: &topic,
         text: &text,
         source: "worked_example",
+        source_turn_id: turns.first().copied(),
         placement: "memory",
         at,
     };

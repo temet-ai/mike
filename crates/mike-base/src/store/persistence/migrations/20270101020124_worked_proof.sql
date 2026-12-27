@@ -81,16 +81,34 @@ CREATE OR REPLACE TRIGGER trg_worked_proof_removed
     WHEN (OLD.worked_independent)
     EXECUTE FUNCTION memory.bump_change_generation('lessons');
 
--- Evaluation assignments can change in bulk. Refresh once per statement that touched rows.
+-- Only a holdout changes the proof. An update can also remove the last holdout.
+CREATE OR REPLACE FUNCTION memory.refresh_worked_holdouts()
+RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    touches_holdout boolean;
+BEGIN
+    SELECT EXISTS (SELECT 1 FROM changed_rows WHERE split = 'holdout') INTO touches_holdout;
+    IF TG_OP = 'UPDATE' AND NOT touches_holdout THEN
+        SELECT EXISTS (SELECT 1 FROM prior_splits WHERE split = 'holdout') INTO touches_holdout;
+    END IF;
+    IF touches_holdout THEN
+        UPDATE memory.change_generations
+           SET generation = generation + 1, changed_at = now()
+         WHERE name = 'lessons';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
 CREATE OR REPLACE TRIGGER trg_worked_proof_insert
     AFTER INSERT ON eval.turn_splits REFERENCING NEW TABLE AS changed_rows
-    FOR EACH STATEMENT EXECUTE FUNCTION memory.bump_change_generation_if_rows('lessons');
+    FOR EACH STATEMENT EXECUTE FUNCTION memory.refresh_worked_holdouts();
 CREATE OR REPLACE TRIGGER trg_worked_proof_delete
     AFTER DELETE ON eval.turn_splits REFERENCING OLD TABLE AS changed_rows
-    FOR EACH STATEMENT EXECUTE FUNCTION memory.bump_change_generation_if_rows('lessons');
+    FOR EACH STATEMENT EXECUTE FUNCTION memory.refresh_worked_holdouts();
 CREATE OR REPLACE TRIGGER trg_worked_proof_update
-    AFTER UPDATE ON eval.turn_splits REFERENCING NEW TABLE AS changed_rows
-    FOR EACH STATEMENT EXECUTE FUNCTION memory.bump_change_generation_if_rows('lessons');
+    AFTER UPDATE ON eval.turn_splits REFERENCING OLD TABLE AS prior_splits NEW TABLE AS changed_rows
+    FOR EACH STATEMENT EXECUTE FUNCTION memory.refresh_worked_holdouts();
 CREATE OR REPLACE TRIGGER trg_worked_proof_truncate
     AFTER TRUNCATE ON eval.turn_splits
     FOR EACH STATEMENT EXECUTE FUNCTION memory.bump_change_generation('lessons');

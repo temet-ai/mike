@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use crate::store::persistence::supplied_items::tests::Fixture;
 use crate::store::persistence::test_support::seed_session_turns;
+use crate::store::persistence::test_support::sessions::resolve_session_id;
 
 pub(super) const TEXT: &str = "Before pushing, run `scripts/check`.";
 pub(super) const PROVEN: usize = 0;
@@ -74,27 +75,24 @@ pub(super) async fn project(f: &Fixture) -> anyhow::Result<i64> {
 
 async fn more_sessions(f: &Fixture, count: usize) -> anyhow::Result<Vec<i64>> {
     let project = project(f).await?;
-    let sessions: Vec<Uuid> = std::iter::repeat_with(Uuid::new_v4).take(count).collect();
-    sqlx::query(
-        "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
-         SELECT unnest($1::uuid[]), $2, now(), now()",
-    )
-    .bind(&sessions)
-    .bind(project)
-    .execute(f.handle.pool())
-    .await?;
+    let pool = f.handle.pool();
+    let mut sessions = Vec::with_capacity(count);
     let turns = i64::try_from(TURNS)?;
-    for session in &sessions {
-        seed_session_turns(f.handle.pool(), &session.to_string(), project, turns).await?;
+    for _ in 0..count {
+        let uuid = Uuid::new_v4().to_string();
+        let id =
+            resolve_session_id(&mut *pool.acquire().await?, &uuid, Some(project), None).await?;
+        sessions.push(id);
+        seed_session_turns(pool, &uuid, project, turns).await?;
     }
     let mut requests: Vec<i64> = sqlx::query_scalar(
         "UPDATE requests.requests r SET operator_turn_id = t.id
-           FROM memory.operator_turns t JOIN sessions.sessions s ON s.id = t.session_id
-          WHERE t.start_request_id = r.id AND s.session_uuid = ANY($1)
+           FROM memory.operator_turns t
+          WHERE t.start_request_id = r.id AND t.session_id = ANY($1)
          RETURNING r.id",
     )
     .bind(&sessions)
-    .fetch_all(f.handle.pool())
+    .fetch_all(pool)
     .await?;
     requests.sort_unstable();
     sqlx::query(
@@ -108,7 +106,7 @@ async fn more_sessions(f: &Fixture, count: usize) -> anyhow::Result<Vec<i64>> {
            FROM memory.operator_turns t WHERE t.start_request_id = ANY($1)",
     )
     .bind(&requests)
-    .execute(f.handle.pool())
+    .execute(pool)
     .await?;
     Ok(requests)
 }
