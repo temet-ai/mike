@@ -11,7 +11,8 @@
 -- lesson_row: the lesson with the digest of its words in this snapshot, for the stored examples.
 -- A lesson in the rules file ('standing') is in front of every session, so it says nothing about choice.
 -- One given after a tool step ('step') answered another question than what a prompt needs, and one that
--- matched its prompt too weakly and went out by a draw ('match') is never put to a fit.
+-- matched its prompt too weakly and went out by a draw ('match') is never put to a fit. One that was chosen and
+-- that a draw could keep back ('model_need') has a chance below 1 too, which a fit would read as a held lesson.
 -- place_score and match_score are what the caller ranked the lessons of a prompt by: the first where a
 -- lesson had been useful in such a situation before, then the match with the prompt.
 -- A supply counts when one decision is known to have sent exactly these words with a prompt. Rows from before
@@ -44,7 +45,8 @@ given AS MATERIALIZED (
        AND i.chosen_by IS DISTINCT FROM 'step'
        AND NOT EXISTS (
            SELECT 1 FROM decisions.lesson_draws d
-            WHERE d.attempt_id = i.decision_attempt AND d.lesson_id = i.lesson_id AND d.stage = 'match')
+            WHERE d.attempt_id = i.decision_attempt AND d.lesson_id = i.lesson_id
+              AND d.stage IN ('match', 'model_need'))
        AND i.given_at IS DISTINCT FROM 'step'
        AND (i.decision_known
             OR (i.decision_known IS NULL

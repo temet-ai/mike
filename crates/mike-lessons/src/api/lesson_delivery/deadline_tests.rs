@@ -14,6 +14,23 @@ fn prompt_budget_reserves_transport_and_clamps_to_server_limit() {
     assert_eq!(budget(Some(i64::MIN), 100), Duration::ZERO);
 }
 
+#[test]
+fn model_that_is_not_text_is_left_out_and_the_request_still_reads() -> anyhow::Result<()> {
+    for (sent, told) in [
+        (json!("claude-opus-5-6"), Some("claude-opus-5-6")),
+        (json!({"id": "claude-opus-5-6"}), None),
+        (Value::Null, None),
+    ] {
+        let body = json!({"session": "s", "project": "p", "prompt": "x", "model": sent});
+        let request: ForPromptRequest = serde_json::from_value(body)?;
+        assert_eq!(request.model.as_str(), told);
+    }
+    let without = json!({"session": "s", "project": "p", "prompt": "x"});
+    let request: ForPromptRequest = serde_json::from_value(without)?;
+    assert_eq!(request.model.as_str(), None);
+    Ok(())
+}
+
 fn post(body: Body) -> Result<Request, axum::http::Error> {
     Request::post("/api/lessons/for-prompt")
         .header("content-type", "application/json")

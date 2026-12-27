@@ -2,7 +2,7 @@
 title: Database Schema Reference
 status: active
 created: 2026-05-01
-updated: 2026-12-26
+updated: 2026-12-27
 summary: Reference for mike's multi-schema Postgres database — tables, columns, FKs, indexes, views, and triggers. The migrations are the source of truth.
 ---
 
@@ -6224,6 +6224,14 @@ As of time t, read the log: `verdict IS NOT NULL AND available_at <= t AND (supe
 The view `decisions.independent_supply_verdicts` is what lessons are judged on. It has the supplies that a receipt settled: no model's verdict and no check by hand, because `hand_checked_by` is free text and nothing proves who wrote it. A receipt that a check by hand contradicts is left out. Lessons are counted, trimmed, retired and reviewed on it. A receipt that is `used` and `corrected` reads `came_back` there, which counts as followed and as corrected, and one that is `ignored` and `corrected` reads `corrected_anyway`. Neither occurs until something writes `corrected`; whatever does puts the operator's words in `evidence` under `correction`.
 
 The view `decisions.corrected_supplies` (`20270101013510`) has `supplied_item_id` and `corrected_at` for each supply on which the operator says that his next message corrected the work. The proof is a blind check of the question `next_message_corrects_memory` about that one supply, looked at again on every read. His yes stops counting when its proof falls, when he also said no, when another message answers the turn, when a program wrote the turn's prompt, or when a turn it was read from is left out. The message he was shown is the `request` in `decisions.snapshots.sources`. With such a yes, `decisions.independent_supply_verdicts` gives `came_back` for a receipt of `used` and `corrected_anyway` for one of `ignored`, available from the later of the two; a receipt of `not_applicable` stays as it is. A supply that is not in the view is not known to be corrected.
+
+### Model-specific lesson delivery
+
+Migration `20270101020000` adds stage `model_need` for an otherwise selected hint.
+`chance` is the probability of offering it and `drawn` records the choice. The request and
+`lesson_draw_outcomes.delivered` show whether it arrived. `action_succeeded` records the
+last matching call's result when known. `decisions.lesson_task_families` resolves the issue,
+run or parent work and client group for both assignment and review.
 
 ### `decisions.lesson_draws` and the view `decisions.let_through_lessons`
 

@@ -177,6 +177,9 @@ pub fn spawn_record_supply(state: &AppState, session: &str, route: &'static str,
         return;
     };
     commit::commit(state, session, &call.tally.considered);
+    if !call.tally.model_assignments.is_empty() {
+        crate::lesson_cache::assignment::assign(session, &call.tally.model_assignments);
+    }
     let call = SupplyCall {
         session_uuid: session.to_owned(),
         route,

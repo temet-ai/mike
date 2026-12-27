@@ -311,8 +311,8 @@ async fn a_check_by_hand_ends_only_a_receipt_that_it_contradicts() -> anyhow::Re
 }
 
 #[tokio::test]
-async fn a_lesson_that_matched_too_weakly_and_was_drawn_is_no_case_for_a_fit() -> anyhow::Result<()>
-{
+async fn a_drawn_lesson_that_matched_too_weakly_or_was_chosen_is_no_case_for_a_fit()
+-> anyhow::Result<()> {
     let f = SituationFixture::isolated().await?;
     let lesson = f.lesson("Run `scripts/cx` for every build").await?;
     let item = f.received(lesson, 3, "used").await?;
@@ -336,10 +336,13 @@ async fn a_lesson_that_matched_too_weakly_and_was_drawn_is_no_case_for_a_fit() -
     .execute(f.handle.pool())
     .await?;
     assert_eq!(f.rebuilt().await?.supplies.len(), 1);
-    sqlx::query("UPDATE decisions.lesson_draws SET stage = 'match' WHERE attempt_id = $1")
-        .bind(attempt)
-        .execute(f.handle.pool())
-        .await?;
-    assert!(f.rebuilt().await?.supplies.is_empty());
+    for stage in ["match", "model_need"] {
+        sqlx::query("UPDATE decisions.lesson_draws SET stage = $2 WHERE attempt_id = $1")
+            .bind(attempt)
+            .bind(stage)
+            .execute(f.handle.pool())
+            .await?;
+        assert!(f.rebuilt().await?.supplies.is_empty(), "{stage}");
+    }
     f.db.cleanup().await
 }

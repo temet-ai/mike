@@ -11,8 +11,10 @@ use uuid::Uuid;
 use super::timing::Trace;
 use super::{CLIENT_ROUTE, ForPromptRequest, ForPromptResponse, Prepared, at_step, prepare};
 use crate::lesson_cache::fit_cost::counted;
+use crate::lesson_delivery::recipient;
 use crate::llm::decisions::asked_for;
 use crate::state::AppState;
+use mike_base::session_state::client_model;
 
 const SERVER_CAP: Duration = Duration::from_millis(500);
 const RETURN_MARGIN_MS: i64 = 50;
@@ -129,8 +131,12 @@ async fn receive(
     let session =
         Uuid::parse_str(&request.session).map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
     trace.session(session);
-    let Some(tools) = request.tool_context.take() else {
-        let prepared = prepare(state, session, &mut request, trace).await;
+    let tools = request.tool_context.take();
+    let key = request.session.clone();
+    let model = recipient::of_client(&key, request.model.as_str(), tools.is_some());
+    let Some(tools) = tools else {
+        let prepare = Box::pin(prepare(state, session, &mut request, trace));
+        let prepared = client_model::within(&key, model.as_deref(), prepare).await;
         trace.phase("encode");
         let response = Json(&prepared.response).into_response();
         return Ok((request, prepared, response));
@@ -140,7 +146,8 @@ async fn receive(
     };
     let ended = (&step, tools.last_call());
     let asked_for = asked_for::after_tool(&request.session, tools.last_call());
-    let prepare = at_step::prepare(state, session, &mut request, ended, trace);
+    let prepare = Box::pin(at_step::prepare(state, session, &mut request, ended, trace));
+    let prepare = client_model::within(&key, model.as_deref(), prepare);
     let prepared = asked_for::within(asked_for, prepare).await;
     trace.phase("encode");
     let mut response = Json(&prepared.response).into_response();
@@ -164,7 +171,10 @@ pub(crate) async fn for_prompt(
         return empty();
     };
     let cost = trace.fit_cost();
-    let call = counted(cost, prepare(state, session, &mut request, &mut trace));
+    let call = counted(
+        cost,
+        Box::pin(prepare(state, session, &mut request, &mut trace)),
+    );
     match timeout_at(deadline, in_prompt(id, deadline, call)).await {
         Ok(prepared) if Instant::now() < deadline => {
             trace.phase("apply");

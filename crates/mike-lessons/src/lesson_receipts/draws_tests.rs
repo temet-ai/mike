@@ -4,6 +4,7 @@ use uuid::Uuid;
 use super::draw_report::draw_report;
 use super::sweep::sweep;
 use super::sweep_tests::bash;
+use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::supplied_items::tests::Fixture;
 
 const ORDER: &str = "Run `make check` before you end.";
@@ -188,6 +189,57 @@ async fn held_again(f: &Fixture, draw: i64, stage: &str) -> anyhow::Result<()> {
     .execute(f.handle.pool())
     .await?;
     Ok(())
+}
+
+async fn was_chosen(f: &Fixture, draw: i64, context: Option<i64>) -> anyhow::Result<()> {
+    sqlx::query(
+        "UPDATE decisions.lesson_draws SET stage = 'model_need', context_id = $2 WHERE id = $1",
+    )
+    .bind(draw)
+    .bind(context)
+    .execute(f.handle.pool())
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_chosen_lesson_that_a_draw_could_keep_back_is_read_but_never_counted_as_held()
+-> anyhow::Result<()> {
+    let f = Fixture::boot().await?;
+    let held = draw(&f, ORDER, true).await?;
+    let sent = delivered(&f, true).await?;
+    let kept = draw(&f, ORDER, false).await?;
+    was_chosen(&f, sent, Some(1)).await?;
+    was_chosen(&f, kept, Some(1)).await?;
+    assert!(
+        was_chosen(&f, held, None).await.is_err(),
+        "without its context nobody could say which draw came first"
+    );
+    bash(&f, f.requests[0], "make check").await?;
+    sweep(&f.handle, Utc::now() + Duration::hours(1)).await?;
+
+    let did = |arrived| (None, Some(true), None, Some(arrived), None, None);
+    assert_eq!(outcome(&f, sent).await?, did(true));
+    assert_eq!(outcome(&f, kept).await?, did(false));
+
+    held_again(&f, kept, "model").await?;
+    let since = Utc::now() - Duration::days(1);
+    let report = draw_report(&f.handle, since).await?;
+    assert_eq!(
+        report.at_prompts.draws, 2,
+        "the same lesson held later in that context still counts"
+    );
+    let weeks = &report.holds_by_week;
+    assert_eq!(weeks.iter().map(|week| week.holds).sum::<i64>(), 2);
+    assert!(weeks.iter().all(|week| week.stage == "model"));
+
+    let figures = f.handle.lessons().lesson_draw_figures(since).await?;
+    let counted: Vec<_> = figures
+        .iter()
+        .map(|row| (row.stage.as_str(), row.holds, row.drawn, row.arrived))
+        .collect();
+    assert_eq!(counted, [("model", 2, 1, 0), ("model_need", 2, 1, 1)]);
+    f._db.cleanup().await
 }
 
 #[tokio::test]

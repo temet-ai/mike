@@ -194,6 +194,52 @@ async fn a_held_lesson_sent_anyway_is_still_judged_after_the_others_are_given_up
     f._db.cleanup().await
 }
 
+async fn supplied_days_earlier(f: &Fixture, days: i32) -> anyhow::Result<()> {
+    sqlx::query(
+        "UPDATE memory.supplied_items
+            SET supplied_at = supplied_at - make_interval(days => $1)",
+    )
+    .bind(days)
+    .execute(f.handle.pool())
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_chosen_lesson_that_a_draw_could_keep_back_is_judged_like_any_chosen_one()
+-> anyhow::Result<()> {
+    let f = Fixture::boot().await?;
+    held_then_sent_anyway(&f).await?;
+    sqlx::query(
+        "UPDATE decisions.lesson_draws
+            SET stage = 'model_need', context_id = 1, lesson_revision = 1",
+    )
+    .execute(f.handle.pool())
+    .await?;
+    let server = stub(200, our_model_says_used()).await;
+    let claude = FakeJudge::new(Vec::new());
+    let judge = jev::JevJudge::new(&claude, decider(&server, &f.handle));
+    let now = Utc::now() + Duration::hours(1);
+
+    supplied_days_earlier(&f, 20).await?;
+    let late = judge_batch(&f.handle, &judge, now).await;
+    supplied_days_earlier(&f, -20).await?;
+    judge_batch(&f.handle, &judge, now).await;
+
+    assert_eq!(late.judged, 0, "it does not wait a month longer");
+    let stored = verdicts(&f).await?;
+    assert_eq!(stored.len(), 2, "{stored:?}");
+    assert!(
+        stored.iter().all(|(_, _, by)| by.starts_with("local/")),
+        "{stored:?}"
+    );
+    sqlx::query("UPDATE memory.supplied_item_verdicts SET model = 'claude/sonnet'")
+        .execute(f.handle.pool())
+        .await?;
+    assert!(judged_holds(&f).await?.is_empty(), "nothing was held");
+    f._db.cleanup().await
+}
+
 fn decider_of_verdicts(server: &MockServer, f: &Fixture, mode: DecisionMode) -> Decider {
     let overlay = typed_stub::overlay(&server.uri());
     Decider::with_mode(&f.handle, &overlay, jev::POINT, mode)

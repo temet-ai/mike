@@ -28,6 +28,7 @@ pub struct AfterDraw {
     pub bans: Option<bool>,
     pub names_moment: Option<bool>,
     pub did: Option<bool>,
+    pub action_succeeded: Option<bool>,
     pub broke: Option<bool>,
     pub came_up: Option<bool>,
     pub did_before: Option<bool>,
@@ -107,6 +108,10 @@ pub fn after_draw(checkable: &Checkable, window: &Window, later: Later<'_>) -> A
     AfterDraw {
         censored: None,
         did,
+        action_succeeded: during
+            .filter(|call| ordered.iter().any(|action| action.done_by(&call.called())))
+            .max_by_key(|call| call.use_id)
+            .and_then(|call| call.failed.map(|failed| !failed)),
         broke,
         came_up: came_up(checkable, window, whole),
         did_before: ran(&either, earlier),

@@ -13,6 +13,7 @@ pub mod new_messages;
 pub mod origin;
 pub mod prompt_context;
 pub mod proxied_prompt;
+pub mod recipient;
 #[cfg(test)]
 mod repeats_tests;
 mod said;

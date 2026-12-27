@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT date_trunc('week', supplied_at)::date AS \"week!\",\n                          count(*) AS \"let_through!\",\n                          count(hold_was_right) FILTER (WHERE writer NOT IN ('jev', 'our_model', 'unknown')) AS \"judged!\",\n                          count(*) FILTER (WHERE hold_was_right AND writer NOT IN ('jev', 'our_model', 'unknown')) AS \"right!\"\n                     FROM decisions.let_through_lessons\n                    WHERE supplied_at >= $1 AND stage <> 'step'\n                    GROUP BY 1 ORDER BY 1",
+  "query": "SELECT date_trunc('week', supplied_at)::date AS \"week!\",\n                          count(*) AS \"let_through!\",\n                          count(hold_was_right) FILTER (WHERE writer NOT IN ('jev', 'our_model', 'unknown')) AS \"judged!\",\n                          count(*) FILTER (WHERE hold_was_right AND writer NOT IN ('jev', 'our_model', 'unknown')) AS \"right!\"\n                     FROM decisions.let_through_lessons\n                    WHERE supplied_at >= $1 AND stage NOT IN ('step', 'model_need')\n                    GROUP BY 1 ORDER BY 1",
   "describe": {
     "columns": [
       {
@@ -40,5 +40,5 @@
       null
     ]
   },
-  "hash": "cc702f59b3df7f572b58bb5e3ba81e33218436f38df0d05721e4c79d7cf97d1c"
+  "hash": "0351686c02dd18e05de93594735b312a66f027659e839cc478eebd6c4182a99d"
 }

@@ -25,6 +25,7 @@ pub struct SupplyTally {
     pub semantic_ready: Option<bool>,
     pub supplied: i32,
     pub considered: Vec<ConsideredRow>,
+    pub model_assignments: Vec<(i64, crate::lesson_cache::assignment::Assignment)>,
 }
 
 #[derive(Debug, Clone)]

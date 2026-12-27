@@ -10,8 +10,8 @@ use uuid::Uuid;
 
 use super::record::ExchangeRecord;
 use crate::llm::decisions::asked_for;
-use crate::session_state::FirstSight;
 use crate::session_state::contexts::{ClientCause, ClientEvent, Reporter};
+use crate::session_state::{FirstSight, client_model};
 use crate::state::AppState;
 use crate::state::lesson_hooks::{LessonAttribution, PromptAsk, PromptContext, SupplyCapture};
 use crate::state_store::{MemoKind, MemoView, REQUEST_PRIME_BUDGET, Read, prime_session};
@@ -32,7 +32,7 @@ struct Held {
 #[derive(Debug)]
 pub struct Given {
     pub request_id: RequestId,
-    context: PromptContext,
+    context: Option<PromptContext>,
 }
 
 type HeldItems = Vec<(String, Arc<Held>)>;
@@ -148,14 +148,16 @@ async fn give(
             .collect(),
         request_id,
     };
-    let Some(context) = answer(host, ask).await else {
-        return;
-    };
-    let held = Held {
-        text: format!("{LEAD_IN}\n\n{}", context.text),
-        lessons: context.lessons.clone(),
-    };
-    HELD.put(&session.to_string(), item, held, None);
+    let key = session.to_string();
+    let answer = answer(host, ask);
+    let context = client_model::within(&key, input.model.as_deref(), answer).await;
+    if let Some(ref context) = context {
+        let held = Held {
+            text: format!("{LEAD_IN}\n\n{}", context.text),
+            lessons: context.lessons.clone(),
+        };
+        HELD.put(&key, item, held, None);
+    }
     record.given = Some(Given {
         request_id,
         context,
@@ -209,6 +211,9 @@ pub(super) fn record_supply(host: &AppState, given: Given, request: &Intercepted
     if let Some(persist) = host.persist() {
         asked_for::request_captured(persist, request_id, request_id);
     }
+    let Some(context) = context else {
+        return;
+    };
     let original = request.request_body.clone().unwrap_or_default();
     let opens = request.turn_origin == "primary_first";
     host.lesson_hooks().spawn_supply_records(

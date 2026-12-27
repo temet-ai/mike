@@ -89,7 +89,7 @@ pub(crate) fn draw_at_a_step(session: &str, context_id: i64, lesson_id: i64) -> 
     dice(&format!("step:{session}:{context_id}:{lesson_id}"))
 }
 
-fn dice(thrown_for: &str) -> f64 {
+pub(crate) fn dice(thrown_for: &str) -> f64 {
     let digest = Sha256::digest(thrown_for.as_bytes());
     let head = digest
         .iter()

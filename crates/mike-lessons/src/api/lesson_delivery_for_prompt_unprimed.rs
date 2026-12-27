@@ -80,6 +80,7 @@ fn request(session: Uuid) -> Json<ForPromptRequest> {
         cwd: None,
         card: false,
         tool_context: None,
+        model: serde_json::Value::Null,
         project_id: None,
     })
 }

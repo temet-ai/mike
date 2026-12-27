@@ -1,4 +1,5 @@
--- The draws that could send a held lesson anyway: how many went out, arrived and were settled.
+-- The draws of each stage: how many lessons went out, arrived and were settled. Stage 'model_need' could keep
+-- a chosen lesson back, every other one could send a held lesson. holds counts all draws of the stage.
 SELECT d.stage, count(*) AS holds, count(*) FILTER (WHERE d.drawn) AS drawn,
        count(l.supplied_item_id) AS arrived, count(l.exposed_at) AS exposed,
        count(l.verdict) FILTER (WHERE l.writer IN ('session', 'code', 'git')) AS settled,

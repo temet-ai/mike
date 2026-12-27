@@ -95,6 +95,7 @@ impl DrawDue {
             "began_at": self.began_at,
             "closed_at": self.closed_at,
             "did": outcome.did,
+            "action_succeeded": outcome.action_succeeded,
             "broke": outcome.broke,
             "came_up": outcome.came_up,
             "did_before": outcome.did_before,

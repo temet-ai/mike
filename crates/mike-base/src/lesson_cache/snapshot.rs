@@ -14,8 +14,26 @@ static PROXY_GIVEN: MemoView<bool> = MemoView::new(MemoKind::AgentLessonsProxy);
 
 pub type Repeats = HashMap<i64, HashSet<i64>>;
 
+#[derive(Debug, Clone)]
+pub struct ModelOffer {
+    pub project_id: i64,
+    pub revision: i32,
+    pub text: String,
+    pub kind: String,
+    pub audience: Option<LessonAudience>,
+    pub chance: f64,
+}
+
+#[derive(Debug, Default)]
+pub struct ModelGuidance {
+    pub read_at: Option<std::time::Instant>,
+    pub offers: HashMap<(i64, String, String), ModelOffer>,
+    pub families: HashMap<i64, (String, String)>,
+}
+
 #[derive(Debug, Default, Clone)]
 pub struct LessonSnapshot {
+    pub model_guidance: Arc<ModelGuidance>,
     pub shared: Vec<InjectableLesson>,
     pub relevance: Arc<LessonRelevance>,
     pub by_project: HashMap<i64, Vec<InjectableLesson>>,

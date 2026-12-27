@@ -7,6 +7,7 @@ use crate::pipeline::RequestStage;
 use crate::proxy::responses_capture::conversation_test_support::{Codex, TUI, message};
 use crate::quiescence_worker::sweep::SweepContext;
 use crate::rerank_nightly::PairsPhase;
+use crate::session_state::client_model;
 use crate::state::AppState;
 use crate::state::lesson_hooks::{
     HookFuture, LessonAttribution, LessonHooks, LessonStage, PromptAsk, PromptContext,
@@ -20,6 +21,8 @@ const LESSON: i64 = 41;
 #[derive(Default)]
 struct Asked {
     prompts: Vec<(String, Option<String>, Vec<i64>)>,
+    models: Vec<Option<String>>,
+    requests: Vec<u64>,
     supplied: Vec<(u64, Vec<i64>)>,
 }
 
@@ -65,6 +68,7 @@ impl LessonHooks for Teacher {
         ask: PromptAsk<'a>,
     ) -> HookFuture<'a, Option<PromptContext>> {
         let lesson = self.with(|asked| {
+            asked.requests.push(ask.request_id.as_u64());
             asked.prompts.push((
                 ask.prompt.to_owned(),
                 ask.last_answer.map(str::to_owned),
@@ -73,6 +77,8 @@ impl LessonHooks for Teacher {
             LESSON + i64::try_from(asked.prompts.len()).unwrap_or(0)
         });
         Box::pin(async move {
+            let model = client_model::serving(&ask.session.to_string());
+            self.with(|asked| asked.models.push(model));
             (ask.prompt != "nothing to add").then(|| PromptContext {
                 text: format!("lesson {lesson}"),
                 lessons: vec![lesson],
@@ -162,6 +168,8 @@ async fn a_prompts_lessons_stay_behind_it_in_every_later_request() -> anyhow::Re
             ("nothing to add".into(), Some("Done.".into()), vec![42]),
         ]
     );
+    let models = teacher.with(|asked| asked.models.clone());
+    assert_eq!(models, [Some("gpt-6".to_owned()), Some("gpt-6".to_owned())]);
     let opened: i64 = sqlx::query_scalar(
         "SELECT t.start_request_id FROM memory.operator_turns t
            JOIN sessions.sessions s ON s.id = t.session_id
@@ -171,6 +179,18 @@ async fn a_prompts_lessons_stay_behind_it_in_every_later_request() -> anyhow::Re
     .fetch_one(codex.harness.persist.pool())
     .await?;
     assert_eq!(supplied, [(opened.unsigned_abs(), vec![42])]);
+    let quiet: i64 = sqlx::query_scalar(
+        "SELECT t.start_request_id FROM memory.operator_turns t
+           JOIN sessions.sessions s ON s.id = t.session_id
+          WHERE s.session_uuid = $1 AND t.user_prompt = 'nothing to add'",
+    )
+    .bind(codex.session)
+    .fetch_one(codex.harness.persist.pool())
+    .await?;
+    assert_eq!(
+        teacher.with(|asked| asked.requests.clone()),
+        [opened.unsigned_abs(), quiet.unsigned_abs()]
+    );
     Ok(())
 }
 

@@ -9,6 +9,7 @@ use crate::error::ProxyError;
 use crate::feature_toggles::ResolvedToggles;
 use crate::injected_replay::attempts::AwaitedAnswer;
 use crate::llm::decisions::asked_for::{self, AskedFor};
+use crate::session_state::client_model;
 use crate::state::AppState;
 use crate::store::models::RequestId;
 
@@ -30,15 +31,21 @@ async fn shape_request(
         signals.dropped_header_count,
         signals.dropped_header_bytes,
     );
+    let model = signals.model.as_deref();
+    if !signals.mutation_exempt {
+        let has_agent_id = signals.claude_code_agent_id.is_some();
+        let lane = (&signals.turn_origin, has_agent_id);
+        client_model::seen(&signals.session_id, lane, model);
+    }
     let started = std::time::Instant::now();
-    let outcome = mutation_stages::run_mutation_stages(MutationStageParams {
+    let stages = mutation_stages::run_mutation_stages(MutationStageParams {
         state,
         body_bytes: &accepted.body_bytes,
         session_toggles: &accepted.session_toggles,
         signals,
         request_id,
-    })
-    .await;
+    });
+    let outcome = client_model::within(&signals.session_id, model, stages).await;
     metrics::histogram!("mike_request_shaping_seconds").record(started.elapsed().as_secs_f64());
     outcome
 }
@@ -198,3 +205,7 @@ fn is_primary_lane(turn_origin: &crate::extract::request::TurnOrigin) -> bool {
             | crate::extract::request::TurnOrigin::PrimaryFirst
     )
 }
+
+#[cfg(test)]
+#[path = "request_pipeline_tests.rs"]
+mod tests;

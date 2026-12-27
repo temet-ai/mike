@@ -6,6 +6,7 @@ pub mod decided;
 mod fitted;
 mod in_time;
 pub mod let_through;
+pub(crate) mod model_draw;
 pub mod questions;
 pub mod rows;
 pub mod state;

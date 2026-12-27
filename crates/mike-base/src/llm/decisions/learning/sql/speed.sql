@@ -11,6 +11,16 @@ WITH recent AS MATERIALIZED (
             OR ($7 AND a.origin IN ('fresh', 'rule') AND a.record_id IS NULL
                 AND saved.state IS NOT NULL AND saved.questions IS NOT NULL))
        AND a.answerer_revision = $3 AND a.machine_uuid = $4
+       -- A later model-specific draw owns the final delivery for this request.
+       -- The earlier choice cannot be timed against its missing delivery.
+       AND ($1 <> 'lesson_supply' OR NOT EXISTS (
+            SELECT 1
+              FROM decisions.attempt_requests original
+              JOIN decisions.attempt_requests final ON final.request_id = original.request_id
+              JOIN decisions.lesson_draws d ON d.attempt_id = final.attempt_id AND d.stage = 'model_need'
+              JOIN decisions.items old ON old.opportunity_id = a.opportunity_id
+                                     AND old.item_key = 'lesson:' || d.lesson_id
+             WHERE original.attempt_id = a.id))
        AND EXISTS (SELECT 1 FROM decisions.items i
                     WHERE i.opportunity_id = o.id AND i.axis = $5 AND i.left_out_by IS NULL)
      ORDER BY a.asked_at DESC, a.id

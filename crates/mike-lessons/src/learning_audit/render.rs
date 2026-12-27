@@ -222,6 +222,7 @@ pub(super) fn render(report: &Report, promotion: &PromotionState) -> String {
     lines.extend(render_placement(&report.data, promotion));
     lines.extend(render_skill_live(&report.data));
     lines.extend(super::exposures::render(&report.exposures));
+    lines.extend(super::model_guidance::render(report));
     lines.extend(render_discoveries(report));
     lines.extend(render_overtaken(&report.overtaken_advice));
     lines.extend(render_permissions(report));

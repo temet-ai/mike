@@ -9,6 +9,7 @@ pub(crate) mod discovery;
 mod exposures;
 mod fetch;
 mod findings;
+mod model_guidance;
 mod output;
 mod promotion;
 mod queries;
@@ -95,6 +96,7 @@ pub async fn run(handle: &PersistHandle, request: &AuditRequest) -> Result<Audit
         ));
     }
     report.exposures = exposures::recorded(handle, &window).await?;
+    model_guidance::add(handle.pool(), window.end, &mut report).await;
     if let Err(error) = add_discoveries(handle, &window, &mut report).await {
         tracing::warn!(error = %format!("{error:#}"), "learning audit discovery failed");
         report.findings.push(Finding::new(
