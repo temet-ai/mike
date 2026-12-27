@@ -24,6 +24,10 @@ class Unavailable(Exception):
     """A comparison that cannot be supported by the current evidence."""
 
 
+class Partial(Unavailable):
+    """Every example still counts, but the text of some cannot be verified."""
+
+
 def query(sql, **parameters):
     settings = "-c statement_timeout=5000 -c lock_timeout=2000 -c default_transaction_read_only=on"
     result = subprocess.run([
@@ -31,7 +35,7 @@ def query(sql, **parameters):
         "psql", "-U", "mike_adhoc", "-d", "claude_proxy", "-XqAt",
         "-v", "ON_ERROR_STOP=1",
         *(arg for k, v in parameters.items() for arg in ("-v", f"{k}={v}")),
-    ], input=sql.encode(), capture_output=True, timeout=20)
+    ], input=sql.encode(), capture_output=True, timeout=20, check=False)
     if result.returncode:
         if b'decisions.learning_runs" does not exist' in result.stderr:
             raise Unavailable("Mike has no learning_runs table yet")
@@ -62,12 +66,17 @@ def timestamp(value):
     return instant
 
 
-def validate(run, rows):
+def validate(run, rows, *, omitted_ids=frozenset()):
     expected = [(i, part) for part in PARTS for i in run[part + "_ids"]]
     lookup = {r["id"]: r for r in rows}
     if len(lookup) != len(rows) or len(dict(expected)) != len(expected):
         raise Unavailable("Duplicate examples in trainer manifest")
+    left_out = [row["id"] for row in run.get("left_out") or []]
+    if not lookup.keys().isdisjoint(left_out):
+        raise Unavailable("An example is both verified and left out")
     if set(lookup) != set(dict(expected)):
+        if sorted([*lookup, *left_out]) == sorted(dict(expected)):
+            raise Partial("Some text cannot be verified, so the full comparison is unavailable")
         raise Unavailable("Withdrawn, reserved, conflicting or revised evidence. Use the next refit.")
     expected_source = source_for(run["point"], run["variant"], run["axis"])
     if expected_source is None:
@@ -81,7 +90,7 @@ def validate(run, rows):
         if (row["role"] != "fit" or row["version"] != 1
                 or not accepts(row["source"], row["writer"], expected_source)):
             raise Unavailable("Ineligible evidence")
-        if row.get("proof_valid") is not True or row["target"] in ("", "unsure"):
+        if row.get("proof_valid") is not True or (i not in omitted_ids and row.get("target") in (None, "", "unsure")):
             raise Unavailable("The independent proof is absent, stale or disputed")
         if row.get("chance") is not None and not 0 < row["chance"] <= 1:
             raise Unavailable("Invalid exposure probability")
@@ -223,17 +232,20 @@ class Example:
     replays: dict | None = None
 
 
-def prepare(run, rows, model, reconstruct):
+def prepare(run, rows, model, reconstruct, check=validate):
     examples, missing, vector_missing = [], Counter(), Counter()
+    by_part = {part: Counter() for part in PARTS}
     late = 0
-    for row, part in validate(run, rows):
+    for row, part in check(run, rows):
         if row["source"] == "blind_check_hard" and part != "train":
             missing["targeted check outside training"] += 1
+            by_part[part]["targeted check outside training"] += 1
             continue
         try:
             fields = spans_for(run["variant"], row["spans"])
         except Unavailable as problem:
             missing[str(problem)] += 1
+            by_part[part][str(problem)] += 1
             continue
         try:
             vector, after = vector_for(fields, row, model, reconstruct)
@@ -244,7 +256,8 @@ def prepare(run, rows, model, reconstruct):
         examples.append(Example(row["id"], part, row["family"] or row["group_key"],
                                 row["target"], row["incumbent"], fields, vector,
                                 chance=row.get("chance") or 1.0, replays=row.get("replays")))
-    return examples, {"unusable_text": missing, "unusable_vectors": vector_missing,
+    return examples, {"unusable_text": missing, "unusable_text_by_part": by_part,
+                      "unusable_vectors": vector_missing,
                       "later_vectors_reconstructed": late}
 
 

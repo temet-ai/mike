@@ -7,17 +7,18 @@ import os
 import subprocess
 import sys
 import time
+from collections import Counter
 from importlib.metadata import version
 from pathlib import Path
 
 import artifacts
 import cohort
 import handoff
+import verified
 from cohort import Unavailable
 from compare import experiment
-from reader import Budget, RANK, check_base, load_base, tokenize
-
 from questions import QUESTION
+from reader import RANK, Budget, check_base, load_base, tokenize
 
 
 class Insufficient(Unavailable):
@@ -39,8 +40,28 @@ def choose(examples, policy, report):
     return matched
 
 
+def choose_verified(examples, run, previous, report):
+    report["comparison"] = "language_only"
+    report["available_text"] = support = cohort.support(examples)
+    lacking = list(cohort.requirements(examples, run["policy"]))
+    if lacking:
+        raise Insufficient(". ".join(lacking))
+    if previous is not None:
+        from admission import fit_reason
+        reason = fit_reason({
+            "policy": run["policy"], "train": {"by_answer": support["train"]["classes"]},
+            "calibration": {"cases": support["calibration"]["rows"], "groups": support["calibration"]["groups"]},
+            "test": support["test"], "fresh": len(verified.training_groups(examples).difference(previous["_fit_groups"])),
+        }, previous)
+        if reason:
+            raise Insufficient(reason)
+    return examples
+
+
 def replay(args, report, guard=None):
     start = time.monotonic()
+    partial = getattr(args, "verified_only", False)
+    previous = getattr(args, "previous", None)
     run, rows = cohort.read_run(args.run_id)
     report.update({key: run[key] for key in ("id", "point", "variant", "axis", "manifest_digest",
                                               "reserved", "windows", "decision")})
@@ -50,9 +71,21 @@ def replay(args, report, guard=None):
     report["evidence_digest"] = cohort.digest([run, rows])
     if run["axis"] not in QUESTION:
         raise Unavailable("This axis needs a reviewed question")
-    examples, omissions = cohort.prepare(run, rows, args.embedding_model, args.reconstruct_vectors)
+    if run.get("left_out"):
+        report["text_not_verified"] = verified.summary(run)
+    if partial:
+        # Freeze before anything reads the text. The measurements must not shape the selection.
+        selection = verified.hold(run, rows, freeze=args.base is not None)
+        report.update(projection=verified.PROJECTION, projection_digest=selection["selection_digest"],
+                      offline_only=True)
+    examples, omissions = cohort.prepare(run, rows, args.embedding_model, args.reconstruct_vectors,
+                                         verified.check if partial else cohort.validate)
     report["omissions"] = omissions
-    choose(examples, run["policy"], report)
+    if partial:
+        del omissions["unusable_vectors"], omissions["later_vectors_reconstructed"]
+        choose_verified(verified.language_only(examples), run, previous, report)
+    else:
+        choose(examples, run["policy"], report)
     if args.base is None:
         report["status"] = "eligible_before_tokenization"
         return
@@ -60,6 +93,8 @@ def replay(args, report, guard=None):
     if guard is None:
         from admission import Guard
         guard = Guard(run, require_current=False)
+    if partial:
+        guard = verified.Watch(guard, args.run_id, report["evidence_digest"])
     budget = Budget(args.seconds, args.pause_file, guard)
     report["base_digest"] = check_base(args.base, budget)
     from transformers import AutoTokenizer
@@ -67,8 +102,13 @@ def replay(args, report, guard=None):
     tokenizer = AutoTokenizer.from_pretrained(args.base, local_files_only=True, trust_remote_code=False)
     within = tokenize(examples, tokenizer, QUESTION[run["axis"]], args.max_tokens, budget)
     report["over_token_limit"] = len(examples) - len(within)
-    chosen = choose(within, run["policy"], report)
-    seed = int(run["manifest_digest"][:16], 16)
+    if partial:
+        kept = {e.id for e in within}
+        report["over_token_limit_by_part"] = Counter(e.part for e in examples if e.id not in kept)
+        chosen = choose_verified(within, run, previous, report)
+    else:
+        chosen = choose(within, run["policy"], report)
+    seed = int((report["projection_digest"] if partial else run["manifest_digest"])[:16], 16)
     report.update(seed=seed, rank=RANK, max_tokens=args.max_tokens,
                   torch=version("torch"), transformers=version("transformers"),
                   tokenized_digest=cohort.digest([(e.id, e.tokens) for e in chosen]))
@@ -86,6 +126,12 @@ def replay(args, report, guard=None):
         guard(force=True)
     if artifacts.code_digest() != report["code_digest"]:
         raise Unavailable("Reader code changed during fitting. Retry with the new reader.")
+    if partial:
+        verified.confirm(run, rows, report["projection_digest"])
+        report.update(verified.measurements(metrics), status="compared",
+                      _fit_groups=sorted(verified.training_groups(chosen)),
+                      elapsed_seconds=round(time.monotonic() - start, 2))
+        return
     report.update(metrics)
     candidate = handoff.create(run, report, chosen, predictions, cohort.validate(run, rows))
     report["decides_from"] = candidate["decides_from"]
@@ -112,7 +158,7 @@ def run_cli(args):
         report["reason"] = str(exc)
     except (OSError, subprocess.SubprocessError, ImportError, RuntimeError) as exc:
         report["reason"] = "Local replay failed (" + type(exc).__name__ + ")"
-    print(json.dumps(report, indent=2, sort_keys=True, allow_nan=False))
+    print(json.dumps(verified.public(report), indent=2, sort_keys=True, allow_nan=False))
     return 2 if report["status"] == "unavailable" else 0
 
 
@@ -123,6 +169,8 @@ if __name__ == "__main__":
     parser.add_argument("--embedding-model", default="embeddinggemma")
     parser.add_argument("--reconstruct-vectors", action="store_true",
                         help="Allow later calculations on identical frozen text, reported separately")
+    parser.add_argument("--verified-only", action="store_true",
+                        help="Benchmark the language readers on the turn receipts whose text can be verified")
     parser.add_argument("--pause-file", type=Path, help="Stop between examples when this file exists")
     parser.add_argument("--max-tokens", type=int, default=3500)
     parser.add_argument("--seconds", type=int, default=3600)

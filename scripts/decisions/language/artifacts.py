@@ -4,7 +4,7 @@ import json
 import os
 import re
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
 
@@ -36,6 +36,8 @@ def code_digest():
 def store(run, report, readers, handoff):
     from safetensors.torch import save
 
+    if "projection_digest" in report:
+        raise Unavailable("A benchmark on part of a run cannot become a model")
     if not {"frozen", "tuned"} <= readers.keys() <= KINDS or report["validation_winner"] not in readers:
         raise Unavailable("Missing fitted language weights")
     fields = ("id", "point", "variant", "axis", "manifest_digest", "policy", "windows", "finished_at")
@@ -47,7 +49,7 @@ def store(run, report, readers, handoff):
     )})
     metadata.update(format=FORMAT, shadow_only=True, question=QUESTION[run["axis"]],
                     handoff_digest=cohort.digest(handoff),
-                    created_at=datetime.now(timezone.utc).isoformat(), weights={})
+                    created_at=datetime.now(UTC).isoformat(), weights={})
     root = private_root() / "artifacts"
     root.mkdir(mode=0o700, exist_ok=True)
     if root.is_symlink() or root.stat().st_mode & 0o077:
