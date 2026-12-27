@@ -281,7 +281,12 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
     }
 
     fn made(&self, attempt: Option<Uuid>) {
-        *self.attempt.lock().unwrap_or_else(PoisonError::into_inner) = attempt;
+        let credited = attempt.filter(|_| self.decider.applies());
+        *self.attempt.lock().unwrap_or_else(PoisonError::into_inner) = credited;
+    }
+
+    fn acted_on<'v>(&self, verdict: Option<&'v str>) -> Option<&'v str> {
+        verdict.filter(|_| self.decider.applies())
     }
 
     async fn ask_the_model(
@@ -357,7 +362,7 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
                     "no_at": NO_AT,
                 })),
                 applied,
-                &effects(item, &asked, chosen),
+                &effects(item, &asked, self.acted_on(chosen)),
             )
             .await;
         match composed {
@@ -431,12 +436,13 @@ impl<J: SupplyJudge + Sync> SupplyJudge for JevJudge<'_, J> {
         );
         self.made(asked.attempt_id);
         let verdict = Some(saved.verdict.as_str());
+        let acted_on = self.acted_on(verdict);
         self.decider
             .mark_items(
                 &asked,
                 json!({"score": 1.0, "item_id": item.item_id, "verdict": verdict, "rule": rule}),
-                "labelled",
-                &effects(item, &asked, verdict),
+                acted_on.map_or("none", |_| "labelled"),
+                &effects(item, &asked, acted_on),
             )
             .await;
     }
