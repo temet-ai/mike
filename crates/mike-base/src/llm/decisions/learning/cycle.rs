@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use super::benchmark::{AllKnown, add_benchmarks};
 use super::beside::read_as_the_caller_does;
-use super::case::{Cases, grouped};
+use super::case::{Cases, cases_of, grouped};
 use super::evidence_store::{self, Today, evidence, reserved_groups};
 use super::example_store::withdraw_what_no_longer_stands;
 use super::in_use::fault_in_use;
@@ -188,7 +188,11 @@ async fn prepared(
     };
     let in_force = run_store::in_force(persist, asked).await?;
     let census = super::census::load(persist, asked, &today, &rows, in_force.as_ref(), now).await?;
-    let mut cases = grouped(&rows, &reserved, census);
+    let mut cases = if census.items.is_empty() {
+        cases_of(&rows, &reserved)
+    } else {
+        grouped(&rows, &reserved, census)
+    };
     if let Some(reader) = reader {
         cases.census.attach(&mut cases.usable, &today, reader);
     }
