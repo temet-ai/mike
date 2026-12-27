@@ -4,7 +4,11 @@ use sqlx::PgPool;
 use super::{Basis, Observation, Outcome};
 use crate::lesson_delivery::recipient;
 
-const EVIDENCE: &str = include_str!("evidence.sql");
+const EVIDENCE: &str = concat!(
+    include_str!("eligible.sql"),
+    ",\n",
+    include_str!("evidence.sql")
+);
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 struct Event {
@@ -32,6 +36,11 @@ fn basis(value: &str) -> Result<Basis, sqlx::Error> {
     match value {
         "withheld" => Ok(Basis::Withheld),
         "sent" => Ok(Basis::Sent),
+        "checked" => Ok(Basis::Checked),
+        "checked_absent" => Ok(Basis::CheckedAbsent),
+        "checked_given" => Ok(Basis::CheckedGiven),
+        "other_given" => Ok(Basis::OtherGiven),
+        "other_absent" => Ok(Basis::OtherAbsent),
         "earlier" => Ok(Basis::Earlier),
         "supplied" => Ok(Basis::Supplied),
         _ => Err(unknown("basis", value)),
@@ -75,7 +84,12 @@ pub(super) async fn read(
     until: DateTime<Utc>,
 ) -> Result<Vec<Observation>, sqlx::Error> {
     let events: Vec<Event> = crate::metrics::time_db("model_need_evidence", async move {
-        sqlx::query_as(EVIDENCE).bind(until).fetch_all(pool).await
+        let observed = serde_json::Value::Array(super::roles::observed(pool, until).await?);
+        sqlx::query_as(EVIDENCE)
+            .bind(until)
+            .bind(observed)
+            .fetch_all(pool)
+            .await
     })
     .await?;
     events

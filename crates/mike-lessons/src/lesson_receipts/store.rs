@@ -54,6 +54,8 @@ pub(super) struct Span<'a> {
     pub key: i64,
     pub session_id: i64,
     pub request_id: i64,
+    pub carrier_id: Option<i64>,
+    pub carrier_turn: Option<i64>,
     pub agent: Option<&'a str>,
     pub turns: &'a [i64],
     pub until: Option<DateTime<Utc>>,
@@ -65,6 +67,8 @@ impl Due {
             key: self.item_id,
             session_id: self.session_id,
             request_id: self.seen_in.unwrap_or(self.request_id),
+            carrier_id: Some(self.request_id),
+            carrier_turn: Some(self.turn_id),
             agent: self.agent.as_deref(),
             turns: &self.turns,
             until: None,
@@ -75,6 +79,7 @@ impl Due {
 #[derive(Debug, Default)]
 pub(super) struct Calls {
     pub seen: Vec<Call>,
+    pub earlier_in_turn: Vec<i64>,
     pub after: Vec<Call>,
     pub proven: Vec<GitMove>,
 }
@@ -90,6 +95,7 @@ struct CallRow {
     slug: Option<String>,
     failed: Option<bool>,
     phase: String,
+    earlier_in_turn: bool,
     did: Vec<String>,
     event_id: Option<i64>,
 }
@@ -199,6 +205,9 @@ impl LessonsDb<'_> {
         .await?;
         for row in rows {
             let calls = found.entry(row.key).or_default();
+            if row.earlier_in_turn {
+                calls.earlier_in_turn.push(row.use_id);
+            }
             if let Some(event_id) = row.event_id {
                 calls.proven.push(GitMove {
                     use_id: row.use_id,

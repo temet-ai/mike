@@ -217,6 +217,18 @@ async fn read_draw_counts_only_a_known_opportunity_with_a_proven_result() -> any
     let lost = draw(&f, PROVEN, true, json!({"delivered": false})).await?;
     expected.push(("sent", sent, Some((Basis::Sent, Outcome::Did))));
     expected.push(("sent, never arrived", lost, None));
+    let held_work = Some((Basis::CheckedAbsent, Outcome::Did));
+    let given_work = Some((Basis::CheckedGiven, Outcome::Did));
+    let failed_work = Some((Basis::CheckedAbsent, Outcome::Missed));
+    for (case, turn, shown, reached, result) in [
+        ("no named action, sent", PROVEN, true, false, given_work),
+        ("no named action, held", PROVEN, false, false, held_work),
+        ("no named action, failed", FAILED, false, false, failed_work),
+        ("no named action or result", UNCHECKED, false, false, None),
+        ("no named action, leaked", PROVEN, false, true, None),
+    ] {
+        expected.push((case, compared(&f, turn, shown, reached).await?, result));
+    }
     let found = found(&f).await?;
     for (why, lesson, wanted) in expected {
         assert_eq!(only(&found, lesson), wanted, "{why}");
@@ -351,6 +363,14 @@ async fn called(f: &Fixture, command: &str, failed: bool) -> anyhow::Result<()> 
 #[tokio::test]
 async fn read_earlier_work_counts_only_when_it_worked_and_nothing_named_it() -> anyhow::Result<()> {
     let f = worked().await?;
+    sqlx::query(
+        "UPDATE requests.requests later SET operator_turn_id = earlier.operator_turn_id
+                 FROM requests.requests earlier WHERE later.id=$1 AND earlier.id=$2",
+    )
+    .bind(f.requests[UNCHECKED])
+    .bind(f.requests[PROVEN])
+    .execute(f.handle.pool())
+    .await?;
     called(&f, "cd /tmp && scripts/alone --all", false).await?;
     called(&f, "scripts/broken --all", true).await?;
     called(&f, "scripts/asked --all", false).await?;
@@ -414,3 +434,22 @@ async fn read_repeated_correction_is_a_loss_on_the_side_the_session_was_on() -> 
 
 #[path = "scope_tests.rs"]
 mod scope_tests;
+
+async fn compared(f: &Fixture, turn: usize, shown: bool, reached: bool) -> anyhow::Result<i64> {
+    let id = draw(
+        f,
+        turn,
+        shown,
+        json!({"stage":"model_need","reached_otherwise":reached}),
+    )
+    .await?;
+    change(
+        f,
+        "UPDATE decisions.lesson_draw_outcomes o SET censored='nothing_to_check',
+                orders=false, did=NULL, action_succeeded=NULL
+              FROM decisions.lesson_draws d WHERE d.id=o.draw_id AND d.lesson_id=$1",
+        id,
+    )
+    .await?;
+    Ok(id)
+}

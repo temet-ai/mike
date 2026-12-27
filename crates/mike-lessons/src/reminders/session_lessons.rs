@@ -94,7 +94,7 @@ fn without_newer_beside<'a>(
 
 async fn for_model<'a>(
     snapshot: &LessonSnapshot,
-    (session_id, project_id): (&str, Option<i64>),
+    (session_id, project_id, prompt): (&str, Option<i64>, &str),
     floor: Option<&crate::llm::decisions::point::Decider>,
     tally: &mut crate::lesson_delivery::supply_tally::SupplyTally,
     kept: Vec<&'a InjectableLesson>,
@@ -104,7 +104,7 @@ async fn for_model<'a>(
     tally.held_since(sent - all_lessons.len());
     crate::model_need::filter(
         snapshot,
-        (session_id, project_id),
+        (session_id, project_id, prompt),
         floor,
         tally,
         &mut all_lessons,
@@ -175,7 +175,7 @@ pub async fn apply_session_lessons_counted(
     tally.jev_kept(asked, &kept);
     let all_lessons = for_model(
         snapshot,
-        (session_id, project_id),
+        (session_id, project_id, &ask.newest_prompt),
         floor,
         &mut tally,
         kept.rows,

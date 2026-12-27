@@ -5,6 +5,9 @@ use super::sweep::{settle_items, sweep};
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::supplied_items::tests::{Fixture, lesson};
 
+#[path = "before_supply_tests.rs"]
+mod before_supply;
+
 pub(crate) async fn bash(f: &Fixture, request: i64, command: &str) -> anyhow::Result<()> {
     sqlx::query(
         "INSERT INTO tools.uses
@@ -107,7 +110,7 @@ async fn settle_items_settles_each_supply_from_the_calls_of_its_own_window() -> 
 
     let unchanged = settle_items(&f.handle, &items, now + Duration::minutes(10)).await?;
     assert_eq!((unchanged.looked_at, unchanged.written), (0, 0));
-    Ok(())
+    before_supply::verify(&f, now).await
 }
 
 #[tokio::test]

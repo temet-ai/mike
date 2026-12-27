@@ -80,6 +80,8 @@ impl KeptBackDue {
             key: self.item_id,
             session_id: self.session_id,
             request_id: self.request_id,
+            carrier_id: None,
+            carrier_turn: None,
             agent: self.agent.as_deref(),
             turns: &self.turns,
             until: None,

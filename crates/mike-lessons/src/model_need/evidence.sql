@@ -1,46 +1,3 @@
--- What sessions of each model did with and without a lesson in the 30 days before $1: one row per event, read
--- from tool calls, checks and corrections. What is not known gives no row, and is never a success.
--- basis:
---   withheld  the lesson did not reach the session: a draw kept it back, or the operator had to say it again.
---   sent      the same kind of draw sent it.
---   supplied  mike chose to send it, or a session that had it was corrected on it all the same.
---   earlier   the session had done it before the lesson first arrived. This can only ever show a success, so it
---             is support for the other three and never a rate.
--- Several events of one piece of work share a family and count once.
-WITH RECURSIVE
--- Lessons mike wrote or a session saved, that are given for a prompt or step in one project. A ban, or words
--- about permission, secrets or loss, are no optional hint: such a lesson is never tried without. The revision
--- here is the lesson's own. The revision of a receipt or an outcome counts how often that was read again.
-eligible AS MATERIALIZED (
-    SELECT l.id AS lesson_id, coalesce(p.merged_into_id, p.id) AS project_id, l.revision, l.text,
-           regexp_replace(btrim(l.text), '\s+', ' ', 'g') AS words, k.code AS kind, src.code AS source,
-           l.audience, l.audience_role, l.created_at, l.session_id AS written_in,
-           learned.session_id AS learned_in
-      FROM memory.lessons l
-      JOIN projects.projects p ON p.id = l.project_id
-      JOIN memory.lesson_kinds k ON k.id = l.kind_id AND k.code IN ('correction', 'convention')
-      JOIN memory.lesson_sources src ON src.id = l.source_id AND src.code NOT IN ('directive', 'worked_example')
-      JOIN memory.lesson_stages st ON st.id = l.stage_id
-      LEFT JOIN memory.lesson_routes r ON r.lesson_id = l.id
-      LEFT JOIN memory.operator_turns learned ON learned.id = l.source_turn_id
-     WHERE (st.code IN ('daily', 'long_term') OR (st.code = 'raw' AND src.code = 'operator'))
-       AND l.archived_at IS NULL AND l.retired_at IS NULL
-       AND (l.expires_at IS NULL OR l.expires_at > greatest($1::timestamptz, now()))
-       AND coalesce(r.route, 'injection') = 'injection'
-       AND l.placement_covered_by IS NULL
-       AND coalesce(l.topic, '') NOT LIKE 'shared:%'
-       AND coalesce(l.topic, '') NOT LIKE 'technique:%'
-       AND l.text !~* ('\m(never|must not|mustn.?t|do not|don.?t|should not|shouldn.?t|avoid|forbid(den)?'
-                       || '|not allowed|permission\w*|permitted|approv\w*|authori[sz]\w*|consent'
-                       || '|credentials?|secrets?|passwords?|destructive|irreversibl\w*|delet\w*'
-                       || '|force.push\w*|ask (him|her|them|the operator|first|before))\M')
-       AND NOT EXISTS (
-           SELECT 1
-             FROM memory.lesson_relations newer
-             JOIN memory.lesson_relation_kinds rk ON rk.id = newer.kind_id AND rk.code = 'supersedes'
-             JOIN memory.lesson_relation_statuses rs ON rs.id = newer.status_id AND rs.code = 'confirmed'
-            WHERE newer.to_lesson_id = l.id)
-),
 -- Every model_need outcome can reveal a later miss. The policy counts each family once.
 drawn AS MATERIALIZED (
     SELECT DISTINCT ON (d.session_id, d.context_id, d.lesson_id, dice.kind)
@@ -88,6 +45,7 @@ tried AS (
 -- which revision it carried counts only for a lesson that was never reworded, and only with the same words.
 settled AS MATERIALIZED (
     SELECT e.lesson_id, i.id AS item_id, i.session_id, i.request_id, i.supplied_at, known.verdict,
+           CASE WHEN g.followed IS NULL THEN g.evidence ->> 'tool_use_id' END AS before_call,
            regexp_split_to_array(regexp_replace(btrim(g.evidence ->> 'action'), '^~/', ''), '\s+') AS action,
            greatest(g.available_at, g.recorded_at, known.available_at) AS at
       FROM memory.supplied_items i
@@ -122,6 +80,8 @@ earlier AS (
               AND u.created_at >= $1::timestamptz - interval '30 days'
               AND NOT back.is_error
               AND q.claude_code_agent_id IS NOT DISTINCT FROM carrier.claude_code_agent_id
+              AND q.operator_turn_id = carrier.operator_turn_id
+              AND (s.before_call IS NULL OR u.id::text = s.before_call)
               AND NOT EXISTS (
                   SELECT 1
                     FROM unnest(s.action) part(word)
@@ -157,8 +117,60 @@ said_again AS (
                 WHEN p.interjection_id IS NOT NULL THEN typed.refuted_by IS NULL
                 ELSE p.finish_check_turn_id IS NOT NULL END
 ),
+-- An ordinary delivery with no named action can still identify a task whose
+-- result is measurable. A check here establishes feasibility for a trial only.
+measurable AS (
+    SELECT e.lesson_id,i.session_id,NULL::uuid AS attempt_id,'checked' AS basis,'did' AS outcome,
+           i.request_id,g.available_at AS at,g.exposed_at AS had_by,NULL::text AS cue
+      FROM memory.supplied_items i
+      JOIN eligible e ON e.lesson_id=i.lesson_id AND e.revision=coalesce(i.lesson_revision,1)
+       AND e.words=regexp_replace(btrim(i.item_text),'\s+',' ','g')
+      JOIN decisions.lesson_receipts g ON g.supplied_item_id=i.id
+     WHERE i.item_kind='lesson' AND i.route <> 'standing' AND coalesce(i.chance, 1) = 1
+       AND i.supplied_at >= $1::timestamptz - interval '30 days' AND i.supplied_at < $1
+       AND g.unsettled='no_checkable_action' AND g.writer='session' AND g.exposed_at < $1
+       AND g.recorded_at < $1 AND g.available_at < $1
+       AND NOT EXISTS (SELECT 1 FROM decisions.corrected_supplies c WHERE c.supplied_item_id=i.id)
+       AND NOT EXISTS (SELECT 1 FROM decisions.lesson_draws d WHERE d.lesson_id=i.lesson_id AND d.session_id=i.session_id)
+),
+-- Use the same endpoint for both randomized arms when there is no named
+-- action. A failed final check or a later correction stops the experiment.
+-- Role-specific comparisons stay out of the general population.
+compared AS (
+    SELECT e.lesson_id,d.session_id,d.attempt_id,
+           CASE WHEN d.drawn THEN 'checked_given' ELSE 'checked_absent' END AS basis,
+           CASE WHEN EXISTS (
+               SELECT 1 FROM memory.supplied_items i JOIN decisions.corrected_supplies c
+                  ON c.supplied_item_id=i.id WHERE i.decision_attempt=d.attempt_id AND i.lesson_id=d.lesson_id
+                  AND c.corrected_at < $1) THEN 'did_then_corrected' ELSE 'did' END AS outcome,
+           o.request_id,greatest(o.available_at,o.recorded_at) AS at,o.closed_at AS had_by,NULL::text AS cue
+      FROM drawn d
+      JOIN eligible e ON e.lesson_id=d.lesson_id AND e.revision=d.lesson_revision
+      JOIN decisions.lesson_draw_outcomes o ON o.draw_id=d.id
+     WHERE d.stage='model_need' AND o.censored='nothing_to_check'
+       AND o.closed_at < $1 AND o.recorded_at < $1 AND o.available_at < $1
+       AND o.delivered=d.drawn AND o.reached_otherwise IS FALSE
+       AND NOT EXISTS (SELECT 1 FROM jsonb_to_recordset($2::jsonb) a(lesson_id bigint,session_id bigint)
+                       WHERE a.lesson_id=d.lesson_id AND a.session_id=d.session_id)
+),
+-- Role-specific observations are rechecked against the same
+-- current revision, project, actor and outcome filters as named actions.
+observed AS (
+    SELECT e.lesson_id, q.session_id, x.attempt_id, x.basis, x.outcome, q.id AS request_id,
+           x.at, x.had_by, x.cue
+      FROM jsonb_to_recordset($2::jsonb) x(lesson_id bigint, revision int, request_id bigint,
+             attempt_id uuid, basis text, outcome text, at timestamptz, had_by timestamptz, cue text)
+      JOIN eligible e ON e.lesson_id = x.lesson_id AND e.revision = x.revision
+      JOIN requests.requests q ON q.id = x.request_id
+     WHERE x.at < $1 AND q.created_at >= e.created_at
+),
 events AS MATERIALIZED (
-    SELECT * FROM tried
+    SELECT * FROM observed
+    UNION ALL SELECT m.* FROM measurable m WHERE NOT EXISTS (
+        SELECT 1 FROM observed o WHERE o.lesson_id=m.lesson_id AND o.session_id=m.session_id)
+    UNION ALL SELECT * FROM compared
+    UNION ALL SELECT a.* FROM tried a WHERE a.outcome <> 'did' OR NOT EXISTS (
+        SELECT 1 FROM observed o WHERE o.lesson_id=a.lesson_id AND o.session_id=a.session_id)
     UNION ALL SELECT * FROM chosen
     UNION ALL SELECT * FROM earlier WHERE at < $1::timestamptz
     UNION ALL SELECT * FROM said_again
@@ -205,7 +217,7 @@ admitted AS MATERIALIZED (
 -- The work around the event: the turn of its request and the machine turns after it.
 placed AS MATERIALIZED (
     SELECT ev.*, e.project_id, e.revision, e.text, e.kind, e.source, e.audience, e.audience_role,
-           q.model, q.claude_code_agent_id AS agent,
+           q.model, CASE WHEN ev.basis='checked' THEN ev.had_by ELSE q.created_at END AS began, q.claude_code_agent_id AS agent,
            array_append(f.reply_window_segment_ids, t.id) AS turns
       FROM admitted ev
       JOIN eligible e ON e.lesson_id = ev.lesson_id
@@ -220,12 +232,16 @@ placed AS MATERIALIZED (
                         WHERE n.session_id = ev.session_id AND n.seen_id IN (e.written_in, e.learned_in))
  )
 SELECT w.lesson_id, w.project_id, w.revision, w.text, w.kind, w.source, w.audience, w.audience_role, w.model,
-       families.family, families.cohort, w.at,
+       coalesce('issue:' || lower(assignment.issue), families.family) AS family,
+       families.cohort || coalesce('/role/' || assignment.role, '') AS cohort, w.at,
        CASE WHEN w.basis <> 'said_again' THEN w.basis
             WHEN had.it THEN 'supplied' ELSE 'withheld' END AS basis,
-       w.outcome
+       CASE WHEN stop.loss THEN 'missed' ELSE w.outcome END AS outcome
   FROM placed w
   JOIN families ON families.session_id = w.session_id
+  LEFT JOIN jsonb_to_recordset($2::jsonb) assignment(lesson_id bigint,request_id bigint,issue text,role text,offered_at timestamptz)
+         ON assignment.lesson_id=w.lesson_id AND assignment.request_id=w.request_id
+        AND assignment.issue IS NOT NULL AND w.basis IN ('other_absent','other_given')
  CROSS JOIN LATERAL (
        SELECT EXISTS (
            SELECT 1
@@ -245,14 +261,28 @@ SELECT w.lesson_id, w.project_id, w.revision, w.text, w.kind, w.source, w.audien
          FROM memory.turn_facts f
         WHERE f.operator_turn_id = ANY (w.turns) AND f.built_at < $1::timestamptz) work
   LEFT JOIN LATERAL (
-       SELECT ran.seen ->> 'exit_code' AS exit_code
+       SELECT ran.seen ->> 'exit_code' AS exit_code, (ran.seen ->> 'at')::timestamptz AS checked_at
          FROM memory.turn_facts f
         CROSS JOIN LATERAL jsonb_array_elements(f.checks_run) ran(seen)
         WHERE f.operator_turn_id = ANY (w.turns) AND f.built_at < $1::timestamptz
           AND (ran.seen ->> 'at')::timestamptz >= coalesce(work.changed_at, '-infinity')
         ORDER BY (ran.seen ->> 'at')::timestamptz DESC
         LIMIT 1) last_check ON true
- WHERE (w.basis IN ('supplied', 'said_again') OR NOT had.it)
+ CROSS JOIN LATERAL (
+    SELECT EXISTS (
+       SELECT 1 FROM memory.operator_turns t WHERE t.id=ANY(w.turns)
+          AND t.reaction IN ('corrected','redirected') AND t.outcome_projected_at < $1
+    ) AS disputed,
+    EXISTS (
+       SELECT 1 FROM memory.operator_turns t WHERE t.id=ANY(w.turns)
+          AND t.reaction='corrected' AND t.outcome_projected_at < $1
+    ) AS corrected
+ ) later
+ CROSS JOIN LATERAL (
+    SELECT w.basis IN ('checked_absent','checked_given','other_absent','other_given')
+       AND (later.corrected OR (work.whole AND last_check.exit_code <> '0' AND last_check.checked_at >= greatest(w.began,assignment.offered_at)))
+ ) stop(loss)
+ WHERE (w.basis IN ('checked','supplied', 'said_again', 'other_given') OR NOT had.it)
    AND (w.basis <> 'earlier' OR NOT EXISTS (
        SELECT 1
          FROM lines n
@@ -269,8 +299,10 @@ SELECT w.lesson_id, w.project_id, w.revision, w.text, w.kind, w.source, w.audien
           AND other.model IS DISTINCT FROM w.model)
    -- A success needs a proven result: the last check after the last change passed, and nobody is known to have
    -- corrected the work. A miss or a correction stands without one.
-   AND (w.outcome <> 'did' OR (
-       work.whole AND last_check.exit_code = '0'
+   AND (stop.loss OR w.outcome <> 'did' OR (
+       (w.basis NOT IN ('checked','checked_given','checked_absent','other_given','other_absent')
+         OR (NOT later.disputed AND last_check.checked_at >= greatest(w.began,assignment.offered_at)))
+       AND work.whole AND last_check.exit_code = '0'
        AND NOT EXISTS (
            SELECT 1
              FROM memory.operator_turns t

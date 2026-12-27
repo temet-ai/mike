@@ -38,6 +38,8 @@ impl DrawDue {
             key: self.draw_id,
             session_id: self.session_id,
             request_id: self.request_id.filter(|_| self.closed)?,
+            carrier_id: None,
+            carrier_turn: None,
             agent: self.agent.as_deref(),
             turns: &self.turns,
             until: self.until,

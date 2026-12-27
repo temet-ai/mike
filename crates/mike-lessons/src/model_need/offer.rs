@@ -48,7 +48,7 @@ fn enrolled(tally: &SupplyTally, session: &str, id: i64) -> bool {
 
 pub(crate) async fn filter<T>(
     snapshot: &LessonSnapshot,
-    (session, project): (&str, Option<i64>),
+    (session, project, prompt): (&str, Option<i64>, &str),
     decider: Option<&Decider>,
     tally: &mut SupplyTally,
     lessons: &mut Vec<T>,
@@ -88,15 +88,27 @@ pub(crate) async fn filter<T>(
             &cold
         }
     };
+    let role = super::roles::assignment(prompt).map(|(who, issue)| {
+        (
+            super::roles::key(cohort, who),
+            format!("issue:{}", issue.to_lowercase()),
+        )
+    });
     let before = lessons.len();
     lessons.retain(|row| {
         let Some(lesson) = delivered(row) else {
             return true;
         };
-        let Some(offer) = guidance
+        let base = guidance
             .offers
-            .get(&(lesson.id, model.clone(), cohort.clone()))
-        else {
+            .get(&(lesson.id, model.clone(), cohort.clone()));
+        let scoped = role.as_ref().and_then(|(name, issue)| {
+            let offer = guidance
+                .offers
+                .get(&(lesson.id, model.clone(), name.clone()))?;
+            super::roles::wrong_role(&lesson.text, prompt).then_some((offer, issue))
+        });
+        let Some((offer, family)) = scoped.or_else(|| base.map(|o| (o, family))) else {
             return true;
         };
         if !matches(offer, snapshot, project, &lesson) || enrolled(tally, session, lesson.id) {

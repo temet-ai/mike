@@ -193,7 +193,7 @@ async fn answered(
     tally.held_since(held);
     crate::model_need::filter(
         &state.lesson_cache.load(),
-        (&request.session, request.project_id),
+        (&request.session, request.project_id, &request.prompt),
         Some(decider),
         &mut tally,
         &mut lessons,

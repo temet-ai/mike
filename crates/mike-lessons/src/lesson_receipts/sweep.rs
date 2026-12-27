@@ -8,7 +8,7 @@ use super::moment::Vocabulary;
 use super::obligation::{self, Checkable};
 use super::questions::{NAMES, PHRASE, Questions};
 use super::settle::{self, Receipt, Window};
-use super::store::{Due, Mentions, Span, Written};
+use super::store::{Calls, Due, Mentions, Span, Written};
 use crate::llm::decisions::trace;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -114,7 +114,7 @@ fn questions(due: &[Due], checkables: &HashMap<String, Checkable>) -> Questions 
     asked.unique()
 }
 
-fn window(due: &Due, mentions: &Mentions, checkable: Option<&Checkable>) -> Window {
+fn window(due: &Due, mentions: &Mentions, checkable: Option<&Checkable>, calls: Calls) -> Window {
     let phrases = checkable
         .into_iter()
         .flat_map(|checkable| &checkable.obligations)
@@ -124,7 +124,8 @@ fn window(due: &Due, mentions: &Mentions, checkable: Option<&Checkable>) -> Wind
         turn_id: due.turn_id,
         exposed_at: due.exposed_at,
         unfinished_requests: due.unfinished,
-        calls: Vec::new(),
+        calls: calls.seen,
+        earlier_in_turn: calls.earlier_in_turn,
         named_by_prompt: phrases
             .filter(|phrase| mentions.of(due.item_id, PHRASE, phrase) == Some(true))
             .collect(),
@@ -134,7 +135,7 @@ fn window(due: &Due, mentions: &Mentions, checkable: Option<&Checkable>) -> Wind
         names_seen: checkable
             .and_then(Checkable::names_pattern)
             .and_then(|names| mentions.of(due.item_id, NAMES, &names)),
-        proven: Vec::new(),
+        proven: calls.proven,
     }
 }
 
@@ -158,9 +159,8 @@ async fn settle_due(
         .iter()
         .map(|item| {
             let checkable = checkables.get(&item.item_text);
-            let mut window = window(item, &mentions, checkable);
             let found = calls.remove(&item.item_id).unwrap_or_default();
-            (window.calls, window.proven) = (found.seen, found.proven);
+            let window = window(item, &mentions, checkable, found);
             receipt(item, checkable, &window, recalled.contains(&item.item_id))
                 .beside_the_operator(item.hand_verdict.as_deref())
         })
