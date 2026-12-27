@@ -17,6 +17,11 @@ use crate::llm::decisions::{self, Answer};
 use crate::store::persistence::{PersistError, PersistHandle};
 use crate::wire::genuine::PromptAuthor;
 
+const EXAMPLES: &str = concat!(
+    include_str!("examples_named.sql"),
+    include_str!("../../../mike-base/src/llm/decisions/learning/sql/origins_now.sql"),
+    include_str!("examples.sql"),
+);
 const LOOKBACK_DAYS: i64 = 45;
 const SOURCE_VERSION: i32 = 1;
 const COMPOSER_VERSION: u32 = 1;
@@ -62,7 +67,7 @@ pub async fn sync_supply_verdict_examples(persist: &PersistHandle) -> Result<Syn
     let next = next_said(persist, since).await?;
     let answered: Vec<i64> = next.keys().copied().collect();
     let rows: Vec<Shown> = crate::metrics::time_db("supply_verdict_examples", async move {
-        sqlx::query_as(include_str!("examples.sql"))
+        sqlx::query_as(EXAMPLES)
             .bind(since)
             .bind(answered)
             .fetch_all(persist.pool())

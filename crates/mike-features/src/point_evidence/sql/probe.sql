@@ -7,7 +7,7 @@ WITH in_question AS (
          WHERE s.first_seen >= $1
            AND COALESCE(s.kind, 'unknown') IN ('interactive', 'print', 'unknown')
            AND COALESCE(s.kind_rule, 'none') NOT IN ('entrypoint_sdk', 'path', 'lane')
-           AND NOT (sessions.a_program_drives(s.id) AND s.launched_for ->> 'job' IS NULL)
+           AND NOT (sessions.is_driven_by_a_program(s.launcher, s.cwd) AND s.launched_for ->> 'job' IS NULL)
            AND NOT EXISTS (SELECT 1 FROM eval.population_exclusions x
                             WHERE x.session_id = s.id AND x.withdrawn_at IS NULL)
     ), typed AS (
@@ -63,12 +63,19 @@ WITH in_question AS (
         SELECT DISTINCT ON (session_id) session_id, id, at
           FROM commits WHERE NOT before ORDER BY session_id, at, id
     ), counts AS (
-        SELECT c.id AS session_id,
-               (SELECT count(*) FROM commits m WHERE m.session_id = c.id AND m.before) AS commits,
-               (SELECT count(*) FROM prompts p WHERE p.session_id = c.id AND p.before) AS operator_prompts,
-               (SELECT count(*) FROM typed y
-                 WHERE y.session_id = c.id AND y.created_at <= c.decided_at) AS turns
-          FROM cases c
+        SELECT session_id, count(*) FILTER (WHERE of = 'commit') AS commits,
+               count(*) FILTER (WHERE of = 'prompt') AS operator_prompts,
+               count(*) FILTER (WHERE of = 'turn') AS turns
+          FROM (SELECT session_id, 'commit' AS of FROM commits WHERE before
+                UNION ALL
+                SELECT session_id, 'prompt' FROM prompts WHERE before
+                UNION ALL
+                SELECT c.id, 'turn'
+                  FROM cases c
+                  JOIN memory.operator_turns t ON t.session_id = c.id AND t.created_at <= c.decided_at
+                UNION ALL
+                SELECT id, 'case' FROM cases) seen
+         GROUP BY session_id
     )
 SELECT c.id AS session_id, c.launcher, c.client, c.cwd, c.continued, c.declared, c.project_path,
        c.first_turn_id, c.first_prompt, c.chance, c.decided_at,

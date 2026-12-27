@@ -22,6 +22,12 @@ pub const STATED_MISTAKE: &str = "stated_mistake";
 pub const RETRACTED: &str = "retracted_correction";
 pub const VERSION: i32 = 1;
 
+const STATED_MISTAKES: &str = concat!(
+    include_str!("stated_said.sql"),
+    include_str!("../../../mike-base/src/llm/decisions/learning/sql/origins_now.sql"),
+    include_str!("stated_mistakes.sql"),
+);
+
 #[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
 pub struct StatedRow {
     pub item_id: i64,
@@ -172,7 +178,7 @@ async fn rows(
     since: DateTime<Utc>,
 ) -> Result<Vec<StatedRow>, PersistError> {
     crate::metrics::time_db("stated_mistakes", async move {
-        Ok(sqlx::query_as(include_str!("stated_mistakes.sql"))
+        Ok(sqlx::query_as(STATED_MISTAKES)
             .bind(since)
             .bind(STATEMENT_FILTER)
             .bind(RETRACTION_FILTER)

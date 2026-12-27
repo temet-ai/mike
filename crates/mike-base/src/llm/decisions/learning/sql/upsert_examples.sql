@@ -1,35 +1,26 @@
-WITH given AS MATERIALIZED (
-    SELECT *
-      FROM jsonb_to_recordset($1::jsonb) AS g(
-           point text, variant text, axis text, item_key text, group_key text, session_id bigint,
-           decided_at timestamptz, available_at timestamptz, features jsonb, target text,
-           incumbent text, origins jsonb, ask_digest text, text jsonb, writer text, source text,
-           source_version integer, source_key text)
+, origins_checked AS (
+    SELECT o.nr, o.kind, o.id, now.digest AS digest_now,
+           bool_or(o.digest <> 'here') AS is_read,
+           bool_and(coalesce(o.digest IN ('here', now.digest), false)) AS is_unchanged
+      FROM origins_given o
+      LEFT JOIN origins_now now ON now.kind = o.kind AND now.id = o.id
+     GROUP BY o.nr, o.kind, o.id, now.digest
+), made_from AS (
+    SELECT o.nr,
+           jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+                         'kind', o.kind, 'id', o.id,
+                         'digest', CASE WHEN o.is_read OR o.digest_now = 'here' THEN o.digest_now END))
+                     ORDER BY o.kind, o.id) AS rows,
+           bool_and(o.digest_now IS NOT NULL AND o.is_unchanged) AS stand
+      FROM origins_checked o
+     GROUP BY o.nr
 ), standing AS MATERIALIZED (
-    SELECT g.*, made_from.rows AS made_from
+    SELECT g.*, coalesce(m.rows, '[]') AS made_from
       FROM given g
-     CROSS JOIN LATERAL (
-           SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
-                                         'kind', o.kind, 'id', o.id,
-                                         'digest', CASE WHEN o.is_read OR o.digest_now = 'here' THEN o.digest_now END))
-                                     ORDER BY o.kind, o.id), '[]') AS rows,
-                  coalesce(bool_and(o.digest_now IS NOT NULL AND o.is_unchanged), true) AS stand
-             FROM (SELECT named.kind, named.id, now.digest AS digest_now,
-                          bool_or(named.digest <> 'here') AS is_read,
-                          bool_and(coalesce(named.digest IN ('here', now.digest), false)) AS is_unchanged
-                     FROM (SELECT x.kind, x.id, x.digest
-                             FROM jsonb_to_recordset(g.origins) AS x (kind text, id text, digest text)
-                           UNION ALL
-                           SELECT k[1], k[2], 'here'
-                             FROM regexp_matches(
-                                      g.item_key || '/' || g.source_key,
-                                      '(?:^|/)(turn|lesson|session|request|tool_use|blind_check):([0-9]{1,18})(?=/|$)',
-                                      'g') k) named
-                    CROSS JOIN LATERAL (
-                          SELECT decisions.learning_origin_now(named.kind, named.id) AS digest) now
-                    GROUP BY named.kind, named.id, now.digest) o) made_from
-     WHERE made_from.stand
-       AND (g.session_id IS NULL OR decisions.learning_session_stands(g.session_id))
+      LEFT JOIN made_from m ON m.nr = g.nr
+      LEFT JOIN origin_sessions s ON s.id = g.session_id AND NOT s.is_left_out
+     WHERE coalesce(m.stand, true)
+       AND (g.session_id IS NULL OR s.id IS NOT NULL)
 ), newest AS (
     SELECT DISTINCT ON (e.point, e.variant, e.axis, e.item_key, e.source, e.source_version, e.source_key) e.*
       FROM standing g
@@ -56,6 +47,8 @@ WITH given AS MATERIALIZED (
            IS DISTINCT FROM
            (g.group_key, g.session_id, g.decided_at, g.available_at, g.features, g.target,
             g.incumbent, g.made_from, g.ask_digest, g.writer)
+     -- Joining the evidence can reorder the batch. Assign IDs in the order received.
+     ORDER BY g.nr
     RETURNING id, point, variant, axis, item_key, source, source_version, source_key, revision
 ), lent AS (
     INSERT INTO decisions.learning_texts (example_id, ask, expires_at)
