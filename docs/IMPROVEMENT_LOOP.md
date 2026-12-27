@@ -217,7 +217,10 @@ example describes prior work and conveys no permission to act.
 
 The code is `lesson_proposer/techniques/`. Once an hour it searches the last three days first.
 Spare places go to one older three-day window, rotating back through 180 days. Both searches
-share four places, one per session. Recent work can use up to half the day's call allowance
+share four places, one per session. Within each window Mike first tries to cover each
+kind of success. Among those candidates it favours projects with fewer places so far
+this hour, counting both windows. Evidence stays with its own project.
+Recent work can use up to half the day's call allowance
 for drafting. Older work gets a turn while less than a quarter has been used. Its search
 times out after a minute. The pass reports `older_found` and `older_drafted` separately.
 Mike leaves out redirected or corrected turns, excluded sessions and held-out evaluation

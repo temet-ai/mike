@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use crate::store::persistence::lessons::proposals::worked_examples::WorkedFind;
 
@@ -10,6 +10,7 @@ const SHARE_FOR_OLDER: i64 = 4;
 pub(super) struct Room {
     slots: usize,
     sessions: HashSet<i64>,
+    projects: Vec<i64>,
     pub(super) share_of_daily_calls: i64,
 }
 
@@ -18,6 +19,7 @@ impl Room {
         Self {
             slots: DRAFTS_PER_SEARCH,
             sessions: HashSet::new(),
+            projects: Vec::new(),
             share_of_daily_calls: SHARE_FOR_RECENT,
         }
     }
@@ -29,26 +31,34 @@ impl Room {
         })
     }
 
-    pub(super) fn pick(&mut self, finds: Vec<WorkedFind>) -> Vec<WorkedFind> {
+    fn priority(&self, picked: &[WorkedFind], find: &WorkedFind) -> (bool, usize, usize) {
+        let signal = picked.iter().filter(|p| p.signal == find.signal).count();
+        let project = self
+            .projects
+            .iter()
+            .filter(|&&id| id == find.project_id)
+            .count();
+        (signal != 0, project, signal)
+    }
+
+    pub(super) fn pick(&mut self, mut finds: Vec<WorkedFind>) -> Vec<WorkedFind> {
         let mut seen = self.sessions.clone();
-        let mut taken: HashMap<String, usize> = HashMap::new();
-        let mut ranked: Vec<(usize, WorkedFind)> = Vec::new();
-        for find in finds {
-            if seen.insert(find.session_id) {
-                let rank = taken.entry(find.signal.clone()).or_default();
-                ranked.push((*rank, find));
-                *rank += 1;
-            }
+        finds.retain(|find| seen.insert(find.session_id));
+        let mut picked = Vec::with_capacity(self.slots.min(finds.len()));
+        while self.slots > 0 {
+            let next = finds
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, find)| self.priority(&picked, find));
+            let Some((index, _)) = next else {
+                break;
+            };
+            let find = finds.remove(index);
+            self.projects.push(find.project_id);
+            self.sessions.insert(find.session_id);
+            self.slots -= 1;
+            picked.push(find);
         }
-        ranked.sort_by_key(|(rank, _)| *rank);
-        let picked: Vec<WorkedFind> = ranked
-            .into_iter()
-            .take(self.slots)
-            .map(|(_, find)| find)
-            .collect();
-        self.slots -= picked.len();
-        self.sessions
-            .extend(picked.iter().map(|find| find.session_id));
         picked
     }
 }
