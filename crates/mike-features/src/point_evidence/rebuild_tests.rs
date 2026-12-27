@@ -56,6 +56,32 @@ async fn a_rebuilt_text_is_the_session_as_it_was_at_that_pause() -> anyhow::Resu
         assert_eq!(&digest(&rebuilt(&persist, source, key).await?), wanted);
     }
 
+    let sources: Vec<(String, i32, Option<i32>)> = sqlx::query_as(
+        "SELECT source, version, measured_outcome_version FROM decisions.learning_sources
+          WHERE point = 'session_judge' AND source = ANY ($1) ORDER BY source",
+    )
+    .bind(
+        rebuilders()
+            .iter()
+            .map(|one| one.source)
+            .collect::<Vec<_>>(),
+    )
+    .fetch_all(persist.pool())
+    .await?;
+    let sources: Vec<_> = sources
+        .iter()
+        .map(|(source, version, measured)| (source.as_str(), *version, *measured))
+        .collect();
+    assert_eq!(
+        sources,
+        [
+            ("operator_named_share_v1", 2, None),
+            ("operator_on_return_v1", 2, None),
+            ("operator_scored_session_v1", 2, Some(2)),
+            ("session_went_on_alone_v1", 2, Some(2)),
+        ]
+    );
+
     let on_return = "operator_on_return_v1";
     let third = rebuilt(&persist, on_return, "turn:33").await?;
     assert_eq!(
@@ -67,9 +93,12 @@ async fn a_rebuilt_text_is_the_session_as_it_was_at_that_pause() -> anyhow::Resu
         ])
     );
     let of_quality = quality(&persist, "turn:33").await?.unwrap_or_default();
-    assert_eq!(of_quality["state"], third["state"]);
-    assert!(of_quality["questions"].get("quality").is_some());
-    assert!(of_quality["questions"].get("outcome").is_none());
+    assert_eq!(digest(&of_quality), digest(&third));
+    assert_eq!(of_quality["question_key"], "quality");
+    assert_eq!(third["question_key"], "outcome");
+    for question in ["outcome", "quality"] {
+        assert!(third["questions"].get(question).is_some(), "{question}");
+    }
 
     for missing in ["turn:21", "turn:999", "request:3100"] {
         let found = rebuilt(&persist, on_return, missing).await?;

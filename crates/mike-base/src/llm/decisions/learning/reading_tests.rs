@@ -3,15 +3,19 @@ use std::collections::{BTreeMap, BTreeSet};
 use chrono::Duration;
 use serde_json::{Map, Value, json};
 
+use super::beside::Beside;
 use super::case::{Case, Evidence, cases_of};
+use super::census::{Census, Sample};
 use super::cutoffs::Cutoffs;
 use super::evidence_store::{Today, evidence as evidence_of};
 use super::made_up_cases::{Dice, alone_with_the_models_in_force_now, day, evidence};
 use super::model::{Input, Kind, Model};
 use super::policy::Policy;
+use super::population::Opportunity;
 use super::reading::{Reader, THIS_QUESTION};
 use super::run_store::questions as questions_with_examples;
 use super::served::{CALL_NOT_WHOLE, NOT_SURE_ENOUGH, Served, put_in_force};
+use super::split::split;
 use super::study::{Decision, Setting, study};
 use super::{NewExample, answer, answers_all, upsert_examples};
 use crate::llm::decisions::{Answer, Question};
@@ -75,6 +79,70 @@ fn case_with(ask: Value) -> anyhow::Result<Case> {
     row.ask = Some(ask);
     let mut cases = cases_of(&[row], &BTreeSet::new());
     cases.usable.pop().ok_or_else(|| anyhow::anyhow!("no case"))
+}
+
+#[test]
+fn blocked_replacement_keeps_only_a_verified_call_and_gains_nothing() -> anyhow::Result<()> {
+    let reader = Reader::InItsCall(|answers, _| {
+        (answers.get("candidate_0")?.noul()? < 0.5).then(|| "false".to_owned())
+    });
+    let ask = ask_about(0, &[Some(0.5)]);
+    let mut case = case_with(ask.clone())?;
+    case.incumbent = Some("false".into());
+    let original = json!({"candidate_0": {"type": "noul", "noul": 0.1}});
+    case.beside = Beside::read(original, ask, "candidate_*");
+    let mut model = rising_with_fit(0.0);
+    model.base[0] = -4.0;
+    assert_eq!(
+        Reader::OneAnswer.decided(&model, &case),
+        Some("true".into())
+    );
+    assert_eq!(reader.applied(&model, &case), None);
+    model.decides_from = 0.9;
+    assert_eq!(reader.applied(&model, &case), case.incumbent);
+    model.decides_from = 0.0;
+    model.cutoffs = Cutoffs::of(&[("false", 0.0)]);
+    assert_eq!(reader.read(&model, &case), None);
+
+    let live = Census {
+        items: vec![Opportunity {
+            item_id: case.id,
+            item_key: case.item_key.clone(),
+            group_keys: vec![case.group_name.clone()],
+            first_asked_at: case.decided_at,
+            example_id: Some(case.id),
+            answer: case.incumbent.clone(),
+            effective: case.incumbent.clone(),
+            status: Some("delivered".into()),
+            yes_no: true,
+        }],
+        groups: vec![case.group],
+        ..Census::default()
+    };
+    let setting = Setting {
+        reader,
+        policy: &Policy::default(),
+        in_force: None,
+        looks: 0,
+    };
+    let mut parts = split(std::slice::from_ref(&case), setting.policy)
+        .ok_or_else(|| anyhow::anyhow!("no split"))?;
+    parts.census = Some(&live);
+    let sample = Sample::of(&parts, &setting, &model, 1);
+    assert_eq!(sample.report["no_context"], 0);
+    assert_eq!(sample.report["paired"], 1);
+    assert_eq!(sample.report["worst_case"]["gain"], 0.0);
+    assert_eq!(sample.observed[0].before, case.incumbent);
+    assert_eq!(sample.observed[0].after, case.incumbent);
+
+    case.incumbent = None;
+    assert_eq!(reader.applied(&model, &case), None);
+    case.incumbent = Some("true".into());
+    assert_eq!(reader.applied(&model, &case), None);
+    case.incumbent = Some("false".into());
+    case.beside = None;
+    assert_eq!(reader.applied(&model, &case), None);
+    Ok(())
 }
 
 #[test]

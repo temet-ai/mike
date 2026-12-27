@@ -99,6 +99,28 @@ impl Reader {
         }
     }
 
+    pub(super) fn applied(self, model: &Model, case: &Case) -> Option<String> {
+        if let Self::InItsCall(effective) = self {
+            let call = case.beside.as_ref()?;
+            let told = model.tell(&case.inputs)?;
+            if !case.offered.lets_live_answer(model.kind, &told) {
+                return None;
+            }
+            if model.decides(&told) {
+                return call.with_the_fit(&told, effective);
+            }
+            return call
+                .as_it_was(effective)
+                .filter(|before| Some(before) == case.incumbent.as_ref());
+        }
+        let read = self.read(model, case)?;
+        if read.reaches && read.confidence >= model.decides_from {
+            Some(read.answer)
+        } else {
+            case.incumbent.clone()
+        }
+    }
+
     pub fn decided(self, model: &Model, case: &Case) -> Option<String> {
         self.read(model, case)
             .filter(|read| read.reaches && read.confidence >= model.decides_from)

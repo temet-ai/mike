@@ -28,14 +28,7 @@ pub fn pairs(
                 Reader::InItsCall(_) => case.beside.is_some(),
                 Reader::WholeCall(_) => case.ask.is_some(),
             };
-            let applied = |candidate: &Model| {
-                let reading = reader.read(candidate, case)?;
-                if reading.reaches && reading.confidence >= candidate.decides_from {
-                    Some(reading.answer)
-                } else {
-                    case.incumbent.clone()
-                }
-            };
+            let applied = |candidate: &Model| reader.applied(candidate, case);
             Pair {
                 group: case.group,
                 target: case.target.clone(),

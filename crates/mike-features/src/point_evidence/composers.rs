@@ -60,6 +60,16 @@ fn composer(
     }
 }
 
+fn of_a_whole_session(
+    axis: &'static str,
+    effective: fn(&Answers, &Value) -> Option<String>,
+) -> Composer {
+    Composer {
+        version: 2,
+        ..composer(session_judge::POINT, axis, effective)
+    }
+}
+
 pub fn composers() -> Vec<Composer> {
     vec![
         composer(probe_point::POINT, "session_*", probe),
@@ -67,13 +77,11 @@ pub fn composers() -> Vec<Composer> {
         composer(prod_point::POINT, prod_point::questions::ONLY_NUDGE, nudge),
         composer(phrase_point::POINT, "match_*", phrase),
         composer(prelabel::POINT, "turn_*", reaction),
-        composer(
-            session_judge::POINT,
+        of_a_whole_session(
             session_judge::questions::OUTCOME,
             session_judge::effective::outcome,
         ),
-        composer(
-            session_judge::POINT,
+        of_a_whole_session(
             session_judge::questions::QUALITY,
             session_judge::effective::quality,
         ),
