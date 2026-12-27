@@ -16,6 +16,7 @@ const SERVED_WITHOUT_A_COMPOSER: [(&str, &str); 1] = [("search_grade", "used_res
 enum Beside {
     Yes(f64),
     Picked(&'static str),
+    Level(f64),
 }
 
 struct Caller {
@@ -199,8 +200,16 @@ fn session_caller(point: &str, axis: &str) -> Option<Caller> {
         ("probe_session", "session_*") => yes_or_no("session_5"),
         ("prod_detect", "only_nudge") => yes_or_no("only_nudge"),
         ("repeats_group", "pair_*") => yes_or_no("pair_0"),
-        ("session_judge", "outcome") => among("outcome", &["success", "partial", "failure"]),
-        ("session_judge", "quality") => among("quality", &["0", "1", "2", "3", "4"]),
+        ("session_judge", "outcome") => Caller {
+            beside: &[("quality", Beside::Level(4.0))],
+            ask: json!({"state": {"ledger": {"left_open": []}}}),
+            ..among("outcome", &["success", "partial", "failure"])
+        },
+        ("session_judge", "quality") => Caller {
+            beside: &[("outcome", Beside::Picked("success"))],
+            ask: json!({"state": {"ledger": {"left_open": []}}}),
+            ..among("quality", &["0", "1", "2", "3", "4"])
+        },
         ("weasel_after", "used_as_weasel") => yes_or_no("used_as_weasel"),
         _ => return None,
     })
@@ -270,6 +279,11 @@ impl Beside {
             Self::Picked(option) => Answer::Choice {
                 choice: option.to_owned(),
                 probabilities: BTreeMap::from([(option.to_owned(), 1.0)]),
+                confidence: Some(1.0),
+            },
+            Self::Level(score) => Answer::Score {
+                score,
+                probabilities: BTreeMap::new(),
                 confidence: Some(1.0),
             },
         }

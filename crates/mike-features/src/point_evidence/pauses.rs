@@ -9,6 +9,7 @@ use crate::judge_worker::session_poll::jev::questions::{OUTCOME, QUALITY, questi
 use crate::judge_worker::session_poll::jev::{
     QUESTION_SET, WholeSession, numbers_of, state, subject_key,
 };
+use crate::llm::decisions::learning::reading::THIS_QUESTION;
 use crate::llm::decisions::learning::{
     NewExample, digest_of, made_from, origin_read, origin_there,
 };
@@ -89,11 +90,10 @@ fn origins(row: &PauseRow, exchanges: &[Exchange]) -> Vec<Value> {
 }
 
 pub(super) fn text_of(whole: &WholeSession, question: &str) -> Value {
-    let mut questions = questions();
-    questions.retain(|key, _| key == question);
     json!({
         "state": state::state(&whole.exchanges, whole.ledger.as_ref()),
-        "questions": questions,
+        "questions": questions(),
+        THIS_QUESTION: question,
     })
 }
 

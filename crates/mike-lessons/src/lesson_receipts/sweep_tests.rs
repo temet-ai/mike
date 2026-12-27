@@ -21,7 +21,7 @@ pub(crate) async fn bash(f: &Fixture, request: i64, command: &str) -> anyhow::Re
     Ok(())
 }
 
-async fn supplied(f: &Fixture, request: i64, text: &str) -> anyhow::Result<i64> {
+pub(super) async fn supplied(f: &Fixture, request: i64, text: &str) -> anyhow::Result<i64> {
     let lesson_id: i64 = sqlx::query_scalar(
         "INSERT INTO memory.lessons (project_id, kind_id, text, stage_id)
          SELECT project_id, kind_id, $2, stage_id FROM memory.lessons WHERE id = $1 RETURNING id",
@@ -47,9 +47,9 @@ async fn supplied(f: &Fixture, request: i64, text: &str) -> anyhow::Result<i64> 
     )
 }
 
-type Held = (Option<String>, Option<String>, i32);
+pub(super) type Held = (Option<String>, Option<String>, i32);
 
-async fn held(f: &Fixture, item: i64) -> anyhow::Result<Held> {
+pub(super) async fn held(f: &Fixture, item: i64) -> anyhow::Result<Held> {
     Ok(sqlx::query_as(
         "SELECT verdict, unsettled, revision FROM decisions.lesson_receipts
           WHERE supplied_item_id = $1",
@@ -71,11 +71,11 @@ async fn as_of(f: &Fixture, item: i64, at: DateTime<Utc>) -> anyhow::Result<Vec<
     .await?)
 }
 
-fn settled(verdict: &str, revision: i32) -> Held {
+pub(super) fn settled(verdict: &str, revision: i32) -> Held {
     (Some(verdict.to_owned()), None, revision)
 }
 
-fn open(why: &str, revision: i32) -> Held {
+pub(super) fn open(why: &str, revision: i32) -> Held {
     (None, Some(why.to_owned()), revision)
 }
 
