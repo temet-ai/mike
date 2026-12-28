@@ -1,5 +1,6 @@
 use serde_json::{Map, Value, json};
 
+use super::meaning;
 use super::questions::key;
 use super::scope::{Scope, matched_text};
 use crate::dossier::entries::directives::{DirectiveMatch, Polarity, extract};
@@ -7,7 +8,7 @@ use crate::llm::decisions::text::head_chars;
 use crate::point_evidence::place::{byte_span, place_of};
 use crate::store::persistence::dossier_entries::{DirectiveSourceRow, DirectiveUnit, SourceRef};
 
-const SENTENCE_CHARS: usize = 400;
+pub(super) const SENTENCE_CHARS: usize = 400;
 const TURN_CHARS: usize = 800;
 const EARLIER_CHARS: usize = 200;
 const EARLIER_KEPT: usize = 3;
@@ -39,6 +40,14 @@ impl Unit {
         self.readings
             .iter()
             .find(|found| found.polarity == polarity)
+    }
+
+    pub(super) fn means_another_action(&self) -> bool {
+        meaning::means_another_action(self.class, &self.sentence)
+    }
+
+    pub(super) fn may_be_granted(&self) -> bool {
+        self.scope.may_grant() && !self.means_another_action()
     }
 
     pub fn is_of_the_same_directive(&self, other: &Unit) -> bool {
