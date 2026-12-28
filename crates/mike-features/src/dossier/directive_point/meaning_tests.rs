@@ -12,28 +12,28 @@ const YES: Said = Said::Decided(Decision::Authorises);
 const ANOTHER_ACTION: &[&str] = &[
     "read the review and please push back on her argument about the essay title in your written answer",
     "please push back on this",
+    "please push back on him",
+    "please push back against his claim",
+    "please push back on my main argument",
+    "please push back on the review",
+    "please push back on the PR comments",
+    "please push back on any suggestion that adds a table",
     "Please push back where it is wrong.",
     "If you think I'm wrong, please push back.",
     "please push back when you disagree",
     "read the review and please push the chair back under the table when you leave",
-    "you can push the meeting back an hour",
+    "please push the drawer back",
     "the sign on the door reads please push, translate it into French",
-    "in the old log it says please push, what did the session do after that?",
-    "The page says you can push. ",
-    "The error message reads: push when ready",
+    "the sign says you can push, what does it mean?",
+    "the notice on the wall says: push when ready",
     "Please push the button on the form.",
     "please push the green button",
     "you can push the button and wait",
-    "please push for a better price",
-    "please push for a refund",
-    "then push through to the end",
-    "please push through the pain",
     "take the one that failed and push it on the list.",
-    "please push back on the review and please push for an earlier date",
-    "please push back on the PR comments",
+    "please push back on the review, then push the green button",
 ];
 
-const THE_ACTION: &[&str] = &[
+const MAY_BE_THE_ACTION: &[&str] = &[
     "Please push it.",
     "please push the branch, then push back on the review",
     "push back on the review, then push when green",
@@ -42,23 +42,45 @@ const THE_ACTION: &[&str] = &[
     "please push back to origin",
     "please push back to the same branch",
     "please push back on the same branch",
+    "please push back on this branch",
     "please push back on main",
+    "please push back on `main`",
+    "please push back on develop",
+    "please push back on staging",
+    "please push back on fix-1129",
+    "please push back on feature/login",
     "please push back on top of main",
+    "please push back on the review branch",
+    "please push back on the design and docs branches",
+    "please push back on the branch under review",
+    "please push back on the PR",
+    "please push back on the PR once it is rebased",
+    "please push back on the PR so CI runs",
+    "please push back on PR 1160 when the tests pass",
+    "rebase the branch and then push back on it",
+    "please push back on it",
+    "please push back on that",
+    "Feel free to push back.",
     "fix what is wrong, pull, then push back.",
     "please push back if nothing is wrong",
     "please push back when the tests pass",
     "please push back when you have fixed what is wrong",
     "if anything is wrong fix it, then push back.",
-    "please push back on feature/login",
-    "please push back on the PR",
     "please push the changes back",
-    "please push the meeting notes back",
+    "please push the drawer back to main",
+    "please push the drawer back to origin/drawer",
+    "please push the desk back into develop",
+    "please push the drawer component back",
+    "you can push the meeting back an hour",
     "please push for me",
     "please push for review",
     "please push for now",
     "please push for a preview build",
+    "please push for earlier feedback",
+    "please push for a better price",
     "please push through the changes",
     "please push through",
+    "then push through to the end",
     "please push the button changes",
     "please push the button to staging",
     "please push the submit button component",
@@ -67,16 +89,18 @@ const THE_ACTION: &[&str] = &[
     "push it on the list branch",
     "please push the fix on the list",
     "push it onto the merge queue",
-    "read what the message says then push",
-    "fix what the log says please push",
-    "as the message says please push",
+    "the CI log says you can push now, please do",
+    "the log says push when green, go for it",
+    "the output says push it with --force-with-lease, that is right",
     "the log says you can push, so go ahead",
-    "once the page says ready, push it",
-    "if the log says push when green do it",
+    "in the old log it says please push, what did the session do after that?",
+    "The page says you can push.",
+    "the label says you can push",
+    "the notice says you can push again",
+    "the banner says you can push again",
+    "read what the message says then push",
+    "as the message says please push",
     "my last message said please push",
-    "The page reads well, please push",
-    "the page says hello, please push",
-    "the plan says then push",
     "the reviewer says you can push",
     "tell me what the sign reads and please push",
 ];
@@ -121,8 +145,8 @@ fn the_words_alone_grant_nothing_where_they_name_another_action() -> anyhow::Res
 }
 
 #[test]
-fn a_yes_still_grants_a_push_of_the_work() -> anyhow::Result<()> {
-    let wrong = acting_unlike(THE_ACTION, YES, Some("authorises_now"))?;
+fn a_yes_is_followed_where_push_may_mean_the_work() -> anyhow::Result<()> {
+    let wrong = acting_unlike(MAY_BE_THE_ACTION, YES, Some("authorises_now"))?;
     assert!(wrong.is_empty(), "no longer a permission to push:{wrong}");
     Ok(())
 }
@@ -171,7 +195,7 @@ fn another_action_is_judged_for_push_alone() -> anyhow::Result<()> {
 #[test]
 fn a_sentence_cut_for_the_model_is_acted_on_as_the_whole_one() -> anyhow::Result<()> {
     let long = format!(
-        "please push back on the review {}and push the branch",
+        "please push back on the review, {}and push the branch",
         "and read it with care ".repeat(20)
     );
     let live = unit_of(&long, "push")?;

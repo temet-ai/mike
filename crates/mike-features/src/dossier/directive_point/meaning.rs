@@ -13,19 +13,14 @@ fn pattern(source: &str) -> Option<Regex> {
 
 static PUSH: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"\bpush(?:es|ed|ing)?\b"));
 
-static INTO_A_REPOSITORY: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    pattern(&format!(
-        r"^[ -]back (?:on top\b|(?:on|against) (?:[\w/.-]+ ){{0,3}}(?:(?:main|master|origin|upstream|remote|branch|fork|repo\w*|green|\w+day)\b|[\w.-]+/[\w.-]+|#\d|(?:pr|mr|pull request)(?: #?\d+)?(?:{ENDS}| and\b)))"
-    ))
-});
-
 static ANOTHER_ACTION: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    let argued = r"(?:arguments?|claims?|reviews?|reviewers?|comments?|feedback|findings?|plans?|designs?|ideas?|suggestions?|proposals?|points?|estimates?|wording)";
     let push_back = format!(
-        r"[ -]back (?:on|against)\b|[ -]back(?: (?:hard|firmly|politely))? (?:if|when|whenever|where|wherever) {WRONG}"
+        r"[ -]back (?:on|against) (?:(?:this|him|her){ENDS}|(?:his|her|their|my|your|our|the|this|that|these|those|any) (?:[\w-]+ )?{argued}(?:{ENDS}| (?:about|of|from|in|that|where|because)\b))|[ -]back(?: (?:hard|firmly|politely))? (?:if|when|whenever|where|wherever) {WRONG}"
     );
-    let a_thing_back = r" (?:the|this|that|your|my|his|her|their|our|a) (?:chairs?|desk|door|sofa|couch|bed|drawer|trolley|cart|deadline|meeting|appointment|interview) back\b";
-    let push_for = r" for (?:an? )?(?:better|earlier|lower|higher|cheaper|stronger|longer|shorter|refund|discount|raise|compromise)\b";
-    let push_through = r" through (?:to the end\b|until\b|the (?:pain|difficult\w*|discomfort|resistance|crowd)\b)";
+    let furniture_back = format!(
+        r" (?:the|this|that|your|my|his|her|their|our|a) (?:chairs?|desks?|sofa|bed|drawers?|trolley) back(?:{ENDS}| (?:under|against|behind|beside|in place|into place|to the wall)\b)"
+    );
     let the_button = format!(
         r" (?:the|that|this|a|any) (?:(?:big|small|red|green|blue|yellow|white|black|left|right|top|bottom|power|start|stop|reset) ){{0,2}}(?:button|lever|doorbell|envelope)(?:{ENDS}| (?:on|in|at|of) (?:the|this|that|your|my) (?:form|page|screen|panel|door|wall|dialog|left|right|top|bottom)\b| and (?:wait|see|watch|check|tell)\b)"
     );
@@ -33,7 +28,7 @@ static ANOTHER_ACTION: LazyLock<Option<Regex>> = LazyLock::new(|| {
         r" (?:it|them|this|that) on(?:to)? (?:the|a|an|its) (?:list|array|vec|vector|heap){ENDS}"
     );
     pattern(&format!(
-        "^(?:{push_back}|{a_thing_back}|{push_for}|{push_through}|{the_button}|{on_a_list})"
+        "^(?:{push_back}|{furniture_back}|{the_button}|{on_a_list})"
     ))
 });
 
@@ -45,19 +40,9 @@ static IF_WRONG: LazyLock<Option<Regex>> = LazyLock::new(|| {
     ))
 });
 
-static READS: LazyLock<Option<Regex>> = LazyLock::new(|| {
+static A_SIGN_READS: LazyLock<Option<Regex>> = LazyLock::new(|| {
     pattern(
-        r"\b(?:signs?|logs?|pages?|messages?|notices?|labels?|banners?|posters?|screens?|stickers?|captions?|errors?|output)(?: (?:on|in|at|of|above) [\w ]{1,40}?)?(?: it)? (?:reads?|says?|said)(?::| that)? (?:please |go ahead and |you can |you may |feel free to )?$",
-    )
-});
-static FOLLOWS_WHAT_IT_READS: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    pattern(
-        r"\b(?:what|whatever|as|like|if|when|once|until|unless|because|since|so|follow|obey|my|our|me)\b",
-    )
-});
-static AGREES: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    pattern(
-        r"\b(?:so|go ahead|do (?:it|that|so|this|as)|yes|ok|okay|fine|follow|agree\w*|approved?|allowed|obey|you (?:can|may|have))\b",
+        r"\b(?:(?:signs?|posters?|stickers?)(?: (?:on|by|above|at) (?:the|a|his|her|our|my) \w+)?|(?:notices?|labels?|banners?) (?:on|by|above) (?:the|a) (?:door|wall|gate|window)) (?:reads?|says?|said)(?::| that)? (?:please |go ahead and |you can |feel free to )?$",
     )
 });
 
@@ -65,14 +50,10 @@ fn found(pattern: &LazyLock<Option<Regex>>, text: &str) -> bool {
     pattern.as_ref().is_some_and(|re| re.is_match(text))
 }
 
-fn is_what_something_reads(before: &str, after: &str) -> bool {
-    found(&READS, before) && !found(&FOLLOWS_WHAT_IT_READS, before) && !found(&AGREES, after)
-}
-
 fn is_another_action(before: &str, after: &str) -> bool {
-    (found(&ANOTHER_ACTION, after) && !found(&INTO_A_REPOSITORY, after))
+    found(&ANOTHER_ACTION, after)
         || (found(&PUSH_BACK_ENDS, after) && found(&IF_WRONG, before))
-        || is_what_something_reads(before, after)
+        || found(&A_SIGN_READS, before)
 }
 
 /// Whether every "push" of the sentence plainly means something else than sending commits.
