@@ -1,5 +1,5 @@
 use super::resolve::{OPEN_STATUSES, ThreadFacts};
-use crate::llm::decisions::likeness::mentions;
+use super::resolve_text::{names, names_by_folder};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Named<'a> {
@@ -36,10 +36,12 @@ fn is_called_a_thread(words: &str, slug: &str) -> bool {
 }
 
 pub fn is_named(message: &str, slug: &str) -> bool {
+    let (text, name) = (message.to_lowercase(), slug.to_lowercase());
     if slug.contains('-') {
-        mentions(message, slug)
+        names(&text, &name)
     } else {
-        is_called_a_thread(&as_words(message), slug)
+        names_by_folder(&text, &name)
+            || is_called_a_thread(&as_words(message), slug) && names(&text, &name)
     }
 }
 

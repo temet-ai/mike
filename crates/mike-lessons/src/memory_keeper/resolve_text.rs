@@ -59,7 +59,7 @@ impl Text {
     }
 
     pub fn mentions(&self, slug: &str, haystack: &str) -> bool {
-        contains_bounded(&self.lower, slug)
+        names(&self.lower, slug)
             || self
                 .tickets
                 .iter()
@@ -170,13 +170,49 @@ fn is_word_char(c: char) -> bool {
 }
 
 pub fn contains_bounded(haystack: &str, needle: &str) -> bool {
-    if needle.is_empty() {
-        return false;
-    }
-    haystack.match_indices(needle).any(|(start, matched)| {
-        let before = haystack[..start].chars().next_back();
-        let after = haystack[start + matched.len()..].chars().next();
-        !before.is_some_and(is_word_char) && !after.is_some_and(is_word_char)
+    bounded(haystack, needle).next().is_some()
+}
+
+fn bounded<'a>(haystack: &'a str, needle: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
+    haystack
+        .match_indices(needle)
+        .filter(|(_, matched)| !matched.is_empty())
+        .map(|(start, matched)| (&haystack[..start], &haystack[start + matched.len()..]))
+        .filter(|(before, after)| {
+            !before.ends_with(is_word_char) && !after.starts_with(is_word_char)
+        })
+}
+
+const BRANCH_KINDS: &[&str] = &["feat/", "feature/", "fix/", "chore/", "refactor/", "perf/"];
+const THREADS_FOLDER: &str = "threads/";
+
+fn splits_words(c: char) -> bool {
+    c.is_whitespace() || "`\"'()[]<>{},;|".contains(c)
+}
+
+fn is_in_the_threads_folder(before: &str) -> bool {
+    let path = before.rsplit(splits_words).next().unwrap_or_default();
+    path.strip_suffix(THREADS_FOLDER)
+        .is_some_and(|folder| folder.is_empty() || folder.ends_with('/'))
+}
+
+fn is_a_file_or_folder(before: &str, after: &str) -> bool {
+    let path = before.rsplit(splits_words).next().unwrap_or_default();
+    let has_an_extension = after
+        .strip_prefix('.')
+        .is_some_and(|rest| rest.starts_with(char::is_alphanumeric));
+    has_an_extension
+        || after.starts_with('/')
+        || path.contains('/') && !BRANCH_KINDS.contains(&path)
+}
+
+pub fn names_by_folder(text: &str, slug: &str) -> bool {
+    bounded(text, slug).any(|(before, _)| is_in_the_threads_folder(before))
+}
+
+pub fn names(text: &str, slug: &str) -> bool {
+    bounded(text, slug).any(|(before, after)| {
+        is_in_the_threads_folder(before) || !is_a_file_or_folder(before, after)
     })
 }
 

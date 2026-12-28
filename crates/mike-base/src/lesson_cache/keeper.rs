@@ -101,6 +101,7 @@ pub struct ThreadFacts {
     pub slug: String,
     pub title: String,
     pub goal: String,
+    pub goal_ends_at: Option<DateTime<Utc>>,
     pub status: String,
     pub branch: Option<String>,
     pub worktree: Option<String>,
@@ -111,6 +112,11 @@ pub struct ThreadFacts {
 }
 
 impl ThreadFacts {
+    pub fn is_past_its_end(&self, now: DateTime<Utc>) -> bool {
+        self.goal_ends_at
+            .is_some_and(|end| end <= now && self.last_checkpoint_at <= end)
+    }
+
     pub fn is_of(&self, session: Uuid) -> bool {
         self.linked_sessions.contains(&session) || self.last_session_uuid == Some(session)
     }

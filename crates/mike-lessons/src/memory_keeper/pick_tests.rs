@@ -54,6 +54,7 @@ fn thread(slug: &str) -> ThreadFacts {
         slug: slug.to_owned(),
         title: format!("{slug} title"),
         goal: "finish it".to_owned(),
+        goal_ends_at: None,
         status: "implementing".to_owned(),
         branch: Some("feature".to_owned()),
         worktree: None,
@@ -347,4 +348,36 @@ fn a_choice_names_the_threads_whose_cards_it_shows() {
     let named = threads_shown(&project, &candidates());
     let named: Vec<(&str, &str)> = named.iter().map(|s| (s.kind, s.id.as_str())).collect();
     assert_eq!(named, [("thread", "21"), ("thread", "22")]);
+}
+
+#[tokio::test]
+async fn decide_message_of_a_peer_asks_nothing() -> Result<()> {
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy("postgres://127.0.0.1:1/thread_pick_offline")?;
+    let persist = crate::store::persistence::PersistHandle::from_pools(
+        crate::store::persistence::pool_classes::PoolClasses::single(pool),
+    );
+    let env = DecisionEnv::new(persist, true, std::sync::Arc::default());
+    let threads = vec![thread("clacks-review")];
+    for prompt in [
+        "<hc from=\"ab12\">Please read inbox for review feedback now</hc>",
+        "<hc from=\"ab12\">Please read the thread clacks-review now</hc>",
+        "From session b8e75c9b: read inbox for review feedback now",
+    ] {
+        let input = ResolveInput {
+            prompt: Some(prompt),
+            session: SessionFacts {
+                session_uuid: Uuid::from_u128(1),
+                cwd: None,
+                branch: None,
+                recent_turn_text: Vec::new(),
+            },
+            threads: &threads,
+            now: threads[0].last_checkpoint_at,
+        };
+        let decided = decide(Some(&env), &input, &ProjectThreads::default()).await;
+        assert!(decided.outcome.is_none(), "{prompt}");
+        assert_eq!(decided.resolution, None, "{prompt}");
+    }
+    Ok(())
 }
