@@ -1,6 +1,7 @@
 pub mod block;
 pub mod cards;
 pub mod deliver;
+pub mod goal_end;
 pub mod health;
 pub mod pick;
 pub mod pick_examples;
@@ -13,6 +14,7 @@ pub mod refresh;
 pub mod repeat;
 pub mod resolve;
 pub mod resolve_text;
+pub mod said;
 pub mod snapshot;
 pub mod stage;
 pub mod supply;

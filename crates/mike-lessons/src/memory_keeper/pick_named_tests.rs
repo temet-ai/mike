@@ -7,6 +7,7 @@ fn thread(slug: &str, status: &str) -> ThreadFacts {
         slug: slug.to_owned(),
         title: slug.to_owned(),
         goal: String::new(),
+        goal_ends_at: None,
         status: status.to_owned(),
         branch: None,
         worktree: None,
@@ -33,6 +34,15 @@ fn the_one_open_thread_a_message_names_is_that_thread() {
         ("checkpoint the thread `ui` at every decision", "ui"),
         ("work_thread_get slug: fleet-runs", "fleet-runs"),
         ("put it on the UI thread", "ui"),
+        ("read artifacts/threads/clean-base/worklog.md", "clean-base"),
+        ("read threads/ui/worklog.md", "ui"),
+        ("merge feat/clean-base today", "clean-base"),
+        ("merge origin/docs/clean-base today", "clean-base"),
+        (
+            "see http://localhost:9990/threads?project=x&thread=clean-base",
+            "clean-base",
+        ),
+        ("see http://localhost:9990/threads?thread=ui#top", "ui"),
     ] {
         assert_eq!(
             named(message, &open, &closed),
@@ -49,6 +59,8 @@ fn a_common_word_or_part_of_a_longer_name_names_no_thread() {
         "rebuild the ui from the components",
         "coordinate with session clean-base-milestone",
         "compare clean-base with fleet-runs",
+        "open notes/clean-base.json",
+        "open the thread ui.svelte",
         "carry on",
     ] {
         assert_eq!(named(message, &open, &[]), Named::Unclear, "{message}");

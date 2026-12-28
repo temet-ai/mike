@@ -6,6 +6,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use super::*;
+use crate::memory_keeper::goal_end::goal_end;
 
 const FIXTURE: &str = include_str!("fixtures/continue_prompts.jsonl");
 
@@ -45,6 +46,7 @@ impl RowThread {
             slug: self.slug.clone(),
             title: self.title.clone(),
             goal: self.goal.clone(),
+            goal_ends_at: goal_end(&self.goal, self.last_checkpoint_at),
             status: "active".to_owned(),
             branch: self.branch.clone(),
             worktree: self.worktree.clone(),

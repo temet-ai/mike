@@ -32,6 +32,7 @@ fn snapshot_with_log(session: Uuid, log: ThreadLog) -> KeeperSnapshot {
             slug: "alpha".to_owned(),
             title: "Alpha".to_owned(),
             goal: "alpha goal".to_owned(),
+            goal_ends_at: None,
             status: "implementing".to_owned(),
             branch: None,
             worktree: None,
