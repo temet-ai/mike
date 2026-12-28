@@ -281,7 +281,13 @@ async fn the_judge_is_given_every_commit_of_the_task_and_none_of_a_peers() -> an
     let peers = commit_file(&repo, "theirs/peer.txt", "work of P2").await?;
     let second = commit_file(&repo, "mine/second.txt", "second of P1").await?;
     for (task, sha) in [("P1", &first), ("P2", &peers), ("P1", &second)] {
-        crate::launch::fleet::commit_landed::record(&f.persist, &f.run, (task, f.seat), sha).await;
+        let landed = crate::launch::fleet::events::CommitLanded {
+            sha: sha.clone(),
+            ..Default::default()
+        };
+        crate::launch::fleet::commit_landed::record(&f.persist, &f.run, (task, f.seat), landed)
+            .await
+            .map_err(anyhow::Error::msg)?;
     }
     f.sha = second;
     let model = Canned::new(vec![f.answer("pass", Value::Null)]);

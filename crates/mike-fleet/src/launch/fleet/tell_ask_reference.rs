@@ -193,9 +193,9 @@ pub fn on_a_fail(def: &FleetDefinition, status: &FleetStatus) -> Vec<Notice> {
 pub fn on_no_commit(
     def: &FleetDefinition,
     status: &FleetStatus,
-    committed: &BTreeSet<String>,
+    committed: Option<&BTreeSet<String>>,
 ) -> Vec<Notice> {
-    let Some(asked) = reference(def) else {
+    let (Some(asked), Some(committed)) = (reference(def), committed) else {
         return Vec::new();
     };
     quiet_seats(def, status, committed)

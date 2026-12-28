@@ -1,4 +1,5 @@
 use super::*;
+use crate::launch::fleet::commit_tests::scratch_repo;
 use crate::launch::fleet::tests::changed;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 use serde_json::json;
@@ -30,6 +31,25 @@ fn completion_names_exact_command_commit_verdict_and_log() {
     }
 }
 
+async fn after_a_gate_that_ended(
+    persist: &PersistHandle,
+    def: &FleetDefinition,
+    commit: &str,
+    (name, code): (&str, Option<i32>),
+) -> anyhow::Result<()> {
+    let target = Target {
+        commit: commit.to_owned(),
+        pushed: true,
+        slot: Path::new(&def.repo).to_owned(),
+    };
+    let log = completion_log(&target, &def.gate.command, name);
+    std::fs::write(&log, "test output")?;
+    let ended = (code, "test output", log.as_path(), true);
+    after_run(persist, def, "automatic-completion", &target, ended).await;
+    assert_eq!(std::fs::read_to_string(log)?, "test output");
+    Ok(())
+}
+
 #[tokio::test]
 async fn automatic_gate_completion_reaches_acceptance_on_green_failure_and_no_exit_code()
 -> anyhow::Result<()> {
@@ -43,39 +63,25 @@ async fn automatic_gate_completion_reaches_acceptance_on_green_failure_and_no_ex
         .launch()
         .ensure_session_exists(&acceptance.to_string())
         .await?;
-    let dir = tempfile::tempdir()?;
+    let (dir, repo) = scratch_repo().await?;
+    let head = said(git(&repo, &["rev-parse", "HEAD"], None).await).unwrap_or_default();
     std::fs::create_dir_all(dir.path().join(".claude/worktrees"))?;
     let def = changed(json!({"repo": dir.path().to_string_lossy(),
         "coordinator": {"session": Uuid::new_v4().to_string()},
         "acceptance": {"session": acceptance.to_string()}, "gate": {"command": "old gate"}}));
-    for (commit, code) in [("aaaa", Some(0)), ("bbbb", Some(1)), ("cccc", None)] {
-        let target = Target {
-            commit: commit.to_owned(),
-            pushed: true,
-            slot: dir.path().to_owned(),
-        };
-        let log = completion_log(&target, &def.gate.command, commit);
-        std::fs::write(&log, "test output")?;
-        after_run(
-            &persist,
-            &def,
-            "automatic-completion",
-            &target,
-            (code, "test output", &log, true),
-        )
-        .await;
-        assert_eq!(std::fs::read_to_string(log)?, "test output");
+    for ended in [("green", Some(0)), ("failed", Some(1)), ("no-code", None)] {
+        after_a_gate_that_ended(&persist, &def, &head, ended).await?;
     }
     let inbox = persist
         .launch()
         .fetch_for_session_with_activity(acceptance)
         .await?
         .inbox;
-    for commit in ["aaaa", "bbbb", "cccc"] {
+    for verdict in ["green", "failed (exit 1)", "not completed"] {
         assert_eq!(
             inbox
                 .iter()
-                .filter(|m| m.row.body.contains(&format!("at commit {commit}:")))
+                .filter(|m| m.row.body.contains(&format!("at commit {head}: {verdict}")))
                 .count(),
             1
         );

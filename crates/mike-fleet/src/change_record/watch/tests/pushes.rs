@@ -17,7 +17,7 @@ async fn seat_commit(repo: &Repo, path: &str, seat: uuid::Uuid) -> anyhow::Resul
     Ok(())
 }
 
-async fn uuid_of(db: &super::Db, id: i64) -> anyhow::Result<uuid::Uuid> {
+pub async fn uuid_of(db: &super::Db, id: i64) -> anyhow::Result<uuid::Uuid> {
     db.persist
         .session_identities(&[id])
         .await?

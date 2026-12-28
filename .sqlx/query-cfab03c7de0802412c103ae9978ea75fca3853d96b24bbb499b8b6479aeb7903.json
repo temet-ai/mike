@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT ON (payload ->> 'sha')\n       payload ->> 'sha' AS \"sha!\", session_uuid AS \"session_uuid!\", payload ->> 'seat' AS seat\n  FROM launch.fleet_events\n WHERE kind = 'commit_landed'\n   AND session_uuid IS NOT NULL\n   AND payload ->> 'sha' = ANY($1::text[])\n ORDER BY payload ->> 'sha', id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sha!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "session_uuid!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "launch.fleet_events",
+            "name": "session_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "seat",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      true,
+      null
+    ]
+  },
+  "hash": "cfab03c7de0802412c103ae9978ea75fca3853d96b24bbb499b8b6479aeb7903"
+}

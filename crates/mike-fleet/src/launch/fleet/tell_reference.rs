@@ -3,15 +3,15 @@ use std::collections::BTreeSet;
 use chrono::{DateTime, Duration, Utc};
 use uuid::Uuid;
 
+use super::commit_maker::{Unknown, made};
 use super::definition::FleetDefinition;
 use super::status::FleetStatus;
 use super::tell::Notice;
-use super::watch::git;
+use crate::store::persistence::PersistHandle;
 
 const FAIL: &str = "fail";
 const WORKING: &str = "working";
 const RECENT_MINUTES: i64 = 10;
-const SEAT_TRAILER: &str = "--format=%(trailers:key=Fleet-Seat,valueonly)";
 
 pub fn reference(def: &FleetDefinition) -> Option<Uuid> {
     if !def.reference.enabled {
@@ -114,10 +114,11 @@ fn quiet_key(seat: &str) -> String {
 pub fn on_no_commit(
     def: &FleetDefinition,
     status: &FleetStatus,
-    committed: &BTreeSet<String>,
+    committed: Option<&BTreeSet<String>>,
     said: impl Fn(&str) -> bool,
 ) -> Option<Notice> {
     let to = reference(def)?;
+    let committed = committed?;
     let fresh: Vec<Quiet> = quiet_seats(def, status, committed)
         .into_iter()
         .filter(|quiet| !said(&quiet_key(&quiet.seat)))
@@ -151,21 +152,20 @@ pub fn on_no_commit(
     })
 }
 
-pub fn seats_in_trailers(log: &str) -> BTreeSet<String> {
-    log.lines()
-        .filter_map(|line| line.split_whitespace().next())
-        .map(str::to_string)
-        .collect()
-}
-
-pub async fn committed_seats(repo: &str, since: Option<DateTime<Utc>>) -> BTreeSet<String> {
+pub async fn committed_seats(
+    persist: Option<&PersistHandle>,
+    repo: &str,
+    since: Option<DateTime<Utc>>,
+) -> Option<BTreeSet<String>> {
     let since = since
         .map(|at| format!("--since={}", at.to_rfc3339()))
         .unwrap_or_else(|| "--since=1 day ago".to_string());
-    git(repo, &["log", &since, SEAT_TRAILER], None)
+    let commits = made(persist, repo, &[&since])
         .await
-        .map(|raw| seats_in_trailers(&String::from_utf8_lossy(&raw)))
-        .unwrap_or_default()
+        .inspect_err(Unknown::log)
+        .ok()?;
+    let seats = commits.into_iter().filter_map(|commit| commit.maker?.seat);
+    Some(seats.collect())
 }
 
 #[cfg(test)]
@@ -277,7 +277,7 @@ mod tests {
         unset.reference.quiet_minutes = None;
         assert!(quiet_seats(&unset, &status(), &BTreeSet::new()).is_empty());
         assert_eq!(
-            on_no_commit(&unset, &status(), &BTreeSet::new(), |_| false),
+            on_no_commit(&unset, &status(), Some(&BTreeSet::new()), |_| false),
             None
         );
     }
@@ -285,7 +285,7 @@ mod tests {
     #[test]
     fn the_reference_seat_is_asked_about_a_seat_ten_minutes_in_with_no_commit() {
         let nobody = BTreeSet::new();
-        let Some(asked) = on_no_commit(&def(), &status(), &nobody, |_| false) else {
+        let Some(asked) = on_no_commit(&def(), &status(), Some(&nobody), |_| false) else {
             panic!("a seat sixteen minutes in with no commit is asked about");
         };
         assert_eq!(asked.to, Uuid::from_u128(40));
@@ -302,11 +302,18 @@ mod tests {
             !asked.body.contains("frontend-developer-P2"),
             "five minutes in is not yet quiet"
         );
-        let committed =
-            seats_in_trailers("db-dev-P1 (0000-11)\n\nfrontend-developer-P2 (0000-12)\n");
-        assert_eq!(on_no_commit(&def(), &status(), &committed, |_| false), None);
+        let committed = BTreeSet::from(["db-dev-P1", "frontend-developer-P2"].map(str::to_string));
         assert_eq!(
-            on_no_commit(&def(), &status(), &nobody, |key| key
+            on_no_commit(&def(), &status(), Some(&committed), |_| false),
+            None
+        );
+        assert_eq!(
+            on_no_commit(&def(), &status(), None, |_| false),
+            None,
+            "nobody is called quiet while who committed is not known"
+        );
+        assert_eq!(
+            on_no_commit(&def(), &status(), Some(&nobody), |key| key
                 == "no-commit:db-dev-P1"),
             None,
             "a seat is asked about once"

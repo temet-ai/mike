@@ -221,7 +221,8 @@ async fn a_seat_commits_its_own_changed_files_and_a_peers_staged_work_stays_out(
             .await
             .unwrap(),
     )?;
-    assert!(shown.contains("feat: my slice") && shown.contains("Fleet-Seat: db-dev-M"));
+    assert!(shown.starts_with("feat: my slice\n"), "{shown}");
+    assert!(!shown.contains("db-dev-M") && !shown.contains("Fleet-"));
     assert!(shown.contains("mine/a.txt") && shown.contains("mine/new.txt"));
     assert!(
         !shown.contains("theirs/b.txt"),

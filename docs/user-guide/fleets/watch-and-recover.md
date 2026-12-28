@@ -177,33 +177,30 @@ that result nor claims that a release or live installation has been repaired.
 
 ## Check a surprising gate verdict
 
-A `PRE-EXISTING` mail is not proof that the failure predates this run. In the older source
-checked at `dfb064e2`, the gate searches a bounded commit history (up to 200 commits)
-and keeps only commits whose `Fleet-Seat` trailer exactly matches a task's current
-`seat (session)` pair in the definition. No matching commits can produce that mail;
-matching commits for which no suspect is identified produce a separate no-match verdict.
-A missing trailer or a changed seat/session mapping could therefore prevent attribution.
+A `PRE-EXISTING` mail is not proof that the failure predates this run. The gate looks at up to
+200 commits since its last recorded pass and keeps those that mike has down as made by a seat of
+this run. No such commit produces that mail; such commits with no suspect among them produce a
+separate no-match verdict. mike matches by the seat's name, so a respawned session still matches
+its task's seat. When mike cannot read who made the commits, the coordinator gets a mail that says
+so, names no suspect and does not call the failure pre-existing.
 
-From source commit `3e98c7e0` (also present in `0ad4acd5`), matching uses the seat
-name before ` (` in the trailer, not the session UUID. A respawned session can now
-match the same task seat. The mail still says `PRE-EXISTING`, but its explanation
-now limits the claim to an inability to tie the inspected commits to a run seat;
-it does not establish that the failure existed before the run. The bounded history
-and need to verify the failing SHA still apply.
+mike knows who made a commit from its own database, where `fleet_commit` records it. A commit
+made another way, or rewritten since by a rebase or a cherry-pick, is not there. Neither is one
+whose `fleet_commit` answer warned that mike could not record who made it. Commits from before
+28 December 2026 carry a `Fleet-Seat` line in their message, and mike still reads it.
 
 Before adding a repair task:
 
 1. Save the gate command, failing SHA, output/log reference, run id and last recorded
    passing SHA, if there is one. Do not substitute the checkout's current HEAD for
    the SHA that failed.
-2. Read the full definition with `get_fleet` and compare its task seat/session pairs
-   with the failing commit's trailer (seat name on newer source, the full pair on the
-   older source above). In that fleet's repository, replace the example
-   SHA below with the one from the gate:
+2. Ask mike what changed in the folder at that time (`what_changed`): its line for the commit names
+   the session that made it. Read the full definition with `get_fleet` and find that session among
+   the tasks. In that fleet's repository, read the commit itself; replace the example SHA with the
+   one from the gate:
 
    ```sh
    git show -s --format=fuller <failing-sha>
-   git show -s --format='%(trailers:key=Fleet-Seat,valueonly)' <failing-sha>
    ```
 
 3. Check whether the owning seat is already repairing it, and whether a later commit

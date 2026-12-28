@@ -302,7 +302,7 @@ fn a_worker_whose_slice_failed_is_told_to_ask_the_reference_seat() {
 
 #[test]
 fn a_worker_ten_minutes_in_without_a_commit_is_told_to_ask_the_reference_seat() {
-    let told = on_no_commit(&def(), &status(), &BTreeSet::new());
+    let told = on_no_commit(&def(), &status(), Some(&BTreeSet::new()));
     assert_eq!(told.len(), 1, "{told:?}");
     assert_eq!(told[0].to, Uuid::from_u128(11));
     assert_eq!(told[0].key, "ask-reference-quiet:db-dev-P1");
@@ -312,5 +312,6 @@ fn a_worker_ten_minutes_in_without_a_commit_is_told_to_ask_the_reference_seat() 
             .contains("You have worked 16 minutes on P1 without a commit")
     );
     let committed = BTreeSet::from(["db-dev-P1".to_string()]);
-    assert!(on_no_commit(&def(), &status(), &committed).is_empty());
+    assert!(on_no_commit(&def(), &status(), Some(&committed)).is_empty());
+    assert!(on_no_commit(&def(), &status(), None).is_empty());
 }

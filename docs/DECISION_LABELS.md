@@ -2,7 +2,7 @@
 title: Where the labels of each decision point come from
 status: active
 created: 2026-12-25
-updated: 2026-12-27
+updated: 2026-12-28
 summary: One row per decision point - its label sources, how many labels a week each gives, who writes them, and what each may be used for.
 ---
 
@@ -380,7 +380,7 @@ The judge is asked about a fact only when the receipts leave it open, so no labe
 
 - **Shipped and checked are settled apart.** A test run says nothing about a shipment, because it runs code of the project. A commit says nothing about a check, because it can run hooks.
 - **Ruling out a shipment takes evidence.** A program that can start another one or send something leaves the question open. Examples include `tar`, `ffmpeg`, `xargs`, `awk`, `cp`, Python, browsers and any script. A question sent to `ask` leaves it open too, even with `act: false`, because a request that matches one of a kit’s own actions can still act. Of 1,103 open turns in the ten days to 27 December 2026 git printed the id of what it moved in six, and about five held only plain readers.
-- A model's attribution (`author` is `jev`) and a push named by the trailer of a seat never prove a shipment. For an inferred change, exactly one successful call on that turn must have run the git command at the time of the change and printed the matching commit id. A seat's trailer also needs a matching call to prove a commit.
+- A model's attribution (`author` is `jev`) and a push named by the fleet seat of its commits never prove a shipment. For an inferred change, exactly one successful call on that turn must have run the git command at the time of the change and printed the matching commit id. A commit named by its seat also needs a matching call to prove it.
 - No source counts silence, or what mike did with its own answer.
 - All six cover selected cases (`whole_point` is false). Only `turn_outcomes_v1` and `turn_asked_act_v1` can supply an outcome in the [live test](#when-a-session-outcome-counts-in-the-test).
 - Plans and questions make no claim. “Uncommitted”, “nothing is pushed” and “untested” alone can refer to another change and leave the answer open.

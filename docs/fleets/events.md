@@ -48,7 +48,7 @@ Column reference: [`SCHEMA.md`](../SCHEMA.md#launchfleet_events).
 | `task` | The task the event is about, NULL for an event about the whole run. |
 | `session_uuid` | The seat session the event is about, NULL when it is about none. |
 | `kind` | One of the kinds below; the table refuses any other. |
-| `payload` | The kind's fields: ids and shas, never captured text (no brief, body, output or message). |
+| `payload` | The kind's fields: ids, shas and mike's own short words, such as a reason or how a commit was verified (`verified`, which can quote a check's command). Never captured text (no brief, body, output or message). |
 | `occurred_at` | When it happened. |
 
 ## Persistence
@@ -58,8 +58,9 @@ Column reference: [`SCHEMA.md`](../SCHEMA.md#launchfleet_events).
 | `append_fleet_event(&NewFleetEvent)` | Adds one event and returns its id. |
 | `fleet_events_since(run, after_id)` | The run's events after an id, in order; a reader that remembers the last id it saw reads only what is new. |
 | `fleet_events_for_task(run, task)` | The run's events about one task, in order. |
+| `commit_makers(shas)` | The session and seat of each commit that has a `commit_landed` event, in any run. |
 
-All three are methods of `PersistHandle`.
+All four are methods of `persist.fleet()` (`FleetDb`).
 
 ## Kinds
 
@@ -89,7 +90,7 @@ column lists the fields of that kind's struct.
 
 | Kind | Written when | Payload |
 |---|---|---|
-| `commit_landed` | A seat's commit reached the branch, written by `fleet_commit` as the commit lands (`commit.rs`). | `sha` |
+| `commit_landed` | A seat's commit reaches the branch. `fleet_commit` writes it once git has locked the branch for the commit and before the branch moves (`commit.rs`). It is mike's record of who made the commit. Events from before 28 December 2026 hold only `sha`. | `sha`, `seat`, `verified` |
 | `tree_broken_by` | A check failed and the commit that broke the tree is known. | `sha`, `paths` |
 | `check_queued` | A check was queued. | `receipt_id`, `operation` |
 | `check_finished` | A check finished (`state` is `finished`, `cancelled` or `interrupted`). | `receipt_id`, `sha`, `passed`, `state`, `exit` |

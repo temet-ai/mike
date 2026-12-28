@@ -79,7 +79,13 @@ async fn a_failed_receipt_of_the_named_check_fails_the_report_without_asking_a_m
         .fleet()
         .finish_tree_check(receipt, Some(100), "1 failed", Some(&f.sha))
         .await?;
-    crate::launch::fleet::commit_landed::record(&f.persist, &f.run, ("P1", f.seat), &f.sha).await;
+    let landed = crate::launch::fleet::events::CommitLanded {
+        sha: f.sha.clone(),
+        ..Default::default()
+    };
+    crate::launch::fleet::commit_landed::record(&f.persist, &f.run, ("P1", f.seat), landed)
+        .await
+        .map_err(anyhow::Error::msg)?;
     let server = stub_jev(200, noul_body(&[("criterion_1", 0.95)])).await;
     let decider = jev_decider(&server, &f.persist, POINT, DecisionMode::On);
     let model = Canned::new(Vec::new());

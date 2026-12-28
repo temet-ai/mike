@@ -1,6 +1,9 @@
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
+use crate::launch::fleet::commit_maker::Maker;
 use crate::launch::fleet::events::{EventKind, FleetEvent, NewFleetEvent};
 use crate::store::persistence::PersistError;
 
@@ -45,6 +48,34 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
             .fetch_one(&self.pool)
             .await?;
             Ok(row.id)
+        })
+        .await
+    }
+
+    pub async fn commit_makers(
+        self,
+        shas: &[String],
+    ) -> Result<HashMap<String, Maker>, PersistError> {
+        if shas.is_empty() {
+            return Ok(HashMap::new());
+        }
+        crate::metrics::time_db("launch_fleet_commit_makers", async move {
+            let rows = sqlx::query_file!(
+                "src/store/persistence/fleet/events_sql/commit_makers.sql",
+                shas
+            )
+            .fetch_all(&self.pool)
+            .await?;
+            Ok(rows
+                .into_iter()
+                .map(|r| {
+                    let maker = Maker {
+                        session: r.session_uuid,
+                        seat: r.seat,
+                    };
+                    (r.sha, maker)
+                })
+                .collect())
         })
         .await
     }

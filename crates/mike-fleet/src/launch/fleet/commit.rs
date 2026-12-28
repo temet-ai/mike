@@ -8,6 +8,8 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use super::commit_check;
+use super::commit_land::Ready;
+use super::commit_landed::Landing;
 use super::commit_modules;
 use super::commit_note;
 use super::commit_paths::record_paths;
@@ -124,13 +126,6 @@ pub async fn commit(
                         &issues,
                     )
                     .await;
-                    super::commit_landed::record(
-                        persist,
-                        verifier.run,
-                        (&report.task, request.session),
-                        sha,
-                    )
-                    .await;
                 }
             }
             report
@@ -238,8 +233,44 @@ async fn commit_locked(
             owner.task
         ));
     }
-    let message = message_for(&said, owner, request.session, &verified_text);
-    let sha = land(repo, &def.branch, &staged, (&paths, &message)).await?;
+    let landing = Landing {
+        verifier,
+        owner,
+        session: request.session,
+        verified: &verified_text,
+    };
+    let moved = land(def, &staged, (&paths, said.trim_end()), &landing).await?;
+    warnings.extend(moved.warning);
+    Ok(Landed {
+        paths_from,
+        paths,
+        sha: moved.sha,
+        push_error: moved.push_error,
+        verified: verified_text,
+        warnings,
+        issues,
+    })
+}
+
+struct Moved {
+    sha: String,
+    push_error: Option<String>,
+    warning: Option<String>,
+}
+
+async fn land(
+    def: &FleetDefinition,
+    staged: &Staged,
+    (paths, message): (&[String], &str),
+    landing: &Landing<'_>,
+) -> Result<Moved, String> {
+    let repo = def.repo.as_str();
+    run_hook(repo, &staged.index_path()).await?;
+    let content = (staged.head.as_str(), staged.tree.as_str());
+    let ready = Ready::prepare(repo, &def.branch, content, message).await?;
+    let recorded = landing.record(&ready.sha).await;
+    let sha = ready.land(repo).await?;
+    refresh_index(repo, paths).await;
     let push_error = push(repo, &def.branch)
         .await
         .err()
@@ -247,14 +278,14 @@ async fn commit_locked(
             "" => "git push failed and said nothing".to_string(),
             said => said.to_string(),
         });
-    Ok(Landed {
-        paths_from,
-        paths,
+    let warning = match recorded {
+        Ok(()) => None,
+        Err(_) => landing.record_late(&sha).await,
+    };
+    Ok(Moved {
         sha,
         push_error,
-        verified: verified_text,
-        warnings,
-        issues,
+        warning,
     })
 }
 
@@ -321,15 +352,7 @@ pub fn rewrite_closing(message: &str) -> (String, Vec<u32>) {
     (rewritten.into_owned(), issues)
 }
 
-fn message_for(message: &str, owner: &Ownership, session: Uuid, verified: &str) -> String {
-    format!(
-        "{}\n\nFleet-Seat: {} ({session})\nFleet-Verified: {verified}\n",
-        message.trim_end(),
-        owner.seat,
-    )
-}
-
-fn text(out: Option<Vec<u8>>) -> Option<String> {
+pub(super) fn text(out: Option<Vec<u8>>) -> Option<String> {
     out.map(|b| String::from_utf8_lossy(&b).trim().to_string())
         .filter(|s| !s.is_empty())
 }
@@ -396,37 +419,6 @@ async fn stage(repo: &str, paths: &[String], allow_empty: bool) -> Result<Staged
         );
     }
     Ok(Staged { index, head, tree })
-}
-
-async fn land(
-    repo: &str,
-    branch: &str,
-    staged: &Staged,
-    (paths, message): (&[String], &str),
-) -> Result<String, String> {
-    run_hook(repo, &staged.index_path()).await?;
-    let sha = text(
-        git(
-            repo,
-            &[
-                "commit-tree",
-                &staged.tree,
-                "-p",
-                &staged.head,
-                "-m",
-                message,
-            ],
-            None,
-        )
-        .await,
-    )
-    .ok_or("commit-tree failed")?;
-    let reference = format!("refs/heads/{branch}");
-    git(repo, &["update-ref", &reference, &sha, &staged.head], None)
-        .await
-        .ok_or("the branch moved while the commit was being written; try again")?;
-    refresh_index(repo, paths).await;
-    Ok(sha)
 }
 
 async fn refresh_index(repo: &str, paths: &[String]) {

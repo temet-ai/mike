@@ -120,23 +120,6 @@ fn invalid_definitions_are_rejected_and_empty_paths_mean_first_owned_commit() {
     assert!(matching(&[event("crates/core/other.rs")], &def.tasks["T1"], &wait).is_some());
 }
 
-#[test]
-fn trailer_requires_exact_session_identity() {
-    assert_eq!(
-        identity(&format!("core-T1 ({})", Uuid::from_u128(1))),
-        Some(("core-T1".into(), Uuid::from_u128(1)))
-    );
-    assert!(identity("core-T1").is_none());
-    assert!(
-        identity(&format!(
-            "core-T1 ({})\nother ({})",
-            Uuid::from_u128(1),
-            Uuid::from_u128(2)
-        ))
-        .is_none()
-    );
-}
-
 #[tokio::test]
 async fn committed_paths_not_uncommitted_files_and_nonancestor_is_refused() -> anyhow::Result<()> {
     let (dir, repo) = crate::launch::fleet::commit_tests::scratch_repo().await?;
@@ -146,7 +129,7 @@ async fn committed_paths_not_uncommitted_files_and_nonancestor_is_refused() -> a
     std::fs::create_dir_all(dir.path().join("crates/core"))?;
     std::fs::write(dir.path().join("crates/core/api.rs"), "stub")?;
     assert!(
-        read(&definition, since)
+        read(None, &definition, since)
             .await
             .ok_or_else(|| anyhow::anyhow!("read"))?
             .iter()
@@ -169,7 +152,7 @@ async fn committed_paths_not_uncommitted_files_and_nonancestor_is_refused() -> a
         .ok_or_else(|| anyhow::anyhow!("T2"))?
         .wait_for_commits[0]
         .after = Some(base);
-    let events = read(&definition, since)
+    let events = read(None, &definition, since)
         .await
         .ok_or_else(|| anyhow::anyhow!("events"))?;
     assert!(
@@ -186,7 +169,7 @@ async fn committed_paths_not_uncommitted_files_and_nonancestor_is_refused() -> a
         .ok_or_else(|| anyhow::anyhow!("T2"))?
         .wait_for_commits[0]
         .after = Some("f".repeat(40));
-    assert!(read(&definition, since).await.is_none());
+    assert!(read(None, &definition, since).await.is_none());
     Ok(())
 }
 

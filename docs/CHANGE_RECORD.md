@@ -2,7 +2,7 @@
 title: The change record
 status: active
 created: 2026-10-05
-updated: 2026-12-26
+updated: 2026-12-28
 summary: One record of what happened in a checkout, with who made each change and the content before it, the five answers a session reads from it, the lines added to answers it already gets and to the start of a turn, the two toggles that switch it on, and what it does not see.
 ---
 
@@ -122,9 +122,11 @@ a change feed it asks every 30 seconds.
 - **Commits and pushes.** The watcher also watches the branch refs. A new commit is one event
   with the commit's paths, and a moved remote ref is one `push` event. Linked worktrees share
   their refs with the main checkout, so every watched checkout of the repository records the
-  move, and each names the same author (`watch/author_ref.rs`). The author comes from the
-  commit's `Fleet-Seat` trailer. For a push it is then the session whose git output reports the
-  pushed commit (`d08fa2c..abc1234  main -> main`), with `proven_by: push_output` in the detail;
+  move, and each names the same author (`watch/author_ref.rs`). The author comes from
+  the seat that mike has down for the commit (the fleet's `commit_landed` event, written before the
+  branch moves; an older commit carries a `Fleet-Seat` line instead). Either way the detail says
+  `author: fleet_seat_trailer`, which means that a fleet seat made it. For a push it is then the
+  session whose git output reports the pushed commit (`d08fa2c..abc1234  main -> main`), with `proven_by: push_output` in the detail;
   because that output can come later, a push without it is looked at a second time, unless the push
   is more than 30 minutes old and no output can count any more. A session that
   only fetched the ref is never named. Failing that, it is the session whose running shell command ran

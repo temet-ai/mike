@@ -259,7 +259,8 @@ impl Watch {
         }
         let moment = self.moment(windows, &folders).await;
         let moves = (moves.as_slice(), worktrees.as_ref());
-        let (events, facts) = record::ref_events(&self.git, &self.checkout, moves, &moment).await;
+        let reads = (&self.persist, &self.git);
+        let (events, facts) = record::ref_events(reads, &self.checkout, moves, &moment).await;
         let Some(ids) = self.insert(&events).await else {
             return;
         };

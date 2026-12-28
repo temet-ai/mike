@@ -2,29 +2,18 @@ use std::sync::OnceLock;
 
 use dashmap::DashMap;
 use serde_json::json;
-use uuid::Uuid;
 
 use super::check::{Asker, Verdict, short, short_commit, state_for};
 use super::check_report::answer;
 use super::commit::ownership;
+use super::commit_maker::{Made, Maker, Unknown, made};
 use super::commit_note::{Draft, store};
 use super::definition::FleetDefinition;
 use super::diagnostics::Diagnostic;
 use super::seated::Seated;
-use super::watch::git;
 use crate::store::persistence::PersistHandle;
 
 const LOOK_BACK: &str = "200";
-const FIELD: char = '\u{1f}';
-const RECORD: char = '\u{1e}';
-const TRAILERS: char = '\u{1d}';
-const FORMAT: &str = "--format=%H%x1f%(trailers:key=Fleet-Seat,valueonly,separator=%x1d)%x1e";
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Landed {
-    pub sha: String,
-    pub session: Uuid,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Proof {
@@ -37,47 +26,33 @@ fn checked() -> &'static DashMap<String, String> {
     CHECKED.get_or_init(DashMap::new)
 }
 
-pub fn parse_landed(raw: &str) -> Vec<Landed> {
-    raw.split(RECORD)
-        .filter_map(|record| {
-            let (sha, trailers) = record.trim().split_once(FIELD)?;
-            let session = trailers.split(TRAILERS).find_map(session_of)?;
-            Some(Landed {
-                sha: sha.trim().to_string(),
-                session,
-            })
-        })
-        .collect()
-}
-
-fn session_of(trailer: &str) -> Option<Uuid> {
-    let (_, rest) = trailer.trim().rsplit_once('(')?;
-    rest.trim_end_matches(')').trim().parse().ok()
-}
-
-async fn landed_since(repo: &str, last: Option<&str>, commit: &str) -> Vec<Landed> {
+async fn landed_since(
+    persist: &PersistHandle,
+    repo: &str,
+    last: Option<&str>,
+    commit: &str,
+) -> Result<Vec<Made>, Unknown> {
     let range = match last {
         Some(last) if last != commit => format!("{last}..{commit}"),
         _ => commit.to_string(),
     };
-    let raw = git(
-        repo,
-        &["log", "--reverse", "-n", LOOK_BACK, FORMAT, &range],
-        None,
-    )
-    .await;
-    raw.map(|bytes| parse_landed(&String::from_utf8_lossy(&bytes)))
-        .unwrap_or_default()
+    made(Some(persist), repo, &["--reverse", "-n", LOOK_BACK, &range]).await
 }
 
-async fn landed_at(repo: &str, commit: &str) -> Option<Landed> {
-    let raw = git(repo, &["log", "-n", "1", FORMAT, commit], None).await?;
-    parse_landed(&String::from_utf8_lossy(&raw))
+async fn landed_at(
+    persist: &PersistHandle,
+    repo: &str,
+    commit: &str,
+) -> Result<Option<Maker>, Unknown> {
+    let landed = made(Some(persist), repo, &["-n", "1", commit]).await?;
+    Ok(landed
         .into_iter()
         .find(|landed| landed.sha == commit)
+        .and_then(|landed| landed.maker))
 }
 
 pub async fn next_commit(
+    persist: &PersistHandle,
     def: &FleetDefinition,
     seated: &Seated,
     run: &str,
@@ -87,10 +62,15 @@ pub async fn next_commit(
     if last.as_deref() == Some(head) {
         return None;
     }
-    landed_since(&def.repo, last.as_deref(), head)
+    landed_since(persist, &def.repo, last.as_deref(), head)
         .await
+        .inspect_err(Unknown::log)
+        .ok()?
         .into_iter()
-        .find(|commit| ownership(def, seated, commit.session).is_some())
+        .find(|commit| {
+            let maker = commit.maker.as_ref();
+            maker.is_some_and(|maker| ownership(def, seated, maker.session).is_some())
+        })
         .map(|commit| commit.sha)
 }
 
@@ -98,20 +78,27 @@ pub async fn record(persist: &PersistHandle, def: &FleetDefinition, run: &str, v
     if !super::check_report::verified(verdict) {
         return;
     }
+    let maker = match landed_at(persist, &def.repo, &verdict.commit).await {
+        Ok(maker) => maker,
+        Err(unknown) => {
+            unknown.log();
+            return;
+        }
+    };
     checked().insert(run.to_string(), verdict.commit.clone());
-    let Some(commit) = landed_at(&def.repo, &verdict.commit).await else {
+    let Some(maker) = maker else {
         return;
     };
     let seated = Seated::of_run(persist, run, def).await;
-    let Some(owner) = ownership(def, &seated, commit.session) else {
+    let Some(owner) = ownership(def, &seated, maker.session) else {
         return;
     };
     let proven = verdict.row.passed()
-        && state_for(def, &commit.sha)
+        && state_for(def, &verdict.commit)
             .await
             .is_ok_and(|state| state == verdict.row.state);
     let proofs = [Proof {
-        sha: commit.sha,
+        sha: verdict.commit.clone(),
         proven,
     }];
     let who = Asker {
@@ -121,7 +108,7 @@ pub async fn record(persist: &PersistHandle, def: &FleetDefinition, run: &str, v
     };
     let mine = answer(def, &who, verdict).mine;
     let note = draft((&owner.task, &who.seat), verdict, &proofs, &mine);
-    store(persist, commit.session, &note).await;
+    store(persist, maker.session, &note).await;
 }
 
 fn headline(task: &str, verdict: &Verdict, proofs: &[Proof], mine: &[Diagnostic]) -> String {

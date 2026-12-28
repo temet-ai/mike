@@ -6,10 +6,11 @@ use serde_json::json;
 use super::author::Window;
 use super::author_ref::{Moved, Worktree};
 use super::git::Git;
-use super::refs::{self, RefMove};
+use super::refs::{self, MoveError, RefMove};
 use super::tree::FileDelta;
 use crate::change_record::placed::Placed;
 use crate::change_record::{ChangeKind, NewChangeEvent};
+use crate::store::persistence::PersistHandle;
 
 #[derive(Debug, Clone)]
 pub struct Checkout {
@@ -188,7 +189,7 @@ pub fn moved_by(movement: &RefMove) -> Moved {
 }
 
 pub async fn ref_events(
-    git: &Git,
+    (persist, git): (&PersistHandle, &Git),
     checkout: &Checkout,
     (moves, worktrees): (&[RefMove], Option<&Arc<Vec<Worktree>>>),
     moment: &Moment,
@@ -198,12 +199,24 @@ pub async fn ref_events(
     let mut facts = Vec::new();
     for movement in moves {
         let built = match movement {
-            RefMove::Commit { sha, branch } => commit_event(git, checkout, sha, branch, at).await,
+            RefMove::Commit { sha, branch } => {
+                commit_event((persist, git), checkout, sha, branch, at).await
+            }
             RefMove::Push {
                 remote_ref,
                 old,
                 new,
-            } => push_event(git, checkout, remote_ref, old.as_deref(), new, at).await,
+            } => {
+                push_event(
+                    (persist, git),
+                    checkout,
+                    remote_ref,
+                    old.as_deref(),
+                    new,
+                    at,
+                )
+                .await
+            }
         };
         match built {
             Ok((mut event, seat)) => {
@@ -227,12 +240,12 @@ pub async fn ref_events(
 }
 
 async fn commit_event(
-    git: &Git,
+    (persist, git): (&PersistHandle, &Git),
     checkout: &Checkout,
     sha: &str,
     branch: &str,
     at: DateTime<Utc>,
-) -> Result<(NewChangeEvent, Option<uuid::Uuid>), super::git::GitError> {
+) -> Result<(NewChangeEvent, Option<uuid::Uuid>), MoveError> {
     let facts = refs::commit_facts(git, sha).await?;
     let event = NewChangeEvent {
         project_id: checkout.project_id,
@@ -253,19 +266,19 @@ async fn commit_event(
         before_sha: None,
         after_sha: None,
     };
-    Ok((event, facts.seat_session))
+    Ok((event, refs::commit_seat(persist, git, sha).await?))
 }
 
 async fn push_event(
-    git: &Git,
+    (persist, git): (&PersistHandle, &Git),
     checkout: &Checkout,
     remote_ref: &str,
     old: Option<&str>,
     new: &str,
     at: DateTime<Utc>,
-) -> Result<(NewChangeEvent, Option<uuid::Uuid>), super::git::GitError> {
+) -> Result<(NewChangeEvent, Option<uuid::Uuid>), MoveError> {
     let paths = refs::pushed_paths(git, old, new).await?;
-    let seat = refs::pushed_seat(git, old, new).await?;
+    let seat = refs::pushed_seat(persist, git, old, new).await?;
     let short = new.get(..12).unwrap_or(new);
     let event = NewChangeEvent {
         project_id: checkout.project_id,
