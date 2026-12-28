@@ -2,6 +2,7 @@ use crate::store::persistence::launch_repo::LaunchPersist as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::goal_end::goal_end;
 use super::resolve::ThreadFacts;
 use super::snapshot::{KeeperCache, KeeperSnapshot, ProjectThreads, ThreadEntry, ThreadLog};
 use crate::store::persistence::PersistHandle;
@@ -49,12 +50,14 @@ pub fn build(
 }
 
 fn entry(row: OpenCardRow) -> ThreadEntry {
+    let goal_ends_at = goal_end(&row.goal, row.last_checkpoint_at);
     ThreadEntry {
         thread_id: row.thread_id,
         facts: ThreadFacts {
             slug: row.slug,
             title: row.title,
             goal: row.goal,
+            goal_ends_at,
             status: row.status,
             branch: row.branch,
             worktree: row.worktree,

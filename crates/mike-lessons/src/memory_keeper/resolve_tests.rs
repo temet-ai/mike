@@ -23,6 +23,7 @@ fn thread(slug: &str, title: &str, age_days: i64) -> ThreadFacts {
         slug: slug.to_owned(),
         title: title.to_owned(),
         goal: String::new(),
+        goal_ends_at: None,
         status: "implementing".to_owned(),
         branch: None,
         worktree: None,

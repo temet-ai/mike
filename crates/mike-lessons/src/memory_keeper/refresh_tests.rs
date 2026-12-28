@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use super::*;
+use crate::lesson_cache::keeper::GoalEnd;
 
 fn row(project_id: i64, slug: &str) -> OpenCardRow {
     OpenCardRow {
@@ -59,4 +60,24 @@ fn build_writer_ords_pair_each_session_with_its_newest_entry() {
     assert_eq!(log.latest_ord, Some(7));
     assert_eq!(log.writer_ords.get(&Uuid::from_u128(2)), Some(&3));
     assert_eq!(log.others_newest(Uuid::from_u128(1)), Some(3));
+}
+
+#[test]
+fn build_goal_that_names_an_end_keeps_that_end() {
+    let mut ending = row(1, "alpha");
+    ending.goal = "Until 2 January 08:00 UTC no tower waits".to_owned();
+    let snapshot = build(1, vec![ending, row(1, "beta")], Vec::new());
+    let end = |slug: &str| {
+        let entry = snapshot.projects.get(&1).and_then(|p| p.entry(slug));
+        entry.and_then(|e| e.facts.goal_ends_at)
+    };
+    let moment = DateTime::<Utc>::UNIX_EPOCH + chrono::Duration::hours(32);
+    assert_eq!(
+        end("alpha"),
+        Some(GoalEnd {
+            earliest: moment,
+            latest: moment,
+        })
+    );
+    assert_eq!(end("beta"), None);
 }

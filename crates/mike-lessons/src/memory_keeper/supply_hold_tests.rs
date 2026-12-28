@@ -27,6 +27,7 @@ fn thread(thread_id: i64, slug: &str, me: Uuid, others_ord: Option<i64>) -> Thre
             slug: slug.to_owned(),
             title: format!("{slug} title"),
             goal: format!("{slug} goal"),
+            goal_ends_at: None,
             status: "implementing".to_owned(),
             branch: None,
             worktree: None,
