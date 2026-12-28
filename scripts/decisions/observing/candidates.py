@@ -5,11 +5,12 @@ that mike saved with the run. Which decisions count is mike's own population que
 a threshold or a gate, and no answer leaves this module: callers get counts and the items that differ.
 """
 import collections
-import concurrent.futures
 import datetime
 import math
 import pathlib
 import re
+
+from challengers import data
 
 from . import capture
 
@@ -54,8 +55,8 @@ def compare(points=(), axis=None, days=DAYS, now=None, author=None):
         found = runs(points, axis)
     except (capture.Unreadable, OSError) as failed:
         return [], {"every question": str(failed)}
-    with concurrent.futures.ThreadPoolExecutor(3) as pool:
-        answers = list(pool.map(of, found))
+    # Full proofs contend for the same evidence and can time out if read in parallel.
+    answers = [of(run) for run in found]
     return ([one for _, one, _ in answers if one], {name_of(run): fault for run, _, fault in answers if fault})
 
 
@@ -66,25 +67,34 @@ def compared(run, days, now, author=None):
     applied_alone(rows, head["model"])
     states = judged(rows, head, tested)
     return {"head": head, "since": since, "until": now, "rows": rows, "states": states,
-            "author": author}
+            "author": author, "days": days}
 
 
 def saved(run):
     found = capture.ask("candidate", run=run)
     if not found:
         raise Uncompared(f"run {run} has no saved model")
-    head, tested = found[0], found[1:]
+    head = found[0]
     if head["in_use"]:
         raise Uncompared("a learned model already answers this question")
     if head["policy"].get("whole_call"):
         raise Uncompared("mike applies the answers of this question only as a whole call")
     if head["today"] is None:
         raise Uncompared("mike has given no live answer since the test week of the run began")
-    if head["withdrawn"]:
-        raise Uncompared(f"{head['withdrawn']} cases run {run} learned from were withdrawn or replaced")
-    if not tested or len(tested) != head["test"]:
-        raise Uncompared(f"only {len(tested)} of the {head['test']} test cases of run {run} still stand")
-    return head, tested
+    sql = (data.ROOT / "cohort.sql").read_text().replace(":'run_id'", capture.literal(run))
+    proof = capture.run("candidate_cohort", sql)
+    if not proof or proof[0].get("run_id") != run or head["run"] != run:
+        raise Uncompared("the comparison did not return the requested run")
+    try:
+        cohort = data.validate(proof[0], proof[1:])
+    except data.Unsupported as refused:
+        raise Uncompared(str(refused)) from None
+    meta = cohort.meta
+    identity = ("point", "variant", "axis", "manifest_digest", "model_digest")
+    if (any(head[key] != meta[key] for key in identity) or head["fitted_at"] != meta["finished_at"]
+            or head["test_from"] != meta["windows"]["test_from"]):
+        raise Uncompared("the saved model changed while reading its evidence")
+    return {**head, **meta}, cohort.parts["test"]
 
 
 def population(head, since, until):
@@ -139,7 +149,7 @@ def readable(row, model):
 def chances(rows, head, tested):
     """The chance of yes for each row, from the offline scorer, once it has reproduced the saved test score."""
     try:
-        from challengers import data, evaluate
+        from challengers import evaluate
         inputs = data.matrix([*rows, *tested], head["model"])
         return [float(one) for one in evaluate.baseline(head, inputs, data.labels(tested))[:len(rows)]]
     except ImportError as missing:
@@ -215,13 +225,14 @@ def line(one):
                      "agreement_cannot_hide_a_forbidden_mistake": len(settled), "with_a_difference": len(of(DIFFERS))},
         "projects_with_a_difference": len({row["project"] for row in differ}),
         "differs_in_your_project": yours if one["author"] else None,
-        "review": review(head, yours or len(differ), everywhere=not yours) if differ else None,
+        "review": review(head, yours or len(differ), days=one["days"], everywhere=not yours) if differ else None,
     }
 
 
-def review(head, differ, everywhere=False):
-    """The draw that covers the differing decisions. A quarter of it is random, so a line does not say it differs.
+def review(head, differ, days=DAYS, everywhere=False):
+    """Suggest a sample of the differing decisions. A quarter of it is random, so a line does not say it differs.
     A session may look everywhere, but a note may only cite turns of its own project."""
     limit = next(size for size in range(differ, 4 * differ + 8) if size - max(1, size // 4) >= differ)
+    limit = min(limit, 1000)
     return (f"scripts/decisions/observe sample {head['point']} --axis {head['axis']} --focus {REASON} "
-            f"--limit {min(limit, 1000)} --seed 1{' --all-projects' if everywhere else ''}")
+            f"--days {days} --limit {limit} --per-session {limit} --seed 1{' --all-projects' if everywhere else ''}")

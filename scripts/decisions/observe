@@ -184,7 +184,7 @@ def sample(arguments):
                "not_read": sorted(unread), "candidate_runs": sorted(one["head"]["run"] for one in found)}
     drawn, seen, frame = sampling.draw(entries, examples, arguments.seed, arguments.limit, random,
                                        arguments.per_session, arguments.focus, arguments.again)
-    name = sampling.named(arguments.seed, options, entries)
+    name = sampling.named(arguments.seed, options, entries, drawn)
     logged = notebook.log_sample(session, sampling.note(name, arguments.seed, options, frame, drawn, seen)) \
         if session and drawn else None
     say_each(sampling.shown(entry, name) for entry in drawn)

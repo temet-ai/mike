@@ -169,10 +169,12 @@ def pick(entries, examples, seed, most, per_session, focus):
     return picked
 
 
-def named(seed, options, entries):
-    """The same seed, options, decisions and reviews give the same sample."""
-    frame = [[entry["row"]["item_id"], entry["review"]] for entry in entries]
-    return rank(seed, "sample", options, frame)[:10]
+def named(seed, options, entries, drawn):
+    """A changed focus or selection needs a new notebook entry even with the same seed."""
+    frame = [[entry["row"]["item_id"], entry["review"], entry["told"].get(candidates.REASON, False)]
+             for entry in entries]
+    selected = [[entry["row"]["item_id"], entry["part"], entry["reason"]] for entry in drawn]
+    return rank(seed, "sample", options, frame, selected)[:10]
 
 
 def sealed(entry, sample):

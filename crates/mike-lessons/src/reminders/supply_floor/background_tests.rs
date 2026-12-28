@@ -186,7 +186,10 @@ async fn a_retry_is_asked_once_the_model_has_loaded_and_one_at_a_time() -> anyho
     let db = rows_tests::shared_db().await?;
     let persist = db.persist().await?;
     let server = BlockedModel::start(200, rows_tests::reply(&[(1, 0.9)])).await?;
-    let overlay = typed_stub::overlay_that_loads_first(&server.base);
+    let mut overlay = typed_stub::overlay(&server.base);
+    overlay
+        .decisions_local_url
+        .push_str(typed_stub::LOADS_FIRST);
     let decider = Decider::with_mode(&persist, &overlay, POINT, DecisionMode::On);
     let sessions = [
         rows_tests::ready_session(&persist).await?,

@@ -35,8 +35,25 @@ def head(**changed):
     return {"run": 195, "point": "turn_judge", "variant": "v", "axis": "reaction", "artifact": 27, "model": MODEL,
             "fitted_at": "2026-12-27T22:41:01+00:00", "test_from": "2026-12-20T18:53:20.920844+00:00",
             "policy": {"never_wrongly": ["true"], "critical": [], "whole_call": False}, "test": len(TESTED),
-            "expected_right": right, "expected_loss": loss, "withdrawn": 0, "in_use": False,
+            "expected_right": right, "expected_loss": loss, "manifest_digest": "examples", "model_digest": "model", "in_use": False,
             "today": {"answerer_revision": "local/reader+12ab", "by_rule": False}, **changed}
+
+
+def proof(**changed):
+    saved = head()
+    start, calibration = "2026-12-01T00:00:00+00:00", "2026-12-10T00:00:00+00:00"
+    windows = {"from": start, "calibration_from": calibration, "test_from": saved["test_from"], "to": saved["fitted_at"]}
+    meta = {**saved, "run_id": saved["run"], "finished_at": saved["fitted_at"], "train": 1, "cal": 1,
+            "windows": windows, **changed}
+    rows = []
+    for part, when, examples in (("train", start, TESTED[:1]), ("cal", calibration, TESTED[-1:]),
+                                 ("test", saved["test_from"], TESTED)):
+        for example in examples:
+            n = len(rows) + 1
+            rows.append({**example, "id": n, "part": part, "item_key": f"item{n}", "family": f"family{n}",
+                         "group_key": f"group{n}", "source": "turn_receipts_v1", "approved": True,
+                         "decided_at": when, "known_at": when})
+    return [meta, *rows]
 
 
 def decision(item, live="false", family=None, size=0.0, **changed):
@@ -51,7 +68,7 @@ def compared(rows, **changed):
     yes = {row["item_id"]: chance(row["features"]) if candidates.readable(row, MODEL) else None for row in rows}
     states = {row["item_id"]: candidates.state(yes[row["item_id"]], candidates.live_answer(row), MODEL)
               for row in rows if not row["measured"]}
-    return {"head": whole, "since": NOW, "until": NOW, "rows": rows, "states": states, "author": "a"}
+    return {"head": whole, "since": NOW, "until": NOW, "rows": rows, "states": states, "author": "a", "days": 7}
 
 
 class State(unittest.TestCase):
@@ -139,12 +156,38 @@ class Line(unittest.TestCase):
 class Refusals(unittest.TestCase):
     def test_a_run_that_is_no_candidate_any_more_is_refused(self):
         for changed, why in (({"in_use": True}, "already answers"), ({"policy": {"whole_call": True}}, "whole call"),
-                             ({"today": None}, "no live answer"), ({"withdrawn": 2}, "2 cases"), ({"test": 4}, "3 of the 4")):
-            with self.subTest(changed), patch.object(capture, "ask", lambda name, **values: [head(**changed), *TESTED]):
+                             ({"today": None}, "no live answer")):
+            with self.subTest(changed), patch.object(capture, "ask", lambda name, **values: [head(**changed)]):
                 with self.assertRaisesRegex(candidates.Uncompared, why):
                     candidates.saved(195)
         with patch.object(capture, "ask", lambda name, **values: []), self.assertRaises(candidates.Uncompared):
             candidates.saved(195)
+
+    def test_every_partition_must_still_stand_even_when_the_test_score_has_not_changed(self):
+        no_train, no_cal, no_test, crossed = proof(), proof(), proof(), proof()
+        del no_train[1]
+        del no_cal[2]
+        del no_test[3]
+        crossed[1]["family"] = crossed[-1]["family"]
+        for rows, why in ((no_train, "missing"), (no_cal, "missing"), (no_test, "missing"),
+                          (crossed, "Related work"), ([{"run_id": 195, "error": "reserved"}], "withdrawn")):
+            with self.subTest(why=why), patch.object(capture, "ask", return_value=[head()]), \
+                    patch.object(capture, "run", return_value=rows), self.assertRaisesRegex(candidates.Uncompared, why):
+                candidates.saved(195)
+
+    def test_a_proof_from_another_run_or_revision_is_refused(self):
+        for changed in ({"run_id": 196}, {"manifest_digest": "revised"}, {"model_digest": "revised"}, {"axis": "other"}):
+            with self.subTest(changed), patch.object(capture, "ask", return_value=[head()]), \
+                    patch.object(capture, "run", return_value=proof(**changed)), self.assertRaises(candidates.Uncompared):
+                candidates.saved(195)
+
+    def test_the_full_proof_is_read_once_and_supplies_the_test_rows(self):
+        with patch.object(capture, "ask", return_value=[head()]), patch.object(capture, "run", return_value=proof()) as read:
+            _, tested = candidates.saved(195)
+        read.assert_called_once()
+        self.assertIn("decisions.learning_example_stands", read.call_args.args[1])
+        self.assertNotIn(":'run_id'", read.call_args.args[1])
+        self.assertEqual([example["id"] for example in tested], [3, 4, 5])
 
     def test_a_question_whose_answers_are_applied_together_is_refused(self):
         candidates.applied_alone([decision(1), decision(2, answer="true", effective="false", surely=0.65)], MODEL)
@@ -212,7 +255,7 @@ class Command(test_observe_sample.WithDatabase):
     def setUp(self):
         super().setUp()
         self.known |= {"pick": [{"run_id": 195, "point": "turn_judge", "variant": "v", "axis": "reaction"}],
-                       "candidate": [head(), *TESTED],
+                       "candidate": [head()], "candidate_cohort": proof(),
                        "candidate_items": [decision(item, "true" if item in (2, 5) else "false") for item in range(1, 9)]}
         self.put()
 
@@ -223,6 +266,16 @@ class Command(test_observe_sample.WithDatabase):
         self.assertEqual(found[0]["differs_in_your_project"], 2)
         self.assertEqual(found[-1], {"compared": 1, "not_compared": {}})
         self.assertEqual(self.run_script("candidates", "turn_juge")[0].returncode, 2)
+
+    def test_the_suggested_sample_preserves_the_days_and_allows_more_than_three_from_one_session(self):
+        self.put(candidate_items=[decision(item, "true", family="same") for item in range(1, 6)])
+        done, found = self.run_script("candidates", "--days", "1")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        command = found[0]["review"].split()
+        self.assertEqual(command[command.index("--days") + 1], "1")
+        limit = command[command.index("--limit") + 1]
+        self.assertEqual(command[command.index("--per-session") + 1], limit)
+        self.assertGreaterEqual(int(limit), 6)
 
     def test_its_command_draws_the_differing_decisions_without_saying_so(self):
         command = self.run_script("candidates")[1][0]["review"].split()
@@ -239,7 +292,7 @@ class Command(test_observe_sample.WithDatabase):
         self.assertNotIn(contract.TAG, self.mike.notes[0]["tags"])
 
     def test_a_comparison_that_fails_leaves_the_other_reasons(self):
-        for refuses in ("pick", "candidate", "candidate_items"):
+        for refuses in ("pick", "candidate", "candidate_cohort", "candidate_items"):
             with self.subTest(refuses):
                 self.put(refuses=refuses)
                 done, found = self.run_script("sample", "--limit", "4", "--no-log")

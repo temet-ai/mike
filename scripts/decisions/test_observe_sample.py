@@ -58,6 +58,22 @@ class Seal(unittest.TestCase):
         told = seal.opened(seal.close(7, "26b0d04dc9", "focus", "few_examples", None, ["few_examples"]), 7)
         self.assertEqual((told["reason"], told["candidate_differs"]), ("few_examples", False))
 
+    def test_an_older_reader_can_skip_a_draw_for_a_new_reason(self):
+        text = seal.close(7, "26b0d04dc9", "focus", "candidate_differs")
+        self.assertEqual(seal.opened(text, 7)["reason"], "candidate_differs")
+        with patch.object(seal, "VERSION", 1), patch.object(seal, "REASONS", seal.REASONS[:5]):
+            self.assertIsNone(seal.opened(text, 7))
+            early = seal.close(7, "26b0d04dc9", "focus", "close_call")
+        self.assertEqual(seal.opened(early, 7)["reason"], "close_call")
+
+    def test_a_draw_with_an_unknown_reason_or_part_is_unreadable(self):
+        with patch.object(seal, "REASONS", (*seal.REASONS, "new_reason")):
+            reason = seal.close(7, "26b0d04dc9", "focus", "new_reason")
+        with patch.object(seal, "PARTS", (*seal.PARTS, "new_part")):
+            part = seal.close(7, "26b0d04dc9", "new_part")
+        for text in (reason, part):
+            self.assertIsNone(seal.opened(text, 7))
+
     def test_a_note_may_hold_it(self):
         for item in range(1, 200):
             text = seal.close(item, "26b0d04dc9", "random", None, 0.5)
@@ -66,6 +82,16 @@ class Seal(unittest.TestCase):
 
 
 class Draw(unittest.TestCase):
+    def test_a_changed_candidate_draw_gets_its_own_notebook_entry(self):
+        def sample(item):
+            entries = sampling.marked([entry(1), entry(2)], {item})
+            picked = drawn(entries, limit=1, focus=["candidate_differs"])[0]
+            self.assertEqual(items(picked), [item])
+            return sampling.named(1, {}, entries, picked)
+
+        self.assertEqual(sample(1), sample(1))
+        self.assertNotEqual(sample(1), sample(2))
+
     def test_the_same_seed_gives_the_same_draw_and_another_seed_another(self):
         entries = [entry(item, family=FAMILIES[item % 3]) for item in range(1, 60)]
         first, again, other = (items(drawn(order, seed=seed, random=4)[0]) for order, seed in (
@@ -212,7 +238,8 @@ import json, os, pathlib, sys
 sql = sys.stdin.read()
 folder = pathlib.Path(os.environ["FAKE_FOLDER"])
 known = json.loads((folder / "known").read_text())
-marks = {"pick": "context_reader", "candidate_items": "surely", "candidate": "learned_from", "signals": "answer_group",
+marks = {"candidate_cohort": "Duplicate examples in saved manifest", "pick": "context_reader", "candidate_items": "surely",
+         "candidate": "'in_use'", "signals": "answer_group",
          "reviewed": "said.item_id", "examples": "from_sessions", "samples": "decision-sample",
          "queue": "paired_question", "points": "with_a_session"}
 if known.get("refuses") in marks and marks[known["refuses"]] in sql:

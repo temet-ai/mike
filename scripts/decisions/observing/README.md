@@ -64,7 +64,7 @@ No line says which part or reason it came from, because knowing it could sway yo
 The frame holds decisions that Mike asked a model about, that evidence has not settled, that a session can cite and that are not kept for tests or for a blind check. The same question about the same thing counts once. A sample therefore says nothing about how often Mike is right overall, and a session's reading still only trains.
 
 - A decision that any session has reviewed is left out, also when the reviewer could not tell. `--again abstained` and `--again conflicting` bring those back.
-- The same seed, options, decisions and reviews give the same sample. New decisions change it.
+- The sample ID depends on the seed, options, eligible decisions, their reviews and the draw itself. A change in which decisions the candidate would make differently gets a new ID, even with the same seed.
 - `sample` logs the draw as a note of kind `decision_sample` in your own notebook, once for each sample. It holds the seed, the options, the size of the frame and every draw. It is not evidence, and the collector does not read it. `--no-log` writes nothing.
 - `--unlinked` works as for `queue`. `thread_pick` needs it.
 - A point that cannot be read is named on standard error and under `not_read`. If you asked for that point, nothing is drawn.
@@ -95,12 +95,12 @@ The five counts add up to `unmeasured`.
 - `families` counts pieces of work, where a session and those continued from it are one. `with_confident_agreement` counts the families with at least one confident agreement. A decision the model abstains on never adds to it.
 - `agreement_cannot_hide_a_forbidden_mistake` leaves out agreements on an answer that the question's policy never allows to be wrong. Those still need their outcome.
 - `differs_in_your_project` counts the differing decisions your session may record a reading of. The others need a session of their own project. `projects_with_a_difference` says how many projects hold them.
-- `review` is the `sample` command that draws the differing decisions. It adds `--all-projects` when none are in your project. You can then look at them and find the evidence, but not record a reading. A quarter of that draw is random and no line says why it was picked. The last line of the sample gives the number still open to your session. Use another `--seed` or a higher `--per-session` if one session holds more than three of them.
+- `review` suggests a sample over the same period and allows several differences from one session. It adds `--all-projects` when none are in your project. A reading still belongs in the project that holds the turn. The sample mixes in random draws and hides the reason for each selection. Prior reviews, missing citations and the sample limit can leave some differences out.
 - The line never says which way the model differs, because that could sway your reading.
 
 An agreement is no proof that either answer is right. These counts change no gate, threshold or model, and mike does not read them. Your reading of a differing decision trains like any other and never tests. To settle one for a test, look for a record of what happened, or ask for a [blind check](../README.md#blind-checks).
 
-The scores come from the [offline comparison](../challengers/README.md), which needs NumPy. Before any count is printed, it has to reproduce the test score that mike saved with the run. The decisions come from mike's own population query, over the last 7 days and never from before the test week of the run. What mike did is the value it applied, which can differ from the answer the model gave.
+The scores come from the [offline comparison](../challengers/README.md), which needs NumPy. Mike rechecks the training, calibration and test evidence and reproduces the saved test score before reporting a count. The decisions come from mike's own population query, over at most the last 7 days and never from before the test week of the run. What mike did is the value it applied, which can differ from the answer the model gave.
 
 A question is left out, with the reason under `not_compared`, when:
 
