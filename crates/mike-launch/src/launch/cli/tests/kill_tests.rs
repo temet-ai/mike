@@ -269,6 +269,11 @@ async fn kill_confirmed_pane_preserves_live_or_unknown_root_evidence() -> anyhow
 }
 
 #[tokio::test]
+async fn kill_unrecorded_closes_the_pane_and_leaves_the_launch_open() -> anyhow::Result<()> {
+    kill::closure_cases::unrecorded_kill_closes_the_surface_and_leaves_the_launch_open().await
+}
+
+#[tokio::test]
 async fn kill_not_found_never_posts_a_proxy_ledger_close() -> anyhow::Result<()> {
     use super::proxy_ledger_tests::{fake_proxy, hello_route, proxy_ledger};
 
