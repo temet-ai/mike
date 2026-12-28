@@ -176,17 +176,33 @@ fn deploys(words: &[String]) -> bool {
         || (name == "kubectl" && matches!(verbs.as_slice(), ["apply", ..] | ["rollout", "restart"]))
 }
 
+fn runs_another_program(words: &[String]) -> bool {
+    let has = |options: &[&str]| {
+        words
+            .iter()
+            .any(|word| options.iter().any(|option| word.starts_with(option)))
+    };
+    match program_name(words) {
+        "find" => has(&["-exec", "-ok"]),
+        "git" => git_subcommand(words) == Some("grep") && has(&["-O", "--open-files"]),
+        "rg" => has(&["--pre=", "--pre_"]) || words.iter().any(|word| word == "--pre"),
+        "sort" => has(&["--compress-program"]),
+        _ => false,
+    }
+}
+
 pub fn effect(step: &Step) -> Effect {
     let words = script(&step.words).unwrap_or(&step.words);
     let does_not_act = words
         .iter()
         .any(|word| DOES_NOT_ACT.contains(&word.as_str()));
     let found = match program_name(words) {
+        "git" | "rg" | "sort" if runs_another_program(words) => UNKNOWN,
         "git" => git(words),
         "gh" | "glab" => forge(words),
         "sed" | "" => NEITHER,
         name if INERT_PROGRAMS.contains(&name) => NEITHER,
-        "find" if !words.iter().any(|word| word.starts_with("-exec")) => NEITHER,
+        "find" if !runs_another_program(words) => NEITHER,
         _ if deploys(words) => Effect {
             check: May::Unsure,
             ..ships(ShipKind::Deploy)
@@ -197,14 +213,20 @@ pub fn effect(step: &Step) -> Effect {
             ..NEITHER
         }),
     };
-    if does_not_act && found.ship == May::Yes {
-        return Effect {
-            ship: May::No,
-            ship_kind: None,
-            ..found
-        };
+    let says_so_in_quotes = words
+        .iter()
+        .filter_map(|word| word.strip_suffix('_'))
+        .any(|option| DOES_NOT_ACT.contains(&option));
+    let ship = match found.ship {
+        May::Yes if does_not_act => May::No,
+        May::Yes if says_so_in_quotes => May::Unsure,
+        _ => return found,
+    };
+    Effect {
+        ship,
+        ship_kind: None,
+        ..found
     }
-    found
 }
 
 pub fn passes_through(step: &Step) -> bool {
@@ -212,6 +234,9 @@ pub fn passes_through(step: &Step) -> bool {
 }
 
 pub fn writes_the_tree(step: &Step) -> bool {
+    if step.within.iter().any(writes_the_tree) {
+        return true;
+    }
     let words = &step.words;
     match program_name(words) {
         "sed" | "perl" => words

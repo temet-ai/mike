@@ -1,5 +1,6 @@
 use tracing::debug;
 
+use crate::analysis::exchange::Exchange;
 use crate::llm::decisions::point::Decider;
 use crate::session_state::interjection::is_interjection;
 use crate::session_state::{LaunchedFor, Launcher};
@@ -33,6 +34,36 @@ impl Interjection {
             },
         }
     }
+
+    fn about<'a>(&'a self, exchange: &'a Exchange) -> Message<'a> {
+        Message {
+            session_db_id: self.session_db_id,
+            request_id: self.request_id,
+            operator_text: &self.text,
+            exchange,
+            interjection: Some(&self.context),
+        }
+    }
+}
+
+async fn exchange_of(persist: &PersistHandle, interjection: &Interjection) -> Exchange {
+    let said = classifier::Said {
+        session_id: interjection.session_db_id,
+        message_id: interjection.request_id,
+        text: &interjection.text,
+    };
+    classifier::turn_the_message_answers(persist, said)
+        .await
+        .exchange()
+        .unwrap_or_default()
+}
+
+pub async fn refused_for_its_length(
+    persist: &PersistHandle,
+    interjection: &Interjection,
+) -> Option<String> {
+    let exchange = exchange_of(persist, interjection).await;
+    classifier::refused_for_its_length(&interjection.about(&exchange))
 }
 
 fn stage_line(launcher: Launcher, launched_for: &LaunchedFor) -> String {
@@ -78,23 +109,8 @@ pub async fn record(
     let Some(decider) = decider.filter(|_| unclassified) else {
         return Ok(Reading::default());
     };
-    let said = classifier::Said {
-        session_id: interjection.session_db_id,
-        message_id: request_id,
-        text: &interjection.text,
-    };
-    let exchange = classifier::turn_the_message_answers(persist, said)
-        .await
-        .exchange()
-        .unwrap_or_default();
-    let message = Message {
-        session_db_id: interjection.session_db_id,
-        request_id,
-        operator_text: &interjection.text,
-        exchange: &exchange,
-        interjection: Some(&interjection.context),
-    };
-    let reading = classifier::classify(decider, &message).await;
+    let exchange = exchange_of(persist, interjection).await;
+    let reading = classifier::classify(decider, &interjection.about(&exchange)).await;
     match reading.interjection {
         Some(kind) => {
             persist

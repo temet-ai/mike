@@ -1,9 +1,11 @@
 pub mod codex;
+mod documents;
 pub mod effect;
 mod output;
 mod saved;
 mod status;
 pub mod steps;
+mod within;
 
 use std::sync::LazyLock;
 
@@ -265,6 +267,9 @@ impl Found {
             return;
         };
         for (at, step) in steps.iter().enumerate() {
+            for inner in step.all_within() {
+                self.open(effect_of(call, inner), UNKNOWN_COMMAND);
+            }
             let effect = effect_of(call, step);
             let ran = match ran(&steps, at, call.result.as_ref()) {
                 Ran::Passed if call.hides_its_exit_code => Ran::Hidden,

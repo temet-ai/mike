@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -88,6 +89,18 @@ pub(super) fn natural(attempt: Uuid) -> Assignment {
 }
 
 impl Asking<'_, '_> {
+    pub(super) async fn wait_until_loaded(
+        &self,
+        decider: &Decider,
+        context: &Context<'_>,
+        limit: Duration,
+    ) -> bool {
+        let (facts, questions) = (self.facts(context), questions::questions(self.lessons));
+        decider
+            .wait_until_loaded(QUESTION_SET, (&facts, &questions), limit)
+            .await
+    }
+
     fn ids(&self) -> Vec<i64> {
         self.lessons.iter().map(|lesson| lesson.id).collect()
     }

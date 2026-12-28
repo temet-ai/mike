@@ -92,6 +92,10 @@ impl Ours {
         self.lane == Lane::Waited
     }
 
+    pub async fn has_loaded(&self, within: Duration) -> bool {
+        self.model.has_loaded(within).await
+    }
+
     pub async fn answer(&self, request: &DecisionRequest) -> Answered {
         self.model
             .answer(self.point, request, self.lane, self.within)

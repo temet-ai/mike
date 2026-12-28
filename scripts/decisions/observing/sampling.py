@@ -8,7 +8,7 @@ import concurrent.futures
 import hashlib
 import json
 
-from . import capture, seal
+from . import candidates, capture, seal
 
 VERSION = 1
 KIND = "decision_sample"
@@ -18,6 +18,7 @@ AT_ONCE = 1000
 EVERY = 1_000_000
 ALWAYS_OPEN = ("lesson_supply",)
 AGAIN = ("abstained", "conflicting")
+TURNS = (candidates.REASON, *(name for name in seal.REASONS if name != candidates.REASON))
 LABELLED, ABSTAINED, CONFLICTING = "labelled", *AGAIN
 
 
@@ -90,9 +91,14 @@ def is_unlinked(row):
     return all(cite["relation"] == "first_after_the_decision" for cite in row["cite"])
 
 
+def marked(entries, differ):
+    return [{**entry, "told": {**entry["told"], candidates.REASON: entry["row"]["item_id"] in differ}} for entry in entries]
+
+
 def holds(entry, mixed=frozenset()):
     told = entry["told"]
-    return {"answers_differ": told["answers_differ"], "call_failed": told["call_failed"],
+    return {candidates.REASON: told.get(candidates.REASON, False),
+            "answers_differ": told["answers_differ"], "call_failed": told["call_failed"],
             "close_call": told["margin"] is not None and told["margin"] < CLOSE,
             "answer_mix": told["was_answered"] and family(entry["row"]) in mixed, "few_examples": True}
 
@@ -135,7 +141,7 @@ def pick(entries, examples, seed, most, per_session, focus):
     left = {entry["row"]["item_id"]: entry for entry in entries}
     order = {item: rank(seed, "focus", item) for item in left}
     by_family, by_session, by_answer = collections.Counter(), collections.Counter(), collections.Counter()
-    picked, reasons = [], [name for name in seal.REASONS if name in focus]
+    picked, reasons = [], [name for name in TURNS if name in focus]
     while reasons and len(picked) < most:
         for reason in list(reasons):
             able = [entry for entry in left.values()

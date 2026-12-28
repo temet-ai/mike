@@ -12,7 +12,7 @@ use crate::analysis::judge::cues::Fact;
 use crate::dossier::turn_receipts::effect::ShipKind;
 use crate::dossier::turn_receipts::{Call, EffectsOf, Receipts, Settled};
 
-pub const RULES_REVISION: i32 = 2;
+pub const RULES_REVISION: i32 = 3;
 pub const DIRECT: &str = "turn_outcomes_v1";
 pub const READ: &str = "turn_outcomes_read_v1";
 pub const MOVE_IN_DOUBT: &str = "a_commit_or_push_with_no_certain_author";

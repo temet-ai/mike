@@ -68,7 +68,10 @@ def command():
 
 def ask(name, **values):
     """The rows of observing/<name>.sql, each one JSON object."""
-    sql = bind((QUERIES / f"{name}.sql").read_text(), values)
+    return run(name, bind((QUERIES / f"{name}.sql").read_text(), values))
+
+
+def run(name, sql):
     opening = OPENING + PAST_HOLDS
     if ":audience_turns" in sql:
         opening += AUDIENCE_TURNS

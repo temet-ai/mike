@@ -1,13 +1,20 @@
 use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex, PoisonError};
+use std::time::Duration;
+
+use tokio::sync::Semaphore;
 
 use super::decided;
+use super::let_through::Share;
 use super::{Asking, Candidate, Context, POLICY, ask, known_session, sort_decided};
+use crate::lesson_delivery::prompt_context::PromptContext;
 use crate::llm::decisions::asked_for;
 use crate::llm::decisions::point::Decider;
 use crate::session_state::actors;
 
 const MAX_PENDING: usize = 32;
+const MODEL_LOADS_WITHIN: Duration = Duration::from_secs(30);
+static ONE_AT_A_TIME: Semaphore = Semaphore::const_new(1);
 #[cfg(test)]
 static FINISHED: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
@@ -66,6 +73,92 @@ impl OwnedLesson {
     }
 }
 
+struct Later {
+    pending: Pending,
+    decider: Decider,
+    text: String,
+    earlier: PromptContext,
+    let_through: Share,
+    lessons: Vec<OwnedLesson>,
+}
+
+impl Later {
+    fn context(&self) -> Context<'_> {
+        Context {
+            session: &self.pending.0.0,
+            text: &self.text,
+            earlier: self.earlier.clone(),
+            defer: false,
+            situations: true,
+            let_through: self.let_through,
+        }
+    }
+
+    async fn still_wanted(&self, session_id: i64) -> bool {
+        let (session, context_id, _) = &self.pending.0;
+        actors::calls::decide_current(self.decider.persist(), &POLICY, session_id)
+            .await
+            .acts()
+            && decided::context_of(session) == *context_id
+    }
+
+    async fn ask(&self) {
+        let (session, context_id, _) = &self.pending.0;
+        let Some(session_id) = known_session(&self.decider, session).await else {
+            return;
+        };
+        let context = self.context();
+        let candidates: Vec<_> = self.lessons.iter().map(OwnedLesson::candidate).collect();
+        if !self.still_wanted(session_id).await {
+            return;
+        }
+        let fresh = sort_decided(&context, *context_id, &candidates).fresh;
+        if fresh.is_empty() {
+            return;
+        }
+        let loaded = asking_about(session_id, *context_id, &fresh)
+            .wait_until_loaded(&self.decider, &context, MODEL_LOADS_WITHIN)
+            .await;
+        if !loaded {
+            tracing::debug!(session_id = %session, "lesson retry could not confirm model readiness");
+        }
+        self.ask_in_turn(session_id, &context, &candidates).await;
+    }
+
+    async fn ask_in_turn(
+        &self,
+        session_id: i64,
+        context: &Context<'_>,
+        candidates: &[Candidate<'_>],
+    ) {
+        let Ok(_turn) = ONE_AT_A_TIME.acquire().await else {
+            return;
+        };
+        if !self.still_wanted(session_id).await {
+            return;
+        }
+        let context_id = self.pending.0.1;
+        let fresh = sort_decided(context, context_id, candidates).fresh;
+        if !fresh.is_empty() {
+            let asking = asking_about(session_id, context_id, &fresh);
+            ask(&self.decider, context, &asking).await;
+        }
+    }
+}
+
+fn asking_about<'a, 'b>(
+    session_id: i64,
+    context_id: i64,
+    lessons: &'a [Candidate<'b>],
+) -> Asking<'a, 'b> {
+    Asking {
+        session_id: Some(session_id),
+        context_id,
+        lessons,
+        no_room: &[],
+    }
+}
+
 pub(super) fn schedule(
     decider: &Decider,
     context: &Context<'_>,
@@ -84,46 +177,16 @@ pub(super) fn schedule(
             return;
         }
     }
-    let pending = Pending(key);
-    let decider = decider.clone();
+    let later = Later {
+        pending: Pending(key),
+        decider: decider.clone(),
+        text: context.text.to_owned(),
+        earlier: context.earlier.clone(),
+        let_through: context.let_through,
+        lessons: lessons.iter().map(OwnedLesson::from).collect(),
+    };
     let asked_for = asked_for::now();
-    let text = context.text.to_owned();
-    let earlier = context.earlier.clone();
-    let let_through = context.let_through;
-    let lessons: Vec<_> = lessons.iter().map(OwnedLesson::from).collect();
-    tokio::spawn(async move {
-        let session = &pending.0.0;
-        let Some(id) = known_session(&decider, session).await else {
-            return;
-        };
-        if !actors::calls::decide_current(decider.persist(), &POLICY, id)
-            .await
-            .acts()
-            || decided::context_of(session) != context_id
-        {
-            return;
-        }
-        let candidates: Vec<_> = lessons.iter().map(OwnedLesson::candidate).collect();
-        let context = Context {
-            session,
-            text: &text,
-            earlier,
-            defer: false,
-            situations: true,
-            let_through,
-        };
-        let fresh = sort_decided(&context, context_id, &candidates).fresh;
-        if fresh.is_empty() {
-            return;
-        }
-        let asking = Asking {
-            session_id: Some(id),
-            context_id,
-            lessons: &fresh,
-            no_room: &[],
-        };
-        asked_for::within(asked_for, ask(&decider, &context, &asking)).await;
-    });
+    tokio::spawn(async move { asked_for::within(asked_for, later.ask()).await });
 }
 
 #[cfg(test)]

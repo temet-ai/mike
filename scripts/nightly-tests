@@ -12,6 +12,7 @@
 # what main changed since the last night is compiled. It borrows the checkout's .env
 # (the test database URL) by symlink.
 #
+# Default to two compiler jobs so the local decision model can run alongside the build.
 # Before the tests it records the whole-tree wiring count of each kind (scripts/wiring-new
 # --whole: one "wiring-counts:" line here, one row in wiring-counts.log under the state dir).
 #
@@ -37,8 +38,10 @@ if [[ "$(uname -s)" == Linux && "$(uname -m)" == aarch64 ]]; then
   exit 1
 fi
 
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
 if (( print )); then
   echo "worktree: $wt"
+  echo "compiler jobs: ${BUILD_GATE_JOBS:-${MIKE_BUILD_JOBS:-$CARGO_BUILD_JOBS}}"
   echo "update:   git fetch origin main; checkout --detach origin/main"
   echo "run:      $wt/scripts/lint-rust; make -C $wt test-all"
   exit 0

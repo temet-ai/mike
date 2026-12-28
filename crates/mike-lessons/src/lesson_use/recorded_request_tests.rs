@@ -47,6 +47,27 @@ fn inputs_rebuilt_from_a_typed_prompt_are_the_same_with_its_record_and_keep_the_
     assert!((inputs(&recorded).words_match - 0.75).abs() < 1e-9);
 }
 
+#[test]
+fn request_is_lost_only_when_a_dropped_paragraph_opens_the_prompt() {
+    let is_lost = |prompt: &str| {
+        let prompt = Some(prompt.to_owned());
+        Supply {
+            prompt,
+            ..supply(1, 1, 1, 0)
+        }
+        .request_is_lost()
+    };
+    assert!(is_lost(DELIVERED));
+    assert!(is_lost("The tether plugin sent a message:\nship it"));
+    assert!(is_lost(
+        "<system-reminder>a note</system-reminder>\n<channel source=\"mail\">\nship it"
+    ));
+    assert!(!is_lost("ship the tide table\n\nSay when it is out."));
+    assert!(!is_lost("ship it\n\nMail from another boat:\nwait"));
+    assert!(!is_lost("<system-reminder>a note</system-reminder>"));
+    assert!(!is_lost(""));
+}
+
 fn from_its_record(action: &str) -> Value {
     json!({"past": true, "linked": false, "revision": "", "numbers": false, "action": action})
 }

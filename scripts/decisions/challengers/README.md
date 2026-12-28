@@ -60,6 +60,50 @@ contain aggregates and digests. Training data and fitted parameters stay in
 memory. The elapsed fit includes imports, training and batch prediction.
 It cannot tell you how long a live request will take.
 
+## Whether a challenger is only overconfident
+
+A challenger can get more answers right than the saved model and still have
+a worse log loss, because it is too sure of its mistakes. On 28 December 2026
+the multi-task fit for run 196 got 125 of 199 shipment answers right against
+117 for the saved model, with a log loss of 1.320 against 0.669.
+`temperature_scaling` in the full report shows how much of such a gap one
+number can close. Read it from an existing report without a new fit:
+
+```sh
+"$PYTHON" -B scripts/decisions/compare-methods --history "$RUN_ID" --full |
+  jq '.[] | {run_id, temperature_scaling}'
+```
+
+Each challenger's log-odds are divided by one temperature. Above 1 it moves
+every probability towards 50%, and below 1 away from it. No intercept is
+fitted, so every answer at the 0.5 cutoff stays the same and so do the counts
+of right answers, fixes and new errors.
+
+The temperature is the one with the lowest mean log loss over all calibration
+rows. Test answers play no part in it. It comes from the 31 steps the
+production trainer tries for the saved model, from 0.39 to 6.73, and a tie
+goes to the step nearest 1. The saved model already has its own temperature
+and is not scaled again. The fit needs both answers in calibration, each from
+at least two work families. Otherwise the state is `declined` with the reason.
+
+For each challenger, compare these under `log_loss.test`, for `all` and for
+`approved`:
+
+* `raw` is the log loss in the main report.
+* `scaled` is the log loss after the temperature.
+* `saved` is the log loss of the saved model.
+
+Scaling helped if `scaled` is below `raw`. The challenger's probabilities beat
+the saved model's only if `scaled` is also below `saved`. Answering 50% every
+time scores 0.693, so a `scaled` value near that says little about the cases.
+`at_limit` means the best temperature was the first or last step, and a
+wider range might fit better. The values under `log_loss.calibration` come from
+the rows that chose the temperature, so they are not evidence of a gain.
+`approved` is null when a part has no approved cases.
+
+This is a report only. The calibration choice still uses the raw scores, and
+Mike's production trainer does not read it.
+
 ## What Mike can use directly
 
 `learning_runs.metrics.ngram_fit` compares the production fit with and

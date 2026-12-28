@@ -120,6 +120,14 @@ const QUIET_GIT: [&str; 14] = [
 ];
 
 fn may_print_the_line(step: &Step, wanted: Runner) -> bool {
+    let shows_another = |inner: &Step| may_print_the_line(inner, wanted);
+    if step.within.iter().any(shows_another) {
+        return true;
+    }
+    let only_keeps_a_variable = step.words.is_empty();
+    if only_keeps_a_variable {
+        return false;
+    }
     if let Some(other) = runner(step) {
         return may_print_the_line_of(other, wanted);
     }

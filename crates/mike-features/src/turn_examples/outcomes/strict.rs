@@ -146,8 +146,10 @@ const RUNS_A_PROGRAM: &[&str] = &[
 const READS_GIT: &[&str] = &[
     "blame",
     "cat-file",
+    "check-ignore",
     "describe",
     "diff",
+    "grep",
     "log",
     "ls-files",
     "ls-remote",
@@ -161,6 +163,15 @@ const READS_GIT: &[&str] = &[
     "status",
 ];
 
+const LISTS_WITH_GIT: &[(&str, &[&str])] = &[
+    ("branch", &["--show-current"]),
+    ("remote", &["-v"]),
+    ("stash", &["list"]),
+    ("worktree", &["list"]),
+];
+
+const HIDES_OR_JOINS_ERRORS: &[&str] = &["2>&1", "2>/dev/null"];
+
 const MAKES_GIT_RUN_A_PROGRAM: &[&str] = &["-c", "-O", "--ext-diff", "--open-files", "--output"];
 
 const READS_A_FORGE: &[&str] = &["checks", "diff", "list", "status", "view"];
@@ -173,6 +184,7 @@ const ONLY_READS: &[&str] = &[
     "mcp__claude-artifacts__guide",
     "mcp__claude-artifacts__list_",
     "mcp__claude-artifacts__read_",
+    "mcp__mike__wait_for",
     "mcp__plugin_claude-platform_docs__",
 ];
 
@@ -188,29 +200,6 @@ fn pattern(text: &str) -> Regex {
     }
 }
 
-fn hides_a_command(command: &str) -> bool {
-    let substitutes = |text: &str| text.starts_with("$(") || text.starts_with('`');
-    let in_a_document = command.contains("<<");
-    let mut quote: Option<char> = None;
-    let mut is_escaped = false;
-    for (at, ch) in command.char_indices() {
-        if is_escaped {
-            is_escaped = false;
-            continue;
-        }
-        match (quote, ch) {
-            (Some('\''), '\'') | (Some('"'), '"') => quote = None,
-            (Some('\''), _) => {}
-            (_, '\\') => is_escaped = true,
-            (None, '\'' | '"') => quote = Some(ch),
-            (Some('"'), _) if substitutes(&command[at..]) => return true,
-            (None, _) if in_a_document && substitutes(&command[at..]) => return true,
-            _ => {}
-        }
-    }
-    in_a_document && quote.is_some()
-}
-
 fn only_prints_with_sed(command: &str) -> bool {
     A_SED.find_iter(command).count() == A_SED_THAT_PRINTS.find_iter(command).count()
 }
@@ -219,8 +208,18 @@ fn starts_with_any(word: &str, starts: &[&str]) -> bool {
     starts.iter().any(|start| word.starts_with(start))
 }
 
+fn only_lists_with_git(words: &[String], sub: &str) -> bool {
+    let asked = words.iter().skip_while(|word| *word != sub).skip(1);
+    let asked: Vec<&str> = asked
+        .map(String::as_str)
+        .filter(|word| !HIDES_OR_JOINS_ERRORS.contains(word))
+        .collect();
+    LISTS_WITH_GIT.contains(&(sub, asked.as_slice()))
+}
+
 fn only_reads_git(words: &[String]) -> bool {
-    git_subcommand(words).is_some_and(|sub| READS_GIT.contains(&sub))
+    let reads = |sub: &str| READS_GIT.contains(&sub) || only_lists_with_git(words, sub);
+    git_subcommand(words).is_some_and(reads)
         && !words
             .iter()
             .any(|word| starts_with_any(word, MAKES_GIT_RUN_A_PROGRAM))
@@ -259,10 +258,9 @@ fn of_a_step(call: &Call, step: &Step) -> Effect {
     }
     let command = call.command.as_deref().unwrap_or_default();
     let words = &step.words;
-    if hides_a_command(command)
-        || words
-            .iter()
-            .any(|word| starts_with_any(word, RUNS_A_PROGRAM))
+    if words
+        .iter()
+        .any(|word| starts_with_any(word, RUNS_A_PROGRAM))
     {
         return UNKNOWN;
     }

@@ -165,18 +165,63 @@ async fn a_pending_question_about_a_topic_does_not_push_out_one_about_a_lesson()
         defer: true,
         ..Context::default()
     };
-    for (id, topic_line) in [(1, true), (2, false)] {
-        assert!(
-            apply(&decider, &context, &[candidate(id, topic_line)])
-                .await
-                .is_empty()
-        );
-        tokio::time::timeout(Duration::from_secs(10), server.started()).await?;
+    let limit = Duration::from_secs(10);
+    assert_pending(&decider, &context, &[candidate(1, true)]).await?;
+    tokio::time::timeout(limit, server.started()).await?;
+    assert_pending(&decider, &context, &[candidate(2, false)]).await?;
+    for asked in 1..=2 {
+        assert_eq!(server.calls(), asked);
+        server.release();
+        if asked == 1 {
+            tokio::time::timeout(limit, server.started()).await?;
+        }
     }
-    assert_eq!(server.calls(), 2);
-    server.release();
-    server.release();
     rows_tests::wait_background(&session).await?;
     assert_eq!(apply(&decider, &context, &[candidate(2, false)]).await, [2]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_retry_is_asked_once_the_model_has_loaded_and_one_at_a_time() -> anyhow::Result<()> {
+    let db = rows_tests::shared_db().await?;
+    let persist = db.persist().await?;
+    let server = BlockedModel::start(200, rows_tests::reply(&[(1, 0.9)])).await?;
+    let overlay = typed_stub::overlay_that_loads_first(&server.base);
+    let decider = Decider::with_mode(&persist, &overlay, POINT, DecisionMode::On);
+    let sessions = [
+        rows_tests::ready_session(&persist).await?,
+        rows_tests::ready_session(&persist).await?,
+    ];
+    let lesson = [Candidate {
+        id: 1,
+        kind: "correction",
+        text: "use scripts/cx",
+        situational: false,
+        topic_line: false,
+    }];
+    let asking = |session| Context {
+        session,
+        text: "editing the parser",
+        defer: true,
+        ..Context::default()
+    };
+    let limit = Duration::from_secs(10);
+
+    for session in &sessions {
+        assert_pending(&decider, &asking(session), &lesson).await?;
+    }
+    tokio::time::timeout(limit, server.probed_by(2)).await??;
+    assert_eq!(server.calls(), 0, "nothing is asked of a model that loads");
+    server.load();
+    for asked in 1..=2 {
+        tokio::time::timeout(limit, server.started()).await?;
+        assert_eq!(server.calls(), asked);
+        server.release();
+    }
+    for session in &sessions {
+        rows_tests::wait_background(session).await?;
+        assert_eq!(apply(&decider, &asking(session), &lesson).await, [1]);
+    }
+    assert_eq!((server.calls(), server.most_at_once()), (2, 1));
     Ok(())
 }

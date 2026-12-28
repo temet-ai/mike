@@ -45,11 +45,20 @@ fn a_command_that_can_run_or_send_anything_proves_nothing() {
         "echo \"$(git push)\"",
         "echo \"`git push`\"",
         "cat <<EOF\n$(git push)\nEOF",
+        "cat <<'END-1'\nx\nEND-1",
+        "ls \"$(./verify.sh)\"",
+        "ls \"$(case $x in a) git push;; esac)\"",
+        "git branch -D old",
+        "git remote add other /x",
+        "git grep -O./ship.sh needle",
+        "git grep \"-O./ship.sh\" needle",
+        "git log '--output=x'",
     ] {
         assert_eq!(read(command), (None, None), "{command}");
     }
     for tool in [
         "Agent",
+        "mcp__plugin_ask-kit_ask__ask",
         "Skill",
         "WebFetch",
         "mcp__playwright__browser_click",
@@ -67,12 +76,17 @@ fn only_plain_readers_prove_that_nothing_happened() {
         "grep -rn needle src | sort | uniq -c",
         "git -C ../other log --oneline -3",
         "cat notes.md; wc -l notes.md",
+        "echo \"on $(git branch --show-current 2>/dev/null) at $(date)\"",
+        "sed -n '1,5p' \"$(git rev-parse --show-toplevel)/x.md\"",
+        "cat <<EOF\n$(git log --oneline -3)\nEOF",
+        "git remote -v; git worktree list; git stash list; git grep needle",
     ] {
         assert_eq!(read(command), (Some(false), Some(false)), "{command}");
     }
     for tool in [
         "Edit",
         "mcp__claude-artifacts__get_artifact",
+        "mcp__mike__wait_for",
         "mcp__plugin_claude-platform_docs__get_doc",
     ] {
         assert_eq!(read_tool(tool), (Some(false), Some(false)), "{tool}");

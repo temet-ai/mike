@@ -40,6 +40,8 @@ else
 fi || { echo "WARM-CHECKOUTS: FAIL no worktree at ${sha:0:9} in $wt"; exit 1; }
 
 export CX_MBX_FOR_OTHERS=1
+# Leave room for the local model while compiling in the background.
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
 unset CARGO_TARGET_DIR MIKE_BUILD_CACHE MBX_LEARNED_INCREMENTAL
 crates="$(cd "$wt" && cargo metadata --no-deps --format-version 1 |
   jq -r '.packages | sort_by(([.dependencies[] | select(.path)] | length), .name) | .[] | select(.targets != []) | .name')"

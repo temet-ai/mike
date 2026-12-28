@@ -164,6 +164,25 @@ impl Decider {
         Box::pin(self.ours.answer(request))
     }
 
+    pub async fn wait_until_loaded(
+        &self,
+        variant: &str,
+        call: (&Value, &BTreeMap<String, Question>),
+        limit: std::time::Duration,
+    ) -> bool {
+        if self.asks_fits && learning::answers_all(self.point, variant, std::iter::once(call)) {
+            return true;
+        }
+        if !SHARED.is_closed() {
+            return false;
+        }
+        #[cfg(any(test, feature = "test-seams"))]
+        if let Some(typed) = &self.typed {
+            return typed.has_loaded(limit).await;
+        }
+        self.ours.has_loaded(limit).await
+    }
+
     pub fn persist(&self) -> &PersistHandle {
         &self.persist
     }

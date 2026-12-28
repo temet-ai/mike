@@ -9,7 +9,8 @@ import math
 import struct
 
 FACT = "sample_draw"
-REASONS = ("answers_differ", "close_call", "call_failed", "answer_mix", "few_examples")
+# A seal keeps places in this list, so a new reason goes at the end.
+REASONS = ("answers_differ", "close_call", "call_failed", "answer_mix", "few_examples", "candidate_differs")
 PARTS = ("random", "focus")
 NAMES = ("sample", "part", "reason", "chance", *REASONS)
 SHAPE = struct.Struct(">B5sBBHd")
