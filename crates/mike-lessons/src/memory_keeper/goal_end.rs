@@ -17,9 +17,8 @@ static ENDS: LazyLock<[Regex; 2]> = LazyLock::new(|| {
         compile(&format!(r"{LEAD}{TIME},?\s+(?:on\s+)?{DATE}\b")),
     ]
 });
-static NO_END_AFTER: LazyLock<Regex> = LazyLock::new(|| {
-    compile(r"(?i)\b(?:no|not|never|nothing|don['\x{2019}]t|from)\b[^.;]*$|ed\s+$")
-});
+static NO_END_AFTER: LazyLock<Regex> =
+    LazyLock::new(|| compile(r"(?i)\b(?:no|not|never|nothing|don['\x{2019}]t|from)\b|ed\s+$"));
 
 fn compile(source: &str) -> Regex {
     match Regex::new(source) {
@@ -29,29 +28,32 @@ fn compile(source: &str) -> Regex {
 }
 
 pub fn goal_end(goal: &str, last_checkpoint: DateTime<Utc>) -> Option<GoalEnd> {
-    ENDS.iter()
-        .flat_map(|form| form.captures_iter(goal))
-        .map(|found| {
-            let whole = found.get(0)?;
-            let is_the_end = !NO_END_AFTER.is_match(&goal[..whole.start()])
-                && is_all_the_goal_asks(&goal[whole.end()..]);
-            is_the_end
-                .then(|| read(&found, last_checkpoint.date_naive()))
-                .flatten()
-        })
-        .collect::<Option<Vec<_>>>()?
-        .into_iter()
-        .max_by_key(|end| end.latest)
+    let mut ends = ENDS.iter().flat_map(|form| form.captures_iter(goal));
+    let (found, None) = (ends.next()?, ends.next()) else {
+        return None;
+    };
+    let whole = found.get(0)?;
+    let before = &goal[..whole.start()];
+    let is_the_end = !before.contains(['.', ';', ':', ','])
+        && !NO_END_AFTER.is_match(before)
+        && is_all_the_goal_asks(&goal[whole.end()..]);
+    is_the_end
+        .then(|| read(&found, last_checkpoint.date_naive()))
+        .flatten()
 }
 
 fn is_all_the_goal_asks(after: &str) -> bool {
-    let mut words = after
+    let after = after.to_lowercase();
+    let words: Vec<&str> = after
         .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty());
-    words.next().is_none_or(|first| {
-        after.trim_start().starts_with(first)
-            && !["and", "or", "then"].contains(&first)
-            && !words.any(|word| word.eq_ignore_ascii_case("then"))
+        .filter(|word| !word.is_empty())
+        .collect();
+    words.first().is_none_or(|first| {
+        after.trim_start().starts_with(*first)
+            && !["and", "or"].contains(first)
+            && !words
+                .iter()
+                .any(|word| ["then", "after", "afterwards"].contains(word))
     })
 }
 
