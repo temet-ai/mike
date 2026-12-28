@@ -8,7 +8,7 @@ use super::pick_named::{Named, named};
 use super::pick_numbers::{of_any, of_the_choice, ties};
 use super::pick_outcome::Outcome;
 use super::resolve::{Pick, Resolution, ResolveInput, ThreadFacts, ranked_candidates};
-use super::resolve_text::typed_text;
+use super::said::said;
 use super::snapshot::ProjectThreads;
 use crate::llm::decisions::env::{DecisionEnv, head_chars, tail_chars};
 use crate::llm::decisions::learning::replay::Composer;
@@ -380,9 +380,10 @@ pub async fn decide(
     let Some(decider) = env.and_then(|e| e.decider(POINT)).map(Decider::inline) else {
         return Decided::default();
     };
-    let Some(message) = input.prompt.and_then(typed_text) else {
+    let message = input.prompt.map(said).unwrap_or_default().typed;
+    if message.is_empty() {
         return Decided::default();
-    };
+    }
     let choosing = Choosing {
         decider: &decider,
         project,

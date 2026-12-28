@@ -3,9 +3,9 @@ use std::collections::BTreeSet;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use super::resolve_text::{
-    Text, contains_bounded, is_deictic, operator_text, tokenize, typed_words,
-};
+use super::pick_named::is_named;
+use super::resolve_text::{Text, contains_bounded, is_deictic, tokenize};
+use super::said::{Said, said};
 
 pub const MIN_SCORE: f64 = 0.3;
 const LEAD_MARGIN: f64 = 0.15;
@@ -102,10 +102,41 @@ enum Ask {
     Named,
     Continuation,
     Silent,
+    Peer,
+}
+
+struct Prompt {
+    said: Said,
+    text: Text,
+}
+
+impl Prompt {
+    fn of(input: &ResolveInput<'_>) -> Self {
+        let said = input.prompt.map(said).unwrap_or_default();
+        Self {
+            text: Text::new(&said.text),
+            said,
+        }
+    }
+
+    fn names(&self, thread: &ThreadFacts) -> bool {
+        let slug = thread.slug.to_lowercase();
+        is_named(&self.said.text, &slug)
+            || !self.said.only_by_peers && self.text.mentions(distinctive(&slug), &haystack(thread))
+    }
+
+    fn ask(&self) -> Ask {
+        match self.said.typed.as_str() {
+            "" if self.said.only_by_peers => Ask::Peer,
+            "" => Ask::Silent,
+            text if is_deictic(text) => Ask::Continuation,
+            _ => Ask::Named,
+        }
+    }
 }
 
 struct Context<'a> {
-    prompt: Text,
+    prompt: &'a Prompt,
     turns: Text,
     prompt_words: BTreeSet<String>,
     session: &'a SessionFacts<'a>,
@@ -138,21 +169,24 @@ impl Candidate {
             }
             Ask::Continuation => true,
             Ask::Silent => self.has(|s| s.is_session_signal() || s == Signal::ExplicitMention),
+            Ask::Peer => self.has(|s| s == Signal::ExplicitMention),
         }
     }
 }
 
-fn open_threads<'a>(input: &'a ResolveInput<'a>) -> Vec<&'a ThreadFacts> {
+fn open_threads<'a>(input: &'a ResolveInput<'a>, prompt: &Prompt) -> Vec<&'a ThreadFacts> {
     input
         .threads
         .iter()
         .filter(|thread| OPEN_STATUSES.contains(&thread.status.as_str()))
+        .filter(|thread| !thread.is_past_its_end(input.now) || prompt.names(thread))
         .collect()
 }
 
 pub fn ranked_candidates(input: &ResolveInput<'_>, limit: usize) -> Vec<Pick> {
-    let open = open_threads(input);
-    let ctx = build_context(input, &open);
+    let prompt = Prompt::of(input);
+    let open = open_threads(input, &prompt);
+    let ctx = build_context(input, &prompt, &open);
     let mut picks: Vec<Pick> = open
         .iter()
         .map(|thread| score_thread(thread, &ctx).pick)
@@ -168,8 +202,9 @@ pub fn ranked_candidates(input: &ResolveInput<'_>, limit: usize) -> Vec<Pick> {
 }
 
 pub fn resolve(input: &ResolveInput<'_>) -> Resolution {
-    let open = open_threads(input);
-    let ctx = build_context(input, &open);
+    let prompt = Prompt::of(input);
+    let open = open_threads(input, &prompt);
+    let ctx = build_context(input, &prompt, &open);
     let mut candidates: Vec<Candidate> = open
         .iter()
         .map(|thread| score_thread(thread, &ctx))
@@ -199,21 +234,17 @@ fn keep_on_topic(candidates: &mut Vec<Candidate>) {
     }
 }
 
-fn build_context<'a>(input: &'a ResolveInput<'a>, open: &[&'a ThreadFacts]) -> Context<'a> {
+fn build_context<'a>(
+    input: &'a ResolveInput<'a>,
+    prompt: &'a Prompt,
+    open: &[&'a ThreadFacts],
+) -> Context<'a> {
     let turns = &input.session.recent_turn_text;
     let skip = turns.len().saturating_sub(RECENT_TURN_LIMIT);
-    let operator = input.prompt.and_then(operator_text);
-    let prompt = operator.as_deref().unwrap_or_default();
-    let typed = typed_words(prompt);
-    let ask = match typed.as_str() {
-        "" => Ask::Silent,
-        text if is_deictic(text) => Ask::Continuation,
-        _ => Ask::Named,
-    };
     Context {
-        prompt: Text::new(prompt),
+        prompt,
         turns: Text::new(&turns[skip..].join("\n")),
-        prompt_words: tokenize(&typed),
+        prompt_words: tokenize(&prompt.said.typed),
         session: &input.session,
         checkout_threads: open
             .iter()
@@ -229,7 +260,7 @@ fn build_context<'a>(input: &'a ResolveInput<'a>, open: &[&'a ThreadFacts]) -> C
             })
             .map(|thread| thread.slug.as_str()),
         now: input.now,
-        ask,
+        ask: prompt.ask(),
     }
 }
 
@@ -255,26 +286,19 @@ fn decide(ranked: Vec<Pick>) -> Resolution {
 
 fn score_thread(thread: &ThreadFacts, ctx: &Context<'_>) -> Candidate {
     let slug = thread.slug.to_lowercase();
-    let haystack = format!(
-        "{slug} {} {} {}",
-        thread.title.to_lowercase(),
-        thread.goal.to_lowercase(),
-        thread.branch.as_deref().unwrap_or("").to_lowercase()
-    );
     let shared_words = shared_word_count(thread, ctx);
     let words_weight = WORD_WEIGHT * shared_words.min(WORD_COUNT_CAP) as f64;
-    let named_by = distinctive(&slug);
     let in_checkout = checkout_matches(thread, ctx.session);
     let unique_checkout = ctx.checkout_threads == 1;
     let contributions = [
         (
             Signal::ExplicitMention,
-            ctx.prompt.mentions(named_by, &haystack),
+            ctx.prompt.names(thread),
             EXPLICIT_MENTION_WEIGHT,
         ),
         (
             Signal::RecentMention,
-            ctx.turns.mentions(named_by, &haystack),
+            ctx.turns.mentions(distinctive(&slug), &haystack(thread)),
             RECENT_MENTION_WEIGHT,
         ),
         (
@@ -336,6 +360,17 @@ fn score_thread(thread: &ThreadFacts, ctx: &Context<'_>) -> Candidate {
     }
 }
 
+fn haystack(thread: &ThreadFacts) -> String {
+    format!(
+        "{} {} {} {}",
+        thread.slug,
+        thread.title,
+        thread.goal,
+        thread.branch.as_deref().unwrap_or("")
+    )
+    .to_lowercase()
+}
+
 fn distinctive(slug: &str) -> &str {
     if slug.contains('-') || slug.chars().count() >= MIN_SINGLE_WORD_SLUG_CHARS {
         slug
@@ -357,7 +392,7 @@ fn name_word_count(thread: &ThreadFacts, ctx: &Context<'_>) -> usize {
         .find(|&len| {
             parts
                 .windows(len)
-                .any(|run| ctx.prompt.mentions_phrase(&run.join(" ")))
+                .any(|run| ctx.prompt.text.mentions_phrase(&run.join(" ")))
         })
         .unwrap_or(0)
 }
@@ -413,3 +448,7 @@ mod tests;
 #[cfg(test)]
 #[path = "resolve_eval_tests.rs"]
 pub mod eval_tests;
+
+#[cfg(test)]
+#[path = "resolve_peer_tests.rs"]
+mod peer_tests;

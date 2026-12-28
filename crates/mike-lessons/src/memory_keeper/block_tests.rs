@@ -14,6 +14,7 @@ fn entry(slug: &str, goal: &str) -> ThreadEntry {
             slug: slug.to_owned(),
             title: format!("{slug} title"),
             goal: goal.to_owned(),
+            goal_ends_at: None,
             status: "implementing".to_owned(),
             branch: None,
             worktree: None,

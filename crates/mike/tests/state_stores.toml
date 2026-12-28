@@ -3120,6 +3120,18 @@ kind = "local"
 reason = "compiled regex constant"
 
 [[store]]
+file = "crates/mike-lessons/src/memory_keeper/goal_end.rs"
+name = "ENDS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/memory_keeper/goal_end.rs"
+name = "NO_END_AFTER"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
 file = "crates/mike/src/wright/watch/logs_evidence.rs"
 name = "OWN_LOG"
 kind = "local"

@@ -21,6 +21,7 @@ fn entry(slug: &str, linked: Option<Uuid>, status: &str) -> ThreadEntry {
             slug: slug.to_owned(),
             title: format!("{slug} title"),
             goal: format!("{slug} goal"),
+            goal_ends_at: None,
             status: status.to_owned(),
             branch: None,
             worktree: None,
