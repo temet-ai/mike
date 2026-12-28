@@ -278,8 +278,12 @@ again. The sidecar keeps traffic flowing to Anthropic during that restart, and r
 every stream open through it, so the deploy restarts it only when it is down or the code in
 `crates/proxy-forward` changed, and only after the proxy is healthy. The web UI on port 9990 is the
 service's own, so `start-proxy.sh` does not start the development web server (vite) beside it. On
-macOS `start-proxy.sh` also keeps the prompt assistant running as the launchd agent
-`ai.temet.mike.assistant`.
+macOS `start-proxy.sh` also installs the prompt assistant as the launchd agent
+`ai.temet.mike.assistant`. Once it is installed, both scripts build it from the checkout on every
+deploy, also when the proxy did not change, and restart it only when its code changed or it is not
+running. When it cannot be built, for example because `pnpm` is missing, the old one keeps running
+and the deploy says so without failing. `deploy-proxy.sh` never installs it: where there is no
+agent, nothing is started.
 
 `./scripts/stop-proxy.sh` stops the services through launchd or systemd, and they stay stopped until
 `./scripts/start-proxy.sh`, `mike service restart` or the next login. `start-debug.sh`,

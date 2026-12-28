@@ -17,11 +17,13 @@
 #      (`scripts/warm-checkouts`, unit mike-warm-checkouts), which nothing here waits for.
 #   3. wait up to --timeout seconds (1200) until omit's and the Mac's /api/health build.sha is SHA
 #      or a later commit and their heartbeat (`mike machine show --self --json`,
-#      heartbeat_age_secs) is under 180 s old. Nothing waits for deus, which may have to wait for
-#      GitHub's build or build for an hour itself. Its three machines are looked at after that,
-#      and one of them is left behind when it does not answer three looks in a row, its heartbeat
-#      is stale, deploy-infra failed, or it has missed a commit that changes the build for more
-#      than a day. So one that is stuck is named at the next deploy.
+#      heartbeat_age_secs) is under 180 s old, and until the Mac's deploy-proxy.sh has ended: it
+#      brings the sidecar and the prompt assistant up to date after the proxy answers. Nothing
+#      waits for deus, which may have to wait for GitHub's build or build for an hour itself. Its
+#      three machines are looked at after that, and one of them is left behind when it does not
+#      answer three looks in a row, its heartbeat is stale, deploy-infra failed, or it has missed
+#      a commit that changes the build for more than a day. So one that is stuck is named at the
+#      next deploy.
 # A deploy of a newer commit ends this one's compile on a machine as long as it has installed nothing
 # there (scripts/lib/deploy-runs.sh). On omit this run then waits until omit runs that commit, and
 # takes the steps after it with that one, because the newer deploy may have been for omit alone. On
@@ -133,7 +135,7 @@ if [ "$dry" -eq 1 ]; then
   echo "       ssh mac '$(mac_cmd "$sha")'"
   echo "       then, between 22:00 and 06:00, in the background: $checkout/scripts/warm-checkouts, for omit's other checkouts"
   echo "deus, infra, ha:  $infra_cmd"
-  echo "wait:  up to $timeout s for omit and mac to report $short or a later commit in $health_url build.sha, with a heartbeat under 180 s"
+  echo "wait:  up to $timeout s for omit and mac to report $short or a later commit in $health_url build.sha, with a heartbeat under 180 s, and for the deploy on mac to end"
   echo "       deus, infra and ha are not waited for; one that has missed a commit for over a day fails the deploy"
   exit 0
 fi
@@ -170,6 +172,8 @@ summary() {
   done
   # The Mac's second build should take seconds; when it does not, this is where it shows.
   cat "$logs/mac-build.log" "$logs/mac.log" 2>/dev/null | sed -n 's/^==> Build OK in \(.*\)/mac    built in \1/p'
+  # A warning that does not fail its deploy: the assistant there still runs its old code, or is down.
+  sed -n 's/^==> \(WARNING: the prompt assistant .*\)/mac    \1/p' "$logs/mac.log" 2>/dev/null
   if [ -z "$behind" ]; then
     echo "deploy-everywhere: $on run $short or a later commit${queued:+; $queued get it next, from deus} ($((SECONDS / 60)) min $((SECONDS % 60)) s)"
     rm -rf "$logs"
@@ -322,6 +326,14 @@ fi
 cat "$logs/infra.log"
 
 # ── 3. wait for omit and the Mac to report the commit ─────────────────────────
+mac_replaced=0  # 1 once a newer deploy has taken over there, whose end this run cannot see
+# deploy_ended <index>: 0 when nothing of this run still works on that machine. The Mac's connection
+# ends with this script, and its deploy with the connection.
+deploy_ended() {
+  [ "$1" != 1 ] || [ "$mac_replaced" = 1 ] || [ "$(cat "$logs/mac.rc" 2>/dev/null)" = 0 ] && return 0
+  why[1]="deploy-proxy.sh is still running there; ${why[1]}"
+  return 1
+}
 deadline=$(( $(date +%s) + timeout ))
 echo "==> waiting up to $timeout s for omit and mac to report $short or a later commit"
 while :; do
@@ -331,6 +343,7 @@ while :; do
       # It is still to be compiled there.
       [ "$timeout" -eq 0 ] || deadline=$(( deadline + 900 ))
       rm "$logs/mac.rc"
+      mac_replaced=1
     else
       state[1]=failed why[1]="deploy-proxy.sh on the Mac exited $(cat "$logs/mac.rc"): $(tail -n 1 "$logs/mac.log")"
     fi
@@ -338,7 +351,7 @@ while :; do
   left=""
   for i in 0 1; do
     [ "${state[i]}" = pending ] || continue
-    if check "$i"; then state[i]=on; else left="${left:+$left, }${names[$i]} (${seen[i]})"; fi
+    if check "$i" && deploy_ended "$i"; then state[i]=on; else left="${left:+$left, }${names[$i]} (${seen[i]})"; fi
   done
   [ -z "$left" ] && break
   now="$(date +%s)"

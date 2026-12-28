@@ -78,6 +78,8 @@
 #                                              # request 812 is merged, so that the deploy after
 #                                              # the merge has nothing left to compile
 #                                              # (scripts/build-ahead starts it on both machines)
+#   ./scripts/deploy-proxy.sh --skip-assistant # leave the prompt assistant to the caller
+#                                              # (start-proxy.sh does it itself)
 #
 # THE BUILD — cached, at the lowest priority, and only when HEAD is not already live.
 # ----------------------------------------------------------------------------------
@@ -122,7 +124,12 @@
 #   - restarts the sidecar (`mike forward serve`) only when it is down or its own code changed,
 #     and only after the proxy is healthy. It is the failover layer that covers the proxy's
 #     restart, and a restart of it breaks every stream open through it. The web UI on :9990 is
-#     the service's own.
+#     the service's own;
+#   - brings the prompt assistant, where its launchd agent (or active mike-stack unit) is
+#     installed, to this commit, also when there was nothing to cut over
+#     (scripts/lib/prompt-assistant.sh). It is built from this checkout and restarted only when its
+#     code changed or it is down. When it cannot be built or does not come back, the deploy says so
+#     and still succeeds.
 #
 # Once the sidecar is up, every deploy also points ~/.codex/config.toml at it, so that Codex
 # sessions reach mike however they are started (scripts/lib/codex-route.sh).
@@ -201,6 +208,7 @@ DRY_RUN="false"
 BUILD_ONLY="false"
 AHEAD_OF=""
 FORCE="false"
+SKIP_ASSISTANT="false"
 WAIT_MAX_SECONDS=300
 SERVICE_WAIT_SECONDS=60
 for arg in "$@"; do
@@ -211,8 +219,9 @@ for arg in "$@"; do
         --build-only)           BUILD_ONLY="true" ;;
         --ahead=*)              BUILD_ONLY="true"; AHEAD_OF="${arg#*=}" ;;
         --force)                FORCE="true" ;;
+        --skip-assistant)       SKIP_ASSISTANT="true" ;;
         --health-timeout=*)     WAIT_MAX_SECONDS="${arg#*=}"; SERVICE_WAIT_SECONDS="${arg#*=}" ;;
-        *) echo "deploy-proxy.sh: unknown argument '${arg}' (expected --release, --debug, --dry-run, --build-only, --ahead=PR, --force, or --health-timeout=N)" >&2; exit 2 ;;
+        *) echo "deploy-proxy.sh: unknown argument '${arg}' (expected --release, --debug, --dry-run, --build-only, --ahead=PR, --force, --skip-assistant, or --health-timeout=N)" >&2; exit 2 ;;
     esac
 done
 if [[ "${AHEAD_OF}" == *[!0-9]* ]]; then
@@ -298,6 +307,8 @@ source "${SCRIPT_DIR}/lib/proxy-runtime.sh"
 source "${SCRIPT_DIR}/lib/stack-units.sh"
 # shellcheck source=lib/codex-route.sh
 source "${SCRIPT_DIR}/lib/codex-route.sh"
+# shellcheck source=lib/prompt-assistant.sh
+source "${SCRIPT_DIR}/lib/prompt-assistant.sh"
 USE_UNITS=false
 if stack_units_enabled; then
     USE_UNITS=true
@@ -666,8 +677,7 @@ if [[ "${BUILD_ONLY}" == "true" ]]; then
     exit 0
 fi
 
-# Before the cutover: deploy-everywhere ends as soon as the Mac answers on the new build, and
-# whatever this script still does over its connection then ends with it.
+# Before the cutover, so that a build that takes long never delays what follows a healthy proxy.
 [[ "${DRY_RUN}" == "true" ]] || refresh_mike_mcp || true
 
 # ── resolve effective config from the NEW binary (authoritative port source) ─
@@ -744,6 +754,9 @@ if [[ "${DRY_RUN}" == "false" && "${FORCE}" == "false" && -x "${LIVE_BIN}" ]] \
     fi
     refresh_mike_cli || true
     route_codex_through_sidecar "${SCRIPT_DIR}/codex-hooks/install"
+    if ${USE_SERVICE}; then
+        update_prompt_assistant
+    fi
     exit 0
 fi
 
