@@ -72,8 +72,8 @@ fn action_for(question: &str, composed: &Composed, criteria: &[CriterionText]) -
         (_, Composed::Check) => "none",
         (None, _) => "counted",
         (Some(_), Composed::Pass { .. }) => "passed",
-        (Some((_, criterion)), Composed::Fail { unmet }) => {
-            if unmet.iter().any(|(id, _)| *id == criterion.id) {
+        (Some((_, criterion)), Composed::FailedCheck { criteria }) => {
+            if criteria.contains(&criterion.id) {
                 "failed"
             } else {
                 "none"
@@ -186,8 +186,8 @@ mod tests {
 
     #[test]
     fn only_the_criterion_that_was_not_met_is_failed() {
-        let failed = Composed::Fail {
-            unmet: vec![("C2".to_owned(), 0.1)],
+        let failed = Composed::FailedCheck {
+            criteria: vec!["C2".to_owned()],
         };
         let criteria = [criterion("C1"), criterion("C2")];
         assert_eq!(action_for("criterion_1", &failed, &criteria), "none");
@@ -253,7 +253,7 @@ mod tests {
     }
 
     #[test]
-    fn a_met_criterion_without_its_proof_is_overruled_and_an_unmet_one_is_not() {
+    fn a_met_criterion_without_its_proof_is_overruled_and_an_unmet_one_is_handed_on() {
         let stale = JudgeInput {
             exercised: Some(Standing::Stale),
             ..input()
@@ -277,7 +277,11 @@ mod tests {
         );
         let unmet = of(0.01);
         assert_eq!(unmet.effective, Some(json!("false")));
-        assert_eq!(unmet.overridden_by, None);
+        assert_eq!(unmet.action, "none");
+        assert_eq!(
+            unmet.overridden_by.as_deref(),
+            Some("left_to_the_model_judge")
+        );
     }
 
     #[test]

@@ -37,7 +37,7 @@ pub(super) struct LeafJudge;
 fn verdict_code(composed: &Composed) -> &'static str {
     match composed {
         Composed::Pass { .. } => PASS,
-        Composed::Fail { .. } => "fail",
+        Composed::FailedCheck { .. } => "fail",
         Composed::Check => CHECK,
     }
 }

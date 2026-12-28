@@ -3,11 +3,12 @@ use std::sync::Mutex;
 use chrono::{DateTime, Duration, Utc};
 use uuid::Uuid;
 
-use super::{Run, SEAT_WOKEN, silent, wake_silent_seats};
+use super::{Reason, Run, SEAT_WOKEN, reasons, silent, wake_silent_seats};
 use crate::base_state::{MailPush, PushFuture};
 use crate::launch::fleet::decisions::stop::waiting_seat::WaitingSeat;
 use crate::launch::fleet::seated::Seated;
 use crate::store::models::SystemReminder;
+use crate::store::persistence::fleet::{LastStep, UnreadMail};
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 
 #[derive(Default)]
@@ -41,7 +42,7 @@ impl MailPush for Pushed {
     }
 }
 
-async fn silent_mail(seat: &WaitingSeat, now: DateTime<Utc>) -> anyhow::Result<Vec<String>> {
+pub async fn silent_mail(seat: &WaitingSeat, now: DateTime<Utc>) -> anyhow::Result<Vec<String>> {
     let seated = Seated::of_run(&seat.fx.handle, &seat.fx.run, &seat.def).await;
     let push = Pushed::default();
     let run = Run {
@@ -195,6 +196,55 @@ async fn mail_that_an_answered_request_carried_wakes_nobody() -> anyhow::Result<
     .await?;
     assert!(silent_mail(&seat, Utc::now()).await?.is_empty());
     seat.finish().await
+}
+
+fn step(at: DateTime<Utc>) -> LastStep {
+    LastStep {
+        at,
+        is_working: false,
+        has_failed: false,
+        ended_at: at,
+        answered_at: Some(at),
+        open_call_at: None,
+    }
+}
+
+#[test]
+fn a_seat_silent_five_minutes_with_unread_mail_gets_one_wake() {
+    let last = Utc::now();
+    let mail = UnreadMail {
+        count: 1,
+        newest: 7,
+        last_wake: None,
+        wake_delivered_at: None,
+    };
+    let due = |unread, step, after| reasons(unread, Some(step), last + Duration::seconds(after));
+    assert!(due(Some(mail), step(last), 299).is_empty());
+    assert_eq!(due(Some(mail), step(last), 300), [Reason::Unread(mail)]);
+    assert!(due(None, step(last), 900).is_empty());
+    let woken = UnreadMail {
+        last_wake: Some(last + Duration::seconds(300)),
+        ..mail
+    };
+    assert!(due(Some(woken), step(last), 320).is_empty());
+    let in_a_tool = LastStep {
+        is_working: true,
+        ..step(last)
+    };
+    assert!(due(Some(mail), in_a_tool, 2400).is_empty());
+}
+
+#[test]
+fn a_seat_whose_last_request_failed_is_woken_without_unread_mail() {
+    let last = Utc::now();
+    let failed = LastStep {
+        has_failed: true,
+        answered_at: Some(last - Duration::minutes(1)),
+        ..step(last)
+    };
+    let due = |after| reasons(None, Some(failed), last + Duration::seconds(after));
+    assert!(due(299).is_empty());
+    assert_eq!(due(300), [Reason::ApiError(failed)]);
 }
 
 #[test]

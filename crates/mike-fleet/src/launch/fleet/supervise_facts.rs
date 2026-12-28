@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use super::SeatFacts;
+use super::silence::Silence;
 use crate::launch::fleet::events::{EventKind, FleetEvent};
 
 pub const STOP_KILL: &str = "stop kill";
@@ -14,6 +15,7 @@ pub struct Observed {
     pub process_gone: bool,
     pub stopping: bool,
     pub confirmed_by_request: bool,
+    pub silence: Silence,
 }
 
 fn launch_id(event: &FleetEvent) -> i64 {
@@ -86,5 +88,6 @@ pub fn seat_facts(
         route_suspect: false,
         stopping: seen.stopping,
         stop_kills: stop_kills(events, task),
+        silence: seen.silence.clone(),
     })
 }

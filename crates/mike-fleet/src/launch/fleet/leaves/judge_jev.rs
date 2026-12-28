@@ -29,7 +29,7 @@ const FILES_NAMED: usize = 12;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Composed {
     Pass { weakest: f64 },
-    Fail { unmet: Vec<(String, f64)> },
+    FailedCheck { criteria: Vec<String> },
     Check,
 }
 
@@ -196,23 +196,17 @@ pub fn decide(asked: &Asked, criteria: &[CriterionText], report: &ReportFacts) -
     if asked.failed() || criteria.is_empty() {
         return Composed::Check;
     }
-    let mut unmet = Vec::new();
-    let mut weakest = Some(1.0_f64);
+    let mut weakest = 1.0_f64;
     for at in placed(criteria) {
         let Some(p) = asked.noul(&key(at.0)) else {
             return Composed::Check;
         };
-        match criterion_answer(asked, at, report) {
-            Some(true) => weakest = weakest.map(|least| least.min(p)),
-            Some(false) => unmet.push((at.1.id.clone(), p)),
-            None => weakest = None,
+        if criterion_answer(asked, at, report) != Some(true) {
+            return Composed::Check;
         }
+        weakest = weakest.min(p);
     }
-    match weakest {
-        _ if !unmet.is_empty() => Composed::Fail { unmet },
-        Some(weakest) => Composed::Pass { weakest },
-        None => Composed::Check,
-    }
+    Composed::Pass { weakest }
 }
 
 pub fn questions_about(
@@ -282,54 +276,21 @@ pub fn refuted(input: &JudgeInput) -> Option<JudgeAnswer> {
 }
 
 pub fn answer_of(composed: &Composed, input: &JudgeInput) -> Option<JudgeAnswer> {
-    let (verdict, criteria, needed, observation) = match composed {
-        Composed::Check => return None,
-        Composed::Pass { weakest } => (
-            JudgeVerdict::Pass,
-            input.criteria.iter().map(|c| c.id.clone()).collect(),
-            None,
-            format!(
-                "The decision model found every criterion shown met by the report and the diff; the least certain answer was {:.0}% yes.",
-                weakest * 100.0
-            ),
-        ),
-        Composed::Fail { unmet } => (
-            JudgeVerdict::Fail,
-            unmet.iter().map(|(id, _)| id.clone()).collect(),
-            Some(unmet_text(unmet, input)),
-            format!(
-                "The decision model found {} criterion(s) not shown met by the report and the diff.",
-                unmet.len()
-            ),
-        ),
+    let Composed::Pass { weakest } = composed else {
+        return None;
     };
     Some(JudgeAnswer {
-        verdict,
-        criteria,
+        verdict: JudgeVerdict::Pass,
+        criteria: input.criteria.iter().map(|c| c.id.clone()).collect(),
         sha: input.floor.sha().to_owned(),
         evidence_read: evidence_read(input),
-        needed,
-        observation,
+        needed: None,
+        observation: format!(
+            "The decision model found every criterion shown met by the report and the diff; the least certain answer was {:.0}% yes.",
+            weakest * 100.0
+        ),
         checks: Vec::new(),
     })
-}
-
-fn unmet_text(unmet: &[(String, f64)], input: &JudgeInput) -> String {
-    unmet
-        .iter()
-        .map(|(id, p)| {
-            let text = input
-                .criteria
-                .iter()
-                .find(|c| &c.id == id)
-                .map_or("", |c| c.text.as_str());
-            format!(
-                "Criterion {id} ({text}) is not shown met by the report and the diff ({:.0}% yes); show it with a check that exercises it.",
-                p * 100.0
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 fn joined(parts: &[Asked]) -> Asked {
@@ -351,13 +312,13 @@ pub async fn keep_what_the_receipts_said(
     input: &JudgeInput,
     mut subject: DecisionSubject,
 ) {
-    let refuted: Vec<(String, f64)> = proofs::failed(&input.proofs)
+    let refuted: Vec<String> = proofs::failed(&input.proofs)
         .iter()
-        .map(|proof| (proof.criterion.clone(), 0.0))
+        .map(|proof| proof.criterion.clone())
         .collect();
     subject.trace = traced(input, &subject, 0);
     let answers = placed(&input.criteria)
-        .filter(|(_, criterion)| refuted.iter().any(|(id, _)| *id == criterion.id))
+        .filter(|(_, criterion)| refuted.contains(&criterion.id))
         .map(|(place, _)| (key(place), yes(false)))
         .collect();
     let asked = decider.settled_by_rule(
@@ -370,7 +331,7 @@ pub async fn keep_what_the_receipts_said(
             answers,
         },
     );
-    let composed = Composed::Fail { unmet: refuted };
+    let composed = Composed::FailedCheck { criteria: refuted };
     let effects = effects(
         (&asked, &asked),
         &composed,
@@ -429,17 +390,11 @@ pub async fn jev_judge(
     let asked = whole_or_failed(&parts, input);
     let composed = compose(&asked, input);
     let answer = answer_of(&composed, input).filter(|_| decider.applies());
-    let score = match &composed {
-        Composed::Pass { weakest } => *weakest,
-        Composed::Fail { unmet } => unmet.iter().map(|(_, p)| 1.0 - p).fold(1.0, f64::min),
-        Composed::Check => 0.0,
+    let (score, verdict) = match &composed {
+        Composed::Pass { weakest } => (*weakest, Some("pass")),
+        _ => (0.0, None),
     };
     let applied = if answer.is_some() { "chosen" } else { "none" };
-    let verdict = match &composed {
-        Composed::Pass { .. } => Some("pass"),
-        Composed::Fail { .. } => Some("fail"),
-        Composed::Check => None,
-    };
     for part in &parts {
         let mut said = json!({"score": score, "verdict": verdict, "task": input.task});
         if part.record_id != asked.record_id {

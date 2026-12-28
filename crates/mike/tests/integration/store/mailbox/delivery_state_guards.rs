@@ -103,7 +103,7 @@ async fn insert_failed_send_resolves_attempted_by_and_allows_null() -> anyhow::R
 }
 
 #[tokio::test]
-async fn has_pending_inbound_mail_reflects_claim_state() -> anyhow::Result<()> {
+async fn pending_mail_reflects_claim_state() -> anyhow::Result<()> {
     let Some(factory) = TestDb::bootstrap().await? else {
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
@@ -131,10 +131,11 @@ async fn has_pending_inbound_mail_reflects_claim_state() -> anyhow::Result<()> {
     .execute(&pool)
     .await?;
 
-    assert!(
-        !handle.launch().has_pending_inbound_mail(to_uuid).await?,
-        "no mailbox rows exist yet"
-    );
+    let none_yet = handle
+        .launch()
+        .fetch_pending_unclaimed(to_uuid, 100)
+        .await?;
+    assert!(none_yet.is_empty(), "no mailbox rows exist yet");
 
     let msg = uuid::Uuid::new_v4();
     handle
@@ -142,16 +143,19 @@ async fn has_pending_inbound_mail_reflects_claim_state() -> anyhow::Result<()> {
         .insert_message(msg, to_uuid, None, "check the mailbox before claiming done")
         .await?
         .ok_or_else(|| anyhow::anyhow!("insert_message returned None for a known session"))?;
-    assert!(
-        handle.launch().has_pending_inbound_mail(to_uuid).await?,
-        "a fresh unclaimed row is pending"
-    );
+    let fresh = handle
+        .launch()
+        .fetch_pending_unclaimed(to_uuid, 100)
+        .await?;
+    let fresh: Vec<_> = fresh.iter().map(|r| r.row.message_uuid).collect();
+    assert_eq!(fresh, vec![msg], "a fresh unclaimed row is pending");
 
     handle.launch().claim_message(msg).await?;
-    assert!(
-        !handle.launch().has_pending_inbound_mail(to_uuid).await?,
-        "a claimed row is no longer pending"
-    );
+    let claimed = handle
+        .launch()
+        .fetch_pending_unclaimed(to_uuid, 100)
+        .await?;
+    assert!(claimed.is_empty(), "a claimed row is no longer pending");
 
     Ok(())
 }

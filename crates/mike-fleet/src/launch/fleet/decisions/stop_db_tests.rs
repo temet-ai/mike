@@ -74,6 +74,13 @@ pub(super) fn facts(uncommitted: usize) -> StopFacts {
     }
 }
 
+pub(super) fn owing() -> StopFacts {
+    StopFacts {
+        must_report: true,
+        ..facts(0)
+    }
+}
+
 pub(super) fn said_done() -> StopRequest {
     StopRequest {
         final_message: Some("T1 is finished and reported.".into()),
@@ -111,6 +118,18 @@ async fn answer_a_done_claim_with_nothing_uncommitted_lets_the_stop_through() ->
 }
 
 #[tokio::test]
+async fn answer_no_strong_answer_with_nothing_owed_lets_the_stop_through() -> anyhow::Result<()> {
+    let Some(fx) = DecisionsFixture::boot(json!({})).await? else {
+        return Ok(());
+    };
+    let server = stub(200, answers(0.05, 0.05, 0.05)).await;
+    let (decisions, _) = layer(&server, &fx, true)?;
+    let got = decide(&decisions, Mode::On, (facts(0), said_done()), &fx).await;
+    assert_eq!(got, Decision::LetThrough);
+    fx.finish().await
+}
+
+#[tokio::test]
 async fn answer_flipping_the_toggle_changes_the_next_stop_with_no_restart() -> anyhow::Result<()> {
     let Some(fx) = DecisionsFixture::boot(json!({})).await? else {
         return Ok(());
@@ -118,7 +137,7 @@ async fn answer_flipping_the_toggle_changes_the_next_stop_with_no_restart() -> a
     let server = stub(200, answers(0.05, 0.05, 0.05)).await;
     let (decisions, toggles) = layer(&server, &fx, true)?;
     assert_eq!(
-        decide(&decisions, Mode::On, (facts(0), said_done()), &fx).await,
+        decide(&decisions, Mode::On, (owing(), said_done()), &fx).await,
         Decision::PushBack
     );
     toggles.set_toggles(FeatureToggles {
@@ -126,7 +145,7 @@ async fn answer_flipping_the_toggle_changes_the_next_stop_with_no_restart() -> a
         ..FeatureToggles::default()
     });
     assert_eq!(
-        decide(&decisions, Mode::On, (facts(0), said_done()), &fx).await,
+        decide(&decisions, Mode::On, (owing(), said_done()), &fx).await,
         Decision::Off
     );
     toggles.set_toggles(FeatureToggles {
@@ -134,7 +153,7 @@ async fn answer_flipping_the_toggle_changes_the_next_stop_with_no_restart() -> a
         ..FeatureToggles::default()
     });
     assert_eq!(
-        decide(&decisions, Mode::On, (facts(0), said_done()), &fx).await,
+        decide(&decisions, Mode::On, (owing(), said_done()), &fx).await,
         Decision::PushBack
     );
     fx.finish().await
@@ -183,7 +202,7 @@ async fn fleet_stop_check_skips_ended_seat() -> anyhow::Result<()> {
     let server = stub(200, answers(0.05, 0.05, 0.05)).await;
     let (decisions, _) = layer(&server, &fx, true)?;
     assert_eq!(
-        decide(&decisions, Mode::On, (facts(0), said_done()), &fx).await,
+        decide(&decisions, Mode::On, (owing(), said_done()), &fx).await,
         Decision::PushBack
     );
     let asked_before = server.received_requests().await.unwrap_or_default().len();
@@ -201,7 +220,7 @@ async fn fleet_stop_check_skips_ended_seat() -> anyhow::Result<()> {
     crate::session_state::actors::calls::clear();
 
     assert_eq!(
-        decide(&decisions, Mode::On, (facts(0), said_done()), &fx).await,
+        decide(&decisions, Mode::On, (owing(), said_done()), &fx).await,
         Decision::Off
     );
     let asked_after = server.received_requests().await.unwrap_or_default().len();
@@ -268,9 +287,10 @@ async fn stop_a_seat_waiting_for_its_own_check_is_never_sent_back() -> anyhow::R
 
 #[tokio::test]
 async fn stop_with_everything_committed_waits_for_the_seats_own_check_only() -> anyhow::Result<()> {
-    let Some(seat) = WaitingSeat::boot().await? else {
+    let Some(mut seat) = WaitingSeat::boot().await? else {
         return Ok(());
     };
+    seat.owes_a_report();
     seat.asks(seat.fx.peer, PEER_COMMAND).await?;
     let own = seat.asks(seat.fx.worker, OWN_COMMAND).await?;
     let waiting = seat.stops().await?;
@@ -280,6 +300,7 @@ async fn stop_with_everything_committed_waits_for_the_seats_own_check_only() -> 
     seat.ends(own, 0).await?;
     let idle = seat.stops().await?;
     assert_eq!(idle.decision, Decision::PushBack, "{idle:?}");
+    assert!(idle.reason.contains("no report for task T1"), "{idle:?}");
     assert!(seat.jev_was_asked().await);
     seat.fx.finish().await
 }

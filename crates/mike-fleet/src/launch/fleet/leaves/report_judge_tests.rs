@@ -113,7 +113,7 @@ pub async fn fixture() -> anyhow::Result<Option<Fixture>> {
 }
 
 impl Fixture {
-    fn report(&self) -> ReportToJudge {
+    pub(super) fn report(&self) -> ReportToJudge {
         ReportToJudge {
             run: self.run.clone(),
             fleet: self.fleet.to_string(),
@@ -132,7 +132,7 @@ impl Fixture {
         }
     }
 
-    fn answer(&self, verdict: &str, needed: Value) -> Value {
+    pub(super) fn answer(&self, verdict: &str, needed: Value) -> Value {
         json!({
             "verdict": verdict,
             "criteria": ["C1"],
@@ -170,7 +170,7 @@ impl Fixture {
         Ok(id)
     }
 
-    async fn verdicts(&self) -> anyhow::Result<Vec<FleetEvent>> {
+    pub(super) async fn verdicts(&self) -> anyhow::Result<Vec<FleetEvent>> {
         Ok(self
             .persist
             .fleet()
@@ -181,7 +181,7 @@ impl Fixture {
             .collect())
     }
 
-    async fn inbox(&self) -> anyhow::Result<Vec<String>> {
+    pub(super) async fn inbox(&self) -> anyhow::Result<Vec<String>> {
         Ok(self
             .persist
             .launch()

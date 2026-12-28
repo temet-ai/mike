@@ -100,18 +100,53 @@ fn compose_an_unanswered_question_lets_the_stop_through() {
 }
 
 #[test]
-fn compose_none_of_the_three_pushes_back_once() {
-    let (first, _, _) = compose(&answered(0.1, 0.1, 0.1), (&working(), &first_stop()));
-    let (second, _, _) = compose(&answered(0.1, 0.1, 0.1), (&working(), &second_stop()));
-    assert_eq!((first, second), (Decision::PushBack, Decision::LetThrough));
+fn compose_none_of_the_three_lets_a_seat_that_owes_nothing_through() {
+    let (decision, reason, _) = compose(&answered(0.1, 0.1, 0.1), (&working(), &first_stop()));
+    assert_eq!(decision, Decision::LetThrough);
+    assert_eq!(reason, NOTHING_MISSING);
 }
 
 #[test]
-fn compose_a_failed_call_sends_the_stop_back_once_and_lets_the_second_through() {
-    let (first, reason, _) = compose(&Asked::failed_with("timeout"), (&working(), &first_stop()));
-    let (second, _, _) = compose(&Asked::failed_with("timeout"), (&working(), &second_stop()));
+fn compose_none_of_the_three_sends_a_missing_report_back_once_and_names_it() {
+    let owing = owing(ReportStanding::NeverFiled);
+    let unsure = answered(0.1, 0.1, 0.1);
+    let (first, reason, _) = compose(&unsure, (&owing, &first_stop()));
+    let (second, _, _) = compose(&unsure, (&owing, &second_stop()));
     assert_eq!((first, second), (Decision::PushBack, Decision::LetThrough));
-    assert!(reason.contains("say which and stop again"), "{reason}");
+    assert!(
+        reason.starts_with("no report for task T1 is filed"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn compose_a_seat_that_waits_or_is_blocked_goes_through_with_a_report_missing() {
+    let owing = owing(ReportStanding::NeverFiled);
+    for said in [answered(0.1, 0.9, 0.1), answered(0.1, 0.1, 0.9)] {
+        let (decision, _, _) = compose(&said, (&owing, &first_stop()));
+        assert_eq!(decision, Decision::LetThrough);
+    }
+}
+
+#[test]
+fn compose_a_failed_call_lets_a_seat_that_owes_nothing_through() {
+    let (decision, reason, _) =
+        compose(&Asked::failed_with("timeout"), (&working(), &first_stop()));
+    assert_eq!(decision, Decision::LetThrough);
+    assert_eq!(reason, NOTHING_MISSING);
+}
+
+#[test]
+fn compose_a_failed_call_sends_a_missing_report_back_once_and_names_it() {
+    let owing = owing(ReportStanding::Failed);
+    let (first, reason, _) = compose(&Asked::failed_with("timeout"), (&owing, &first_stop()));
+    let (second, _, _) = compose(&Asked::failed_with("timeout"), (&owing, &second_stop()));
+    assert_eq!((first, second), (Decision::PushBack, Decision::LetThrough));
+    assert!(
+        reason.starts_with("the last report for task T1 did not pass"),
+        "{reason}"
+    );
+    assert!(reason.contains("reads quotes"), "{reason}");
 }
 
 #[test]
@@ -208,7 +243,7 @@ fn compose_a_done_claim_without_a_report_still_waits_and_is_sent_back_only_once(
 fn compose_a_seat_that_was_sent_back_twice_for_nothing_is_let_through() {
     let pushed = StopFacts {
         earlier_pushes: PUSHES_WITHOUT_DELIVERY,
-        ..working()
+        ..owing(ReportStanding::NeverFiled)
     };
     let (decision, reason, _) = compose(&answered(0.1, 0.1, 0.1), (&pushed, &first_stop()));
     assert_eq!(decision, Decision::LetThrough);

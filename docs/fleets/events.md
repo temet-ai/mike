@@ -23,7 +23,8 @@ and `resource_admitted` exist in the table and the code, and a problem's dossier
 |---|---|
 | `seat_launch_requested`, `seat_launch_failed` | `launch/fleet/seat.rs` when a seat is started; the supervisor (`supervise.rs`) also writes `seat_launch_failed` |
 | `seat_launch_confirmed`, `seat_first_request` | `launch/fleet/supervise_live.rs` |
-| `seat_process_gone`, `seat_woken`, `seat_closed` | the supervisor (`launch/fleet/supervise.rs`, `supervise_live.rs`); `cleanup.rs` also writes `seat_closed` when the run closes |
+| `seat_woken` | `launch/fleet/wake.rs`, as it mails a silent seat |
+| `seat_process_gone`, `seat_closed` | the supervisor (`launch/fleet/supervise.rs`, `supervise_live.rs`); `cleanup.rs` also writes `seat_closed` when the run closes |
 | `commit_landed` | `fleet_commit`, as the commit lands (`launch/fleet/commit_landed.rs`, called from `commit.rs`) |
 | `check_queued`, `check_finished` | a configured check (`launch/fleet/check_events.rs`); a check left unfinished is settled with state `interrupted` |
 | `tree_broken_by` | `launch/fleet/shared_tree.rs`, when the shared tree's break is attributed |
@@ -83,7 +84,7 @@ column lists the fields of that kind's struct.
 | `seat_heartbeat_stale` | The seat's lease lapsed. | `silent_seconds` |
 | `seat_process_gone` | The seat's process is no longer there. | `launch_id` |
 | `seat_closed` | The seat was closed. | `reason` |
-| `seat_woken` | A seat that had stopped was woken. | `via` |
+| `seat_woken` | A silent seat was sent a wake. Whether it arrived is on the mail. | `via` (`mail`) |
 
 ### Commits and checks
 

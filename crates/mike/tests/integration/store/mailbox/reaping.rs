@@ -68,14 +68,10 @@ async fn first_send_eligibility_excludes_consumed_and_dead_lettered_rows() -> an
         "fetch_all_pending_unclaimed must exclude the consumed and dead-lettered rows"
     );
 
-    assert!(
-        launch_db.has_pending_inbound_mail(to_uuid).await?,
-        "the genuinely pending row still counts"
-    );
-
     launch_db.claim_message(pending_msg).await?;
+    let after_claim = launch_db.fetch_pending_unclaimed(to_uuid, 100).await?;
     assert!(
-        !launch_db.has_pending_inbound_mail(to_uuid).await?,
+        after_claim.is_empty(),
         "consumed/dead-lettered rows must never count as pending inbound mail"
     );
 
