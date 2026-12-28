@@ -1710,6 +1710,12 @@ kind = "local"
 reason = "fleet registry: staff waiting on a claim"
 
 [[store]]
+file = "crates/mike-fleet/src/launch/fleet/supervise_sight.rs"
+name = "WATCHES"
+kind = "local"
+reason = "since when this process has watched each run's seats without a gap; after a restart the watch starts again and nothing is judged until it is long enough"
+
+[[store]]
 file = "crates/mike-fleet/src/launch/fleet/watch.rs"
 name = "WATCHERS"
 kind = "local"
