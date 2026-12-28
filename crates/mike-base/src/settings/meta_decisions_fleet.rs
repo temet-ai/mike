@@ -8,7 +8,7 @@ pub const FLEET_POINTS: &[FleetPoint] = &[
     FleetPoint {
         point: "fleet_stop_check",
         label: "Fleet stop check",
-        description: "Facts first, then the decision model, decide whether a seat's stop goes through or is pushed back once.",
+        description: "Facts first, then the decision model, decide whether a seat's stop goes through. It is pushed back once, and only for unchecked changes or a missing or failed report.",
     },
     FleetPoint {
         point: "fleet_wake_check",

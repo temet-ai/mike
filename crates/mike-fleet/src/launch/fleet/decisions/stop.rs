@@ -29,9 +29,8 @@ const MESSAGE_TAIL_BYTES: usize = 2400;
 const CUT: &str = "\n... cut here ...\n";
 pub const COMMAND_HEAD_BYTES: usize = 200;
 
-const UNANSWERED_ONCE: &str = "the stop check got no answer, so this stop is sent back once. If work is left, go on with it. If the task is done, or you wait for something or are blocked, say which and stop again";
-const UNANSWERED_AGAIN: &str =
-    "the stop check got no answer and the seat was already sent back once";
+const SENT_BACK_ONCE: &str = "the seat was already sent back once";
+const NOTHING_MISSING: &str = "no change is unchecked and no report is missing";
 
 pub const CLAIMS_DONE: &str = "final_message_claims_done";
 pub const WAITING: &str = "waiting_on_something_running";
@@ -127,10 +126,7 @@ pub fn code_step(facts: &StopFacts, request: &StopRequest) -> Step {
             );
         }
         if request.stop_hook_active {
-            return Step::Settled(
-                Decision::LetThrough,
-                "the seat was already sent back once".to_owned(),
-            );
+            return Step::Settled(Decision::LetThrough, SENT_BACK_ONCE.to_owned());
         }
         return Step::Settled(
             Decision::PushBack,
@@ -201,13 +197,25 @@ pub fn questions(with_message: bool) -> BTreeMap<String, Question> {
     asked
 }
 
-fn without_an_answer(request: &StopRequest) -> (Decision, String, f64) {
-    let (decision, reason) = if request.stop_hook_active {
-        (Decision::LetThrough, UNANSWERED_AGAIN)
-    } else {
-        (Decision::PushBack, UNANSWERED_ONCE)
+fn for_what_is_missing(
+    (facts, request): (&StopFacts, &StopRequest),
+    is_said_done: bool,
+) -> (Decision, String) {
+    let Some(undelivered) = facts.undelivered() else {
+        return (Decision::LetThrough, NOTHING_MISSING.to_owned());
     };
-    (decision, reason.to_owned(), 1.0)
+    if request.stop_hook_active {
+        return (Decision::LetThrough, SENT_BACK_ONCE.to_owned());
+    }
+    let but = if is_said_done {
+        "the final message says the task is done, but "
+    } else {
+        ""
+    };
+    (
+        Decision::PushBack,
+        format!("{but}{undelivered}. Finish it and file fleet_report, or say what you wait for"),
+    )
 }
 
 pub fn compose(
@@ -233,13 +241,14 @@ fn composed(
     (facts, request): (&StopFacts, &StopRequest),
 ) -> (Decision, String, f64) {
     if asked.failed() {
-        return without_an_answer(request);
+        let (decision, reason) = for_what_is_missing((facts, request), false);
+        return (decision, reason, 1.0);
     }
     let claims = asked.noul(CLAIMS_DONE).unwrap_or(0.0);
     let waiting = asked.noul(WAITING).unwrap_or(0.0);
     let unanswered = asked.noul(UNANSWERED).unwrap_or(0.0);
-    let undelivered = facts.undelivered().filter(|_| claims > CLAIM_ABOVE);
-    if claims > CLAIM_ABOVE && undelivered.is_none() {
+    let is_said_done = claims > CLAIM_ABOVE;
+    if is_said_done && facts.undelivered().is_none() {
         return (
             Decision::LetThrough,
             "the final message says the task is done".to_owned(),
@@ -260,28 +269,13 @@ fn composed(
             unanswered,
         );
     }
-    if request.stop_hook_active {
-        return (
-            Decision::LetThrough,
-            "the seat was already sent back once".to_owned(),
-            0.5,
-        );
-    }
-    if let Some(undelivered) = undelivered {
-        return (
-            Decision::PushBack,
-            format!(
-                "the final message says the task is done, but {undelivered}. Finish it and file fleet_report, or say what you wait for"
-            ),
-            claims,
-        );
-    }
-    let score = 1.0 - claims.max(waiting).max(unanswered);
-    (
-        Decision::PushBack,
-        "the seat stopped without saying it is done, waiting or blocked".to_owned(),
-        score,
-    )
+    let (decision, reason) = for_what_is_missing((facts, request), is_said_done);
+    let score = match decision {
+        Decision::PushBack if is_said_done => claims,
+        Decision::PushBack => 1.0 - claims.max(waiting).max(unanswered),
+        _ => 0.5,
+    };
+    (decision, reason, score)
 }
 
 pub fn still_open(facts: &StopFacts, since: DateTime<Utc>) -> Option<String> {

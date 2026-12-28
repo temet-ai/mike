@@ -81,6 +81,8 @@ pub(super) fn overruled_by(
         || (is_so(CLAIMS_DONE) && facts.undelivered().is_none());
     if asked.failed() || may_stop || decision != Decision::LetThrough {
         None
+    } else if facts.undelivered().is_none() {
+        Some("nothing_is_missing")
     } else if request.stop_hook_active {
         Some("sent_back_once_already")
     } else {
@@ -213,7 +215,7 @@ mod tests {
     }
 
     #[test]
-    fn a_seat_that_was_sent_back_often_enough_overrules_the_answers() {
+    fn a_seat_that_owes_nothing_or_was_sent_back_often_enough_overrules_the_answers() {
         let noul = |noul| Answer::Noul {
             noul,
             confidence: None,
@@ -224,7 +226,10 @@ mod tests {
                 (CLAIMS_DONE.to_owned(), noul(0.01)),
             ]))
         };
-        let facts = StopFacts::default();
+        let facts = StopFacts {
+            must_report: true,
+            ..StopFacts::default()
+        };
         let first = StopRequest::default();
         let again = StopRequest {
             stop_hook_active: true,
@@ -242,6 +247,11 @@ mod tests {
         assert_eq!(
             by(&idle, &first, Decision::LetThrough),
             Some("sent_back_without_delivery")
+        );
+        let owes_nothing = StopFacts::default();
+        assert_eq!(
+            overruled_by(&idle, (&owes_nothing, &first), Decision::LetThrough),
+            Some("nothing_is_missing")
         );
     }
 }
