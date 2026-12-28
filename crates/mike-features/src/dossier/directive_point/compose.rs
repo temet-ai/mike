@@ -10,6 +10,7 @@ use crate::store::persistence::dossier_entries::NewDossierEntry;
 
 pub const DECIDE_AT: f64 = 0.6;
 pub const WITHHELD: &str = "withheld";
+pub(super) const MEANS_ANOTHER_ACTION: &str = "means_another_action";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decision {
@@ -101,11 +102,11 @@ fn held_by((unit, answer): &Sentence<'_>, polarity: Polarity) -> Option<HeldBy> 
 }
 
 fn may_hold(unit: &Unit, polarity: Polarity) -> bool {
-    polarity == Polarity::Forbid || unit.scope.may_grant()
+    polarity == Polarity::Forbid || unit.may_be_granted()
 }
 
 fn holds_by_itself(unit: &Unit, polarity: Polarity) -> bool {
-    polarity == Polarity::Forbid || unit.scope.grants_by_itself()
+    polarity == Polarity::Forbid || (unit.may_be_granted() && unit.scope.grants_by_itself())
 }
 
 fn entry_of(unit: &Unit, polarity: Polarity) -> Option<NewDossierEntry> {
@@ -170,6 +171,13 @@ fn is_unsure_of(sentences: &[Sentence<'_>], polarity: Polarity) -> bool {
         .any(|(unit, answer)| *answer == Answer::Unsure && unit.reading(polarity).is_some())
 }
 
+fn is_refused_for_its_meaning(sentences: &[Sentence<'_>], polarity: Polarity) -> bool {
+    polarity == Polarity::Allow
+        && sentences.iter().any(|(unit, answer)| {
+            *answer == Answer::Decided(Decision::Authorises) && unit.means_another_action()
+        })
+}
+
 fn while_a_sentence_is_open(
     sentences: &[Sentence<'_>],
     polarity: Polarity,
@@ -198,6 +206,8 @@ fn once_every_sentence_is_answered(
             let rejected = decided(first_reading(sentences, polarity)?, HeldBy::TheModel);
             Some(if is_unsure_of(sentences, polarity) {
                 withheld(rejected, "unsure")
+            } else if is_refused_for_its_meaning(sentences, polarity) {
+                withheld(rejected, MEANS_ANOTHER_ACTION)
             } else {
                 withdrawn(rejected)
             })
