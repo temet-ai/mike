@@ -1,5 +1,12 @@
+use super::pushes::uuid_of;
 use super::{db, quick, repo, stop, wait_for, watching, with_remote};
 use crate::change_record::{ChangeEvent, ChangeKind};
+use crate::launch::fleet::commit::{CommitRequest, commit};
+use crate::launch::fleet::commit_tests::{scratch_def, scratch_seated};
+use crate::launch::fleet::commit_verify::Verifier;
+use crate::store::persistence::change_record::test_seed::session;
+use crate::store::persistence::launch::NewRun;
+use crate::store::persistence::launch_repo::LaunchPersist as _;
 
 fn of_kind(events: &[ChangeEvent], kind: ChangeKind) -> Vec<&ChangeEvent> {
     events.iter().filter(|e| e.kind == kind).collect()
@@ -69,24 +76,13 @@ async fn a_branch_taking_in_pushed_commits_records_only_its_own_commit() -> anyh
 }
 
 #[tokio::test]
-async fn a_commit_names_the_fleet_seat_from_its_trailer() -> anyhow::Result<()> {
+async fn an_older_commit_names_the_fleet_seat_from_its_line() -> anyhow::Result<()> {
     let repo = repo().await?;
     let Some(db) = db(&repo.root).await? else {
         return Ok(());
     };
-    let session_id = crate::store::persistence::change_record::test_seed::session(
-        db.persist.pool(),
-        db.project_id,
-        Some(&repo.root),
-    )
-    .await?;
-    let session = db
-        .persist
-        .session_identities(&[session_id])
-        .await?
-        .first()
-        .map(|s| s.uuid)
-        .ok_or_else(|| anyhow::anyhow!("seeded session {session_id} has no identity"))?;
+    let session_id = session(db.persist.pool(), db.project_id, Some(&repo.root)).await?;
+    let session = uuid_of(&db, session_id).await?;
     let running = watching(&db, &repo, quick(true)).await?;
     repo.write("src/b.txt", "by a seat")?;
     repo.git(&["add", "src/b.txt"]).await?;
@@ -99,6 +95,52 @@ async fn a_commit_names_the_fleet_seat_from_its_trailer() -> anyhow::Result<()> 
     })
     .await?;
     let commit = of_kind(&seen, ChangeKind::Commit)[0];
+    assert_eq!(commit.session_id, Some(session_id));
+    assert_eq!(commit.detail["author"], "fleet_seat_trailer");
+    stop(running, db).await
+}
+
+#[tokio::test]
+async fn a_commit_of_a_seat_names_its_session_though_the_message_does_not() -> anyhow::Result<()> {
+    let repo = repo().await?;
+    let Some(db) = db(&repo.root).await? else {
+        return Ok(());
+    };
+    let run = "fleet-watched";
+    let new_run = NewRun {
+        run_id: run.to_owned(),
+        project_path: Some(repo.root.clone()),
+        backend: "herdr".to_owned(),
+        workspace_ref: None,
+        tab_ref: None,
+    };
+    db.persist.launch().upsert_run(&new_run).await?;
+    let pool = db.persist.pool();
+    let session_id = session(pool, db.project_id, Some(&repo.root)).await?;
+    let seat = uuid_of(&db, session_id).await?;
+    let running = watching(&db, &repo, quick(true)).await?;
+    repo.write("mine/a.txt", "by a seat")?;
+    let request = CommitRequest {
+        session: seat,
+        message: "feat: my slice".into(),
+        paths: vec![],
+        allow_empty: false,
+    };
+    let verifier = Verifier {
+        persist: Some(&db.persist),
+        run,
+    };
+    let def = scratch_def(&repo.root);
+    let report = commit(&def, &scratch_seated(seat), &request, verifier).await;
+    let seen = wait_for(&db, &repo.root, "the seat's commit with its author", |e| {
+        of_kind(e, ChangeKind::Commit)
+            .iter()
+            .any(|c| c.detail["author"] != "pending")
+    })
+    .await?;
+    let commit = of_kind(&seen, ChangeKind::Commit)[0];
+    assert_eq!(commit.subject, "feat: my slice");
+    assert_eq!(commit.detail["sha"].as_str(), report.sha.as_deref());
     assert_eq!(commit.session_id, Some(session_id));
     assert_eq!(commit.detail["author"], "fleet_seat_trailer");
     stop(running, db).await

@@ -64,15 +64,12 @@ async fn a_commit_of_two_files_is_checked_on_those_two_and_not_on_ten_unformatte
         "{}",
         report.verified
     );
-    let trailer = String::from_utf8(
+    let message = String::from_utf8(
         git(&repo, &["log", "-1", "--format=%B"], None)
             .await
             .unwrap(),
     )?;
-    assert!(
-        trailer.contains("Fleet-Verified:") && trailer.contains("-le 2"),
-        "{trailer}"
-    );
+    assert_eq!(message.trim(), "feat: slice");
     Ok(())
 }
 
@@ -311,10 +308,13 @@ async fn a_commit_whose_content_already_passed_the_check_is_proven_whatever_a_pe
         committed, state,
         "the evidence is the state of the commit itself"
     );
-    let message = git(&repo, &["log", "-1", "--format=%B"], None)
-        .await
-        .ok_or_else(|| anyhow::anyhow!("log"))?;
-    assert!(String::from_utf8_lossy(&message).contains("Fleet-Verified: proven:"));
+    let events = fleet_db.fleet_events_since("fleet-proven", 0).await?;
+    assert!(
+        events
+            .iter()
+            .any(|event| event.payload["verified"].as_str() == Some(landed.verified.as_str())),
+        "{events:?}"
+    );
     db.cleanup().await?;
     Ok(())
 }

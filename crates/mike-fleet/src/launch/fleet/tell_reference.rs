@@ -3,15 +3,15 @@ use std::collections::BTreeSet;
 use chrono::{DateTime, Duration, Utc};
 use uuid::Uuid;
 
+use super::commit_maker::made;
 use super::definition::FleetDefinition;
 use super::status::FleetStatus;
 use super::tell::Notice;
-use super::watch::git;
+use crate::store::persistence::PersistHandle;
 
 const FAIL: &str = "fail";
 const WORKING: &str = "working";
 const RECENT_MINUTES: i64 = 10;
-const SEAT_TRAILER: &str = "--format=%(trailers:key=Fleet-Seat,valueonly)";
 
 pub fn reference(def: &FleetDefinition) -> Option<Uuid> {
     if !def.reference.enabled {
@@ -151,21 +151,20 @@ pub fn on_no_commit(
     })
 }
 
-pub fn seats_in_trailers(log: &str) -> BTreeSet<String> {
-    log.lines()
-        .filter_map(|line| line.split_whitespace().next())
-        .map(str::to_string)
-        .collect()
-}
-
-pub async fn committed_seats(repo: &str, since: Option<DateTime<Utc>>) -> BTreeSet<String> {
+pub async fn committed_seats(
+    persist: Option<&PersistHandle>,
+    repo: &str,
+    since: Option<DateTime<Utc>>,
+) -> BTreeSet<String> {
     let since = since
         .map(|at| format!("--since={}", at.to_rfc3339()))
         .unwrap_or_else(|| "--since=1 day ago".to_string());
-    git(repo, &["log", &since, SEAT_TRAILER], None)
+    made(persist, repo, &[&since])
         .await
-        .map(|raw| seats_in_trailers(&String::from_utf8_lossy(&raw)))
         .unwrap_or_default()
+        .into_iter()
+        .filter_map(|commit| commit.maker?.seat)
+        .collect()
 }
 
 #[cfg(test)]
@@ -302,8 +301,7 @@ mod tests {
             !asked.body.contains("frontend-developer-P2"),
             "five minutes in is not yet quiet"
         );
-        let committed =
-            seats_in_trailers("db-dev-P1 (0000-11)\n\nfrontend-developer-P2 (0000-12)\n");
+        let committed = BTreeSet::from(["db-dev-P1", "frontend-developer-P2"].map(str::to_string));
         assert_eq!(on_no_commit(&def(), &status(), &committed, |_| false), None);
         assert_eq!(
             on_no_commit(&def(), &status(), &nobody, |key| key

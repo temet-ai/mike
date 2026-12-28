@@ -27,7 +27,10 @@ async fn events_come_back_in_append_order_after_a_cursor_and_per_task() -> anyho
         .append_fleet_event(&event(
             run,
             Some("T3"),
-            EventPayload::CommitLanded(CommitLanded { sha: "a1".into() }),
+            EventPayload::CommitLanded(CommitLanded {
+                sha: "a1".into(),
+                ..CommitLanded::default()
+            }),
         ))
         .await?;
     let second = f
@@ -36,7 +39,10 @@ async fn events_come_back_in_append_order_after_a_cursor_and_per_task() -> anyho
         .append_fleet_event(&event(
             run,
             Some("T4"),
-            EventPayload::CommitLanded(CommitLanded { sha: "b2".into() }),
+            EventPayload::CommitLanded(CommitLanded {
+                sha: "b2".into(),
+                ..CommitLanded::default()
+            }),
         ))
         .await?;
     let third = f
@@ -68,7 +74,10 @@ async fn events_come_back_in_append_order_after_a_cursor_and_per_task() -> anyho
     assert_eq!(t3.len(), 1);
     assert_eq!(
         t3[0].decode()?,
-        EventPayload::CommitLanded(CommitLanded { sha: "a1".into() })
+        EventPayload::CommitLanded(CommitLanded {
+            sha: "a1".into(),
+            ..CommitLanded::default()
+        })
     );
     assert!(
         f.handle

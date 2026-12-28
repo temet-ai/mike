@@ -10,7 +10,6 @@ use super::super::author::{Authorship, Proof, decide, from_shell_runs};
 use super::super::author_ref::Moved;
 use super::super::notifications::{Places, Signal, signals};
 use super::super::record::Changed;
-use super::super::refs::seat_uuid;
 use super::super::supervisor::{backoff, plan};
 use super::super::tree::{DeltaKind, differences};
 use crate::change_record::{ChangeKind, ShellRun, ToolCallNaming};
@@ -190,17 +189,6 @@ fn git_objects_the_index_and_reads_are_left_out() {
 fn a_notification_error_asks_for_a_rescan() {
     let failed = Err(notify::Error::generic("queue overflow"));
     assert_eq!(signals(&places(), failed), vec![Signal::Rescan]);
-}
-
-#[test]
-fn the_fleet_seat_trailer_gives_the_session() {
-    let id = "6c8c2d1e-0000-4000-8000-000000000001";
-    assert_eq!(
-        seat_uuid(&format!("rust-T2 ({id})\n")).map(|u| u.to_string()),
-        Some(id.to_string())
-    );
-    assert_eq!(seat_uuid("no session here"), None);
-    assert_eq!(seat_uuid(""), None);
 }
 
 #[test]

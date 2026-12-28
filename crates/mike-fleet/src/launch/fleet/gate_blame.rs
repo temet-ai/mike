@@ -3,13 +3,13 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
+use super::commit_maker::made;
 use super::definition::FleetDefinition;
 use super::gate_blame_jev::{Range, candidates_of, judged};
 use super::gate_queue::{commits_since, said};
 use super::watch::git;
 use crate::llm::decisions::point::Decider;
-
-const SEAT_TRAILER: &str = "--format=%(trailers:key=Fleet-Seat,valueonly)";
+use crate::store::persistence::PersistHandle;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Evidence {
@@ -207,24 +207,19 @@ pub async fn blame(
     failed: &str,
     output: &str,
 ) -> Option<Blame> {
-    blame_with(def, passed, failed, output, None).await
+    blame_with((None, None), def, passed, failed, output).await
 }
 
 pub async fn blame_with(
+    (persist, decider): (Option<&PersistHandle>, Option<&Decider>),
     def: &FleetDefinition,
     passed: Option<&str>,
     failed: &str,
     output: &str,
-    decider: Option<&Decider>,
 ) -> Option<Blame> {
-    let mut commits = Vec::new();
     let all = commits_since(&def.repo, passed, failed).await;
     let in_range = all.len();
-    for commit in all {
-        if let Some(seat) = fleet_seat(def, &commit).await {
-            commits.push((commit, seat));
-        }
-    }
+    let commits = made_by_seats(persist, def, &all).await;
     let since = commits.len();
     if since == 0 {
         return None;
@@ -262,12 +257,28 @@ pub async fn blame_with(
     })
 }
 
-async fn fleet_seat(def: &FleetDefinition, commit: &str) -> Option<String> {
-    let trailer = said(git(&def.repo, &["log", "-1", SEAT_TRAILER, commit], None).await)?;
-    let named = trailer.trim().split(" (").next()?.trim();
-    def.tasks
+async fn made_by_seats(
+    persist: Option<&PersistHandle>,
+    def: &FleetDefinition,
+    commits: &[String],
+) -> Vec<(String, String)> {
+    if commits.is_empty() {
+        return Vec::new();
+    }
+    let mut range = vec!["--no-walk=unsorted"];
+    range.extend(commits.iter().map(String::as_str));
+    let seats: HashSet<&str> = def
+        .tasks
         .values()
-        .find_map(|task| (task.seat.as_deref() == Some(named)).then(|| named.to_string()))
+        .filter_map(|task| task.seat.as_deref())
+        .collect();
+    made(persist, &def.repo, &range)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|commit| Some((commit.sha, commit.maker?.seat?)))
+        .filter(|(_, seat)| seats.contains(seat.as_str()))
+        .collect()
 }
 
 #[cfg(test)]

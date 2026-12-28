@@ -3,10 +3,12 @@ use uuid::Uuid;
 
 use super::checks::Missing;
 use super::commit::covers;
+use super::commit_maker::{Made, made};
 use super::definition::{CommitWait, FleetDefinition, TaskDefinition};
 use super::status::FleetStatus;
 use super::tell::Notice;
 use super::watch::git;
+use crate::store::persistence::PersistHandle;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Committed {
@@ -130,35 +132,7 @@ fn deadlines(def: &FleetDefinition, status: &FleetStatus, events: &[Committed]) 
     notices
 }
 
-fn identity(raw: &str) -> Option<(String, Uuid)> {
-    let mut parts = raw.split_whitespace();
-    let seat = parts.next()?.to_string();
-    let session = parts
-        .next()?
-        .strip_prefix('(')?
-        .strip_suffix(')')?
-        .parse()
-        .ok()?;
-    if parts.next().is_some() {
-        return None;
-    }
-    Some((seat, session))
-}
-
-async fn event(repo: &str, sha: &str) -> Option<Committed> {
-    let trailer = git(
-        repo,
-        &[
-            "show",
-            "-s",
-            "--format=%(trailers:key=Fleet-Seat,valueonly)",
-            sha,
-        ],
-        None,
-    )
-    .await?;
-    let (seat, session) = identity(String::from_utf8_lossy(&trailer).trim())
-        .unwrap_or_else(|| (String::new(), Uuid::nil()));
+async fn event(repo: &str, commit: Made) -> Option<Committed> {
     let paths = git(
         repo,
         &[
@@ -168,13 +142,17 @@ async fn event(repo: &str, sha: &str) -> Option<Committed> {
             "--name-only",
             "-r",
             "-z",
-            sha,
+            &commit.sha,
         ],
         None,
     )
     .await?;
+    let (seat, session) = commit
+        .maker
+        .map(|maker| (maker.seat.unwrap_or_default(), maker.session))
+        .unwrap_or_default();
     Some(Committed {
-        sha: sha.to_string(),
+        sha: commit.sha,
         seat,
         session,
         after: Vec::new(),
@@ -186,7 +164,11 @@ async fn event(repo: &str, sha: &str) -> Option<Committed> {
     })
 }
 
-pub async fn read(def: &FleetDefinition, since: Option<DateTime<Utc>>) -> Option<Vec<Committed>> {
+pub async fn read(
+    persist: Option<&PersistHandle>,
+    def: &FleetDefinition,
+    since: Option<DateTime<Utc>>,
+) -> Option<Vec<Committed>> {
     let since = since?;
     let range = format!("--since={}", since.to_rfc3339());
     let anchors: Vec<&str> = def
@@ -196,21 +178,15 @@ pub async fn read(def: &FleetDefinition, since: Option<DateTime<Utc>>) -> Option
         .filter_map(|w| w.after.as_deref())
         .collect();
     validate_anchors(&def.repo, &anchors).await?;
-    let mut args = vec!["log", "--reverse", "--topo-order", "--format=%H"];
-    args.push(&range);
-    args.push("HEAD");
-    let raw = git(&def.repo, &args, None).await?;
+    let commits = ["--reverse", "--topo-order", &range, "HEAD"];
     let mut events = Vec::new();
-    for sha in String::from_utf8_lossy(&raw)
-        .lines()
-        .filter(|s| full_sha(s))
-    {
-        let mut event = event(&def.repo, sha).await?;
+    for commit in made(persist, &def.repo, &commits).await? {
+        let mut event = event(&def.repo, commit).await?;
         for anchor in &anchors {
-            if sha != *anchor
+            if event.sha != *anchor
                 && git(
                     &def.repo,
-                    &["merge-base", "--is-ancestor", anchor, sha],
+                    &["merge-base", "--is-ancestor", anchor, &event.sha],
                     None,
                 )
                 .await

@@ -224,7 +224,7 @@ pub fn pre_existing_mail(
     log: &Path,
 ) -> String {
     let mut lines = vec![format!(
-        "[mike gate] PRE-EXISTING failure: `{command}` failed at commit {}, and none of the commits since the last recorded pass carries the Fleet-Seat trailer of a seat of this run, so the gate cannot tie it to a seat. If a seat of this run made that commit, tell the seat; otherwise add a task for it now. Fail-fast may hide more past the first failure.",
+        "[mike gate] PRE-EXISTING failure: `{command}` failed at commit {}, and mike has none of the commits since the last recorded pass down as made by a seat of this run, so the gate cannot tie it to a seat. If a seat of this run made that commit, tell the seat; otherwise add a task for it now. Fail-fast may hide more past the first failure.",
         short(failed),
     )];
     lines.extend(rerun_lines(reruns));
@@ -353,11 +353,11 @@ pub async fn after_run(
     let command = def.gate.command.as_str();
     let decider = crate::llm::decisions::ambient::decider(super::gate_blame_jev::POINT);
     let Some(blame) = super::gate_blame::blame_with(
+        (Some(persist), decider.as_ref()),
         def,
         passed.as_deref(),
         &target.commit,
         output,
-        decider.as_ref(),
     )
     .await
     else {

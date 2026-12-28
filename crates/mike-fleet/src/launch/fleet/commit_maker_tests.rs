@@ -1,0 +1,168 @@
+use chrono::Utc;
+
+use super::*;
+use crate::change_record::watch::Git;
+use crate::change_record::watch::refs::{commit_seat, pushed_seat};
+use crate::launch::fleet::commit_landed::record;
+use crate::launch::fleet::commit_landed::tests::{Fixture, RUN, SEAT, fixture};
+use crate::launch::fleet::commit_tests::scratch_seated;
+use crate::launch::fleet::events::CommitLanded;
+use crate::launch::fleet::gate_blame::{Blame, blame_with};
+use crate::launch::fleet::{check_proof, tell_commits, tell_reference};
+
+fn by(session: u128, seat: &str) -> Option<Maker> {
+    Some(Maker {
+        session: Uuid::from_u128(session),
+        seat: Some(seat.to_string()),
+    })
+}
+
+fn line(session: u128, seat: &str) -> String {
+    format!("Fleet-Seat: {seat} ({})", Uuid::from_u128(session))
+}
+
+#[test]
+fn an_old_line_gives_the_seat_and_the_session_and_a_line_without_one_gives_nobody() {
+    let session = Uuid::from_u128(7);
+    let log = format!(
+        "aaaa\u{1f}db-dev-M ({session})\n\u{1e}\nbbbb\u{1f}\u{1e}\ncccc\u{1f}someone without a session\u{1e}\ndddd\u{1f}ui-T2 ({session})\u{1d}db-dev-M ({session})\u{1e}\n"
+    );
+    let read: Vec<(String, Option<Maker>)> = from_old_lines(&log)
+        .into_iter()
+        .map(|commit| (commit.sha, commit.maker))
+        .collect();
+    assert_eq!(
+        read,
+        vec![
+            ("aaaa".to_string(), by(7, "db-dev-M")),
+            ("bbbb".to_string(), None),
+            ("cccc".to_string(), None),
+            ("dddd".to_string(), by(7, "ui-T2")),
+        ]
+    );
+}
+
+async fn commit_saying(f: &Fixture, message: &str) -> anyhow::Result<String> {
+    f.said(&["commit", "-q", "--allow-empty", "-m", message])
+        .await?;
+    f.said(&["rev-parse", "HEAD"]).await
+}
+
+async fn recorded_as(
+    f: &Fixture,
+    sha: &str,
+    (session, seat): (u128, Option<&str>),
+) -> anyhow::Result<()> {
+    let landed = CommitLanded {
+        sha: sha.to_string(),
+        seat: seat.map(str::to_string),
+        verified: None,
+    };
+    record(&f.persist, RUN, ("M", Uuid::from_u128(session)), landed)
+        .await
+        .map_err(anyhow::Error::msg)
+}
+
+#[tokio::test]
+async fn the_record_says_who_made_a_commit_and_the_old_line_stands_in_where_it_is_silent()
+-> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let recorded = commit_saying(&f, "recorded").await?;
+    recorded_as(&f, &recorded, (1, Some("a"))).await?;
+    let both = commit_saying(&f, &format!("both\n\n{}", line(2, "b"))).await?;
+    recorded_as(&f, &both, (3, Some("c"))).await?;
+    let nameless = commit_saying(&f, &format!("nameless\n\n{}", line(4, "d"))).await?;
+    recorded_as(&f, &nameless, (4, None)).await?;
+    let only_a_line = commit_saying(&f, &format!("line\n\n{}", line(5, "e"))).await?;
+    let nobodys = commit_saying(&f, "nobody's").await?;
+    let persist = Some(&f.persist);
+    let made: Vec<(String, Option<Maker>)> = made(persist, &f.repo, &["--reverse", "-n", "5"])
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|commit| (commit.sha, commit.maker))
+        .collect();
+    assert_eq!(
+        made,
+        vec![
+            (recorded.clone(), by(1, "a")),
+            (both, by(3, "c")),
+            (nameless, by(4, "d")),
+            (only_a_line, by(5, "e")),
+            (nobodys, None),
+        ]
+    );
+    assert_eq!(maker(persist, &f.repo, &recorded).await, by(1, "a"));
+    assert_eq!(maker(None, &f.repo, &recorded).await, None);
+    f.db.cleanup().await
+}
+
+async fn every_reader_names_the_seat(f: &Fixture, base: &str, sha: &str) -> anyhow::Result<()> {
+    let persist = Some(&f.persist);
+    let mut def = f.def.clone();
+    if let Some(task) = def.tasks.get_mut("M") {
+        task.seat = Some(SEAT.into());
+        task.session = Some(f.session.to_string());
+    }
+    let since = Some(Utc::now() - chrono::Duration::hours(1));
+    let checkout = Git::new(f.repo.clone());
+
+    let seat = commit_seat(&f.persist, &checkout, sha).await;
+    assert_eq!(seat, Some(f.session), "the change record's commit");
+    let seat = pushed_seat(&f.persist, &checkout, Some(base), sha).await;
+    assert_eq!(seat, Some(f.session), "the change record's push");
+
+    let seated = scratch_seated(f.session);
+    let checked = check_proof::next_commit(&f.persist, &def, &seated, sha, sha).await;
+    assert_eq!(checked.as_deref(), Some(sha), "the commit's check");
+
+    let failure = "mine/a.txt: broken";
+    let blamed = blame_with((persist, None), &def, Some(base), sha, failure).await;
+    assert!(
+        matches!(&blamed, Some(Blame::Suspects(s)) if s[0].seat == SEAT && s[0].commit == sha),
+        "the gate: {blamed:?}"
+    );
+
+    let told = tell_commits::read(persist, &def, since)
+        .await
+        .unwrap_or_default();
+    assert!(
+        told.iter()
+            .any(|c| c.sha == sha && c.seat == SEAT && c.session == f.session),
+        "the commit subscriptions: {told:?}"
+    );
+
+    let committed = tell_reference::committed_seats(persist, &f.repo, since).await;
+    assert!(
+        committed.contains(SEAT),
+        "the reference seat: {committed:?}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn every_reader_names_the_seat_of_a_commit_that_does_not_name_it() -> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let base = f.said(&["rev-parse", "HEAD"]).await?;
+    let sha = f.commit(RUN).await?.sha.unwrap_or_default();
+    every_reader_names_the_seat(&f, &base, &sha).await?;
+    f.db.cleanup().await
+}
+
+#[tokio::test]
+async fn every_reader_names_the_seat_of_an_older_commit_by_its_line() -> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let base = f.said(&["rev-parse", "HEAD"]).await?;
+    std::fs::write(f.dir.path().join("mine/a.txt"), "two\n")?;
+    let message = format!("older\n\nFleet-Seat: {SEAT} ({})\n", f.session);
+    f.said(&["commit", "-q", "-a", "-m", &message]).await?;
+    let sha = f.said(&["rev-parse", "HEAD"]).await?;
+    every_reader_names_the_seat(&f, &base, &sha).await?;
+    f.db.cleanup().await
+}

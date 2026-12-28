@@ -309,7 +309,7 @@ async fn head_needing_a_check(runner: &Runner<'_>, def: &FleetDefinition) -> Opt
     }
     let at = head(def).await.ok()?;
     let seated = Seated::of_run(runner.persist, runner.run, def).await;
-    check_proof::next_commit(def, &seated, runner.run, &at.commit).await?;
+    check_proof::next_commit(runner.persist, def, &seated, runner.run, &at.commit).await?;
     Some(at)
 }
 

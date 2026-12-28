@@ -26,7 +26,11 @@ fn one_of_each() -> Vec<EventPayload> {
         EventPayload::SeatWoken(SeatWoken {
             via: "remote_control".into(),
         }),
-        EventPayload::CommitLanded(CommitLanded { sha: "abc".into() }),
+        EventPayload::CommitLanded(CommitLanded {
+            sha: "abc".into(),
+            seat: Some("db-dev-T1".into()),
+            verified: Some("proven".into()),
+        }),
         EventPayload::TreeBrokenBy(TreeBrokenBy {
             sha: "abc".into(),
             paths: vec!["a.rs".into()],
@@ -155,4 +159,23 @@ fn a_body_of_the_wrong_shape_is_refused_not_guessed() {
         occurred_at: chrono::Utc::now(),
     };
     assert!(event.decode().is_err());
+}
+
+#[test]
+fn a_landed_commit_stored_before_its_seat_was_kept_still_decodes() -> anyhow::Result<()> {
+    let event = FleetEvent {
+        id: 1,
+        run_id: "r".into(),
+        task: Some("T3".into()),
+        session_uuid: None,
+        kind: EventKind::CommitLanded,
+        payload: serde_json::json!({"sha": "abc"}),
+        occurred_at: chrono::Utc::now(),
+    };
+    let old = CommitLanded {
+        sha: "abc".into(),
+        ..CommitLanded::default()
+    };
+    assert_eq!(event.decode()?, EventPayload::CommitLanded(old));
+    Ok(())
 }

@@ -164,7 +164,8 @@ async fn from_seats(
     seats: &ControlSeats,
     (run, queue): (&str, tell_digest::SlotQueue),
 ) -> Vec<Notice> {
-    let committed = tell_reference::committed_seats(&def.repo, status.started_at).await;
+    let committed =
+        tell_reference::committed_seats(Some(persist), &def.repo, status.started_at).await;
     let told_already = told::load(persist, run).await;
     let said = |key: &str| told_already.already(key);
     let mut notices = tell_reference::on_a_fail(def, status);
@@ -172,7 +173,7 @@ async fn from_seats(
         .tasks
         .values()
         .any(|t| t.stub_by.is_some() || !t.wait_for_commits.is_empty())
-        && let Some(events) = super::tell_commits::read(def, status.started_at).await
+        && let Some(events) = super::tell_commits::read(Some(persist), def, status.started_at).await
     {
         notices.extend(super::tell_commits::notices(def, status, &events));
     }

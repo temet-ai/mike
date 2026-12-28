@@ -37,7 +37,7 @@ use uuid::Uuid;
 
 use super::{base_run, focus, focused_command, is_focused, queue, target};
 use crate::launch::fleet::check::{Runner, Verdict, head, state_at};
-use crate::launch::fleet::check_proof::{Landed, Proof, draft, parse_landed};
+use crate::launch::fleet::check_proof::{Proof, draft};
 use crate::launch::fleet::definition::FleetDefinition;
 use crate::launch::fleet::diagnostics::Diagnostic;
 use crate::launch::fleet::events::{EventPayload, NewFleetEvent, SeatLaunchConfirmed};
@@ -178,21 +178,6 @@ async fn the_state_of_a_commit_ignores_uncommitted_edits_and_files_outside_the_c
         "an unknown commit names no state"
     );
     Ok(())
-}
-
-#[test]
-fn landed_commits_are_read_with_the_session_their_trailer_names() {
-    let session = Uuid::from_u128(7);
-    let raw = format!(
-        "aaaa\u{1f}db-dev-M ({session})\n\u{1e}\nbbbb\u{1f}\u{1e}\ncccc\u{1f}someone without a session\u{1e}\n"
-    );
-    assert_eq!(
-        parse_landed(&raw),
-        vec![Landed {
-            sha: "aaaa".into(),
-            session
-        }]
-    );
 }
 
 fn verdict(exit: Option<i32>, output: &str) -> Verdict {

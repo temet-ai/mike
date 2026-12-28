@@ -16,7 +16,7 @@ pub struct CommitArgs {
     #[arg(
         short = 'm',
         long,
-        help = "The commit message; the seat and its session are appended as a trailer"
+        help = "The commit message, committed as written; mike keeps whose commit it is in its database"
     )]
     pub message: String,
     #[arg(

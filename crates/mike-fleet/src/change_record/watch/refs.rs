@@ -4,6 +4,8 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use super::git::{Git, GitError, split_nul};
+use crate::launch::fleet::commit_maker::{made, maker};
+use crate::store::persistence::PersistHandle;
 
 const REF_FORMAT: &str = "--format=%(refname)%00%(objectname)";
 const COMMITS_PER_MOVE: &str = "50";
@@ -28,7 +30,6 @@ pub enum RefMove {
 pub struct CommitFacts {
     pub subject: String,
     pub committed_at: Option<DateTime<Utc>>,
-    pub seat_session: Option<Uuid>,
     pub paths: Vec<String>,
 }
 
@@ -149,14 +150,7 @@ async fn new_commits(
 }
 
 pub async fn commit_facts(git: &Git, sha: &str) -> Result<CommitFacts, GitError> {
-    let raw = git
-        .run(&[
-            "show",
-            "-s",
-            "--format=%s%x00%cI%x00%(trailers:key=Fleet-Seat,valueonly)",
-            sha,
-        ])
-        .await?;
+    let raw = git.run(&["show", "-s", "--format=%s%x00%cI", sha]).await?;
     let text = String::from_utf8_lossy(&raw);
     let mut parts = text.split('\0');
     let subject = parts.next().unwrap_or_default().trim().to_string();
@@ -164,7 +158,6 @@ pub async fn commit_facts(git: &Git, sha: &str) -> Result<CommitFacts, GitError>
         .next()
         .and_then(|t| DateTime::parse_from_rfc3339(t.trim()).ok())
         .map(|t| t.with_timezone(&Utc));
-    let seat_session = parts.next().and_then(seat_uuid);
     let paths = split_nul(
         &git.run(&[
             "diff-tree",
@@ -180,7 +173,6 @@ pub async fn commit_facts(git: &Git, sha: &str) -> Result<CommitFacts, GitError>
     Ok(CommitFacts {
         subject,
         committed_at,
-        seat_session,
         paths,
     })
 }
@@ -198,37 +190,31 @@ pub async fn pushed_paths(
     }
 }
 
+pub async fn commit_seat(persist: &PersistHandle, git: &Git, sha: &str) -> Option<Uuid> {
+    let maker = maker(Some(persist), git.root(), sha).await?;
+    Some(maker.session)
+}
+
 pub async fn pushed_seat(
+    persist: &PersistHandle,
     git: &Git,
     old: Option<&str>,
     new: &str,
-) -> Result<Option<Uuid>, GitError> {
+) -> Option<Uuid> {
     let Some(old) = old else {
-        return Ok(commit_facts(git, new).await?.seat_session);
+        return commit_seat(persist, git, new).await;
     };
     let range = format!("{old}..{new}");
-    let raw = git
-        .run(&[
-            "log",
-            "-n",
-            COMMITS_PER_MOVE,
-            "--format=%x00%(trailers:key=Fleet-Seat,valueonly)",
-            &range,
-        ])
-        .await?;
-    let text = String::from_utf8_lossy(&raw);
-    let seats: Vec<Option<Uuid>> = text.split('\0').skip(1).map(seat_uuid).collect();
-    Ok(one_seat(&seats))
+    let commits = ["-n", COMMITS_PER_MOVE, &range];
+    let seats: Vec<Option<Uuid>> = made(Some(persist), git.root(), &commits)
+        .await?
+        .into_iter()
+        .map(|commit| commit.maker.map(|maker| maker.session))
+        .collect();
+    one_seat(&seats)
 }
 
 pub fn one_seat(seats: &[Option<Uuid>]) -> Option<Uuid> {
     let first = (*seats.first()?)?;
     seats.iter().all(|s| *s == Some(first)).then_some(first)
-}
-
-pub fn seat_uuid(trailer: &str) -> Option<Uuid> {
-    let line = trailer.lines().find(|l| !l.trim().is_empty())?;
-    let open = line.rfind('(')?;
-    let close = line[open..].find(')')? + open;
-    Uuid::parse_str(line[open + 1..close].trim()).ok()
 }

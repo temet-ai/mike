@@ -25,7 +25,7 @@ pane. It:
    such as those another task owns;
 2. builds the commit in a private index, so nothing else staged in the folder gets into it;
 3. runs the repository's `.git/hooks/pre-commit` against that index, when the repository has one;
-4. adds a `Fleet-Seat` line to the message naming the session that made the commit;
+4. records in mike's database which session made the commit; the message itself names no session;
 5. moves the branch only if nobody else committed in the meantime;
 6. pushes, merging first if the remote has moved on.
 

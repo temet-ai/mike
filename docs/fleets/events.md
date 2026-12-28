@@ -2,7 +2,7 @@
 title: Fleet events
 status: active
 created: 2026-10-21
-updated: 2026-11-06
+updated: 2026-12-28
 summary: The append-only record of a fleet run, `launch.fleet_events`: what a row is, every kind and its payload, and how a state is read from the rows.
 ---
 
@@ -88,7 +88,7 @@ column lists the fields of that kind's struct.
 
 | Kind | Written when | Payload |
 |---|---|---|
-| `commit_landed` | A seat's commit reached the branch, written by `fleet_commit` as the commit lands (`commit.rs`). | `sha` |
+| `commit_landed` | A seat's commit reaches the branch. `fleet_commit` writes it once git has locked the branch for the commit and before the branch moves (`commit.rs`). It is mike's record of who made the commit. Events from before 28 December 2026 hold only `sha`. | `sha`, `seat`, `verified` |
 | `tree_broken_by` | A check failed and the commit that broke the tree is known. | `sha`, `paths` |
 | `check_queued` | A check was queued. | `receipt_id`, `operation` |
 | `check_finished` | A check finished (`state` is `finished`, `cancelled` or `interrupted`). | `receipt_id`, `sha`, `passed`, `state`, `exit` |

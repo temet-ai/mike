@@ -128,7 +128,7 @@ fn commit_tool() -> Tool {
             ),
             (
                 "message",
-                json!({"type": "string", "description": "The commit message. The seat and its session are appended as a trailer."}),
+                json!({"type": "string", "description": "The commit message. It is committed as you write it; mike keeps whose commit it is in its database, so name no seat and no session."}),
             ),
             (
                 "paths",

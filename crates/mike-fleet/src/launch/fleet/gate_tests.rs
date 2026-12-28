@@ -192,7 +192,7 @@ fn the_unattributed_mail_says_only_what_the_gate_knows() {
         Path::new("/g.log"),
     );
     assert!(!body.contains("when the run began"), "{body}");
-    assert!(body.contains("Fleet-Seat trailer"), "{body}");
+    assert!(body.contains("as made by a seat of this run"), "{body}");
 }
 
 #[test]
