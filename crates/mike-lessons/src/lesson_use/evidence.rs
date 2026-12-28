@@ -5,6 +5,7 @@ use crate::lesson_cache::wording::Wording;
 use crate::lesson_cache::{LessonKind, SelectionInputs, UseRecord};
 use crate::lesson_delivery::prompt_context::PromptContext;
 use crate::lesson_situation::{has_situation, last_part};
+use crate::memory_keeper::resolve_text::{operator_text, typed_words};
 
 pub const SERVED_AFTER_MINUTES: i64 = 20;
 
@@ -196,7 +197,20 @@ pub struct Evidence {
     pub basis: Basis,
 }
 
+fn loses_its_opening(prompt: &str) -> bool {
+    operator_text(prompt).is_some_and(|text| {
+        let opening = text.split("\n\n").next().unwrap_or_default();
+        typed_words(opening).is_empty()
+    })
+}
+
 impl Supply {
+    pub fn request_is_lost(&self) -> bool {
+        self.inputs_seen().is_none()
+            && self.asked_request.is_none()
+            && self.prompt.as_deref().is_some_and(loses_its_opening)
+    }
+
     fn query(&self) -> String {
         let context = PromptContext::from_turn(
             self.earlier_ask.as_deref().unwrap_or_default(),

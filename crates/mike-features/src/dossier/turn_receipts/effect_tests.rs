@@ -80,3 +80,28 @@ fn tool_effect_tells_writing_from_running_and_from_looking() {
     assert_eq!(effects("mcp__tether__send_mail", None), (May::No, May::No));
     assert_eq!(effects("Agent", None), (May::Unsure, May::Unsure));
 }
+
+#[test]
+fn effect_of_a_reader_that_is_told_to_run_a_program_is_unknown() {
+    for command in [
+        "find . -name x -exec ./ship.sh {} +",
+        "find . \"-exec\" ./ship.sh {} +",
+        "find . -ok ./ship.sh {} +",
+        "git grep -O./ship.sh needle",
+        "git grep '-O./ship.sh' needle",
+        "rg \"--pre=./ship.sh\" needle",
+        "rg --pre ./ship.sh needle",
+        "sort '--compress-program=./ship.sh' x",
+    ] {
+        assert_eq!(of(command), super::UNKNOWN, "{command}");
+    }
+    for command in [
+        "find . -name x",
+        "git log '--pretty=%h' -O",
+        "rg --pretty '-- a'",
+        "git push \"--dry-run\"",
+    ] {
+        assert_ne!(of(command), super::UNKNOWN, "{command}");
+    }
+    assert_eq!(of("git push \"--dry-run\"").ship, May::Unsure);
+}

@@ -70,6 +70,25 @@ async fn ran_long_ago(
     Ok(())
 }
 
+async fn it_ran(pool: &PgPool, turn: i64, command: &str) -> anyhow::Result<()> {
+    sqlx::query(
+        "WITH moved AS (
+             DELETE FROM workspace.change_events c
+              USING memory.operator_turns t
+              WHERE t.id = $1 AND c.session_id = t.session_id
+                AND c.at BETWEEN t.created_at AND t.closed_at
+         )
+         UPDATE tools.uses u SET input = jsonb_build_object('command', $2::text)
+           FROM memory.operator_turns t
+          WHERE t.id = $1 AND u.request_id = t.start_request_id",
+    )
+    .bind(turn)
+    .bind(command)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 async fn nobody_can_tell_what_it_did(pool: &PgPool) -> anyhow::Result<()> {
     sqlx::query("UPDATE tools.uses SET input = jsonb_build_object('command', './ship.sh')")
         .execute(pool)
@@ -83,7 +102,8 @@ async fn nobody_can_tell_what_it_did(pool: &PgPool) -> anyhow::Result<()> {
 async fn shipment_labels(pool: &PgPool) -> anyhow::Result<Vec<(String, String, String)>> {
     Ok(sqlx::query_as(
         "SELECT source, item_key, target FROM decisions.learning_evidence
-          WHERE point = 'turn_judge' AND axis = 'shipment_happened'",
+          WHERE point = 'turn_judge' AND axis = 'shipment_happened'
+          ORDER BY target DESC",
     )
     .fetch_all(pool)
     .await?)
@@ -127,6 +147,7 @@ async fn older_turns_resume_from_the_last_completed_page_even_if_evidence_was_wr
     .await?;
     assert!(shipment_labels(pool).await?.is_empty());
 
+    it_ran(pool, only_looked, "git status").await?;
     let first = sync_at(&persist, now).await?.earlier;
     assert_eq!((first.read, first.is_done), (2, true));
     let of_the_commit = (
@@ -134,25 +155,27 @@ async fn older_turns_resume_from_the_last_completed_page_even_if_evidence_was_wr
         format!("turn:{committed}"),
         "true".to_owned(),
     );
-    assert_eq!(
-        shipment_labels(pool).await?,
-        std::slice::from_ref(&of_the_commit)
+    let of_the_status = (
+        EXTRACTOR.to_owned(),
+        format!("turn:{only_looked}"),
+        "false".to_owned(),
     );
+    let both = [of_the_commit.clone(), of_the_status];
+    assert_eq!(shipment_labels(pool).await?, both);
 
     let again = sync_at(&persist, now).await?.earlier;
     assert_eq!((again.looked_at, again.is_done), (0, true));
-    assert_eq!(
-        shipment_labels(pool).await?,
-        std::slice::from_ref(&of_the_commit)
-    );
+    assert_eq!(shipment_labels(pool).await?, both);
 
+    it_ran(pool, only_looked, "echo \"$(./ship.sh)\"").await?;
     sqlx::query("UPDATE decisions.capture_backfills SET job = 'turn_examples/old' WHERE job = $1")
         .bind(super::job())
         .execute(pool)
         .await?;
     let under_new_rules = sync_at(&persist, now).await?.earlier;
     assert_eq!((under_new_rules.read, under_new_rules.is_done), (2, true));
-    assert_eq!(under_new_rules.kept.written(), 0);
+    let kept = under_new_rules.kept;
+    assert_eq!((kept.added, kept.revised, kept.withdrawn), (0, 0, 2));
     assert_eq!(
         shipment_labels(pool).await?,
         std::slice::from_ref(&of_the_commit)

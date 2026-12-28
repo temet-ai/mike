@@ -85,6 +85,10 @@ impl Breaker {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    pub(super) fn is_closed(&self) -> bool {
+        self.lock().open_until.is_none()
+    }
+
     pub fn gate(&self, now: Instant) -> Gate {
         let mut s = self.lock();
         match s.open_until {
@@ -167,11 +171,16 @@ mod tests {
             b.failed(t0);
         }
         assert_eq!(b.gate(t0), Gate::Closed);
+        assert!(b.is_closed());
         b.failed(t0);
+        assert!(!b.is_closed());
         assert!(matches!(b.gate(t0), Gate::Open { .. }));
         let later = t0 + FIRST_COOLDOWN + Duration::from_millis(1);
         assert_eq!(b.gate(later), Gate::Probe);
+        assert!(!b.is_closed());
         assert!(matches!(b.gate(later), Gate::Open { .. }));
+        b.succeeded();
+        assert!(b.is_closed());
     }
 
     #[test]

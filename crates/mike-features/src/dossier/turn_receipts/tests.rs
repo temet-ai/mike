@@ -276,3 +276,52 @@ fn a_call_without_an_exit_code_proves_only_what_its_output_shows() {
     let shown = receipts(&[codex("git commit -m x", "[main 1a2b3c4] x")]);
     assert_eq!(shown.shipped, Settled::Happened);
 }
+
+#[test]
+fn a_command_inside_quotes_leaves_open_what_it_may_have_done() {
+    let unknown = Settled::Unknown(UNKNOWN_COMMAND);
+    for (command, checked, shipped) in [
+        (
+            "out=\"$(cargo test 2>&1)\"; echo \"$out\"",
+            unknown,
+            Settled::DidNot,
+        ),
+        ("echo \"$(git push)\"", Settled::DidNot, unknown),
+        ("cat <<EOF\n$(git push)\nEOF", Settled::DidNot, unknown),
+        ("echo \"$(./report.sh | tail -1)\"", unknown, unknown),
+        (
+            "cd \"$(git rev-parse --show-toplevel)\" && ls",
+            Settled::DidNot,
+            Settled::DidNot,
+        ),
+        ("echo '$(git push)'", Settled::DidNot, Settled::DidNot),
+    ] {
+        let found = receipts(&[bash(1, command, "", false)]);
+        assert_eq!(
+            (found.checked, found.shipped),
+            (checked, shipped),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_command_inside_quotes_keeps_the_proof_of_the_check_beside_it() {
+    let passed = Some((CheckResult::Passed, Some(Proof::ExitCode)));
+    let command = "cd \"$(git rev-parse --show-toplevel)\" && cargo test";
+    assert_eq!(proof(command, "ok", false), passed);
+    let failed = Some((CheckResult::Failed, Some(Proof::ExitCode)));
+    assert_eq!(proof(command, "Exit code 101", true), failed);
+    let summary = "Summary [ 1.0s] 4 tests run: 4 passed, 0 skipped";
+    for older in [
+        "echo \"$(cat old.log)\"",
+        "old=\"$(cat old.log)\"; echo \"$old\"",
+    ] {
+        let command = format!("cargo nextest run | tail -3; {older}");
+        assert_eq!(
+            proof(&command, summary, false),
+            Some((CheckResult::Hidden, None)),
+            "{older}"
+        );
+    }
+}

@@ -2,9 +2,9 @@
 import time
 from collections import Counter
 
+from . import calibration as confidence
 from . import data, learners
-
-MIN_PROBABILITY = 1e-9
+from .calibration import MIN_PROBABILITY
 
 
 def baseline(head, x, y):
@@ -100,6 +100,34 @@ def nominate(calibration):
     return min(eligible, key=lambda m: (scores[m]["log_loss"], m), default="saved")
 
 
+def rescaled(cal, test, scores, raw):
+    """Compare log loss before and after one temperature per challenger.
+
+    The fit sees calibration rows only. The saved model already has its own
+    temperature and stays as it is. Nothing here feeds the nomination.
+    """
+    split, y = len(cal), data.labels(cal)
+    if not confidence.supported(y, [r["family"] for r in cal]):
+        return {"state": "declined",
+                "reason": "Calibration needs both answers from at least two families each"}
+    fitted = {m: confidence.fit(p[:split], y) for m, p in scores.items() if m != "saved"}
+    scaled = {m: confidence.scale(scores[m], t) for m, t in fitted.items()}
+    scaled["saved"] = scores["saved"]
+    after = {"calibration": assess(cal, {m: p[:split] for m, p in scaled.items()}),
+             "test": assess(test, {m: p[split:] for m, p in scaled.items()})}
+
+    def losses(part, population, method):
+        old, new = (r[part][population].get("methods") for r in (raw, after))
+        return old and {"raw": old[method]["log_loss"], "scaled": new[method]["log_loss"],
+                        "saved": old["saved"]["log_loss"]}
+
+    return {"state": "fitted", "methods": {
+        m: {"temperature": t, "at_limit": confidence.at_limit(t),
+            "log_loss": {part: {population: losses(part, population, m)
+                                for population in ("all", "approved")} for part in after}}
+        for m, t in fitted.items()}}
+
+
 def compare(cohort, related):
     train, cal, test = (cohort.parts[p] for p in data.PARTS)
     model = cohort.meta["model"]
@@ -125,9 +153,12 @@ def compare(cohort, related):
     scores["saved"] = reference
     assessment = assess(cal, {k: p[:len(cal)] for k, p in scores.items()})
     choice = nominate(assessment)
+    held_out = assess(test, {k: p[len(cal):] for k, p in scores.items()}, paired=True)
     return {
         "train": dict(Counter(r["source"] for r in train)), "auxiliary": extras,
         "fit_and_predict_seconds": elapsed, "calibration": assessment,
         "calibration_choice": choice, "comparison": "offline_unthresholded",
-        "test": assess(test, {k: p[len(cal):] for k, p in scores.items()}, paired=True),
+        "test": held_out,
+        "temperature_scaling": rescaled(cal, test, scores,
+                                        {"calibration": assessment, "test": held_out}),
     }

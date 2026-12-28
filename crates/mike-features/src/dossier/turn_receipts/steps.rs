@@ -1,6 +1,5 @@
-use std::sync::LazyLock;
-
-use regex::Regex;
+use super::documents::{starts_a_comment, without_documents};
+use super::within::{Held, without_marks};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Join {
@@ -18,15 +17,17 @@ pub struct Step {
     pub is_tested: bool,
     pub is_substituted: bool,
     pub is_in_a_subshell: bool,
+    pub within: Vec<Step>,
 }
 
-static HEREDOC: LazyLock<Regex> = LazyLock::new(|| {
-    match Regex::new(r#"(?:^|[^<])<<-?\s*(?:'([A-Za-z_]\w*)'|"([A-Za-z_]\w*)"|\\?([A-Za-z_]\w*))"#)
-    {
-        Ok(re) => re,
-        Err(e) => panic!("invalid heredoc pattern: {e}"),
+impl Step {
+    pub fn all_within(&self) -> Vec<&Self> {
+        self.within
+            .iter()
+            .flat_map(|inner| std::iter::once(inner).chain(inner.all_within()))
+            .collect()
     }
-});
+}
 
 const TESTS_A_COMMAND: [&str; 5] = ["!", "if", "elif", "while", "until"];
 
@@ -35,61 +36,49 @@ const WRAPPERS: [&str; 16] = [
     "until", "!", "{", "}",
 ];
 
-fn heredoc_ends(line: &str) -> Vec<String> {
-    HEREDOC
-        .captures_iter(line)
-        .filter_map(|found| {
-            [1, 2, 3]
-                .iter()
-                .find_map(|group| found.get(*group))
-                .map(|name| name.as_str().to_owned())
-        })
-        .collect()
+fn shown_of(quoted: &[char]) -> String {
+    let is_an_option = quoted.first() == Some(&'-');
+    let name = quoted
+        .iter()
+        .take_while(|ch| is_an_option && (**ch == '-' || ch.is_ascii_alphanumeric()));
+    name.chain(&['_']).collect()
 }
 
-fn without_heredocs(command: &str) -> Option<String> {
+fn without_quotes(command: &str, held: &mut Held) -> Option<String> {
+    let text: Vec<char> = command.chars().collect();
     let mut kept = String::with_capacity(command.len());
-    let mut open: Vec<String> = Vec::new();
-    for line in command.lines() {
-        match open.first() {
-            Some(end) if line.trim() == end => {
-                open.remove(0);
+    let mut at = 0;
+    while let Some(&ch) = text.get(at) {
+        let before = at.checked_sub(1).map(|before| text[before]);
+        at = match ch {
+            _ if starts_a_comment(ch, before) => {
+                let ends = text[at..].iter().position(|ch| *ch == '\n');
+                ends.map_or(text.len(), |ends| at + ends)
             }
-            Some(_) => {}
-            None => {
-                open = heredoc_ends(line);
-                kept.push_str(&HEREDOC.replace_all(line, " "));
-                kept.push('\n');
+            '\'' => {
+                let closes = at + 1 + text[at + 1..].iter().position(|ch| *ch == '\'')?;
+                kept.push_str(&shown_of(&text[at + 1..closes]));
+                closes + 1
             }
-        }
-    }
-    open.is_empty().then_some(kept)
-}
-
-fn without_quotes(command: &str) -> Option<String> {
-    let mut kept = String::with_capacity(command.len());
-    let mut open: Option<char> = None;
-    let mut chars = command.chars();
-    while let Some(ch) = chars.next() {
-        match open {
-            Some('"') if ch == '\\' => {
-                chars.next();
+            '"' => {
+                let (mark, closes) = held.keep_from_quotes(&text, at + 1)?;
+                kept.push_str(&shown_of(&text[at + 1..closes]));
+                kept.extend(mark);
+                closes + 1
             }
-            Some(quote) if ch == quote => open = None,
-            Some(_) => {}
-            None if ch == '\'' || ch == '"' => {
-                kept.push('_');
-                open = Some(ch);
-            }
-            None if ch == '\\' => {
-                if chars.next() != Some('\n') {
+            '\\' => {
+                if text.get(at + 1) != Some(&'\n') {
                     kept.push('_');
                 }
+                at + 2
             }
-            None => kept.push(ch),
-        }
+            _ => {
+                kept.push(ch);
+                at + 1
+            }
+        };
     }
-    open.is_none().then_some(kept)
+    Some(kept)
 }
 
 fn joins_at(rest: &str, before: Option<char>) -> Option<(Join, usize)> {
@@ -134,11 +123,8 @@ fn unwrapped(words: Vec<String>) -> Vec<String> {
 }
 
 fn words_of(text: &str) -> Vec<String> {
-    let code = text.split(" #").next().unwrap_or_default();
-    if code.trim_start().starts_with('#') {
-        return Vec::new();
-    }
-    code.trim_end_matches('$')
+    without_marks(text, "")
+        .trim_end_matches('$')
         .split_whitespace()
         .map(str::to_owned)
         .collect()
@@ -175,7 +161,13 @@ impl Nesting {
 }
 
 pub fn steps(command: &str) -> Option<Vec<Step>> {
-    let bare = without_quotes(&without_heredocs(command)?)?;
+    let mut held = Held::default();
+    let command = without_documents(&without_marks(command, "_"), &mut held)?;
+    split(&command, &mut held)
+}
+
+fn split(command: &str, held: &mut Held) -> Option<Vec<Step>> {
+    let bare = without_quotes(command, held)?;
     let mut steps: Vec<Step> = Vec::new();
     let mut nesting = Nesting::default();
     let mut start = 0;
@@ -186,12 +178,12 @@ pub fn steps(command: &str) -> Option<Vec<Step>> {
             at += bare[at..].chars().next().map_or(1, char::len_utf8);
             continue;
         };
-        push(&mut steps, &bare[start..at], (Some(join), &nesting));
+        push(&mut steps, &bare[start..at], (Some(join), &nesting), held);
         nesting.passes(bare[at..].chars().next(), before);
         at += width;
         start = at;
     }
-    push(&mut steps, &bare[start..], (None, &nesting));
+    push(&mut steps, &bare[start..], (None, &nesting), held);
     if let Some(last) = steps.last_mut()
         && last.join != Some(Join::Background)
     {
@@ -200,20 +192,27 @@ pub fn steps(command: &str) -> Option<Vec<Step>> {
     Some(steps)
 }
 
-fn push(steps: &mut Vec<Step>, text: &str, (join, nesting): (Option<Join>, &Nesting)) {
+fn push(
+    steps: &mut Vec<Step>,
+    text: &str,
+    (join, nesting): (Option<Join>, &Nesting),
+    held: &mut Held,
+) {
+    let within = held.run_within(text, split);
     let written = words_of(text);
     let is_tested = written
         .iter()
         .take_while(|word| WRAPPERS.contains(&word.as_str()))
         .any(|word| TESTS_A_COMMAND.contains(&word.as_str()));
     let words = unwrapped(written);
-    if !words.is_empty() {
+    if !words.is_empty() || !within.is_empty() {
         steps.push(Step {
             words,
             join,
             is_tested,
             is_substituted: nesting.is_substituted(),
             is_in_a_subshell: !nesting.open.is_empty(),
+            within,
         });
     }
 }

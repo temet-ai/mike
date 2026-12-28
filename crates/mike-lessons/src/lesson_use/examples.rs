@@ -168,7 +168,8 @@ pub fn examples(evidence: &Evidence, known_at: DateTime<Utc>) -> Vec<Example> {
         while let Some(event) = waiting.next_if(|event| event.at <= supply.supplied_at) {
             apply(&mut ledger, &event);
         }
-        if let Some(receipt) = targets.get(&supply.item_id) {
+        let target = targets.get(&supply.item_id);
+        if let Some(receipt) = target.filter(|_| !supply.request_is_lost()) {
             let inputs = inputs_of(supply, &ledger, &evidence.left_out);
             found.extend(example(supply, receipt, inputs));
         }

@@ -329,7 +329,58 @@ def check_reasons():
     print(f"Verified {len(cases)} reasons for an example that no longer counts.")
 
 
+def check_challenger_cohort():
+    """Replay two agreeing sources in reverse ID order, then invalidate the saved comparison."""
+    sql = (ROOT.parent / "challengers/cohort.sql").read_text()
+    body = sql[sql.index("SET LOCAL timezone"):]
+    revise = """
+        INSERT INTO decisions.learning_examples(point,variant,axis,item_key,group_key,session_id,decided_at,
+            available_at,features,target,writer,source,source_key,revision,ask_digest,origins)
+        SELECT point,variant,axis,item_key,'work:one',session_id,decided_at,available_at,'{"x":1}',
+            CASE WHEN source='session_observation_v1' THEN 'false' ELSE target END,
+            writer,source,source_key,2,ask_digest,origins
+        FROM decisions.learning_examples WHERE axis='shipment_happened' AND revision=1 AND """
+    setup = revise + """source IN ('turn_outcomes_v1','turn_outcomes_read_v1') ORDER BY id;
+        -- A reserved example without a session contributes a NULL family, which must not block other items.
+        UPDATE decisions.learning_sources SET role='test_only'
+        WHERE point='turn_judge' AND axis='shipment_happened' AND source='turn_receipts_v1';
+        INSERT INTO decisions.learning_examples(point,variant,axis,item_key,group_key,decided_at,available_at,
+            features,target,writer,source,source_key,revision)
+        SELECT point,variant,axis,'unrelated','other',now(),now(),'{}','true','code','turn_receipts_v1','other',1
+        FROM decisions.learning_runs WHERE id=:run_id;
+        WITH artifact AS (
+            INSERT INTO decisions.learning_artifacts(point,variant,axis,digest,format,model)
+            SELECT point,variant,axis,repeat('a',64),1,'{"kind":"yes_no"}'
+            FROM decisions.learning_runs WHERE id=:run_id RETURNING id
+        )
+        UPDATE decisions.learning_runs SET artifact_id=artifact.id, decision='kept', finished_at=now(),
+            train_ids=(SELECT array_agg(id ORDER BY id DESC) FROM decisions.learning_examples
+                       WHERE axis='shipment_happened' AND revision=2),
+            metrics='{"learner_version":2,"learning_curve":[{"percent":100,"measured":true,"cases":2,"test_cases":0}]}'
+        FROM artifact WHERE learning_runs.id=:run_id;"""
+    reserve = """INSERT INTO decisions.learning_reserved_groups(group_key,reason)
+        SELECT {key},'test' FROM decisions.learning_examples WHERE source='turn_outcomes_v1' AND revision=2"""
+    changes = [
+        "UPDATE decisions.learning_runs SET train_ids=ARRAY[train_ids[1],train_ids[1]] WHERE id=:run_id",
+        *(reserve.format(key=k) for k in ("group_key", "decisions.learning_group(session_id)", "'item:' || item_key")),
+        revise + "source='session_observation_v1'",
+        observed("turn_outcomes_read_v1", "unknown"),
+    ]
+    lines = iter(query(f"\\set run_id {DIRECT}\n" + "".join(
+        f"BEGIN;\n{setup}\n{change};\n{body}\n" for change in ["SELECT", *changes])))
+    header, first, last = (json.loads(next(lines)) for _ in range(3))
+    assert header["error"] is None and first["id"] > last["id"], header
+    assert first["family"] == last["family"] and first["family"] not in (None, first["group_key"])
+    for index, change in enumerate(changes):
+        refused = json.loads(next(lines))
+        reason = "Duplicate examples" if index == 0 else "Evidence no longer eligible"
+        assert refused["model"] is None and refused["error"].startswith(reason), change
+    assert next(lines, None) is None
+    print(f"Verified saved example order and {len(changes)} refusals in challenger replay.")
+
+
 def check():
+    check_challenger_cohort()
     check_vectors()
     check_compact()
     check_scope()

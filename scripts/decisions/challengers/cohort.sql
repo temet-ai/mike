@@ -19,26 +19,18 @@ WITH run AS MATERIALIZED (
       AND (r.metrics->>'learner_version')::integer >= 2
       AND coalesce(r.metrics #>> '{context_reader,selected}', 'false') = 'false'
       AND r.metrics->'learning_curve'->-1 @> '{"percent":100,"measured":true}'
-), listed AS (
-    SELECT part, u.id, u.position
-    FROM run r CROSS JOIN LATERAL (
-        VALUES ('train', r.train_ids), ('cal', r.calibration_ids), ('test', r.test_ids)
-    ) parts(part, ids)
-    CROSS JOIN LATERAL unnest(parts.ids) WITH ORDINALITY u(id, position)
 ), evidence AS MATERIALIZED (
     -- Only the newest evidence from a currently accepted writer and version.
     SELECT e.id, e.point, e.variant, e.axis, e.item_key, e.group_key, e.session_id, e.role,
+           CASE WHEN e.session_id IS NOT NULL THEN decisions.learning_group(e.session_id) END AS family,
            e.ask_digest, e.source, e.source_version, e.source_key, e.target, e.features,
            e.decided_at, e.available_at, e.known_at, e.created_at
     FROM decisions.learning_evidence e JOIN run USING (point, variant, axis)
-), families AS MATERIALIZED (
-    SELECT session_id, decisions.learning_group(session_id) AS family
-    FROM (SELECT DISTINCT session_id FROM evidence WHERE session_id IS NOT NULL) sessions
 ), blocked AS MATERIALIZED (
     SELECT group_key AS key FROM decisions.learning_reserved_groups
     UNION
-    SELECT unnest(ARRAY[e.group_key, f.family, 'item:' || e.item_key])
-    FROM evidence e LEFT JOIN families f USING (session_id)
+    SELECT unnest(ARRAY[e.group_key, e.family, 'item:' || e.item_key])
+    FROM evidence e
     WHERE e.role = 'test_only'
 ), agreed AS (
     SELECT e.item_key FROM evidence e CROSS JOIN run r
@@ -51,26 +43,29 @@ WITH run AS MATERIALIZED (
     ORDER BY s.source, s.axis = '*'
 ), usable AS MATERIALIZED (
     SELECT e.id, e.item_key, e.group_key,
-           CASE WHEN e.session_id IS NULL THEN e.group_key ELSE f.family END AS family,
-           p.part, p.position, e.features, e.target, e.source, e.source_version,
+           CASE WHEN e.session_id IS NULL THEN e.group_key ELSE e.family END AS family,
+           parts.part, p.position, e.features, e.target, e.source, e.source_version,
            coalesce(s.measured_outcome_version = e.source_version, false) AS approved,
            e.known_at, e.decided_at
-    FROM listed p JOIN evidence e USING (id)
-    JOIN agreed USING (item_key)
+    FROM evidence e
     JOIN sources s USING (source)
-    LEFT JOIN families f USING (session_id)
     CROSS JOIN run r
+    CROSS JOIN LATERAL (
+        VALUES ('train', r.train_ids), ('cal', r.calibration_ids), ('test', r.test_ids)
+    ) parts(part, ids)
+    CROSS JOIN LATERAL unnest(array_positions(parts.ids, e.id)) p(position)
     WHERE e.role = 'fit' AND e.target IN ('true','false')
       AND jsonb_typeof(e.features) = 'object' AND e.features <> '{}'
       AND NOT jsonb_path_exists(e.features, '$.* ? (@.type() != "number")')
       AND NOT (e.id = ANY(r.reserved_ids))
-      AND NOT EXISTS (
-          SELECT FROM blocked b WHERE b.key IN (e.group_key, f.family, 'item:' || e.item_key)
-      )
-      AND (p.part = 'train' OR e.source NOT IN
+      AND (e.item_key IN (SELECT item_key FROM agreed)) IS TRUE
+      AND e.group_key NOT IN (SELECT key FROM blocked WHERE key IS NOT NULL)
+      AND (e.family IS NULL OR e.family NOT IN (SELECT key FROM blocked WHERE key IS NOT NULL))
+      AND ('item:' || e.item_key) NOT IN (SELECT key FROM blocked WHERE key IS NOT NULL)
+      AND (parts.part = 'train' OR e.source NOT IN
            ('session_observation_v1', 'lesson_past_hold', 'blind_check_hard'))
       AND e.known_at >= e.decided_at AND e.known_at <= r.finished_at
-      AND CASE p.part
+      AND CASE parts.part
           WHEN 'train' THEN e.known_at < (r.windows->>'calibration_from')::timestamptz
           WHEN 'cal' THEN e.decided_at >= (r.windows->>'calibration_from')::timestamptz
                       AND e.known_at < (r.windows->>'test_from')::timestamptz

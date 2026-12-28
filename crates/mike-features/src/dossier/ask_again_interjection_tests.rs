@@ -120,7 +120,12 @@ async fn an_interjection_that_is_too_slow_does_not_stop_the_pass() -> anyhow::Re
         vec![None, None, filled.clone()]
     );
     f.slow.store(false, Ordering::SeqCst);
-    interjection_kinds(&env, Utc::now()).await?;
+    let again = interjection_kinds(&env, Utc::now()).await?;
+    assert_eq!(
+        (again.found, again.held),
+        (2, 0),
+        "a timeout and a refusal for another reason are both asked again"
+    );
     assert_eq!(
         f.kinds_of_interjections().await?,
         vec![filled.clone(), None, filled]

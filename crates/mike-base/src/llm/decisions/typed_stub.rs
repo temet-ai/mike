@@ -11,7 +11,9 @@ use crate::settings::SettingsOverlay;
 use crate::settings::meta_decisions::DEFAULT_LOCAL_URL;
 
 pub const PATH: &str = "/typed-answers";
+pub const LOADED_PATH: &str = "/typed-answers/loaded";
 const WITHIN_MS: &str = "?within_ms=";
+pub const LOADS_FIRST: &str = "#loads-first";
 
 pub fn answer_from(overlay: &mut SettingsOverlay, server: &str) {
     overlay.decisions_local_url = format!("{server}{PATH}");
@@ -78,6 +80,19 @@ impl TypedStub {
             },
         });
         (body, call, response)
+    }
+
+    pub(super) async fn has_loaded(&self, limit: Duration) -> bool {
+        let Some(url) = self.url.strip_suffix(LOADS_FIRST) else {
+            return true;
+        };
+        let Ok(http) = crate::http_client::builder("typed-stub").build() else {
+            return false;
+        };
+        let url = url.replace(PATH, LOADED_PATH);
+        tokio::time::timeout(limit, http.get(url).send())
+            .await
+            .is_ok_and(|reply| reply.is_ok())
     }
 
     async fn post(&self, body: &Value) -> Result<Value, LlmError> {

@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use crate::analysis::exchange::{Exchange, sources, turns_around};
 use crate::llm::decisions::Question;
 use crate::llm::decisions::operator_text::typed_by_operator;
+use crate::llm::decisions::ours::fit;
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::decisions::trace::{NotAsked, Trace, keys::message_key};
@@ -106,6 +107,15 @@ fn subject(message: &Message<'_>) -> DecisionSubject {
         },
         ..DecisionSubject::default()
     }
+}
+
+pub fn refused_for_its_length(message: &Message<'_>) -> Option<String> {
+    let typed = typed(message.operator_text)?;
+    let state = Asking::of(message, &typed).state;
+    let most = *fit::tries(POINT, fit::sheet_chars(POINT)).first()?;
+    fit::refuse_to_cut(POINT, &state, most)
+        .err()
+        .map(|refusal| refusal.to_string())
 }
 
 pub async fn classify(decider: &Decider, message: &Message<'_>) -> Reading {

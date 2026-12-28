@@ -9,11 +9,13 @@ import math
 import struct
 
 FACT = "sample_draw"
-REASONS = ("answers_differ", "close_call", "call_failed", "answer_mix", "few_examples")
+# A seal keeps places in this list, so a new reason goes at the end.
+REASONS = ("answers_differ", "close_call", "call_failed", "answer_mix", "few_examples", "candidate_differs")
 PARTS = ("random", "focus")
 NAMES = ("sample", "part", "reason", "chance", *REASONS)
 SHAPE = struct.Struct(">B5sBBHd")
-VERSION = 1
+VERSION = 2
+LEGACY_REASONS = 5
 NOTHING = 255
 CHECK = 4
 
@@ -27,8 +29,10 @@ def check(body, item):
 
 
 def close(item, sample, part, reason=None, chance=None, holds=()):
-    body = SHAPE.pack(VERSION, bytes.fromhex(sample), PARTS.index(part),
-                      NOTHING if reason is None else REASONS.index(reason),
+    code = NOTHING if reason is None else REASONS.index(reason)
+    # An older reader skips unknown versions, but would index past its list of reasons.
+    version = 1 if code == NOTHING or code < LEGACY_REASONS else VERSION
+    body = SHAPE.pack(version, bytes.fromhex(sample), PARTS.index(part), code,
                       sum(1 << REASONS.index(name) for name in holds), math.nan if chance is None else chance)
     whole = body + check(body, item)
     hidden = bytes(one ^ other for one, other in zip(whole, stream(item, len(whole))))
@@ -47,9 +51,11 @@ def opened(text, item):
         return None
     whole = bytes(one ^ other for one, other in zip(hidden, stream(item, len(hidden))))
     body = whole[:SHAPE.size]
-    if whole[SHAPE.size:] != check(body, item) or body[0] != VERSION:
+    if whole[SHAPE.size:] != check(body, item) or body[0] not in (1, VERSION):
         return None
     _, sample, part, reason, holds, chance = SHAPE.unpack(body)
+    if part >= len(PARTS) or (reason != NOTHING and reason >= len(REASONS)):
+        return None
     return {"sample": sample.hex(), "part": PARTS[part], "reason": None if reason == NOTHING else REASONS[reason],
             "chance": None if math.isnan(chance) else chance,
             **{name: bool(holds >> at & 1) for at, name in enumerate(REASONS)}}

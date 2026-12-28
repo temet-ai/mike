@@ -37,6 +37,7 @@ static HTTP: LazyLock<Option<reqwest::Client>> = LazyLock::new(|| {
 const CONNECT_WITHIN: Duration = Duration::from_millis(800);
 
 mod admission;
+mod loading;
 
 tokio::task_local! {
     static PROMPT: (Uuid, Instant);

@@ -137,6 +137,35 @@ fn a_withdrawn_verdict_leaves_no_example_and_no_history() {
 }
 
 #[test]
+fn a_supply_whose_request_is_lost_is_no_example_and_still_counts_as_history() {
+    let delivered = Supply {
+        prompt: Some("Another Claude session sent a message:\nship it\n\nSay when.".to_owned()),
+        ..supply(1, LESSON, 1, 0)
+    };
+    let beside_a_later_one = |first: &Supply| {
+        let evidence = evidence(&[
+            (first.clone(), receipt(1, "used", 1)),
+            (supply(2, LESSON, 2, 30), receipt(2, "used", 31)),
+        ]);
+        (record_of(&evidence, 1), record_of(&evidence, 2))
+    };
+    let history = Some(record(1, 1, 1));
+    assert_eq!(beside_a_later_one(&delivered), (None, history));
+
+    let with_its_request = Supply {
+        asked_request: Some("ship it\n\nSay when.".to_owned()),
+        ..delivered.clone()
+    };
+    let with_its_inputs = Supply {
+        recorded: Some(SelectionInputs::default().flat()),
+        ..delivered
+    };
+    for known in [with_its_request, with_its_inputs] {
+        assert_eq!(beside_a_later_one(&known), (Some(record(0, 0, 0)), history));
+    }
+}
+
+#[test]
 fn a_model_written_verdict_is_neither_a_target_nor_history() {
     let mut rows = vec![
         (supply(1, LESSON, 1, 0), receipt(1, "used", 1)),

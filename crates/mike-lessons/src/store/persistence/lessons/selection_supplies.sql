@@ -28,7 +28,9 @@
 -- cleaned off then. The decision is the one the supply names, or for older ones the one that
 -- decisions.past_lesson_requests names for the same turn and agent, never one found by time. It must have put this
 -- lesson with these words, its text must stand whole in the turn's own prompt, and nothing of it may be cut, missing
--- or withdrawn. In every other case it is NULL and the prompt is cleaned as before.
+-- or withdrawn. In every other case it is NULL and the prompt is cleaned as before, but where that cleaning takes the
+-- paragraph the prompt opens with, what was asked is not known: the case trains nothing (Supply::request_is_lost) and
+-- its receipt still counts in the lesson's record.
 WITH settled AS MATERIALIZED (
     SELECT g.supplied_item_id AS item_id, max(g.available_at) AS at
       FROM decisions.lesson_receipt_log g

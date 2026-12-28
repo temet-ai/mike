@@ -65,3 +65,70 @@ fn a_job_sent_to_the_background_says_so() {
         vec![("cargo test".to_owned(), Some(Join::Background))]
     );
 }
+
+fn within(command: &str) -> Vec<(String, Vec<String>)> {
+    steps(command)
+        .unwrap_or_default()
+        .iter()
+        .map(|step| {
+            let inner = step.all_within();
+            let inner = inner.iter().map(|one| one.words.join(" ")).collect();
+            (step.words.join(" "), inner)
+        })
+        .collect()
+}
+
+#[test]
+fn a_step_keeps_what_runs_inside_its_quotes_and_documents() {
+    for (command, outer, inner) in [
+        ("echo \"$(git push) done\"", "echo _", vec!["git push"]),
+        ("echo \"`git push`\"", "echo _", vec!["git push"]),
+        ("cat <<EOF\n$(git push)\nEOF", "cat", vec!["git push"]),
+        ("cat <<-\"EOF\"\n$(git push)\nEOF", "cat", vec![]),
+        ("cat <<\\EOF\n$(git push)\nEOF", "cat", vec![]),
+        ("echo '$(git push)'", "echo _", vec![]),
+        (
+            "git commit -m \"$(cat <<'EOF'\nrun $(git push)\nEOF\n)\"",
+            "git commit -m _",
+            vec!["cat"],
+        ),
+        (
+            "echo \"$(ls \"$(cargo test | tail -1)\")\"",
+            "echo _",
+            vec!["ls _", "cargo test", "tail -1"],
+        ),
+        ("echo \"$(case $x in a) ls;; esac)\"", "echo _", vec!["$("]),
+    ] {
+        let inner: Vec<String> = inner.into_iter().map(str::to_owned).collect();
+        assert_eq!(
+            within(command),
+            vec![(outer.to_owned(), inner)],
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_command_kept_in_a_variable_is_a_step_of_its_own() {
+    assert_eq!(
+        within("out=\"$(cargo test 2>&1)\"; echo \"$out\"; x=1"),
+        vec![
+            (String::new(), vec!["cargo test 2>&1".to_owned()]),
+            ("echo _".to_owned(), vec![]),
+        ]
+    );
+}
+
+#[test]
+fn a_quoted_option_keeps_its_name_and_never_passes_for_the_plain_one() {
+    assert_eq!(
+        programs("find . \"-exec\" x '--pre=./a b' \"- item\" 'x -y'"),
+        vec!["find . -exec_ x --pre_ -_ _"]
+    );
+}
+
+#[test]
+fn an_apostrophe_in_a_comment_hides_no_command() {
+    let command = "# don't wait\ngit push # it's quick\necho $# a#b";
+    assert_eq!(programs(command), vec!["git push", "echo $# a#b"]);
+}

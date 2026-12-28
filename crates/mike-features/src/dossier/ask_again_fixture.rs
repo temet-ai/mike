@@ -174,6 +174,13 @@ impl Fixture {
         DecisionEnv::new(self.persist.clone(), true, Arc::new(overlay))
     }
 
+    pub(crate) fn env_of_the_local_model(&self) -> DecisionEnv {
+        self.env_as_set(SettingsOverlay {
+            decisions_local_url: self.server.uri(),
+            ..SettingsOverlay::default()
+        })
+    }
+
     pub(crate) fn impatient_env(&self) -> anyhow::Result<DecisionEnv> {
         let mut overlay = typed_stub::overlay(&self.server.uri());
         typed_stub::answer_within(&mut overlay, LIMIT);

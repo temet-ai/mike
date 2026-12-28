@@ -53,6 +53,27 @@ class Seal(unittest.TestCase):
         self.assertEqual(len(set(found)), len(found))
         self.assertFalse(any(name in text for text in found for name in (*seal.REASONS, *seal.PARTS)))
 
+    def test_a_seal_from_before_a_reason_was_added_still_opens(self):
+        self.assertEqual(seal.REASONS[:5], ("answers_differ", "close_call", "call_failed", "answer_mix", "few_examples"))
+        told = seal.opened(seal.close(7, "26b0d04dc9", "focus", "few_examples", None, ["few_examples"]), 7)
+        self.assertEqual((told["reason"], told["candidate_differs"]), ("few_examples", False))
+
+    def test_an_older_reader_can_skip_a_draw_for_a_new_reason(self):
+        text = seal.close(7, "26b0d04dc9", "focus", "candidate_differs")
+        self.assertEqual(seal.opened(text, 7)["reason"], "candidate_differs")
+        with patch.object(seal, "VERSION", 1), patch.object(seal, "REASONS", seal.REASONS[:5]):
+            self.assertIsNone(seal.opened(text, 7))
+            early = seal.close(7, "26b0d04dc9", "focus", "close_call")
+        self.assertEqual(seal.opened(early, 7)["reason"], "close_call")
+
+    def test_a_draw_with_an_unknown_reason_or_part_is_unreadable(self):
+        with patch.object(seal, "REASONS", (*seal.REASONS, "new_reason")):
+            reason = seal.close(7, "26b0d04dc9", "focus", "new_reason")
+        with patch.object(seal, "PARTS", (*seal.PARTS, "new_part")):
+            part = seal.close(7, "26b0d04dc9", "new_part")
+        for text in (reason, part):
+            self.assertIsNone(seal.opened(text, 7))
+
     def test_a_note_may_hold_it(self):
         for item in range(1, 200):
             text = seal.close(item, "26b0d04dc9", "random", None, 0.5)
@@ -61,6 +82,16 @@ class Seal(unittest.TestCase):
 
 
 class Draw(unittest.TestCase):
+    def test_a_changed_candidate_draw_gets_its_own_notebook_entry(self):
+        def sample(item):
+            entries = sampling.marked([entry(1), entry(2)], {item})
+            picked = drawn(entries, limit=1, focus=["candidate_differs"])[0]
+            self.assertEqual(items(picked), [item])
+            return sampling.named(1, {}, entries, picked)
+
+        self.assertEqual(sample(1), sample(1))
+        self.assertNotEqual(sample(1), sample(2))
+
     def test_the_same_seed_gives_the_same_draw_and_another_seed_another(self):
         entries = [entry(item, family=FAMILIES[item % 3]) for item in range(1, 60)]
         first, again, other = (items(drawn(order, seed=seed, random=4)[0]) for order, seed in (
@@ -100,10 +131,16 @@ class Draw(unittest.TestCase):
     def test_each_reason_picks_what_it_says(self):
         entries = [entry(1, answers_differ=True), entry(2, margin=0.05), entry(3, call_failed=True, margin=None),
                    *(entry(item) for item in range(4, 30))]
-        for reason, item in (("answers_differ", 1), ("close_call", 2), ("call_failed", 3)):
+        entries = sampling.marked(entries, {4, 99})
+        for reason, item in (("answers_differ", 1), ("close_call", 2), ("call_failed", 3), ("candidate_differs", 4)):
             with self.subTest(reason):
                 found, _, frame = drawn(entries, focus=[reason])
                 self.assertEqual((items(found), found[0]["reason"], frame["candidates"]), ([item], reason, {reason: 1}))
+
+    def test_where_a_candidate_differs_comes_before_every_other_reason(self):
+        entries = sampling.marked([entry(item, margin=0.01) for item in range(1, 40)], {30})
+        found = drawn(entries, limit=1)[0]
+        self.assertEqual((items(found), found[0]["reason"]), ([30], "candidate_differs"))
 
     def test_an_uncaptured_confidence_is_no_close_call(self):
         self.assertEqual(drawn([entry(1, margin=None)], focus=["close_call"])[0], [])
@@ -201,8 +238,12 @@ import json, os, pathlib, sys
 sql = sys.stdin.read()
 folder = pathlib.Path(os.environ["FAKE_FOLDER"])
 known = json.loads((folder / "known").read_text())
-marks = {"signals": "answer_group", "reviewed": "said.item_id", "examples": "from_sessions", "samples": "decision-sample",
+marks = {"candidate_cohort": "Duplicate examples in saved manifest", "pick": "context_reader", "candidate_items": "surely",
+         "candidate": "'in_use'", "signals": "answer_group",
+         "reviewed": "said.item_id", "examples": "from_sessions", "samples": "decision-sample",
          "queue": "paired_question", "points": "with_a_session"}
+if known.get("refuses") in marks and marks[known["refuses"]] in sql:
+    sys.exit("ERROR:  canceling statement due to statement timeout")
 name = next(name for name, mark in marks.items() if mark in sql)
 if name == "queue" and known.get("fails"):
     sys.exit("ERROR:  canceling statement due to statement timeout")
@@ -210,7 +251,7 @@ print(*map(json.dumps, known.get(name, [])), sep="\\n")
 '''
 
 
-class Command(test_observe.WithMike):
+class WithDatabase(test_observe.WithMike):
     def setUp(self):
         super().setUp()
         self.folder = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -232,6 +273,8 @@ class Command(test_observe.WithMike):
         done = subprocess.run([str(test_observe.SCRIPT), *arguments], text=True, capture_output=True, timeout=30)
         return done, [json.loads(line) for line in done.stdout.splitlines()]
 
+
+class Command(WithDatabase):
     def test_a_sample_is_logged_once_and_repeats(self):
         done, first = self.run_script("sample", "turn_judge", "--limit", "4", "--random", "2")
         self.assertEqual((done.returncode, len(first)), (0, 5), done.stderr)
