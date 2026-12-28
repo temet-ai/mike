@@ -2,6 +2,7 @@ use anyhow::{Context as _, Result};
 use chrono::{DateTime, Utc};
 
 use super::goal_end;
+use crate::lesson_cache::keeper::GoalEnd;
 
 fn at(moment: &str) -> Result<DateTime<Utc>> {
     Ok(DateTime::parse_from_rfc3339(moment)
@@ -10,39 +11,36 @@ fn at(moment: &str) -> Result<DateTime<Utc>> {
 }
 
 #[test]
-fn goal_end_plain_end_is_read() -> Result<()> {
+fn goal_end_date_with_a_clock_time_is_the_end() -> Result<()> {
     let checkpoint = at("2026-12-23T10:30:00Z")?;
-    for (goal, end) in [
+    for (goal, earliest, latest) in [
         (
-            "Until Friday 25 December 08:00 SAST no clacks tower waits more than half an hour",
+            "Until Friday 25 December 08:00 SAST no finished change of the clacks waits: \
+             the towers' are read; the Post Office's are read.",
+            "2026-12-25T06:00:00Z",
             "2026-12-25T06:00:00Z",
         ),
         (
-            "Use the week's allowance before 09:00 on 25 December 2026 on repairs of the Drum",
+            "Use the week's allowance before 09:00 on 25 December 2026 on fixes of the Drum",
+            "2026-12-24T19:00:00Z",
             "2026-12-25T21:00:00Z",
         ),
         (
-            "Mend the Mended Drum by 25 December 2026 SAST.",
-            "2026-12-25T22:00:00Z",
-        ),
-        (
-            "Count the coins by the end of December 25th, 2026 UTC",
-            "2026-12-26T00:00:00Z",
-        ),
-        (
-            "Watch the gate until 2026-12-25 17:30 UTC",
+            "Watch the gate until 2026-12-25 17:30 UTC.",
+            "2026-12-25T17:30:00Z",
             "2026-12-25T17:30:00Z",
         ),
         (
-            "Guard the gate until 24 Dec 08:00 UTC, then until 26 Dec 08:00 UTC",
-            "2026-12-26T08:00:00Z",
-        ),
-        (
-            "Keep watch until 2 January 08:00 UTC",
+            "Guard the Opera House until 2nd January, at 08:00 GMT",
+            "2027-01-02T08:00:00Z",
             "2027-01-02T08:00:00Z",
         ),
     ] {
-        assert_eq!(goal_end(goal, checkpoint), Some(at(end)?), "{goal}");
+        let end = GoalEnd {
+            earliest: at(earliest)?,
+            latest: at(latest)?,
+        };
+        assert_eq!(goal_end(goal, checkpoint), Some(end), "{goal}");
     }
     Ok(())
 }
@@ -50,32 +48,33 @@ fn goal_end_plain_end_is_read() -> Result<()> {
 #[test]
 fn goal_end_without_a_year_is_the_one_nearest_the_checkpoint() -> Result<()> {
     let goal = "Guard the Opera House until 30 December 08:00 UTC";
-    assert_eq!(
-        goal_end(goal, at("2027-01-03T10:00:00Z")?),
-        Some(at("2026-12-30T08:00:00Z")?)
-    );
+    let end = goal_end(goal, at("2027-01-03T10:00:00Z")?);
+    assert_eq!(end.map(|end| end.latest), Some(at("2026-12-30T08:00:00Z")?));
     Ok(())
 }
 
 #[test]
-fn goal_end_date_that_is_not_a_plain_end_gives_none() -> Result<()> {
+fn goal_end_anything_less_plain_leaves_the_goal_open() -> Result<()> {
     let checkpoint = at("2026-12-23T10:30:00Z")?;
     for goal in [
         "",
+        "Keep the old route until 2 January, then delete it and its tests",
+        "Run the golem trial until 5 January and then decide whether to keep it",
+        "Get the schema in by 28 December; the rest of the split follows in January",
+        "Ship the stamps by 25 December",
         "Vetinari 2026-11-20: session data, memory and the post",
-        "Every letter of the Post Office that was delivered on 22 to 25 December 2026 is closed",
-        "Vetinari, 22 December 2026: \"draw and show the new stamps\"",
-        "Phase 0 of the clacks, written on 2026-08-31",
+        "Every letter delivered on 22 to 25 December 2026 is closed",
         "The watch rota, widened by Vimes on 2026-11-15",
         "Light the towers on the night of 28 December 2026",
-        "Every letter posted before 25 December 2026 is delivered",
-        "Do not open the vault before 25 December 2026",
-        "The figures from 1 December until 25 December are right",
-        "The report on the week before 25 December 2026",
-        "Mend the gate before the 25 December parade",
-        "Mend the gate by 22 to 25 December 2026",
-        "Mend the gate by 31 February 2026",
-        "Sort the mail by street before noon",
+        "Light the first tower by 08:00 on 28 December, then the others",
+        "Light the first tower by 28 December 08:00 and the others after it",
+        "Light the first tower by 08:00 on 28 December. The others follow",
+        "Light one by 08:00 on 26 December, the rest by 08:00 on 28 December",
+        "Do not open the vault before 09:00 on 25 December 2026",
+        "Every letter posted before 09:00 on 25 December 2026 is delivered",
+        "The figures from 1 December until 25 December 08:00 are right",
+        "Mend the gate by 08:00 on 31 February 2026",
+        "Mend the gate by 25:00 on 25 December 2026",
     ] {
         assert_eq!(goal_end(goal, checkpoint), None, "{goal}");
     }

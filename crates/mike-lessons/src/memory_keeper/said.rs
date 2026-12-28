@@ -7,8 +7,8 @@ use crate::wire::genuine::paste::unwrapped;
 use crate::wire::genuine::templates::{is_plugin_message, match_template};
 use crate::wire::{mail_text, system_reminder};
 
-const PEER_TAGS: [&str; 3] = ["hc", "teammate-message", "agent-message"];
 const CHANNEL_TAG: &str = "channel";
+const PEER_TAGS: [&str; 4] = ["hc", "teammate-message", "agent-message", CHANNEL_TAG];
 const CHANNEL_OF_A_SESSION: &str = "from_session=";
 const MIKE_MAIL_LEAD: &str = "[mike-mail:";
 const COORDINATOR_LEAD: &str = "Coordinator";
@@ -76,42 +76,76 @@ impl Parts {
 
     fn take_blocks(&mut self, message: &str) -> String {
         let mut outside = String::with_capacity(message.len());
-        let mut rest = message;
-        while let Some(at) = rest.find('<') {
-            outside.push_str(&rest[..at]);
-            rest = &rest[at..];
-            let len = match peers_block(rest) {
-                Some((len, inside)) => {
-                    self.peers.push(inside.to_owned());
-                    len
-                }
-                None => {
-                    outside.push('<');
-                    1
-                }
-            };
-            rest = &rest[len..];
+        let mut at = 0;
+        for block in peers_blocks(message) {
+            outside.push_str(&message[at..block.start]);
+            self.peers
+                .push(message[block.inside..block.inside_end].to_owned());
+            at = block.end;
         }
-        outside.push_str(rest);
+        outside.push_str(&message[at..]);
         outside
     }
 }
 
-fn peers_block(text: &str) -> Option<(usize, &str)> {
-    let name = text
-        .strip_prefix('<')?
+struct Block {
+    start: usize,
+    inside: usize,
+    inside_end: usize,
+    end: usize,
+}
+
+struct Tag {
+    kind: usize,
+    len: usize,
+    closes: bool,
+}
+
+fn peers_blocks(message: &str) -> Vec<Block> {
+    let mut open: [Vec<(usize, usize)>; PEER_TAGS.len()] = Default::default();
+    let mut outermost: Vec<Block> = Vec::new();
+    for (at, _) in message.match_indices('<') {
+        let Some(tag) = peers_tag(&message[at..]) else {
+            continue;
+        };
+        if !tag.closes {
+            open[tag.kind].push((at, at + tag.len));
+            continue;
+        }
+        let Some((start, inside)) = open[tag.kind].pop() else {
+            continue;
+        };
+        while outermost.pop_if(|block| block.start > start).is_some() {}
+        if outermost.last().is_none_or(|block| block.end <= start) {
+            outermost.push(Block {
+                start,
+                inside,
+                inside_end: at,
+                end: at + tag.len,
+            });
+        }
+    }
+    outermost
+}
+
+fn peers_tag(text: &str) -> Option<Tag> {
+    let after = text.strip_prefix('<')?;
+    let (closes, after) = match after.strip_prefix('/') {
+        Some(after) => (true, after),
+        None => (false, after),
+    };
+    let name = after
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
         .next()?;
-    if name != CHANNEL_TAG && !PEER_TAGS.contains(&name) {
-        return None;
-    }
-    let (opening, after) = text.split_once('>')?;
-    if name == CHANNEL_TAG && !opening.contains(CHANNEL_OF_A_SESSION) {
-        return None;
-    }
-    let close = format!("</{name}>");
-    let end = after.find(&close)?;
-    Some((opening.len() + 1 + end + close.len(), &after[..end]))
+    let kind = PEER_TAGS.iter().position(|tag| *tag == name)?;
+    let end = after.find(['<', '>'])?;
+    let is_a_tag = after[end..].starts_with('>')
+        && (closes || name != CHANNEL_TAG || after[..end].contains(CHANNEL_OF_A_SESSION));
+    is_a_tag.then(|| Tag {
+        kind,
+        len: text.len() - after.len() + end + 1,
+        closes,
+    })
 }
 
 fn peers_reminders(prompt: &str) -> Vec<String> {

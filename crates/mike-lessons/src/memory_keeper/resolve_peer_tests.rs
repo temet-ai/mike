@@ -132,6 +132,25 @@ fn resolve_goal_past_its_end_is_left_out_until_a_checkpoint_or_its_name() -> Res
 }
 
 #[test]
+fn resolve_goal_end_without_a_zone_hides_only_past_every_reading() -> Result<()> {
+    let goal = "Use the stamps before 09:00 on 25 December";
+    let last = |moment: &str| -> Result<[ThreadFacts; 1]> {
+        let checkpoint = DateTime::parse_from_rfc3339(moment)?.to_utc();
+        Ok([thread("stamp-use", goal, checkpoint)])
+    };
+    let after_the_earliest = last("2026-12-25T15:00:00Z")?;
+    assert_eq!(
+        picked("continue", &after_the_earliest)?.as_deref(),
+        Some("stamp-use")
+    );
+    let before = last("2026-12-24T15:00:00Z")?;
+    assert_eq!(picked("continue", &before)?, None);
+    let not_everywhere = DateTime::parse_from_rfc3339("2026-12-25T20:00:00Z")?.to_utc();
+    assert!(!before[0].is_past_its_end(not_everywhere));
+    Ok(())
+}
+
+#[test]
 fn ranked_candidates_goal_past_its_end_is_not_offered() -> Result<()> {
     let checkpoint = now()? - Duration::days(4);
     let threads = [

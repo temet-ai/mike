@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use super::*;
+use crate::lesson_cache::keeper::GoalEnd;
 
 fn row(project_id: i64, slug: &str) -> OpenCardRow {
     OpenCardRow {
@@ -70,9 +71,13 @@ fn build_goal_that_names_an_end_keeps_that_end() {
         let entry = snapshot.projects.get(&1).and_then(|p| p.entry(slug));
         entry.and_then(|e| e.facts.goal_ends_at)
     };
+    let moment = DateTime::<Utc>::UNIX_EPOCH + chrono::Duration::hours(32);
     assert_eq!(
         end("alpha"),
-        Some(DateTime::<Utc>::UNIX_EPOCH + chrono::Duration::hours(32))
+        Some(GoalEnd {
+            earliest: moment,
+            latest: moment,
+        })
     );
     assert_eq!(end("beta"), None);
 }

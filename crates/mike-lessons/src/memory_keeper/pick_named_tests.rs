@@ -37,6 +37,12 @@ fn the_one_open_thread_a_message_names_is_that_thread() {
         ("read artifacts/threads/clean-base/worklog.md", "clean-base"),
         ("read threads/ui/worklog.md", "ui"),
         ("merge feat/clean-base today", "clean-base"),
+        ("merge origin/docs/clean-base today", "clean-base"),
+        (
+            "see http://localhost:9990/threads?project=x&thread=clean-base",
+            "clean-base",
+        ),
+        ("see http://localhost:9990/threads?thread=ui#top", "ui"),
     ] {
         assert_eq!(
             named(message, &open, &closed),

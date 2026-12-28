@@ -1,6 +1,7 @@
 use super::said;
 
-const MESSAGES_OF_PEERS: [&str; 17] = [
+const MESSAGES_OF_PEERS: [&str; 18] = [
+    "<hc from=\"ab12\">He wrote <hc from=\"cd34\">light it</hc> to me.</hc>",
     "<hc from=\"ab12\">Please read inbox for review feedback now</hc>",
     "<hc>The tower is blocked.\n\nSee the second paragraph too.</hc>",
     "<hc from=\"ab12\">The tower is blocked",
@@ -37,7 +38,8 @@ fn said_operator_words_around_a_peers_block_are_kept_alone() {
     for message in [
         format!("{block}\nmend the gate"),
         format!("mend the gate\n{block}"),
-        format!("mend the gate\n\nFrom session b8e75c9b: light the tower"),
+        "mend the gate\n\nFrom session b8e75c9b: light the tower".to_owned(),
+        "<hc from=\"ab12\">He wrote <hc from=\"cd34\">light it</hc> to me.</hc>\nmend the gate".to_owned(),
         "The tether plugin sent a message:\nRead it.\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns.\n\nmend the gate".to_owned(),
         "From session b8e75c9b: push now\nThe user sent a new message while you were working:\nmend the gate".to_owned(),
     ] {
@@ -78,4 +80,12 @@ fn said_harness_text_is_neither_typed_nor_a_peers() {
         assert_eq!(said.typed, "", "{message}");
         assert!(!said.only_by_peers, "{message}");
     }
+}
+
+#[test]
+fn said_unclosed_tags_in_operator_words_are_kept() {
+    let message = format!("mend the gate {}", "<hc> <hc ".repeat(500));
+    let said = said(&message);
+    assert_eq!(said.typed, message.trim());
+    assert!(!said.only_by_peers);
 }

@@ -183,11 +183,21 @@ fn bounded<'a>(haystack: &'a str, needle: &'a str) -> impl Iterator<Item = (&'a 
         })
 }
 
-const BRANCH_KINDS: &[&str] = &["feat/", "feature/", "fix/", "chore/", "refactor/", "perf/"];
+const BRANCH_KINDS: &[&str] = &[
+    "feat/",
+    "feature/",
+    "fix/",
+    "chore/",
+    "refactor/",
+    "perf/",
+    "docs/",
+    "test/",
+];
+const REMOTE: &str = "origin/";
 const THREADS_FOLDER: &str = "threads/";
 
 fn splits_words(c: char) -> bool {
-    c.is_whitespace() || "`\"'()[]<>{},;|".contains(c)
+    c.is_whitespace() || "`\"'()[]<>{},;|=?&#".contains(c)
 }
 
 fn is_in_the_threads_folder(before: &str) -> bool {
@@ -203,7 +213,7 @@ fn is_a_file_or_folder(before: &str, after: &str) -> bool {
         .is_some_and(|rest| rest.starts_with(char::is_alphanumeric));
     has_an_extension
         || after.starts_with('/')
-        || path.contains('/') && !BRANCH_KINDS.contains(&path)
+        || path.contains('/') && !BRANCH_KINDS.contains(&path.strip_prefix(REMOTE).unwrap_or(path))
 }
 
 pub fn names_by_folder(text: &str, slug: &str) -> bool {
