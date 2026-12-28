@@ -15,6 +15,10 @@ pub struct SeatCommand {
 pub struct LastStep {
     pub at: DateTime<Utc>,
     pub is_working: bool,
+    pub has_failed: bool,
+    pub ended_at: DateTime<Utc>,
+    pub answered_at: Option<DateTime<Utc>>,
+    pub open_call_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,6 +26,7 @@ pub struct UnreadMail {
     pub count: i64,
     pub newest: i64,
     pub last_wake: Option<DateTime<Utc>>,
+    pub wake_delivered_at: Option<DateTime<Utc>>,
 }
 
 impl crate::store::persistence::fleet_repo::FleetDb<'_> {

@@ -353,6 +353,10 @@ async fn own_checks_of(
     }
 }
 
+pub async fn awaits_own_check(persist: &PersistHandle, run: &str, seat: (&str, Uuid)) -> bool {
+    own_checks_of(persist, run, seat, None).await.waiting
+}
+
 async fn earlier_pushes(persist: &PersistHandle, session: Uuid, record: &TaskRecord) -> i64 {
     let delivered = record.last_commit_at.max(record.last_report_at);
     persist

@@ -83,7 +83,7 @@ impl WaitingSeat {
         Ok(())
     }
 
-    pub(super) async fn steps(&self, at: DateTime<Utc>) -> anyhow::Result<(i64, i64)> {
+    pub async fn steps(&self, at: DateTime<Utc>) -> anyhow::Result<(i64, i64)> {
         let (session, project) = self
             .fx
             .handle

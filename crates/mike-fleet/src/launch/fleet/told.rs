@@ -13,6 +13,13 @@ impl Told {
     pub fn already(&self, what: &str) -> bool {
         self.unavailable || self.keys.contains(what)
     }
+
+    pub fn count(&self, prefix: &str) -> usize {
+        self.keys
+            .iter()
+            .filter(|key| key.starts_with(prefix))
+            .count()
+    }
 }
 
 pub async fn load(persist: &PersistHandle, run: &str) -> Told {
