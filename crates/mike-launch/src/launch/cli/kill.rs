@@ -44,9 +44,33 @@ impl KillReport {
 
 pub async fn execute(runner: &Runner<'_>, session: Uuid) -> Result<KillReport, LaunchError> {
     let row = runner.ledger.find_launch_by_session(session).await;
-    let launch_id = row.as_ref().map(|r| r.id);
+    let report = close_surface(runner, session, row.as_ref()).await?;
+    if report.closed {
+        let closed = ClosedBody {
+            reason: CLOSE_REASON.to_string(),
+            process_exited: report.process_exited,
+            ended: Some(crate::session_state::EndReason::Killed),
+        };
+        let launch_id = row.as_ref().map(|r| r.id);
+        runner.ledger.record_kill(launch_id, session, closed).await;
+    }
+    Ok(report)
+}
+
+pub async fn execute_unrecorded(
+    runner: &Runner<'_>,
+    session: Uuid,
+) -> Result<KillReport, LaunchError> {
+    let row = runner.ledger.find_launch_by_session(session).await;
+    close_surface(runner, session, row.as_ref()).await
+}
+
+async fn close_surface(
+    runner: &Runner<'_>,
+    session: Uuid,
+    row: Option<&LaunchRow>,
+) -> Result<KillReport, LaunchError> {
     let mut recorded = row
-        .as_ref()
         .and_then(|r| r.backend.parse::<crate::launch::BackendId>().ok())
         .filter(|id| *id != runner.backend.id())
         .and_then(crate::launch::backend_for);
@@ -64,7 +88,7 @@ pub async fn execute(runner: &Runner<'_>, session: Uuid) -> Result<KillReport, L
     if let Some(detail) = mismatch(
         &surface,
         session,
-        row.as_ref().and_then(|r| r.surface_ref.as_deref()),
+        row.and_then(|r| r.surface_ref.as_deref()),
     ) {
         return Ok(KillReport::no_op(
             session,
@@ -72,48 +96,37 @@ pub async fn execute(runner: &Runner<'_>, session: Uuid) -> Result<KillReport, L
             format!("nothing closed: {detail}"),
         ));
     }
-    if let Some(detail) = launch_mismatch(&surface, row.as_ref()) {
+    if let Some(detail) = launch_mismatch(&surface, row) {
         return Ok(KillReport::no_op(
             session,
             Some(surface.surface_ref.clone()),
             detail,
         ));
     }
-    let witness = launch_root(row.as_ref());
+    let witness = launch_root(row);
     if let Some(key) = &witness {
         local_root::bind_current(key, &surface);
     }
     let wait = Duration::from_secs(runner.config.kill_wait_secs);
-    let report = match backend.close(&surface, wait).await? {
+    Ok(match backend.close(&surface, wait).await? {
         CloseOutcome::Closed { process_exited } => KillReport {
             session,
             surface: Some(surface.surface_ref.clone()),
             closed: true,
-            process_exited: exit_evidence(row.as_ref(), witness.as_ref(), &surface, process_exited),
+            process_exited: exit_evidence(row, witness.as_ref(), &surface, process_exited),
             note: None,
         },
-        CloseOutcome::NotFound => {
-            return Ok(KillReport::no_op(
-                session,
-                Some(surface.surface_ref.clone()),
-                "nothing to do: the surface is already gone",
-            ));
-        }
-        CloseOutcome::Mismatch { detail } => {
-            return Ok(KillReport::no_op(
-                session,
-                Some(surface.surface_ref.clone()),
-                format!("nothing closed: {detail}"),
-            ));
-        }
-    };
-    let closed = ClosedBody {
-        reason: CLOSE_REASON.to_string(),
-        process_exited: report.process_exited,
-        ended: Some(crate::session_state::EndReason::Killed),
-    };
-    runner.ledger.record_kill(launch_id, session, closed).await;
-    Ok(report)
+        CloseOutcome::NotFound => KillReport::no_op(
+            session,
+            Some(surface.surface_ref.clone()),
+            "nothing to do: the surface is already gone",
+        ),
+        CloseOutcome::Mismatch { detail } => KillReport::no_op(
+            session,
+            Some(surface.surface_ref.clone()),
+            format!("nothing closed: {detail}"),
+        ),
+    })
 }
 
 pub fn launch_mismatch(surface: &Surface, row: Option<&LaunchRow>) -> Option<String> {

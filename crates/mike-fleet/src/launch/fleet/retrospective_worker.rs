@@ -1,5 +1,6 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use chrono::Utc;
@@ -89,19 +90,11 @@ impl QueueGate {
 /// every tick, so an audit launch recorded just after the fleet closed is seen.
 pub const AUDIT_SETTLE: Duration = Duration::from_secs(120);
 
-/// Decides when the open rule audits are worth reading. A rule audit is
-/// launched only right after a fleet closes, which writes its `launch.fleets`
-/// row, so while the last read found none open, a wake caused by an unrelated
-/// `launch.launches` write leaves them unread. After a fleet change the audits
-/// are read on every tick for [`AUDIT_SETTLE`], which covers the audit launch
-/// row landing after the fleet row. A missed notice resyncs the feed, which
-/// counts as a change.
 #[derive(Debug, Default)]
 pub struct AuditGate {
-    /// Feed generation taken before the last read that found no open audit.
     empty_at: Option<Generation>,
-    /// Audits are read on every tick until this instant.
     watch_until: Option<Instant>,
+    reported: HashSet<i64>,
 }
 
 impl AuditGate {
@@ -167,15 +160,13 @@ async fn tick(
     busy
 }
 
-/// Closes finished rule audits when they are due to be read. Returns whether
-/// the loop should keep ticking for them.
 async fn read_audits(state: &BaseState, persist: &PersistHandle, gate: &mut AuditGate) -> bool {
     let now = Instant::now();
     if !gate.due(&state.change_feed, now) {
         return false;
     }
     let before = state.change_feed.generation();
-    let open = super::rule_audit::close_finished(state, persist).await;
+    let open = super::rule_audit::close_finished(state, persist, &mut gate.reported).await;
     gate.read(before, open);
     open || gate.watching(now)
 }

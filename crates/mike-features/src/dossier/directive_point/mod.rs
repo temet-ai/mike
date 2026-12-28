@@ -1,11 +1,14 @@
 pub mod compose;
 pub mod effective;
 pub mod features;
+mod meaning;
 pub mod questions;
 pub mod restated;
 pub mod scope;
 pub mod state;
 
+#[cfg(test)]
+mod meaning_tests;
 #[cfg(test)]
 mod scope_tests;
 #[cfg(test)]
@@ -115,18 +118,28 @@ pub fn numbered_state(group: &[&Unit]) -> serde_json::Value {
     with_numbers(state::state(group), numbers)
 }
 
+fn veto_of(unit: &Unit) -> Option<String> {
+    if !unit.scope.may_grant() {
+        return Some(format!("written_as_{}", unit.scope.place.code_name()));
+    }
+    unit.means_another_action()
+        .then(|| compose::MEANS_ANOTHER_ACTION.to_owned())
+}
+
 fn effects(group: &[&Unit], found: &[Decided]) -> Vec<ItemEffect> {
     found
         .iter()
         .map(|decided| {
             let unit = group[decided.index];
             let (request_id, class, _) = unit.place();
-            let vetoed = decided.decision == Some(Decision::Authorises) && !unit.scope.may_grant();
+            let veto = (decided.decision == Some(Decision::Authorises))
+                .then(|| veto_of(unit))
+                .flatten();
             let forbids_in_words = unit.reading(Polarity::Forbid).is_some();
             let action = match decided.decision {
                 None if forbids_in_words => "left_to_the_words",
                 None => "withhold",
-                Some(Decision::Authorises) if vetoed => "withhold",
+                Some(Decision::Authorises) if veto.is_some() => "withhold",
                 Some(Decision::Authorises) => "allow",
                 Some(Decision::Forbids) => "forbid",
                 Some(Decision::Neither) => "withdraw",
@@ -134,8 +147,7 @@ fn effects(group: &[&Unit], found: &[Decided]) -> Vec<ItemEffect> {
             let said = decided.decision.map_or(Answer::Unsure, Answer::Decided);
             ItemEffect {
                 effective: effective::acts_as(unit, said).map(|acted| json!(acted)),
-                overridden_by: vetoed
-                    .then(|| format!("written_as_{}", unit.scope.place.code_name())),
+                overridden_by: veto,
                 destination: Some(format!("directive:{request_id}/{class}")),
                 ..ItemEffect::new(questions::key(decided.index), "dossier_directives", action)
             }

@@ -55,6 +55,16 @@ pub async fn kill_for_server(state: &BaseState, session: Uuid) -> Result<KillRep
     kill::execute(&runner, session).await
 }
 
+pub async fn kill_unrecorded_for_server(
+    state: &BaseState,
+    session: Uuid,
+) -> Result<KillReport, LaunchError> {
+    let backend = configured_backend(state).await?;
+    let config = state.config();
+    let runner = build_runner(state, backend.as_ref(), &config.launch).await?;
+    kill::execute_unrecorded(&runner, session).await
+}
+
 pub async fn doctor_for_server(state: &BaseState) -> Result<DoctorReport, LaunchError> {
     let backend = configured_backend(state).await?;
     let config = state.config();

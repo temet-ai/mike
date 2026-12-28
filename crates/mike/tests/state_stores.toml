@@ -2207,6 +2207,36 @@ kind = "cache_of"
 table = "state.dependencies"
 reason = "the last database load condition written, so a row is written only on change"
 [[store]]
+file = "crates/mike-features/src/dossier/directive_point/meaning.rs"
+name = "PUSH"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/directive_point/meaning.rs"
+name = "ANOTHER_ACTION"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/directive_point/meaning.rs"
+name = "PUSH_BACK_ENDS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/directive_point/meaning.rs"
+name = "IF_WRONG"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/directive_point/meaning.rs"
+name = "A_SIGN_READS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
 file = "crates/mike-features/src/dossier/directive_point/restated.rs"
 name = "SAID"
 kind = "local"
