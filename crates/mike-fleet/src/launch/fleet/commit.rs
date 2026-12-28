@@ -233,18 +233,44 @@ async fn commit_locked(
             owner.task
         ));
     }
-    run_hook(repo, &staged.index_path()).await?;
-    let content = (staged.head.as_str(), staged.tree.as_str());
-    let ready = Ready::prepare(repo, &def.branch, content, said.trim_end()).await?;
     let landing = Landing {
         verifier,
         owner,
         session: request.session,
         verified: &verified_text,
     };
+    let moved = land(def, &staged, (&paths, said.trim_end()), &landing).await?;
+    warnings.extend(moved.warning);
+    Ok(Landed {
+        paths_from,
+        paths,
+        sha: moved.sha,
+        push_error: moved.push_error,
+        verified: verified_text,
+        warnings,
+        issues,
+    })
+}
+
+struct Moved {
+    sha: String,
+    push_error: Option<String>,
+    warning: Option<String>,
+}
+
+async fn land(
+    def: &FleetDefinition,
+    staged: &Staged,
+    (paths, message): (&[String], &str),
+    landing: &Landing<'_>,
+) -> Result<Moved, String> {
+    let repo = def.repo.as_str();
+    run_hook(repo, &staged.index_path()).await?;
+    let content = (staged.head.as_str(), staged.tree.as_str());
+    let ready = Ready::prepare(repo, &def.branch, content, message).await?;
     let recorded = landing.record(&ready.sha).await;
     let sha = ready.land(repo).await?;
-    refresh_index(repo, &paths).await;
+    refresh_index(repo, paths).await;
     let push_error = push(repo, &def.branch)
         .await
         .err()
@@ -252,17 +278,14 @@ async fn commit_locked(
             "" => "git push failed and said nothing".to_string(),
             said => said.to_string(),
         });
-    if recorded.is_err() {
-        warnings.extend(landing.record_late(&sha).await);
-    }
-    Ok(Landed {
-        paths_from,
-        paths,
+    let warning = match recorded {
+        Ok(()) => None,
+        Err(_) => landing.record_late(&sha).await,
+    };
+    Ok(Moved {
         sha,
         push_error,
-        verified: verified_text,
-        warnings,
-        issues,
+        warning,
     })
 }
 

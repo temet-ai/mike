@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-use super::commit_maker::made;
+use super::commit_maker::{Unknown, made};
 use super::definition::FleetDefinition;
 use super::gate_blame_jev::{Range, candidates_of, judged};
 use super::gate_queue::{commits_since, said};
@@ -207,7 +207,11 @@ pub async fn blame(
     failed: &str,
     output: &str,
 ) -> Option<Blame> {
-    blame_with((None, None), def, passed, failed, output).await
+    blame_with((None, None), def, passed, failed, output)
+        .await
+        .inspect_err(Unknown::log)
+        .ok()
+        .flatten()
 }
 
 pub async fn blame_with(
@@ -216,13 +220,13 @@ pub async fn blame_with(
     passed: Option<&str>,
     failed: &str,
     output: &str,
-) -> Option<Blame> {
+) -> Result<Option<Blame>, Unknown> {
     let all = commits_since(&def.repo, passed, failed).await;
     let in_range = all.len();
-    let commits = made_by_seats(persist, def, &all).await;
+    let commits = made_by_seats(persist, def, &all).await?;
     let since = commits.len();
     if since == 0 {
-        return None;
+        return Ok(None);
     }
     let mut changes = Vec::with_capacity(since);
     for (commit, _) in &commits {
@@ -238,7 +242,7 @@ pub async fn blame_with(
             by_others: in_range - since,
         };
         if let Some(chosen) = judged(decider, &candidates, output, &range).await {
-            return Some(chosen);
+            return Ok(Some(chosen));
         }
     }
     let suspects: Vec<Suspect> = found
@@ -250,20 +254,20 @@ pub async fn blame_with(
             evidence,
         })
         .collect();
-    Some(if suspects.is_empty() {
+    Ok(Some(if suspects.is_empty() {
         Blame::NoMatch { since }
     } else {
         Blame::Suspects(suspects)
-    })
+    }))
 }
 
 async fn made_by_seats(
     persist: Option<&PersistHandle>,
     def: &FleetDefinition,
     commits: &[String],
-) -> Vec<(String, String)> {
+) -> Result<Vec<(String, String)>, Unknown> {
     if commits.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let mut range = vec!["--no-walk=unsorted"];
     range.extend(commits.iter().map(String::as_str));
@@ -272,13 +276,12 @@ async fn made_by_seats(
         .values()
         .filter_map(|task| task.seat.as_deref())
         .collect();
-    made(persist, &def.repo, &range)
-        .await
-        .unwrap_or_default()
+    Ok(made(persist, &def.repo, &range)
+        .await?
         .into_iter()
         .filter_map(|commit| Some((commit.sha, commit.maker?.seat?)))
         .filter(|(_, seat)| seats.contains(seat.as_str()))
-        .collect()
+        .collect())
 }
 
 #[cfg(test)]

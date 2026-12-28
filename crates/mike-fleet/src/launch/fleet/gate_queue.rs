@@ -1,13 +1,17 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
+use std::collections::BTreeSet;
 use std::path::Path;
+use std::time::Duration;
 
 use uuid::Uuid;
 
 use super::check::Runner;
 use super::check_run;
+use super::commit_maker::Unknown;
 use super::definition::FleetDefinition;
 use super::gate::{self, Target};
+use super::gate_blame::blame_with;
 use super::gate_failures::{inventory, summary};
 use super::gate_rerun::{
     Rerun, cleared, only_timeouts_that_pass, recorded_reruns, rerun_lines, rerun_timeouts,
@@ -23,6 +27,11 @@ pub use super::gate_blame::{Blame, Suspect, blame};
 
 const AUTOMATIC_SEAT: &str = "mike";
 const LOOK_BACK: &str = "200";
+const LOOK_AGAIN_AFTER: [Duration; 3] = [
+    Duration::from_secs(1),
+    Duration::from_secs(4),
+    Duration::from_secs(15),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decision {
@@ -348,26 +357,60 @@ pub async fn after_run(
     }
     let owners =
         super::gate_failures::tell_owners(persist, def, run, target, (code, output, log)).await;
+    tell_makers(
+        (persist, def, run),
+        target,
+        (output, log),
+        &owners,
+        &LOOK_AGAIN_AFTER,
+    )
+    .await;
+}
+
+async fn blamed(
+    (persist, def): (&PersistHandle, &FleetDefinition),
+    (passed, failed): (Option<&str>, &str),
+    output: &str,
+    look_again_after: &[Duration],
+) -> Result<Option<Blame>, Unknown> {
+    let decider = crate::llm::decisions::ambient::decider(super::gate_blame_jev::POINT);
+    let readers = (Some(persist), decider.as_ref());
+    for wait in look_again_after {
+        match blame_with(readers, def, passed, failed, output).await {
+            Ok(blame) => return Ok(blame),
+            Err(unknown) => unknown.log(),
+        }
+        tokio::time::sleep(*wait).await;
+    }
+    blame_with(readers, def, passed, failed, output).await
+}
+
+async fn tell_makers(
+    (persist, def, run): (&PersistHandle, &FleetDefinition, &str),
+    target: &Target,
+    (output, log): (&str, &Path),
+    owners: &BTreeSet<Uuid>,
+    look_again_after: &[Duration],
+) {
     let reruns = rerun_timeouts(persist, def, run, target, output).await;
     let passed = last_passing(persist, def, run, &target.commit).await;
     let command = def.gate.command.as_str();
-    let decider = crate::llm::decisions::ambient::decider(super::gate_blame_jev::POINT);
-    let Some(blame) = super::gate_blame::blame_with(
-        (Some(persist), decider.as_ref()),
-        def,
-        passed.as_deref(),
-        &target.commit,
-        output,
-    )
-    .await
-    else {
-        if !only_timeouts_that_pass(&reruns)
-            && let Some(coordinator) = ControlSeats::recorded(def).coordinator
-        {
-            let body = pre_existing_mail(command, &target.commit, &reruns, output, log);
-            mail(persist, coordinator, &body).await;
+    let range = (passed.as_deref(), target.commit.as_str());
+    let blame = match blamed((persist, def), range, output, look_again_after).await {
+        Ok(Some(blame)) => blame,
+        Ok(None) => {
+            if !only_timeouts_that_pass(&reruns)
+                && let Some(coordinator) = ControlSeats::recorded(def).coordinator
+            {
+                let body = pre_existing_mail(command, &target.commit, &reruns, output, log);
+                mail(persist, coordinator, &body).await;
+            }
+            return;
         }
-        return;
+        Err(unknown) => {
+            unknown.log();
+            return;
+        }
     };
     let line = one_line(command, &target.commit, &blame, &reruns);
     let suspects = suspect_sessions(def, &blame);

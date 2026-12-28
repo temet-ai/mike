@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use super::git::{Git, GitError, split_nul};
-use crate::launch::fleet::commit_maker::{made, maker};
+use crate::launch::fleet::commit_maker::{Unknown, made, maker};
 use crate::store::persistence::PersistHandle;
 
 const REF_FORMAT: &str = "--format=%(refname)%00%(objectname)";
@@ -12,6 +12,14 @@ const COMMITS_PER_MOVE: &str = "50";
 const SEEN_COMMITS: usize = 4096;
 const HEADS: &str = "refs/heads/";
 const REMOTES: &str = "refs/remotes/";
+
+#[derive(Debug, thiserror::Error)]
+pub enum MoveError {
+    #[error(transparent)]
+    Git(#[from] GitError),
+    #[error(transparent)]
+    Maker(#[from] Unknown),
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RefMove {
@@ -190,9 +198,13 @@ pub async fn pushed_paths(
     }
 }
 
-pub async fn commit_seat(persist: &PersistHandle, git: &Git, sha: &str) -> Option<Uuid> {
+pub async fn commit_seat(
+    persist: &PersistHandle,
+    git: &Git,
+    sha: &str,
+) -> Result<Option<Uuid>, Unknown> {
     let maker = maker(Some(persist), git.root(), sha).await?;
-    Some(maker.session)
+    Ok(maker.map(|maker| maker.session))
 }
 
 pub async fn pushed_seat(
@@ -200,7 +212,7 @@ pub async fn pushed_seat(
     git: &Git,
     old: Option<&str>,
     new: &str,
-) -> Option<Uuid> {
+) -> Result<Option<Uuid>, Unknown> {
     let Some(old) = old else {
         return commit_seat(persist, git, new).await;
     };
@@ -211,7 +223,7 @@ pub async fn pushed_seat(
         .into_iter()
         .map(|commit| commit.maker.map(|maker| maker.session))
         .collect();
-    one_seat(&seats)
+    Ok(one_seat(&seats))
 }
 
 pub fn one_seat(seats: &[Option<Uuid>]) -> Option<Uuid> {

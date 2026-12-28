@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use super::checks::Missing;
 use super::commit::covers;
-use super::commit_maker::{Made, made};
+use super::commit_maker::{Made, Unknown, made};
 use super::definition::{CommitWait, FleetDefinition, TaskDefinition};
 use super::status::FleetStatus;
 use super::tell::Notice;
@@ -180,7 +180,8 @@ pub async fn read(
     validate_anchors(&def.repo, &anchors).await?;
     let commits = ["--reverse", "--topo-order", &range, "HEAD"];
     let mut events = Vec::new();
-    for commit in made(persist, &def.repo, &commits).await? {
+    let made = made(persist, &def.repo, &commits).await;
+    for commit in made.inspect_err(Unknown::log).ok()? {
         let mut event = event(&def.repo, commit).await?;
         for anchor in &anchors {
             if event.sha != *anchor

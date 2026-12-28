@@ -3,12 +3,14 @@ use chrono::Utc;
 use super::*;
 use crate::change_record::watch::Git;
 use crate::change_record::watch::refs::{commit_seat, pushed_seat};
+use crate::launch::fleet::check::Verdict;
 use crate::launch::fleet::commit_landed::record;
 use crate::launch::fleet::commit_landed::tests::{Fixture, RUN, SEAT, fixture};
 use crate::launch::fleet::commit_tests::scratch_seated;
 use crate::launch::fleet::events::CommitLanded;
 use crate::launch::fleet::gate_blame::{Blame, blame_with};
 use crate::launch::fleet::{check_proof, tell_commits, tell_reference};
+use crate::store::persistence::fleet::TreeCheckRow;
 
 fn by(session: u128, seat: &str) -> Option<Maker> {
     Some(Maker {
@@ -63,39 +65,43 @@ async fn recorded_as(
         .map_err(anyhow::Error::msg)
 }
 
+type Whose = Vec<(String, Option<Maker>)>;
+
+async fn a_commit_of_each_kind(f: &Fixture) -> anyhow::Result<Whose> {
+    let recorded = commit_saying(f, "recorded").await?;
+    recorded_as(f, &recorded, (1, Some("a"))).await?;
+    let both = commit_saying(f, &format!("both\n\n{}", line(2, "b"))).await?;
+    recorded_as(f, &both, (3, Some("c"))).await?;
+    let nameless = commit_saying(f, &format!("nameless\n\n{}", line(4, "d"))).await?;
+    recorded_as(f, &nameless, (4, None)).await?;
+    let only_a_line = commit_saying(f, &format!("line\n\n{}", line(5, "e"))).await?;
+    let nobodys = commit_saying(f, "nobody's").await?;
+    Ok(vec![
+        (recorded, by(1, "a")),
+        (both, by(3, "c")),
+        (nameless, by(4, "d")),
+        (only_a_line, by(5, "e")),
+        (nobodys, None),
+    ])
+}
+
 #[tokio::test]
 async fn the_record_says_who_made_a_commit_and_the_old_line_stands_in_where_it_is_silent()
 -> anyhow::Result<()> {
     let Some(f) = fixture().await? else {
         return Ok(());
     };
-    let recorded = commit_saying(&f, "recorded").await?;
-    recorded_as(&f, &recorded, (1, Some("a"))).await?;
-    let both = commit_saying(&f, &format!("both\n\n{}", line(2, "b"))).await?;
-    recorded_as(&f, &both, (3, Some("c"))).await?;
-    let nameless = commit_saying(&f, &format!("nameless\n\n{}", line(4, "d"))).await?;
-    recorded_as(&f, &nameless, (4, None)).await?;
-    let only_a_line = commit_saying(&f, &format!("line\n\n{}", line(5, "e"))).await?;
-    let nobodys = commit_saying(&f, "nobody's").await?;
+    let expected = a_commit_of_each_kind(&f).await?;
     let persist = Some(&f.persist);
-    let made: Vec<(String, Option<Maker>)> = made(persist, &f.repo, &["--reverse", "-n", "5"])
-        .await
-        .unwrap_or_default()
+    let found: Whose = made(persist, &f.repo, &["--reverse", "-n", "5"])
+        .await?
         .into_iter()
         .map(|commit| (commit.sha, commit.maker))
         .collect();
-    assert_eq!(
-        made,
-        vec![
-            (recorded.clone(), by(1, "a")),
-            (both, by(3, "c")),
-            (nameless, by(4, "d")),
-            (only_a_line, by(5, "e")),
-            (nobodys, None),
-        ]
-    );
-    assert_eq!(maker(persist, &f.repo, &recorded).await, by(1, "a"));
-    assert_eq!(maker(None, &f.repo, &recorded).await, None);
+    assert_eq!(found, expected);
+    let recorded = &expected[0].0;
+    assert_eq!(maker(persist, &f.repo, recorded).await?, by(1, "a"));
+    assert_eq!(maker(None, &f.repo, recorded).await?, None);
     f.db.cleanup().await
 }
 
@@ -109,9 +115,9 @@ async fn every_reader_names_the_seat(f: &Fixture, base: &str, sha: &str) -> anyh
     let since = Some(Utc::now() - chrono::Duration::hours(1));
     let checkout = Git::new(f.repo.clone());
 
-    let seat = commit_seat(&f.persist, &checkout, sha).await;
+    let seat = commit_seat(&f.persist, &checkout, sha).await?;
     assert_eq!(seat, Some(f.session), "the change record's commit");
-    let seat = pushed_seat(&f.persist, &checkout, Some(base), sha).await;
+    let seat = pushed_seat(&f.persist, &checkout, Some(base), sha).await?;
     assert_eq!(seat, Some(f.session), "the change record's push");
 
     let seated = scratch_seated(f.session);
@@ -119,7 +125,7 @@ async fn every_reader_names_the_seat(f: &Fixture, base: &str, sha: &str) -> anyh
     assert_eq!(checked.as_deref(), Some(sha), "the commit's check");
 
     let failure = "mine/a.txt: broken";
-    let blamed = blame_with((persist, None), &def, Some(base), sha, failure).await;
+    let blamed = blame_with((persist, None), &def, Some(base), sha, failure).await?;
     assert!(
         matches!(&blamed, Some(Blame::Suspects(s)) if s[0].seat == SEAT && s[0].commit == sha),
         "the gate: {blamed:?}"
@@ -134,7 +140,9 @@ async fn every_reader_names_the_seat(f: &Fixture, base: &str, sha: &str) -> anyh
         "the commit subscriptions: {told:?}"
     );
 
-    let committed = tell_reference::committed_seats(persist, &f.repo, since).await;
+    let committed = tell_reference::committed_seats(persist, &f.repo, since)
+        .await
+        .unwrap_or_default();
     assert!(
         committed.contains(SEAT),
         "the reference seat: {committed:?}"
@@ -165,4 +173,71 @@ async fn every_reader_names_the_seat_of_an_older_commit_by_its_line() -> anyhow:
     let sha = f.said(&["rev-parse", "HEAD"]).await?;
     every_reader_names_the_seat(&f, &base, &sha).await?;
     f.db.cleanup().await
+}
+
+async fn no_reader_takes_it_for_nobodys(f: &Fixture, base: &str, sha: &str) {
+    let persist = Some(&f.persist);
+    let since = Some(Utc::now() - chrono::Duration::hours(1));
+    let checkout = Git::new(f.repo.clone());
+    let commit = commit_seat(&f.persist, &checkout, sha).await;
+    assert!(commit.is_err(), "the change record leaves the commit out");
+    let push = pushed_seat(&f.persist, &checkout, Some(base), sha).await;
+    assert!(push.is_err(), "the change record leaves the push out");
+    let blamed = blame_with((persist, None), &f.def, Some(base), sha, "broken").await;
+    assert!(blamed.is_err(), "{blamed:?}");
+    let told = tell_commits::read(persist, &f.def, since).await;
+    assert_eq!(told, None, "no stub deadline is judged");
+    let committed = tell_reference::committed_seats(persist, &f.repo, since).await;
+    assert_eq!(committed, None, "no seat is called quiet");
+}
+
+#[tokio::test]
+async fn while_the_record_cannot_be_read_no_reader_takes_a_commit_for_nobodys() -> anyhow::Result<()>
+{
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let base = f.said(&["rev-parse", "HEAD"]).await?;
+    let sha = f.commit(RUN).await?.sha.unwrap_or_default();
+    f.hide_the_record().await?;
+    no_reader_takes_it_for_nobodys(&f, &base, &sha).await;
+    f.db.cleanup().await
+}
+
+#[tokio::test]
+async fn a_check_whose_commit_has_no_known_maker_yet_is_looked_at_again() -> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let sha = f.commit(RUN).await?.sha.unwrap_or_default();
+    let seated = scratch_seated(f.session);
+    f.hide_the_record().await?;
+    check_proof::record(&f.persist, &f.def, &sha, &passed(&sha)).await;
+    let next = check_proof::next_commit(&f.persist, &f.def, &seated, &sha, &sha).await;
+    assert_eq!(next, None, "nothing is queued on it");
+    f.show_the_record().await?;
+    let next = check_proof::next_commit(&f.persist, &f.def, &seated, &sha, &sha).await;
+    assert_eq!(next, Some(sha), "the commit was not put down as checked");
+    f.db.cleanup().await
+}
+
+fn passed(sha: &str) -> Verdict {
+    let now = Utc::now();
+    Verdict {
+        row: TreeCheckRow {
+            id: 1,
+            run_id: sha.to_string(),
+            state: "abc".into(),
+            state_after: Some("abc".into()),
+            command: "make check".into(),
+            started_at: now,
+            finished_at: Some(now),
+            exit_code: Some(0),
+            output: String::new(),
+            askers: vec![],
+            told: vec![],
+        },
+        commit: sha.to_string(),
+        how: "finished".into(),
+    }
 }

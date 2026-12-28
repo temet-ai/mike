@@ -78,6 +78,22 @@ impl Fixture {
         Ok(String::from_utf8(raw)?.trim().to_string())
     }
 
+    pub async fn hide_the_record(&self) -> anyhow::Result<()> {
+        self.rename("fleet_events", "fleet_events_away").await
+    }
+
+    pub async fn show_the_record(&self) -> anyhow::Result<()> {
+        self.rename("fleet_events_away", "fleet_events").await
+    }
+
+    async fn rename(&self, from: &'static str, to: &'static str) -> anyhow::Result<()> {
+        let rename = format!("ALTER TABLE launch.{from} RENAME TO {to}");
+        sqlx::query(sqlx::AssertSqlSafe(rename))
+            .execute(self.persist.pool())
+            .await?;
+        Ok(())
+    }
+
     async fn landed(&self) -> anyhow::Result<Vec<FleetEvent>> {
         let mut events = self.persist.fleet().fleet_events_since(RUN, 0).await?;
         events.retain(|event| event.kind == EventKind::CommitLanded);

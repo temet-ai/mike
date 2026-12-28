@@ -6,7 +6,7 @@ use serde_json::json;
 use super::check::{Asker, Verdict, short, short_commit, state_for};
 use super::check_report::answer;
 use super::commit::ownership;
-use super::commit_maker::{Made, Maker, made};
+use super::commit_maker::{Made, Maker, Unknown, made};
 use super::commit_note::{Draft, store};
 use super::definition::FleetDefinition;
 use super::diagnostics::Diagnostic;
@@ -31,22 +31,24 @@ async fn landed_since(
     repo: &str,
     last: Option<&str>,
     commit: &str,
-) -> Vec<Made> {
+) -> Result<Vec<Made>, Unknown> {
     let range = match last {
         Some(last) if last != commit => format!("{last}..{commit}"),
         _ => commit.to_string(),
     };
-    made(Some(persist), repo, &["--reverse", "-n", LOOK_BACK, &range])
-        .await
-        .unwrap_or_default()
+    made(Some(persist), repo, &["--reverse", "-n", LOOK_BACK, &range]).await
 }
 
-async fn landed_at(persist: &PersistHandle, repo: &str, commit: &str) -> Option<Maker> {
-    made(Some(persist), repo, &["-n", "1", commit])
-        .await?
+async fn landed_at(
+    persist: &PersistHandle,
+    repo: &str,
+    commit: &str,
+) -> Result<Option<Maker>, Unknown> {
+    let landed = made(Some(persist), repo, &["-n", "1", commit]).await?;
+    Ok(landed
         .into_iter()
-        .find(|landed| landed.sha == commit)?
-        .maker
+        .find(|landed| landed.sha == commit)
+        .and_then(|landed| landed.maker))
 }
 
 pub async fn next_commit(
@@ -62,6 +64,8 @@ pub async fn next_commit(
     }
     landed_since(persist, &def.repo, last.as_deref(), head)
         .await
+        .inspect_err(Unknown::log)
+        .ok()?
         .into_iter()
         .find(|commit| {
             let maker = commit.maker.as_ref();
@@ -74,8 +78,15 @@ pub async fn record(persist: &PersistHandle, def: &FleetDefinition, run: &str, v
     if !super::check_report::verified(verdict) {
         return;
     }
+    let maker = match landed_at(persist, &def.repo, &verdict.commit).await {
+        Ok(maker) => maker,
+        Err(unknown) => {
+            unknown.log();
+            return;
+        }
+    };
     checked().insert(run.to_string(), verdict.commit.clone());
-    let Some(maker) = landed_at(persist, &def.repo, &verdict.commit).await else {
+    let Some(maker) = maker else {
         return;
     };
     let seated = Seated::of_run(persist, run, def).await;

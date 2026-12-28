@@ -184,8 +184,17 @@ async fn from_seats(
             .acceptance
             .and_then(|to| tell_acceptance::queue_notice(to, status.now, &waiting)),
     );
-    notices.extend(tell_reference::on_no_commit(def, status, &committed, said));
-    notices.extend(tell_ask_reference::on_no_commit(def, status, &committed));
+    notices.extend(tell_reference::on_no_commit(
+        def,
+        status,
+        committed.as_ref(),
+        said,
+    ));
+    notices.extend(tell_ask_reference::on_no_commit(
+        def,
+        status,
+        committed.as_ref(),
+    ));
     let reads = tell_ask_reference::recent_reads(persist, def, status.now, said).await;
     notices.extend(tell_ask_reference::on_reading(def, &reads, said));
     let questions: Vec<(Uuid, String)> =

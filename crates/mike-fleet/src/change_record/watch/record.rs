@@ -6,7 +6,7 @@ use serde_json::json;
 use super::author::Window;
 use super::author_ref::{Moved, Worktree};
 use super::git::Git;
-use super::refs::{self, RefMove};
+use super::refs::{self, MoveError, RefMove};
 use super::tree::FileDelta;
 use crate::change_record::placed::Placed;
 use crate::change_record::{ChangeKind, NewChangeEvent};
@@ -245,7 +245,7 @@ async fn commit_event(
     sha: &str,
     branch: &str,
     at: DateTime<Utc>,
-) -> Result<(NewChangeEvent, Option<uuid::Uuid>), super::git::GitError> {
+) -> Result<(NewChangeEvent, Option<uuid::Uuid>), MoveError> {
     let facts = refs::commit_facts(git, sha).await?;
     let event = NewChangeEvent {
         project_id: checkout.project_id,
@@ -266,7 +266,7 @@ async fn commit_event(
         before_sha: None,
         after_sha: None,
     };
-    Ok((event, refs::commit_seat(persist, git, sha).await))
+    Ok((event, refs::commit_seat(persist, git, sha).await?))
 }
 
 async fn push_event(
@@ -276,9 +276,9 @@ async fn push_event(
     old: Option<&str>,
     new: &str,
     at: DateTime<Utc>,
-) -> Result<(NewChangeEvent, Option<uuid::Uuid>), super::git::GitError> {
+) -> Result<(NewChangeEvent, Option<uuid::Uuid>), MoveError> {
     let paths = refs::pushed_paths(git, old, new).await?;
-    let seat = refs::pushed_seat(persist, git, old, new).await;
+    let seat = refs::pushed_seat(persist, git, old, new).await?;
     let short = new.get(..12).unwrap_or(new);
     let event = NewChangeEvent {
         project_id: checkout.project_id,

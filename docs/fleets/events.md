@@ -47,7 +47,7 @@ Column reference: [`SCHEMA.md`](../SCHEMA.md#launchfleet_events).
 | `task` | The task the event is about, NULL for an event about the whole run. |
 | `session_uuid` | The seat session the event is about, NULL when it is about none. |
 | `kind` | One of the kinds below; the table refuses any other. |
-| `payload` | The kind's fields: ids and shas, never captured text (no brief, body, output or message). |
+| `payload` | The kind's fields: ids, shas and mike's own short words, such as a reason or how a commit was verified (`verified`, which can quote a check's command). Never captured text (no brief, body, output or message). |
 | `occurred_at` | When it happened. |
 
 ## Persistence
@@ -57,6 +57,7 @@ Column reference: [`SCHEMA.md`](../SCHEMA.md#launchfleet_events).
 | `append_fleet_event(&NewFleetEvent)` | Adds one event and returns its id. |
 | `fleet_events_since(run, after_id)` | The run's events after an id, in order; a reader that remembers the last id it saw reads only what is new. |
 | `fleet_events_for_task(run, task)` | The run's events about one task, in order. |
+| `commit_makers(shas)` | The session and seat of each commit that has a `commit_landed` event, in any run. |
 
 All three are methods of `PersistHandle`.
 

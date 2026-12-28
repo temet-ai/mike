@@ -3,13 +3,27 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 use super::watch::git;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
+use crate::store::persistence::{PersistError, PersistHandle};
 
 const FIELD: char = '\u{1f}';
 const RECORD: char = '\u{1e}';
 const LINE: char = '\u{1d}';
 const FORMAT: &str = "--format=%H%x1f%(trailers:key=Fleet-Seat,valueonly,separator=%x1d)%x1e";
+
+#[derive(Debug, thiserror::Error)]
+pub enum Unknown {
+    #[error("git could not read the commits in {0}")]
+    Commits(String),
+    #[error("the record of who made them could not be read: {0}")]
+    Record(#[from] PersistError),
+}
+
+impl Unknown {
+    pub fn log(&self) {
+        tracing::warn!(error = %self, "fleet: who made these commits is not known for now; nothing is told on it");
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Maker {
@@ -56,44 +70,44 @@ fn old_line(line: &str) -> Option<Maker> {
     })
 }
 
-async fn recorded(persist: Option<&PersistHandle>, commits: &[Made]) -> HashMap<String, Maker> {
+async fn recorded(
+    persist: Option<&PersistHandle>,
+    commits: &[Made],
+) -> Result<HashMap<String, Maker>, PersistError> {
     let Some(persist) = persist else {
-        return HashMap::new();
+        return Ok(HashMap::new());
     };
     let shas: Vec<String> = commits.iter().map(|commit| commit.sha.clone()).collect();
-    match persist.fleet().commit_makers(&shas).await {
-        Ok(makers) => makers,
-        Err(err) => {
-            tracing::warn!(error = %err, "fleet: who made these commits could not be read; only the old line in a message is used");
-            HashMap::new()
-        }
-    }
+    persist.fleet().commit_makers(&shas).await
 }
 
 pub async fn made(
     persist: Option<&PersistHandle>,
     repo: &str,
     range: &[&str],
-) -> Option<Vec<Made>> {
+) -> Result<Vec<Made>, Unknown> {
     let mut args = vec!["log", FORMAT];
     args.extend_from_slice(range);
-    let raw = git(repo, &args, None).await?;
+    let raw = git(repo, &args, None)
+        .await
+        .ok_or_else(|| Unknown::Commits(repo.to_string()))?;
     let mut commits = from_old_lines(&String::from_utf8_lossy(&raw));
-    let mut known = recorded(persist, &commits).await;
+    let mut known = recorded(persist, &commits).await?;
     for commit in &mut commits {
         if let Some(maker) = known.remove(&commit.sha) {
             commit.maker = Some(maker.with_seat_from(commit.maker.take()));
         }
     }
-    Some(commits)
+    Ok(commits)
 }
 
-pub async fn maker(persist: Option<&PersistHandle>, repo: &str, sha: &str) -> Option<Maker> {
-    made(persist, repo, &["-n", "1", sha])
-        .await?
-        .into_iter()
-        .next()?
-        .maker
+pub async fn maker(
+    persist: Option<&PersistHandle>,
+    repo: &str,
+    sha: &str,
+) -> Result<Option<Maker>, Unknown> {
+    let commits = made(persist, repo, &["-n", "1", sha]).await?;
+    Ok(commits.into_iter().next().and_then(|commit| commit.maker))
 }
 
 #[cfg(test)]
