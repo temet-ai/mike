@@ -96,6 +96,12 @@ mike does not replace a worker that is busy, however long it is silent: one that
 such as a long build, whose answer is still coming in, or that waits for a condition, a check or a
 background command of its own (for at most an hour).
 
+A tool call that has had no result for two hours, while mail waits for the worker, is shown under
+NEEDS YOU, because mike cannot tell a long call from one that died. After mike starts, or your
+machine wakes from sleep, mike watches for seven minutes before it judges a silent worker. A worker
+it has not heard from since then is shown under NEEDS YOU and not replaced: it may have worked
+while mike was not looking.
+
 ## Problems mike decides
 
 Some faults need a decision rather than a restart. mike opens a problem for them and hands it to

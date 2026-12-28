@@ -18,6 +18,7 @@ pub struct LastStep {
     pub has_failed: bool,
     pub ended_at: DateTime<Utc>,
     pub answered_at: Option<DateTime<Utc>>,
+    pub open_call_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

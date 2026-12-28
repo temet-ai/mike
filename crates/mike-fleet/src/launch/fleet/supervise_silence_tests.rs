@@ -1,4 +1,5 @@
 use chrono::{DateTime, Duration, Utc};
+use uuid::Uuid;
 
 use super::facts::{Observed, seat_facts};
 use super::silence::{Look, ask_once, observe};
@@ -12,7 +13,6 @@ use crate::launch::fleet::wake::tests::silent_mail;
 use crate::store::persistence::conditions::NewCondition;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
-use uuid::Uuid;
 
 const MAIL_ARRIVED: &str =
     "UPDATE mailbox.messages SET channel_delivered_at = now() - interval '6 minutes'";
@@ -25,6 +25,9 @@ const LAST_REQUEST_FAILS: &str = "UPDATE responses.responses SET response_status
 const LAST_REQUEST_IS_IN_A_TOOL: &str = "UPDATE responses.responses
         SET stop_reason_id = (SELECT id FROM responses.stop_reasons WHERE code = 'tool_use')
       WHERE request_id = (SELECT id FROM requests.requests ORDER BY created_at DESC LIMIT 1)";
+const CALLS_ARE_ANSWERED: &str = "INSERT INTO tools.results
+        (tool_use_id, request_id, ord, is_error, content, content_sha256, content_bytes, session_id)
+      SELECT id, request_id, 0, false, '[]'::jsonb, 'sha', 2, session_id FROM tools.uses";
 const TOOL_ENDS: &str = "UPDATE responses.responses SET stop_reason_id = NULL";
 
 async fn quiet_seat() -> anyhow::Result<Option<WaitingSeat>> {
@@ -76,6 +79,7 @@ async fn decided(seat: &WaitingSeat, now: DateTime<Utc>) -> anyhow::Result<Vec<A
         seated: &seated,
         told: &told,
         now,
+        watched_since: minutes_from_now(-60),
     };
     let (unread_mail, silence) = observe(&look, session, false).await;
     let id = persist
@@ -188,6 +192,7 @@ async fn a_woken_seat_in_a_tool_call_or_behind_a_wait_is_kept() -> anyhow::Resul
     };
     seat.launches("b1", "make all", (minutes_from_now(-9), None))
         .await?;
+    happens(&seat, CALLS_ARE_ANSWERED).await?;
     gets_mail(&seat, MAIL_ARRIVED).await?;
     assert_eq!(silent_mail(&seat, Utc::now()).await?.len(), 1);
     happens(&seat, WAKE_ARRIVES).await?;
@@ -209,6 +214,32 @@ async fn a_woken_seat_in_a_tool_call_or_behind_a_wait_is_kept() -> anyhow::Resul
         .await?;
     let steps = decided(&seat, soon()).await?;
     assert!(steps.is_empty(), "it waits for a condition: {steps:?}");
+    seat.finish().await
+}
+
+#[tokio::test]
+async fn a_tool_call_hidden_behind_a_later_side_call_keeps_the_seat() -> anyhow::Result<()> {
+    let Some(seat) = quiet_seat().await? else {
+        return Ok(());
+    };
+    seat.launches("b1", "make all", (minutes_from_now(-9), None))
+        .await?;
+    happens(&seat, "DELETE FROM agents.work_items").await?;
+    seat.steps(minutes_from_now(-8)).await?;
+    gets_mail(&seat, MAIL_ARRIVED).await?;
+    assert_eq!(silent_mail(&seat, Utc::now()).await?.len(), 1);
+    happens(&seat, WAKE_ARRIVES).await?;
+
+    for minutes in [3, 40] {
+        let steps = decided(&seat, minutes_from_now(minutes)).await?;
+        assert!(steps.is_empty(), "its call has no result yet: {steps:?}");
+    }
+    let dead = decided(&seat, minutes_from_now(120)).await?;
+    assert_eq!(kinds(&dead), ["needs_you"], "never a kill");
+
+    happens(&seat, CALLS_ARE_ANSWERED).await?;
+    let steps = decided(&seat, minutes_from_now(3)).await?;
+    assert_eq!(kinds(&steps), ["kill_seat", "replace"]);
     seat.finish().await
 }
 

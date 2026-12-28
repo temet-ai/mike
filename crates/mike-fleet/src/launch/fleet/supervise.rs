@@ -10,6 +10,11 @@ use super::events::{EventPayload, SeatClosed, SeatLaunchFailed, SeatProcessGone}
 pub mod facts;
 #[path = "supervise_live.rs"]
 pub mod live;
+#[path = "supervise_sight.rs"]
+pub mod sight;
+#[cfg(test)]
+#[path = "supervise_sight_tests.rs"]
+pub mod sight_tests;
 #[path = "supervise_silence.rs"]
 pub mod silence;
 #[cfg(test)]
@@ -87,7 +92,7 @@ pub enum Action {
     KillSeat {
         task: String,
         session: Uuid,
-        must_end: Option<String>,
+        must_end: Option<sight::KillOrder>,
     },
     Relaunch {
         task: String,

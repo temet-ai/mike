@@ -205,6 +205,7 @@ fn step(at: DateTime<Utc>) -> LastStep {
         has_failed: false,
         ended_at: at,
         answered_at: Some(at),
+        open_call_at: None,
     }
 }
 

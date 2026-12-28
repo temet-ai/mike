@@ -1,6 +1,9 @@
+use std::time::Duration;
+
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
+use super::sight::{KillOrder, Sight};
 use super::{Action, SILENT_AFTER, SeatFacts, WAKE_GRACE, passed};
 use crate::launch::KillReport;
 use crate::launch::fleet::decisions::{stop_commands, stop_facts};
@@ -8,10 +11,12 @@ use crate::launch::fleet::seated::Seated;
 use crate::launch::fleet::told::{self, Told};
 use crate::launch::fleet::wake::{since, unread_mail};
 use crate::store::persistence::PersistHandle;
+use crate::store::persistence::fleet::LastStep;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::session_notes::NewSessionNote;
 
 pub const KILL_TRIES: usize = 3;
+pub const LONG_CALL: Duration = Duration::from_secs(7200);
 const STILL_SILENT: &str = "silent with unread mail after a wake";
 const ARMED: &str = "armed";
 
@@ -19,12 +24,31 @@ const ARMED: &str = "armed";
 pub struct Silence {
     pub is_working: bool,
     pub is_waiting: bool,
-    pub has_failed: bool,
-    pub answered_at: Option<DateTime<Utc>>,
-    pub ended_at: Option<DateTime<Utc>>,
+    pub step: Option<LastStep>,
+    pub watched_since: Option<DateTime<Utc>>,
     pub wake_delivered_at: Option<DateTime<Utc>>,
     pub failed_kills: usize,
     pub has_asked: bool,
+}
+
+impl Silence {
+    fn answered_at(&self) -> Option<DateTime<Utc>> {
+        self.step?.answered_at
+    }
+
+    fn in_call_since(&self) -> Option<DateTime<Utc>> {
+        let step = self.step?;
+        step.open_call_at.or(step.is_working.then_some(step.at))
+    }
+
+    fn was_watched(&self, now: DateTime<Utc>) -> bool {
+        self.watched_since
+            .is_none_or(|since| passed(since, now, SILENT_AFTER + WAKE_GRACE))
+    }
+
+    fn may_have_been_missed(&self, seen: DateTime<Utc>) -> bool {
+        self.watched_since.is_some_and(|since| seen < since)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,23 +61,39 @@ pub struct Ask {
 
 pub fn decide(seat: &SeatFacts, now: DateTime<Utc>) -> Vec<Action> {
     let quiet = &seat.silence;
-    let (Some(seen), Some(woken)) = (seat.last_seen, seat.woken_at) else {
+    let Some(seen) = seat.last_seen.filter(|at| passed(*at, now, SILENT_AFTER)) else {
         return Vec::new();
     };
-    if quiet.is_working || quiet.has_asked || !passed(seen, now, SILENT_AFTER) {
+    if quiet.is_working || quiet.has_asked || !quiet.was_watched(now) {
         return Vec::new();
     }
-    if quiet.has_failed {
+    if let Some(since) = quiet.in_call_since() {
+        return in_a_call(seat, since, now);
+    }
+    let Some(woken) = seat.woken_at else {
+        return Vec::new();
+    };
+    if quiet.step.is_some_and(|step| step.has_failed) {
         return still_failing(seat, woken, now);
     }
     if !seat.unread_mail || quiet.is_waiting || woken <= seen {
         return Vec::new();
     }
-    unanswered(seat, woken, now)
+    unanswered(seat, (seen, woken), now)
+}
+
+fn in_a_call(seat: &SeatFacts, since: DateTime<Utc>, now: DateTime<Utc>) -> Vec<Action> {
+    if !seat.unread_mail || seat.silence.is_waiting || !passed(since, now, LONG_CALL) {
+        return Vec::new();
+    }
+    vec![ask(
+        seat,
+        "its last tool call has had no result for over two hours, and it has unread mail. mike does not close it, because the call may still run. Look at its terminal, or close it and mike opens a new seat for the task",
+    )]
 }
 
 fn still_failing(seat: &SeatFacts, woken: DateTime<Utc>, now: DateTime<Utc>) -> Vec<Action> {
-    let answered_since = seat.silence.answered_at.is_some_and(|at| woken <= at);
+    let answered_since = seat.silence.answered_at().is_some_and(|at| woken <= at);
     if answered_since || !passed(woken, now, WAKE_GRACE) {
         return Vec::new();
     }
@@ -63,7 +103,11 @@ fn still_failing(seat: &SeatFacts, woken: DateTime<Utc>, now: DateTime<Utc>) -> 
     )]
 }
 
-fn unanswered(seat: &SeatFacts, woken: DateTime<Utc>, now: DateTime<Utc>) -> Vec<Action> {
+fn unanswered(
+    seat: &SeatFacts,
+    (seen, woken): (DateTime<Utc>, DateTime<Utc>),
+    now: DateTime<Utc>,
+) -> Vec<Action> {
     let quiet = &seat.silence;
     let Some(delivered) = quiet.wake_delivered_at else {
         if !passed(woken, now, SILENT_AFTER) {
@@ -75,10 +119,16 @@ fn unanswered(seat: &SeatFacts, woken: DateTime<Utc>, now: DateTime<Utc>) -> Vec
         )];
     };
     let quiet_since = quiet
-        .ended_at
-        .map_or(delivered, |ended| ended.max(delivered));
+        .step
+        .map_or(delivered, |step| step.ended_at.max(delivered));
     if !passed(quiet_since, now, WAKE_GRACE) {
         return Vec::new();
+    }
+    if quiet.may_have_been_missed(seen) {
+        return vec![ask(
+            seat,
+            "it did not react to a wake, but its last request is from before mike started or the machine woke up, so mike may have missed what it did since. mike does not close it. Look at its terminal, or close it and mike opens a new seat for the task",
+        )];
     }
     if quiet.failed_kills >= KILL_TRIES {
         return vec![ask(
@@ -90,11 +140,17 @@ fn unanswered(seat: &SeatFacts, woken: DateTime<Utc>, now: DateTime<Utc>) -> Vec
         Action::KillSeat {
             task: seat.task.clone(),
             session: seat.session,
-            must_end: Some(format!(
-                "{}{}",
-                kill_prefix(seat.session, quiet.answered_at),
-                quiet.failed_kills + 1
-            )),
+            must_end: Some(KillOrder {
+                sight: Sight {
+                    step: quiet.step,
+                    last_seen: seat.last_seen,
+                },
+                failed: format!(
+                    "{}{}",
+                    kill_prefix(seat.session, quiet.answered_at()),
+                    quiet.failed_kills + 1
+                ),
+            }),
         },
         Action::Replace {
             task: seat.task.clone(),
@@ -108,7 +164,7 @@ fn ask(seat: &SeatFacts, why: &str) -> Action {
     Action::AskAboutSeat(Ask {
         task: seat.task.clone(),
         session: seat.session,
-        key: ask_key(seat.session, seat.silence.answered_at),
+        key: ask_key(seat.session, seat.silence.answered_at()),
         words: format!("task {}, session {}: {why}.", seat.task, seat.session),
     })
 }
@@ -135,6 +191,7 @@ pub struct Look<'a> {
     pub seated: &'a Seated,
     pub told: &'a Told,
     pub now: DateTime<Utc>,
+    pub watched_since: DateTime<Utc>,
 }
 
 pub async fn observe(look: &Look<'_>, session: Uuid, has_open_request: bool) -> (bool, Silence) {
@@ -166,19 +223,27 @@ async fn read(
     };
     let last = persist.fleet().seat_last_step(id).await?;
     let unread = unread_mail(persist, id, look.now).await?;
-    let was_woken = unread.is_some_and(|mail| mail.last_wake.is_some());
     let answered_at = last.and_then(|step| step.answered_at);
     let silence = Silence {
-        is_working: has_open_request || last.is_some_and(|step| step.is_working),
-        is_waiting: was_woken && waits(look, session, id).await?,
-        has_failed: last.is_some_and(|step| step.has_failed),
-        answered_at,
-        ended_at: last.map(|step| step.ended_at),
+        is_working: has_open_request,
+        is_waiting: unread.is_some() && waits(look, session, id).await?,
+        step: last,
+        watched_since: Some(look.watched_since),
         wake_delivered_at: unread.and_then(|mail| mail.wake_delivered_at),
         failed_kills: look.told.count(&kill_prefix(session, answered_at)),
         has_asked: look.told.already(&ask_key(session, answered_at)),
     };
     Ok((unread.is_some(), silence))
+}
+
+pub async fn look_again(persist: &PersistHandle, session: Uuid) -> anyhow::Result<Sight> {
+    let Some(id) = persist.resolve_session_db_id(&session.to_string()).await? else {
+        return Ok(Sight::default());
+    };
+    Ok(Sight {
+        last_seen: persist.session_last_request_at(id).await?,
+        step: persist.fleet().seat_last_step(id).await?,
+    })
 }
 
 async fn waits(look: &Look<'_>, session: Uuid, session_db_id: i64) -> anyhow::Result<bool> {

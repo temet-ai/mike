@@ -3,7 +3,8 @@ use chrono::Utc;
 use uuid::Uuid;
 
 use super::facts::{Observed, STOP_KILL, seat_facts};
-use super::silence::{self, Look, ask_once, has_ended, note_for_operator};
+use super::sight::{Closer, Sight, close_silent, watched_since};
+use super::silence::{self, Look, ask_once, has_ended, look_again, note_for_operator};
 use super::{Action, Effects, SeatFacts, SystemClock, finished_tasks, payload, run};
 use crate::base_state::BaseState;
 use crate::launch::fleet::definition::FleetDefinition;
@@ -60,47 +61,6 @@ impl Live<'_> {
         note_for_operator(self.persist, self.fleet, coordinator, (task, words)).await
     }
 
-    async fn has_open_request(&self, session: Uuid) -> bool {
-        let session = session.to_string();
-        if self.state.in_flight.is_session_busy(&session) {
-            return true;
-        }
-        let store = self.state.store.read().await;
-        store
-            .requests_by_session_id(&session)
-            .into_iter()
-            .any(|request| self.persist.request_row_pending(request))
-    }
-
-    async fn kill_silent(&self, session: Uuid, failed: &str) -> Result<(), String> {
-        if self.has_open_request(session).await {
-            return Err("the seat has a request under way".to_string());
-        }
-        let ended = self.kill_and_see(session).await;
-        if ended.is_err() {
-            told::mark(self.persist, self.run, &[failed.to_string()]).await;
-        }
-        ended
-    }
-
-    async fn kill_and_see(&self, session: Uuid) -> Result<(), String> {
-        let report = kill_for_server(self.state, session)
-            .await
-            .map_err(|err| err.to_string())?;
-        let launches = self
-            .persist
-            .fleet()
-            .unsettled_fleet_launches(self.run)
-            .await
-            .map_err(|err| err.to_string())?;
-        if has_ended(&report, self.exited(session, &launches).await) {
-            return Ok(());
-        }
-        Err(report
-            .note
-            .unwrap_or_else(|| "its process was not seen to end".to_string()))
-    }
-
     async fn exited(&self, session: Uuid, launches: &[UnsettledFleetLaunch]) -> Option<bool> {
         let config = self.state.config();
         let address = &config.inspect_listen_addr;
@@ -120,14 +80,57 @@ impl Live<'_> {
 }
 
 #[async_trait::async_trait]
+impl Closer for Live<'_> {
+    async fn has_open_request(&self, session: Uuid) -> bool {
+        let session = session.to_string();
+        if self.state.in_flight.is_session_busy(&session) {
+            return true;
+        }
+        let store = self.state.store.read().await;
+        store
+            .requests_by_session_id(&session)
+            .into_iter()
+            .any(|request| self.persist.request_row_pending(request))
+    }
+
+    async fn sight(&self, session: Uuid) -> Result<Sight, String> {
+        look_again(self.persist, session)
+            .await
+            .map_err(|err| err.to_string())
+    }
+
+    async fn close_and_see(&self, session: Uuid) -> Result<(), String> {
+        let report = kill_for_server(self.state, session)
+            .await
+            .map_err(|err| err.to_string())?;
+        let launches = self
+            .persist
+            .fleet()
+            .unsettled_fleet_launches(self.run)
+            .await
+            .map_err(|err| err.to_string())?;
+        if has_ended(&report, self.exited(session, &launches).await) {
+            return Ok(());
+        }
+        Err(report
+            .note
+            .unwrap_or_else(|| "its process was not seen to end".to_string()))
+    }
+
+    async fn count_failed(&self, key: &str) {
+        told::mark(self.persist, self.run, &[key.to_string()]).await;
+    }
+}
+
+#[async_trait::async_trait]
 impl Effects for Live<'_> {
     async fn apply(&self, action: &Action) -> Result<(), String> {
         match action {
             Action::KillSeat {
                 session,
-                must_end: Some(failed),
+                must_end: Some(order),
                 ..
-            } => self.kill_silent(*session, failed).await,
+            } => close_silent(self, *session, order).await,
             Action::KillSeat { session, .. } => kill_for_server(self.state, *session)
                 .await
                 .map(|_| ())
@@ -256,6 +259,13 @@ async fn confirm(live: &Live<'_>, seat: &SeatFacts, events: &[FleetEvent]) {
     .await;
 }
 
+fn log_away(run: &str) {
+    tracing::info!(
+        run,
+        "fleet supervisor: this machine slept or the passes stood still, so this pass decides nothing"
+    );
+}
+
 pub async fn pass(
     state: &BaseState,
     persist: &PersistHandle,
@@ -264,6 +274,11 @@ pub async fn pass(
     status: &FleetStatus,
 ) -> Vec<Action> {
     let Some(run_id) = row.run_id.as_deref() else {
+        return Vec::new();
+    };
+    let now = Utc::now();
+    let Some(watched_since) = watched_since(run_id, now, state.started_at.elapsed()) else {
+        log_away(run_id);
         return Vec::new();
     };
     let finished = finished_tasks(status);
@@ -289,7 +304,8 @@ pub async fn pass(
         run: run_id,
         seated: &seated,
         told: &told,
-        now: Utc::now(),
+        now,
+        watched_since,
     };
     let stopping = row.state == STOPPING;
     let mut seats = Vec::new();

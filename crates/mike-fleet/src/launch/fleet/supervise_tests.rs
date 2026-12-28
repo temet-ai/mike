@@ -10,6 +10,7 @@ use super::silence::{Ask, KILL_TRIES, Silence, has_ended};
 use super::*;
 use crate::launch::KillReport;
 use crate::launch::fleet::events::{EventKind, FleetEvent};
+use crate::store::persistence::fleet::LastStep;
 
 struct FakeClock(DateTime<Utc>);
 
@@ -38,7 +39,7 @@ impl Effects for Recorder {
     }
 }
 
-fn at(seconds: i64) -> DateTime<Utc> {
+pub fn at(seconds: i64) -> DateTime<Utc> {
     Utc.timestamp_opt(1_800_000_000 + seconds, 0)
         .single()
         .unwrap_or_default()
@@ -145,15 +146,25 @@ fn a_woken_seat_that_stays_silent_is_replaced() {
     assert!(decide_seat(&quiet, at(500)).is_empty());
 }
 
-fn woken_in_vain() -> SeatFacts {
+fn quiet_step() -> LastStep {
+    LastStep {
+        at: at(0),
+        is_working: false,
+        has_failed: false,
+        ended_at: at(1),
+        answered_at: Some(at(0)),
+        open_call_at: None,
+    }
+}
+
+pub fn woken_in_vain() -> SeatFacts {
     SeatFacts {
         confirmed: true,
         last_seen: Some(at(0)),
         unread_mail: true,
         woken_at: Some(at(300)),
         silence: Silence {
-            ended_at: Some(at(1)),
-            answered_at: Some(at(0)),
+            step: Some(quiet_step()),
             wake_delivered_at: Some(at(300)),
             ..Silence::default()
         },
@@ -191,7 +202,10 @@ fn the_grace_starts_when_the_wake_arrives_and_the_last_answer_is_over() {
     );
 
     let mut long_answer = woken_in_vain();
-    long_answer.silence.ended_at = Some(at(700));
+    long_answer.silence.step = Some(LastStep {
+        ended_at: at(700),
+        ..quiet_step()
+    });
     assert!(decide_seat(&long_answer, at(819)).is_empty());
     assert_eq!(
         kinds(&decide_seat(&long_answer, at(820))),
@@ -212,7 +226,11 @@ fn a_wake_that_never_arrives_asks_the_operator_once() {
 #[test]
 fn repeated_api_errors_ask_the_operator_once_and_never_replace_the_seat() {
     let mut failing = woken_in_vain();
-    failing.silence.has_failed = true;
+    let failed = LastStep {
+        has_failed: true,
+        ..quiet_step()
+    };
+    failing.silence.step = Some(failed);
     for unread in [true, false] {
         failing.unread_mail = unread;
         assert!(decide_seat(&failing, at(419)).is_empty());
@@ -230,7 +248,10 @@ fn repeated_api_errors_ask_the_operator_once_and_never_replace_the_seat() {
     assert!(decide_seat(&failing, at(9000)).is_empty());
 
     failing.silence.has_asked = false;
-    failing.silence.answered_at = Some(at(305));
+    failing.silence.step = Some(LastStep {
+        answered_at: Some(at(305)),
+        ..failed
+    });
     assert!(
         decide_seat(&failing, at(9000)).is_empty(),
         "the wake helped, so a new failure is first woken again"
@@ -246,7 +267,7 @@ fn a_seat_that_will_not_close_is_left_to_the_operator_after_a_few_tries() {
         let steps = decide_seat(&stuck, at(420));
         assert_eq!(kinds(&steps), ["kill_seat", "replace"]);
         if let Action::KillSeat { must_end, .. } = &steps[0] {
-            keys.extend(must_end.clone());
+            keys.extend(must_end.clone().map(|order| order.failed));
         }
     }
     keys.dedup();
