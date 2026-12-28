@@ -9,7 +9,7 @@ use crate::base_state::BaseState;
 use crate::launch::{KillReport, ServerOpenRequest};
 use crate::store::persistence::fleet::FleetRow;
 use crate::store::persistence::launch::{LaunchListFilter, LaunchRow, NewRun};
-use crate::store::persistence::{PersistHandle, SessionSummaryRow};
+use crate::store::persistence::{PersistError, PersistHandle, SessionSummaryRow};
 
 pub const RUN_PREFIX: &str = "rule-audit-";
 pub const IDLE_MINUTES: i64 = 5;
@@ -180,12 +180,19 @@ fn process_ended(report: &KillReport, recorded_pid_present: Option<bool>) -> boo
 }
 
 fn log_still_open(shot: &OneShot, problem: &str, first: bool) {
-    let (launch, session) = (shot.launch_id, shot.session);
     if first {
-        tracing::warn!(launch, session_id = %session, %problem, "fleet: an idle one-shot launch is not closed yet; trying again each tick");
+        warn_still_open(shot, problem);
     } else {
-        tracing::debug!(launch, session_id = %session, %problem, "fleet: an idle one-shot launch is still not closed");
+        debug_still_open(shot, problem);
     }
+}
+
+fn warn_still_open(shot: &OneShot, problem: &str) {
+    tracing::warn!(launch = shot.launch_id, session_id = %shot.session, %problem, "fleet: an idle one-shot launch is not closed yet; trying again each tick");
+}
+
+fn debug_still_open(shot: &OneShot, problem: &str) {
+    tracing::debug!(launch = shot.launch_id, session_id = %shot.session, %problem, "fleet: an idle one-shot launch is still not closed");
 }
 
 struct Live<'a> {
@@ -310,12 +317,16 @@ fn shot_of(launch: &LaunchRow, summaries: &[SessionSummaryRow]) -> Option<OneSho
     })
 }
 
-pub async fn close_finished(
-    state: &BaseState,
-    persist: &PersistHandle,
-    reported: &mut HashSet<i64>,
-) -> bool {
-    let launches = match persist
+fn log_launches_unread(err: &PersistError) {
+    tracing::warn!(error = %err, "fleet: could not list open launches for the one-shot close");
+}
+
+fn log_sessions_unread(err: &PersistError) {
+    tracing::warn!(error = %err, "fleet: could not read the sessions of the open one-shot launches");
+}
+
+async fn open_shots(persist: &PersistHandle) -> Option<Vec<OneShot>> {
+    let launches = persist
         .launch()
         .list_launches(&LaunchListFilter {
             run_id: None,
@@ -325,28 +336,33 @@ pub async fn close_finished(
             limit: i64::MAX,
         })
         .await
-    {
-        Ok(rows) => rows,
-        Err(err) => {
-            tracing::warn!(error = %err, "fleet: could not list open launches for the one-shot close");
-            return true;
-        }
-    };
+        .inspect_err(log_launches_unread)
+        .ok()?;
     if launches.is_empty() {
-        return false;
+        return Some(Vec::new());
     }
     let ids: Vec<Uuid> = launches.iter().filter_map(|l| l.session_uuid).collect();
-    let summaries = match persist.launch().list_sessions_by_ids(&ids).await {
-        Ok(rows) => rows,
-        Err(err) => {
-            tracing::warn!(error = %err, "fleet: could not read the sessions of the open one-shot launches");
-            return true;
-        }
-    };
-    let shots: Vec<OneShot> = launches
+    let summaries = persist
+        .launch()
+        .list_sessions_by_ids(&ids)
+        .await
+        .inspect_err(log_sessions_unread)
+        .ok()?;
+    let shots = launches
         .iter()
         .filter_map(|launch| shot_of(launch, &summaries))
         .collect();
+    Some(shots)
+}
+
+pub async fn close_finished(
+    state: &BaseState,
+    persist: &PersistHandle,
+    reported: &mut HashSet<i64>,
+) -> bool {
+    let Some(shots) = open_shots(persist).await else {
+        return true;
+    };
     let live = Live {
         state,
         persist,
