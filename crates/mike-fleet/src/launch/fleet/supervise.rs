@@ -1,14 +1,20 @@
+use std::collections::HashSet;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use super::events::{EventPayload, SeatClosed, SeatLaunchFailed, SeatProcessGone, SeatWoken};
+use super::events::{EventPayload, SeatClosed, SeatLaunchFailed, SeatProcessGone};
 
 #[path = "supervise_facts.rs"]
 pub mod facts;
 #[path = "supervise_live.rs"]
 pub mod live;
+#[path = "supervise_silence.rs"]
+pub mod silence;
+#[cfg(test)]
+#[path = "supervise_silence_tests.rs"]
+pub mod silence_tests;
 #[cfg(test)]
 #[path = "supervise_tests.rs"]
 pub mod supervise_tests;
@@ -51,6 +57,7 @@ pub struct SeatFacts {
     pub route_suspect: bool,
     pub stopping: bool,
     pub stop_kills: u32,
+    pub silence: silence::Silence,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +87,7 @@ pub enum Action {
     KillSeat {
         task: String,
         session: Uuid,
+        must_end: Option<String>,
     },
     Relaunch {
         task: String,
@@ -92,10 +100,6 @@ pub enum Action {
         words: String,
     },
     StopKill {
-        task: String,
-        session: Uuid,
-    },
-    Wake {
         task: String,
         session: Uuid,
     },
@@ -130,6 +134,7 @@ pub enum Action {
         task: Option<String>,
         words: String,
     },
+    AskAboutSeat(silence::Ask),
 }
 
 #[async_trait::async_trait]
@@ -160,6 +165,7 @@ fn unconfirmed(seat: &SeatFacts, now: DateTime<Utc>) -> Vec<Action> {
         Action::KillSeat {
             task: seat.task.clone(),
             session: seat.session,
+            must_end: None,
         },
     ];
     if seat.relaunches < RELAUNCHES {
@@ -183,37 +189,6 @@ fn unconfirmed(seat: &SeatFacts, now: DateTime<Utc>) -> Vec<Action> {
         words,
     });
     steps
-}
-
-fn silent(seat: &SeatFacts, now: DateTime<Utc>) -> Vec<Action> {
-    let Some(seen) = seat.last_seen else {
-        return Vec::new();
-    };
-    if !seat.unread_mail || !passed(seen, now, SILENT_AFTER) {
-        return Vec::new();
-    }
-    match seat.woken_at {
-        None => vec![Action::Wake {
-            task: seat.task.clone(),
-            session: seat.session,
-        }],
-        Some(woken) if woken > seen && passed(woken, now, WAKE_GRACE) => vec![
-            Action::KillSeat {
-                task: seat.task.clone(),
-                session: seat.session,
-            },
-            Action::Replace {
-                task: seat.task.clone(),
-                session: seat.session,
-                reason: "silent with unread mail after a wake".to_string(),
-            },
-        ],
-        Some(woken) if woken <= seen => vec![Action::Wake {
-            task: seat.task.clone(),
-            session: seat.session,
-        }],
-        Some(_) => Vec::new(),
-    }
 }
 
 fn stopping(seat: &SeatFacts) -> Vec<Action> {
@@ -268,7 +243,7 @@ pub fn decide_seat(seat: &SeatFacts, now: DateTime<Utc>) -> Vec<Action> {
         }
         return Vec::new();
     }
-    silent(seat, now)
+    silence::decide(seat, now)
 }
 
 pub fn decide_check(check: &CheckFacts, now: DateTime<Utc>) -> Vec<Action> {
@@ -325,9 +300,6 @@ pub fn payload(action: &Action) -> Option<EventPayload> {
                 launch_id: *launch_id,
             }))
         }
-        Action::Wake { .. } => Some(EventPayload::SeatWoken(SeatWoken {
-            via: "remote_control".to_string(),
-        })),
         Action::RecordUnkillable { .. } => Some(EventPayload::SeatClosed(SeatClosed {
             reason: "unkillable".to_string(),
         })),
@@ -353,14 +325,34 @@ pub async fn run<E: Effects>(
         .chain(decide_slots(slots))
         .collect();
     let mut done = Vec::new();
+    let mut alive = HashSet::new();
     for action in wanted {
+        if starts_beside(&action, &alive) {
+            continue;
+        }
         if let Err(why) = effects.apply(&action).await {
-            tracing::warn!(?action, %why, "fleet supervisor: an action failed; the next pass decides again");
+            log_failed(&action, &why);
+            alive.extend(not_killed(&action));
             continue;
         }
         done.push(action);
     }
     done
+}
+
+fn starts_beside(action: &Action, alive: &HashSet<Uuid>) -> bool {
+    matches!(action, Action::Replace { session, .. } if alive.contains(session))
+}
+
+fn not_killed(action: &Action) -> Option<Uuid> {
+    match action {
+        Action::KillSeat { session, .. } => Some(*session),
+        _ => None,
+    }
+}
+
+fn log_failed(action: &Action, why: &str) {
+    tracing::warn!(?action, %why, "fleet supervisor: an action failed; the next pass decides again");
 }
 
 pub fn finished_tasks(

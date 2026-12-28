@@ -6,11 +6,14 @@ use uuid::Uuid;
 mod commands;
 
 use super::definition::FleetDefinition;
+use super::events::{EventPayload, NewFleetEvent, SeatWoken};
 use super::seated::Seated;
 use super::told;
 use crate::base_state::{BaseState, MailPush};
 use crate::change_record::types::{ChangeKind, NewChangeEvent};
 use crate::launch::brief_delivery::brief_reminder;
+use crate::store::models::SystemReminder;
+use crate::store::persistence::fleet::{LastStep, UnreadMail};
 use crate::store::persistence::workspace::QueuedLaunchBrief;
 use crate::store::persistence::{PersistError, PersistHandle};
 
@@ -46,11 +49,8 @@ pub async fn pass(state: &BaseState, persist: &PersistHandle, def: &FleetDefinit
 
 async fn wake_silent_seats(run: &Run<'_>, now: DateTime<Utc>) {
     for (task, session) in run.seated.workers() {
-        match wake_silent(run, session, now).await {
-            Ok(Some(unread)) => {
-                let detail = serde_json::json!({ "unread": unread });
-                record(run, (task, session), detail).await;
-            }
+        match wake_silent(run, (task, session), now).await {
+            Ok(Some(detail)) => record(run, (task, session), detail).await,
             Ok(None) => {}
             Err(error) => {
                 tracing::warn!(run = run.id, session_id = %session, %error, "fleet: a silent seat could not be woken");
@@ -61,56 +61,140 @@ async fn wake_silent_seats(run: &Run<'_>, now: DateTime<Utc>) {
 
 async fn wake_silent(
     run: &Run<'_>,
-    session: Uuid,
+    (task, session): (&str, Uuid),
     now: DateTime<Utc>,
-) -> Result<Option<i64>, PersistError> {
+) -> Result<Option<serde_json::Value>, PersistError> {
     let persist = run.persist;
     let Some(id) = persist.resolve_session_db_id(&session.to_string()).await? else {
         return Ok(None);
     };
-    let long_ago = now - Duration::seconds(SILENT_SECONDS);
-    let unread = persist
-        .fleet()
-        .seat_unread_mail(id, WAKE_OPENING, long_ago)
-        .await?;
-    let Some(unread) = unread else {
+    let unread = unread_mail(persist, id, now).await?;
+    let last = persist.fleet().seat_last_step(id).await?;
+    let reasons = reasons(unread, last, now);
+    if reasons.is_empty() {
+        return Ok(None);
+    }
+    let told = told::load(persist, run.id).await;
+    let new = |reason: &Reason| !told.already(&reason.key(session));
+    let Some(reason) = reasons.into_iter().find(new) else {
         return Ok(None);
     };
-    let last = persist.fleet().seat_last_step(id).await?;
-    let last_at = last.as_ref().map(|step| step.at);
-    if last.is_some_and(|step| step.is_working) || !silent(last_at, now) {
-        return Ok(None);
+    let written = write(run, session, &reason.line()).await?;
+    if written.is_some() {
+        record_woken(run, (task, session)).await?;
     }
-    if just_woken(unread.last_wake, last_at, now) {
+    told::mark(persist, run.id, &[reason.key(session)]).await;
+    let Some(reminder) = written else {
         return Ok(None);
-    }
-    let key = wake_key(session, unread.newest);
-    if told::already(persist, run.id, &key).await {
-        return Ok(None);
-    }
-    let sent = mail(run, session, &wake_line(unread.count)).await?;
-    told::mark(persist, run.id, &[key]).await;
-    Ok(sent.then_some(unread.count))
+    };
+    run.push.deliver_or_enqueue(session, reminder).await;
+    Ok(Some(reason.detail()))
 }
 
-async fn mail(run: &Run<'_>, to: Uuid, line: &str) -> Result<bool, PersistError> {
+pub async fn unread_mail(
+    persist: &PersistHandle,
+    session_db_id: i64,
+    now: DateTime<Utc>,
+) -> Result<Option<UnreadMail>, PersistError> {
+    let long_ago = now - Duration::seconds(SILENT_SECONDS);
+    persist
+        .fleet()
+        .seat_unread_mail(session_db_id, WAKE_OPENING, long_ago)
+        .await
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reason {
+    Unread(UnreadMail),
+    ApiError(LastStep),
+}
+
+impl Reason {
+    fn key(&self, session: Uuid) -> String {
+        match self {
+            Self::Unread(mail) => wake_key(session, mail.newest),
+            Self::ApiError(step) => {
+                format!("wake-api-error:{session}:{}", since(step.answered_at))
+            }
+        }
+    }
+
+    fn line(&self) -> String {
+        match self {
+            Self::Unread(mail) => wake_line(mail.count),
+            Self::ApiError(_) => format!(
+                "{WAKE_OPENING} a last request that ended in an API error. Carry on with your task from where you were."
+            ),
+        }
+    }
+
+    fn detail(&self) -> serde_json::Value {
+        match self {
+            Self::Unread(mail) => serde_json::json!({ "unread": mail.count }),
+            Self::ApiError(_) => serde_json::json!({ "api_error": true }),
+        }
+    }
+}
+
+fn reasons(unread: Option<UnreadMail>, last: Option<LastStep>, now: DateTime<Utc>) -> Vec<Reason> {
+    let last_at = last.map(|step| step.at);
+    if last.is_some_and(|step| step.is_working)
+        || !silent(last_at, now)
+        || just_woken(unread.and_then(|mail| mail.last_wake), last_at, now)
+    {
+        return Vec::new();
+    }
+    let failed = last.filter(|step| step.has_failed);
+    let unread = unread.map(Reason::Unread);
+    unread
+        .into_iter()
+        .chain(failed.map(Reason::ApiError))
+        .collect()
+}
+
+pub fn since(answered_at: Option<DateTime<Utc>>) -> String {
+    answered_at.map_or_else(|| "never answered".to_owned(), |at| at.to_rfc3339())
+}
+
+async fn write(
+    run: &Run<'_>,
+    to: Uuid,
+    line: &str,
+) -> Result<Option<SystemReminder>, PersistError> {
     let inserted = run
         .persist
         .launch()
         .insert_message(Uuid::new_v4(), to, None, line)
         .await?;
-    let Some(inserted) = inserted else {
+    Ok(inserted.map(|inserted| {
+        let queued = QueuedLaunchBrief {
+            message_uuid: inserted.message_uuid,
+            body: line.to_owned(),
+            queued_at: inserted.queued_at,
+        };
+        brief_reminder(to, &queued)
+    }))
+}
+
+async fn mail(run: &Run<'_>, to: Uuid, line: &str) -> Result<bool, PersistError> {
+    let Some(reminder) = write(run, to, line).await? else {
         return Ok(false);
     };
-    let queued = QueuedLaunchBrief {
-        message_uuid: inserted.message_uuid,
-        body: line.to_owned(),
-        queued_at: inserted.queued_at,
-    };
-    run.push
-        .deliver_or_enqueue(to, brief_reminder(to, &queued))
-        .await;
+    run.push.deliver_or_enqueue(to, reminder).await;
     Ok(true)
+}
+
+async fn record_woken(run: &Run<'_>, (task, session): (&str, Uuid)) -> Result<(), PersistError> {
+    let event = NewFleetEvent {
+        run_id: run.id.to_owned(),
+        task: Some(task.to_owned()),
+        session_uuid: Some(session),
+        payload: EventPayload::SeatWoken(SeatWoken {
+            via: "mail".to_owned(),
+        }),
+    };
+    run.persist.fleet().append_fleet_event(&event).await?;
+    Ok(())
 }
 
 pub fn silent(last: Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {
@@ -139,7 +223,7 @@ fn wake_line(unread: i64) -> String {
 
 #[cfg(test)]
 #[path = "wake_tests.rs"]
-mod tests;
+pub mod tests;
 
 async fn record(run: &Run<'_>, (task, session): (&str, Uuid), mut detail: serde_json::Value) {
     detail["session"] = session.to_string().into();

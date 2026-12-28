@@ -84,11 +84,17 @@ hand:
 |---|---|
 | A worker sends nothing within 90 seconds of being opened | Closes it and opens it again, up to twice; then shows it under NEEDS YOU |
 | A worker's process has ended | Records it closed and opens a new worker for the task |
-| A worker has unread mail and has been silent for 5 minutes | Sends it a message that gives it a turn. When mike woke it over Remote Control and it is still silent 2 minutes later, mike replaces it |
+| A worker has unread mail and has been silent for 5 minutes, whether the mail reached it or not | Sends it a message that gives it a turn. If the worker has still not answered 2 minutes after that message arrived, mike closes it and opens a new worker for the task |
+| The message that should wake a worker does not arrive within 5 minutes, or the worker does not close after three tries | Shows it under NEEDS YOU, once, and opens no second worker beside it |
+| A worker's last request ended in an API error and it has been silent for 5 minutes | Sends it a message that gives it a turn. If the error comes back or the worker stays silent, mike shows it under NEEDS YOU, once. It does not replace the worker, because a new one would meet the same error |
 | A worker is silent, its own background command has ended or has run for over an hour, and its task still has something open | Sends it a message that names the command and what is open |
 | A check runs past its time limit | Stops it and queues it again once; a second time, it counts as a failure for the task |
 | The reference session passes 600,000 tokens of context | Opens a new reference session to take over |
 | A session will not close when the fleet stops | Tries three times, then records it closed and shows it under NEEDS YOU |
+
+mike does not replace a worker that is busy, however long it is silent: one that is in a tool call
+such as a long build, whose answer is still coming in, or that waits for a condition, a check or a
+background command of its own (for at most an hour).
 
 ## Problems mike decides
 

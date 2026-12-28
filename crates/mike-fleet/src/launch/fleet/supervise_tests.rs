@@ -6,7 +6,9 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::facts::{Observed, STOP_KILL, UNCONFIRMED_PREFIX, seat_facts};
+use super::silence::{Ask, KILL_TRIES, Silence, has_ended};
 use super::*;
+use crate::launch::KillReport;
 use crate::launch::fleet::events::{EventKind, FleetEvent};
 
 struct FakeClock(DateTime<Utc>);
@@ -58,10 +60,11 @@ fn seat() -> SeatFacts {
         route_suspect: false,
         stopping: false,
         stop_kills: 0,
+        silence: Silence::default(),
     }
 }
 
-fn kinds(steps: &[Action]) -> Vec<&'static str> {
+pub fn kinds(steps: &[Action]) -> Vec<&'static str> {
     steps
         .iter()
         .map(|step| match step {
@@ -70,7 +73,6 @@ fn kinds(steps: &[Action]) -> Vec<&'static str> {
             Action::Relaunch { .. } => "relaunch",
             Action::RouteSuspect { .. } => "route_suspect",
             Action::StopKill { .. } => "stop_kill",
-            Action::Wake { .. } => "wake",
             Action::RecordProcessGone { .. } => "record_process_gone",
             Action::Replace { .. } => "replace",
             Action::RecordUnkillable { .. } => "record_unkillable",
@@ -78,7 +80,7 @@ fn kinds(steps: &[Action]) -> Vec<&'static str> {
             Action::RequeueCheck { .. } => "requeue_check",
             Action::FailCheck { .. } => "fail_check",
             Action::SlotSuspect { .. } => "slot_suspect",
-            Action::NeedsYou { .. } => "needs_you",
+            Action::NeedsYou { .. } | Action::AskAboutSeat(_) => "needs_you",
         })
         .collect()
 }
@@ -125,29 +127,165 @@ fn a_confirmed_launch_is_never_relaunched() {
 }
 
 #[test]
-fn a_seat_silent_five_minutes_with_unread_mail_gets_one_wake() {
-    let mut quiet = seat();
-    quiet.confirmed = true;
-    quiet.last_seen = Some(at(0));
-    quiet.unread_mail = true;
-    assert!(decide_seat(&quiet, at(299)).is_empty());
-    assert_eq!(kinds(&decide_seat(&quiet, at(300))), ["wake"]);
-    quiet.unread_mail = false;
-    assert!(decide_seat(&quiet, at(900)).is_empty());
-}
-
-#[test]
 fn a_woken_seat_that_stays_silent_is_replaced() {
     let mut quiet = seat();
     quiet.confirmed = true;
     quiet.last_seen = Some(at(0));
     quiet.unread_mail = true;
+    assert!(
+        decide_seat(&quiet, at(900)).is_empty(),
+        "nobody woke it yet"
+    );
     quiet.woken_at = Some(at(300));
+    quiet.silence.wake_delivered_at = Some(at(300));
     assert!(decide_seat(&quiet, at(400)).is_empty());
     let steps = decide_seat(&quiet, at(300 + 120));
     assert_eq!(kinds(&steps), ["kill_seat", "replace"]);
     quiet.last_seen = Some(at(350));
     assert!(decide_seat(&quiet, at(500)).is_empty());
+}
+
+fn woken_in_vain() -> SeatFacts {
+    SeatFacts {
+        confirmed: true,
+        last_seen: Some(at(0)),
+        unread_mail: true,
+        woken_at: Some(at(300)),
+        silence: Silence {
+            ended_at: Some(at(1)),
+            answered_at: Some(at(0)),
+            wake_delivered_at: Some(at(300)),
+            ..Silence::default()
+        },
+        ..seat()
+    }
+}
+
+#[test]
+fn a_seat_that_works_or_waits_is_never_replaced_for_its_unread_mail() {
+    let long_after = at(300 + 2400);
+    let replaced = kinds(&decide_seat(&woken_in_vain(), long_after));
+    assert_eq!(replaced, ["kill_seat", "replace"]);
+
+    let mut in_a_tool_call = woken_in_vain();
+    in_a_tool_call.silence.is_working = true;
+    assert!(decide_seat(&in_a_tool_call, long_after).is_empty());
+
+    let mut waits = woken_in_vain();
+    waits.silence.is_waiting = true;
+    assert!(decide_seat(&waits, long_after).is_empty());
+
+    let mut answered = woken_in_vain();
+    answered.last_seen = Some(at(301));
+    assert!(decide_seat(&answered, long_after).is_empty());
+}
+
+#[test]
+fn the_grace_starts_when_the_wake_arrives_and_the_last_answer_is_over() {
+    let mut late = woken_in_vain();
+    late.silence.wake_delivered_at = Some(at(500));
+    assert!(decide_seat(&late, at(619)).is_empty());
+    assert_eq!(
+        kinds(&decide_seat(&late, at(620))),
+        ["kill_seat", "replace"]
+    );
+
+    let mut long_answer = woken_in_vain();
+    long_answer.silence.ended_at = Some(at(700));
+    assert!(decide_seat(&long_answer, at(819)).is_empty());
+    assert_eq!(
+        kinds(&decide_seat(&long_answer, at(820))),
+        ["kill_seat", "replace"]
+    );
+}
+
+#[test]
+fn a_wake_that_never_arrives_asks_the_operator_once() {
+    let mut unreachable = woken_in_vain();
+    unreachable.silence.wake_delivered_at = None;
+    assert!(decide_seat(&unreachable, at(599)).is_empty());
+    assert_eq!(kinds(&decide_seat(&unreachable, at(600))), ["needs_you"]);
+    unreachable.silence.has_asked = true;
+    assert!(decide_seat(&unreachable, at(620)).is_empty());
+}
+
+#[test]
+fn repeated_api_errors_ask_the_operator_once_and_never_replace_the_seat() {
+    let mut failing = woken_in_vain();
+    failing.silence.has_failed = true;
+    for unread in [true, false] {
+        failing.unread_mail = unread;
+        assert!(decide_seat(&failing, at(419)).is_empty());
+        assert_eq!(kinds(&decide_seat(&failing, at(420))), ["needs_you"]);
+    }
+
+    failing.last_seen = Some(at(310));
+    assert!(decide_seat(&failing, at(609)).is_empty(), "it may retry");
+    let steps = decide_seat(&failing, at(610));
+    assert!(
+        matches!(&steps[..], [Action::AskAboutSeat(Ask { words, .. })] if words.contains("API error")),
+        "{steps:?}"
+    );
+    failing.silence.has_asked = true;
+    assert!(decide_seat(&failing, at(9000)).is_empty());
+
+    failing.silence.has_asked = false;
+    failing.silence.answered_at = Some(at(305));
+    assert!(
+        decide_seat(&failing, at(9000)).is_empty(),
+        "the wake helped, so a new failure is first woken again"
+    );
+}
+
+#[test]
+fn a_seat_that_will_not_close_is_left_to_the_operator_after_a_few_tries() {
+    let mut stuck = woken_in_vain();
+    let mut keys = Vec::new();
+    for tries in 0..KILL_TRIES {
+        stuck.silence.failed_kills = tries;
+        let steps = decide_seat(&stuck, at(420));
+        assert_eq!(kinds(&steps), ["kill_seat", "replace"]);
+        if let Action::KillSeat { must_end, .. } = &steps[0] {
+            keys.extend(must_end.clone());
+        }
+    }
+    keys.dedup();
+    assert_eq!(keys.len(), KILL_TRIES, "each failed try is counted");
+    stuck.silence.failed_kills = KILL_TRIES;
+    assert_eq!(kinds(&decide_seat(&stuck, at(480))), ["needs_you"]);
+    stuck.silence.has_asked = true;
+    assert!(decide_seat(&stuck, at(500)).is_empty());
+}
+
+#[tokio::test]
+async fn a_replacement_waits_until_the_old_seat_is_closed() {
+    let refused = Recorder {
+        refuse_kill: true,
+        ..Recorder::default()
+    };
+    let seats = [woken_in_vain()];
+    let done = run(&refused, &FakeClock(at(420)), &seats, &[], &[]).await;
+    assert!(done.is_empty(), "{done:?}");
+    let closes = Recorder::default();
+    let done = run(&closes, &FakeClock(at(440)), &seats, &[], &[]).await;
+    assert_eq!(kinds(&done), ["kill_seat", "replace"]);
+}
+
+#[test]
+fn a_seat_has_ended_only_when_its_pane_closed_or_its_process_was_seen_gone() {
+    let report = |closed, process_exited| KillReport {
+        session: Uuid::from_u128(10),
+        surface: None,
+        closed,
+        process_exited,
+        note: None,
+    };
+    assert!(!has_ended(&report(false, None), None), "nothing closed");
+    assert!(!has_ended(&report(true, Some(false)), None));
+    assert!(!has_ended(&report(true, None), Some(false)));
+    assert!(has_ended(&report(true, None), None));
+    assert!(has_ended(&report(true, Some(true)), None));
+    assert!(has_ended(&report(false, None), Some(true)));
 }
 
 #[test]

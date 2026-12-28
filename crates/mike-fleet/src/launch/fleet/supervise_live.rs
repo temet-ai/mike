@@ -1,9 +1,9 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
-use crate::store::persistence::launch_repo::LaunchPersist as _;
-use serde_json::Value;
+use chrono::Utc;
 use uuid::Uuid;
 
 use super::facts::{Observed, STOP_KILL, seat_facts};
+use super::silence::{self, Look, ask_once, has_ended, note_for_operator};
 use super::{Action, Effects, SeatFacts, SystemClock, finished_tasks, payload, run};
 use crate::base_state::BaseState;
 use crate::launch::fleet::definition::FleetDefinition;
@@ -11,12 +11,13 @@ use crate::launch::fleet::events::{
     EventPayload, FleetEvent, NewFleetEvent, SeatClosed, SeatFirstRequest, SeatLaunchConfirmed,
 };
 use crate::launch::fleet::plan::ControlSeats;
-use crate::launch::fleet::shutdown::STOPPING;
+use crate::launch::fleet::seated::Seated;
+use crate::launch::fleet::shutdown::{STOPPING, seat_exit};
 use crate::launch::fleet::status::FleetStatus;
+use crate::launch::fleet::told;
 use crate::launch::kill_for_server;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::fleet::{FleetRow, UnsettledFleetLaunch};
-use crate::store::persistence::session_notes::NewSessionNote;
 use crate::types::SortOrder;
 
 struct Live<'a> {
@@ -56,38 +57,65 @@ impl Live<'_> {
         let Some(coordinator) = self.coordinator else {
             return Err("the run records no coordinator to hold the note".to_string());
         };
-        let title = super::needs_you_title(task);
-        let tags = [format!("fleet:{}", self.fleet)];
-        let note = NewSessionNote {
-            kind: Some("note"),
-            title: &title,
-            body: Some(words),
-            status: Some("operator"),
-            tags: Some(&tags),
-            data: None,
-        };
-        self.persist
-            .fleet()
-            .create_session_note(coordinator, note)
-            .await
-            .map(|_| ())
-            .map_err(|err| err.to_string())
+        note_for_operator(self.persist, self.fleet, coordinator, (task, words)).await
     }
 
-    async fn wake(&self, session: Uuid) -> Result<(), String> {
-        let addr = &self.state.config.inspect_listen_addr;
-        let url = format!("http://{addr}/api/launches/{session}/brief");
-        let response = mike_base::http_client::client("supervise-live")
-            .post(&url)
-            .send()
+    async fn has_open_request(&self, session: Uuid) -> bool {
+        let session = session.to_string();
+        if self.state.in_flight.is_session_busy(&session) {
+            return true;
+        }
+        let store = self.state.store.read().await;
+        store
+            .requests_by_session_id(&session)
+            .into_iter()
+            .any(|request| self.persist.request_row_pending(request))
+    }
+
+    async fn kill_silent(&self, session: Uuid, failed: &str) -> Result<(), String> {
+        if self.has_open_request(session).await {
+            return Err("the seat has a request under way".to_string());
+        }
+        let ended = self.kill_and_see(session).await;
+        if ended.is_err() {
+            told::mark(self.persist, self.run, &[failed.to_string()]).await;
+        }
+        ended
+    }
+
+    async fn kill_and_see(&self, session: Uuid) -> Result<(), String> {
+        let report = kill_for_server(self.state, session)
             .await
             .map_err(|err| err.to_string())?;
-        let body: Value = response.json().await.map_err(|err| err.to_string())?;
-        if body["pushed"].as_u64().unwrap_or(0) > 0 {
-            Ok(())
-        } else {
-            Err(format!("Remote Control pushed nothing to {session}"))
+        let launches = self
+            .persist
+            .fleet()
+            .unsettled_fleet_launches(self.run)
+            .await
+            .map_err(|err| err.to_string())?;
+        if has_ended(&report, self.exited(session, &launches).await) {
+            return Ok(());
         }
+        Err(report
+            .note
+            .unwrap_or_else(|| "its process was not seen to end".to_string()))
+    }
+
+    async fn exited(&self, session: Uuid, launches: &[UnsettledFleetLaunch]) -> Option<bool> {
+        let config = self.state.config();
+        let address = &config.inspect_listen_addr;
+        let mut seen = None;
+        for seat in launches
+            .iter()
+            .filter(|l| l.opened && l.session_uuid == Some(session))
+        {
+            match seat_exit::observe(self.persist, address, self.run, seat).await {
+                Ok(Some(true)) => return Some(true),
+                Ok(Some(false)) => seen = Some(false),
+                Ok(None) | Err(_) => {}
+            }
+        }
+        seen
     }
 }
 
@@ -95,6 +123,11 @@ impl Live<'_> {
 impl Effects for Live<'_> {
     async fn apply(&self, action: &Action) -> Result<(), String> {
         match action {
+            Action::KillSeat {
+                session,
+                must_end: Some(failed),
+                ..
+            } => self.kill_silent(*session, failed).await,
             Action::KillSeat { session, .. } => kill_for_server(self.state, *session)
                 .await
                 .map(|_| ())
@@ -134,12 +167,8 @@ impl Effects for Live<'_> {
                 self.needs_you(Some(task), words).await
             }
             Action::NeedsYou { task, words } => self.needs_you(task.as_deref(), words).await,
-            Action::Wake { task, session } => {
-                self.wake(*session).await?;
-                if let Some(body) = payload(action) {
-                    self.record(Some(task), Some(*session), body).await;
-                }
-                Ok(())
+            Action::AskAboutSeat(ask) => {
+                ask_once(self.persist, (self.run, self.fleet), self.coordinator, ask).await
             }
             Action::RecordLaunchFailed { task, session, .. }
             | Action::RecordProcessGone { task, session, .. }
@@ -158,13 +187,14 @@ impl Effects for Live<'_> {
 }
 
 async fn observed(
-    persist: &PersistHandle,
-    inspect_addr: &str,
-    run: &str,
+    live: &Live<'_>,
+    look: &Look<'_>,
     session: Uuid,
     launches: &[UnsettledFleetLaunch],
     stopping: bool,
 ) -> Observed {
+    let has_open_request = live.has_open_request(session).await;
+    let persist = live.persist;
     let db_id = persist
         .resolve_session_db_id(&session.to_string())
         .await
@@ -174,30 +204,14 @@ async fn observed(
         Some(id) => persist.session_last_request_at(id).await.ok().flatten(),
         None => None,
     };
-    let unread_mail = persist
-        .launch()
-        .has_pending_inbound_mail(session)
-        .await
-        .unwrap_or(false);
-    let mut process_gone = false;
-    for seat in launches
-        .iter()
-        .filter(|l| l.opened && l.session_uuid == Some(session))
-    {
-        if matches!(
-            crate::launch::fleet::shutdown::seat_exit::observe(persist, inspect_addr, run, seat)
-                .await,
-            Ok(Some(true))
-        ) {
-            process_gone = true;
-        }
-    }
+    let (unread_mail, silence) = silence::observe(look, session, has_open_request).await;
     Observed {
         last_seen,
         unread_mail,
-        process_gone,
+        process_gone: live.exited(session, launches).await == Some(true),
         stopping,
         confirmed_by_request: last_seen.is_some(),
+        silence,
     }
 }
 
@@ -268,6 +282,15 @@ pub async fn pass(
         fleet: row.fleet_uuid,
         coordinator: ControlSeats::recorded(def).coordinator,
     };
+    let seated = Seated::from_record(def, &events, &launches);
+    let told = told::load(persist, run_id).await;
+    let look = Look {
+        persist,
+        run: run_id,
+        seated: &seated,
+        told: &told,
+        now: Utc::now(),
+    };
     let stopping = row.state == STOPPING;
     let mut seats = Vec::new();
     let mut started = Vec::new();
@@ -280,15 +303,7 @@ pub async fn pass(
         if finished.contains(task) && !stopping {
             continue;
         }
-        let seen = observed(
-            persist,
-            &state.config().inspect_listen_addr,
-            run_id,
-            session,
-            &launches,
-            stopping,
-        )
-        .await;
+        let seen = observed(&live, &look, session, &launches, stopping).await;
         if let Some(facts) = seat_facts(task, session, &events, &seen) {
             if seen.confirmed_by_request {
                 confirm(&live, &facts, &events).await;
