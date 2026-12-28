@@ -2,6 +2,8 @@
 # Checks how the deploy finds and reads an installed mike service (scripts/lib/managed-service.sh)
 # without a build, a server, a database, launchctl or systemctl. Every case runs against a
 # temporary HOME; MANAGED_SERVICE_PLATFORM picks the launchd or the systemd branch on any machine.
+# The last part runs the real deploy-proxy.sh against stand-ins for every program it starts, and
+# checks what it does to the prompt assistant (scripts/lib/prompt-assistant.sh).
 #
 # Usage: scripts/test-managed-service-deploy     Exit: 0 = no FAIL. A case missing a prerequisite
 # prints NOT RUN and is never counted as a pass (MANAGED_SERVICE_TEST_REQUIRES overrides "awk grep").
@@ -204,7 +206,7 @@ eq "nothing answering is not a new process" "1" "$(wait_case "" old-gen)"
 eq "with no previous generation, any answer counts" "0" "$(wait_case any-gen "")"
 
 # ── the scripts parse, and detection comes before .env ───────────────────────
-for script in scripts/deploy-proxy.sh scripts/start-proxy.sh scripts/lib/managed-service.sh scripts/test-managed-service-deploy; do
+for script in scripts/deploy-proxy.sh scripts/start-proxy.sh scripts/lib/managed-service.sh scripts/lib/prompt-assistant.sh scripts/test-managed-service-deploy; do
     if bash -n "$root/$script" 2>/dev/null; then ok "bash -n $script"; else bad "bash -n $script"; fi
 done
 order="$(awk '
@@ -244,6 +246,7 @@ cutover_case() {
         managed_service_log() { echo "$d/no-log"; }
         sync_service_sidecar() { echo "sidecar synced"; }
         route_codex_through_sidecar() { echo "Codex routed, sidecar in place: $(grep -c '^sidecar synced$' "$d/out")"; }
+        update_prompt_assistant() { echo "assistant looked at"; }
         managed_service_restart() { echo $(( $(cat "$d/restarts") + 1 )) >"$d/restarts"; }
         health_boot_generation() {
             case "$(cat "$d/restarts")" in 0) echo old ;; 1) echo "$after_first" ;; *) echo "$after_second" ;; esac
@@ -264,6 +267,7 @@ eq "a build that never answers fails the deploy" "1" "$(cat "$d/rc")"
 eq "a failed cutover puts the previous binary back" "previous" "$(cat "$d/bin/mike")"
 eq "rollback is reported only when a new process answered" "1" "$(grep -c 'Rollback succeeded' "$d/out")"
 eq "a failed cutover leaves the sidecar alone" "0" "$(grep -c 'sidecar synced' "$d/out")"
+eq "a failed cutover leaves the prompt assistant alone" "0" "$(grep -c 'assistant looked at' "$d/out")"
 d="$(cutover_case old old)"
 eq "a failed rollback fails the deploy" "1" "$(cat "$d/rc")"
 eq "a failed rollback never claims success" "0" "$(grep -c 'Rollback succeeded' "$d/out")"
@@ -398,6 +402,197 @@ eq "a pinned sidecar is registered again even when its build is unknown" "1" "$(
 echo two >"$repo/crates/proxy-forward/a"; git -C "$repo" commit -qam three
 eq "the sidecar restarts when its code changed" "1" "$(sidecar_case "$first")"
 eq "the restart is recorded so the next deploy leaves it alone" "$(git -C "$repo" rev-parse HEAD)" "$(cat "$repo/service-forward.commit")"
+
+# ── a whole deploy brings the prompt assistant to its commit ────────────────────────────────
+# The real deploy-proxy.sh in a scratch checkout with a HOME of its own, on a stand-in Mac: cargo,
+# rustup, brew, launchctl, systemctl, lsof and curl are stubs, and PATH is what a command over ssh
+# gets there. pnpm is only in a folder that the assistant's launchd agent names.
+mac="$scratch/mac"
+agents="$mac/home/Library/LaunchAgents"
+repo="$mac/checkout"
+mkdir -p "$mac/stub" "$mac/tools" "$agents" "$mac/state" "$repo/scripts/codex-hooks" \
+    "$repo/services/prompt-assistant/src" "$repo/crates/mike-base/src/store/persistence/migrations"
+cp "$root"/scripts/*.sh "$repo/scripts/"
+cp -R "$root/scripts/lib" "$root/scripts/launchd" "$repo/scripts/"
+echo 'select 1;' >"$repo/crates/mike-base/src/store/persistence/migrations/1_first.sql"
+echo 'v1' >"$repo/services/prompt-assistant/src/server.ts"
+echo 'lock 1' >"$repo/services/prompt-assistant/pnpm-lock.yaml"
+printf '%s\n' /.deploy/ /.claude/ /target/ dist/ node_modules/ >"$repo/.gitignore"
+git -C "$repo" init -q; git -C "$repo" config user.email t@t; git -C "$repo" config user.name t
+git -C "$repo" add -A; git -C "$repo" commit -qm one
+
+# make_mike <file> <commit>: a mike that reports that commit; without arguments it is the smoke boot.
+cat >"$mac/make_mike" <<'EOF'
+#!/usr/bin/env bash
+mkdir -p "$(dirname "$1")"
+cat >"$1" <<MIKE
+#!/usr/bin/env bash
+case "\$1" in
+    --build-info) echo '{"source_sha":"$2","source_dirty":false}' ;;
+    --list-embedded-migrations) echo 1 ;;
+    print-config) echo "export MIKE_LISTEN_ADDR=127.0.0.1:19988 MIKE_INSPECT_ADDR=127.0.0.1:19989 MIKE_SPA_BIND=127.0.0.1:19990 MIKE_SPA_ENABLED=0" ;;
+    migrate-check) echo "Migration assessment — 0 pending" ;;
+    "") exec sleep 30 ;;
+esac
+MIKE
+chmod +x "$1"
+EOF
+cat >"$mac/stub/cargo" <<'EOF'
+#!/usr/bin/env bash
+[[ "$1" == build ]] && "$MAC/make_mike" "$CARGO_TARGET_DIR/release/mike" "$(git rev-parse HEAD)"
+exit 0
+EOF
+cat >"$mac/stub/curl" <<'EOF'
+#!/usr/bin/env bash
+[[ "$*" == *--output* ]] && exit 0
+printf '{"instance":{"boot_generation":"%s"},"build":{"sha":"%s"}}' "$(cat "$MAC/state/generation")" \
+    "$("$MAC/bin/mike" --build-info | grep -oE '[0-9a-f]{40}')"
+EOF
+# A loaded job is state/<label>.pid, the process id of a real sleep, so that ps can say how old it is.
+cat >"$mac/stub/launchctl" <<'EOF'
+#!/usr/bin/env bash
+label="${2##*/}"; [[ "$1" == bootstrap ]] && label="$(basename "$3" .plist)"
+job="$MAC/state/$label.pid"
+case "$1" in
+    print) [[ -f "$job" ]] || exit 113; echo "	pid = $(cat "$job")" ;;
+    bootout) echo "stop $label" >>"$MAC/log"; kill "$(cat "$job")"; rm -f "$job" ;;
+    bootstrap)
+        echo "start $label" >>"$MAC/log"
+        [[ -f "$MAC/state/refuse.$label" ]] && { echo "Bootstrap failed" >&2; exit 5; }
+        sleep 300 </dev/null >/dev/null 2>&1 9>&- &
+        echo $! >"$job"
+        case "$label" in
+            *proxy) echo "$RANDOM$RANDOM" >"$MAC/state/generation" ;;
+            *assistant) cp "$MAC/checkout/services/prompt-assistant/dist/server.js" "$MAC/state/assistant.runs" ;;
+        esac ;;
+esac
+EOF
+cat >"$mac/tools/pnpm" <<'EOF'
+#!/usr/bin/env bash
+echo "pnpm $*" >>"$MAC/log"
+[[ "$*" == *build* ]] || exit 0
+[[ -f "$MAC/state/build.fails" ]] && { echo "src/server.ts: error TS2322"; exit 2; }
+mkdir -p dist && cp src/server.ts dist/server.js
+EOF
+printf '#!/bin/sh\nexit 1\n' >"$mac/stub/lsof"; cp "$mac/stub/lsof" "$mac/stub/systemctl"
+printf '#!/bin/sh\nexit 0\n' >"$mac/stub/rustup"; cp "$mac/stub/rustup" "$mac/stub/brew"
+chmod +x "$mac"/stub/* "$mac/tools/pnpm" "$mac/make_mike"
+
+on_mac() {
+    env -i MAC="$mac" HOME="$mac/home" PATH="$mac/stub:/usr/bin:/bin:/usr/sbin:/sbin" MANAGED_SERVICE_PLATFORM=launchd \
+        MIKE_DEPLOY_BUILD_CACHE=cargo BUILD_GATE_LIB=/nonexistent MANAGED_SERVICE_BOOTSTRAP_SECONDS=1 PROMPT_ASSISTANT_WAIT_SECONDS=3 "$@"
+}
+# deploy [option…]: one run of deploy-proxy.sh. $out is what it said, $rc its status, $mac/log what it did.
+deploy() { : >"$mac/log"; out="$(on_mac bash "$repo/scripts/deploy-proxy.sh" "$@" 2>&1)"; rc=$?; }
+did() { grep -c "^$1" "$mac/log"; }
+assistant() { echo "built $(did 'pnpm.*build') started $(did 'start ai.temet.mike.assistant') runs $(cat "$mac/state/assistant.runs")"; }
+commit() { echo "$2" >"$repo/$1"; git -C "$repo" add -A; git -C "$repo" commit -qm "$2"; }   # <file> <text>
+service_plist() { printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<plist version="1.0">' '<dict>' '<key>Label</key>' "<string>$1</string>" \
+    '<key>ProgramArguments</key>' '<array>' "<string>$mac/bin/mike</string>" '</array>' '</dict>' '</plist>' >"$agents/$1.plist"; }
+agent_plist() {   # $1 = the checkout the assistant runs from
+    sed -e "s#@PROJECT_ROOT@#$1#g" -e "s#@PATH@#$mac/tools:/usr/bin:/bin#g" -e "s#@PORT@#19985#g" \
+        -e "s#@INSPECT_ADDR@#127.0.0.1:19989#g" "$root/scripts/launchd/ai.temet.mike.assistant.plist.in" >"$agents/ai.temet.mike.assistant.plist"
+}
+stop_mac() { local job; for job in "$mac"/state/*.pid; do [[ -f "$job" ]] && kill "$(cat "$job")" 2>/dev/null; done; }
+trap 'stop_mac; rm -rf "$scratch"' EXIT
+
+"$mac/make_mike" "$mac/bin/mike" 0000000000000000000000000000000000000000
+service_plist ai.temet.mike.proxy; service_plist ai.temet.mike.forward; agent_plist "$repo"
+# The assistant was built and started by hand, so nothing records which build runs.
+mkdir -p "$repo/services/prompt-assistant/dist"; echo v0 >"$repo/services/prompt-assistant/dist/server.js"
+for job in proxy forward assistant; do on_mac launchctl bootstrap gui/0 "$agents/ai.temet.mike.$job.plist"; done
+
+side=services/prompt-assistant/src/server.ts
+deploy --release
+eq "assistant: with no record of its build a deploy builds and restarts it once" "0 built 1 started 1 runs v1" "$rc $(assistant)"
+[[ "$rc" == 0 ]] || printf '%s\n' "$out" | tail -n 15
+commit other two; deploy --release
+eq "assistant: a deploy that replaces only the proxy leaves it alone" "0 1 started 0" "$rc $(did 'start ai.temet.mike.proxy') started $(did 'start ai.temet.mike.assistant')"
+commit "$side" v2; deploy --release
+eq "assistant: a deploy that changes it builds and restarts it" "0 built 1 started 1 runs v2" "$rc $(assistant)"
+eq "assistant: it is installed from the lockfile" "1" "$(grep -c '^pnpm install --frozen-lockfile' "$mac/log")"
+deploy --release
+eq "assistant: a second deploy of the same commit cuts nothing over and leaves it alone" "0 0 started 0 runs v2" \
+    "$rc $(did 'start ai.temet.mike.proxy') started $(did 'start ai.temet.mike.assistant') runs $(cat "$mac/state/assistant.runs")"
+commit services/prompt-assistant/pnpm-lock.yaml "lock 2"; deploy --release
+eq "assistant: new packages alone restart it too" "0 built 1 started 1 runs v2" "$rc $(assistant)"
+
+commit "$side" v3; touch "$mac/state/build.fails"; deploy --release
+eq "assistant: when its build fails the old one keeps running and the deploy succeeds" "0 built 1 started 0 runs v2" "$rc $(assistant)"
+eq "assistant: a failed build is said, with its error" "1 1" "$(printf '%s\n' "$out" | grep -c '^==> WARNING: the prompt assistant') $(printf '%s\n' "$out" | grep -c TS2322)"
+rm "$mac/state/build.fails"; deploy --release
+eq "assistant: the next deploy catches up, with nothing to cut over" "0 0 built 1 started 1 runs v3" "$rc $(did 'start ai.temet.mike.proxy') $(assistant)"
+
+commit "$side" v4
+for option in --build-only --dry-run --skip-assistant; do
+    deploy --release "$option"
+    eq "assistant: $option neither builds nor restarts it" "0 built 0 started 0 runs v3" "$rc $(assistant)"
+done
+mv "$mac/tools/pnpm" "$mac/pnpm.away"
+if [[ -x /opt/homebrew/bin/pnpm || -x /usr/bin/pnpm ]]; then
+    notrun=$((notrun+1)); echo "NOT RUN: a machine without pnpm (this one has it in a folder the deploy searches)"
+else
+    deploy --release
+    eq "assistant: without pnpm the old one keeps running, and the deploy says so" "0 0 v3 1" \
+        "$rc $(did 'start ai.temet.mike.assistant') $(cat "$mac/state/assistant.runs") $(printf '%s\n' "$out" | grep -c 'pnpm is not installed')"
+fi
+mv "$mac/pnpm.away" "$mac/tools/pnpm"
+touch "$mac/state/refuse.ai.temet.mike.assistant"; deploy --release
+eq "assistant: when it does not come back the deploy says so and succeeds" "0 1" "$rc $(printf '%s\n' "$out" | grep -c '^==> WARNING: the prompt assistant did not come back')"
+rm "$mac/state/refuse.ai.temet.mike.assistant"; deploy --release
+eq "assistant: one that is installed and stopped is started" "0 built 1 started 1 runs v4" "$rc $(assistant)"
+
+touch -t 203001010000 "$repo/.deploy/prompt-assistant.dist-sha"; deploy --release
+eq "assistant: a process older than the recorded build is restarted" "0 built 1 started 1 runs v4" "$rc $(assistant)"
+deploy --release
+eq "assistant: and only once" "0 built 1 started 0 runs v4" "$rc $(assistant)"
+
+commit "$side" v5; mkdir -p "$mac/elsewhere/services/prompt-assistant"; agent_plist "$mac/elsewhere"; deploy --release
+eq "assistant: one that runs from another checkout is left alone" "0 built 0 started 0 runs v4" "$rc $(assistant)"
+on_mac launchctl bootout gui/0/ai.temet.mike.assistant; rm "$agents/ai.temet.mike.assistant.plist"; deploy --release
+eq "assistant: where none is installed none is built or started" "0 built 0 started 0 runs v4" "$rc $(assistant)"
+
+# start-proxy.sh's own call of the same function, on the Mac and on Linux under the stack units.
+cat >"$mac/start" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+PROJECT_ROOT="$MAC/checkout" DEPLOY_DIR="$MAC/checkout/.deploy" INSPECT_ADDR=127.0.0.1:19989 PROMPT_ASSISTANT_PORT=19985
+for lib in proxy-runtime stack-units managed-service prompt-assistant; do source "$PROJECT_ROOT/scripts/lib/$lib.sh"; done
+install_stack_units() { echo "units installed" >>"$MAC/log"; }
+sync_prompt_assistant "$1" || true
+echo "started: $PROMPT_ASSISTANT_STARTED"
+EOF
+start() { : >"$mac/log"; out="$(on_mac PATH="$mac/stub:$mac/tools:/usr/bin:/bin:/usr/sbin:/sbin" "$@" 2>&1)"; rc=$?; }
+started() { printf '%s\n' "$out" | sed -n 's/^started: //p'; }
+start bash "$mac/start" start
+eq "assistant: start-proxy.sh installs the agent where there is none, and starts it" "0 true built 1 started 1 runs v5 19985" \
+    "$rc $(started) $(assistant) $(grep -o '19985' "$agents/ai.temet.mike.assistant.plist")"
+start bash "$mac/start" start
+eq "assistant: start-proxy.sh leaves one that runs this build alone" "0 false built 1 started 0 runs v5" "$rc $(started) $(assistant)"
+start FORCE=true bash "$mac/start" start
+eq "assistant: start-proxy.sh --force restarts it" "0 true built 1 started 1 runs v5" "$rc $(started) $(assistant)"
+
+cat >"$mac/stub/systemctl" <<'EOF'
+#!/usr/bin/env bash
+job="$MAC/state/unit.pid"
+case "$2" in
+    is-active) [[ -f "$job" ]] ;;
+    show) if [[ "$*" == *MainPID* ]]; then cat "$job" 2>/dev/null || echo 0; else echo "$MAC/checkout/services/prompt-assistant"; fi ;;
+    stop) [[ ! -f "$job" ]] || kill "$(cat "$job")"; rm -f "$job" ;;
+    start) echo "unit start" >>"$MAC/log"; sleep 300 </dev/null >/dev/null 2>&1 & echo $! >"$job" ;;
+esac
+EOF
+rm "$repo/.deploy/prompt-assistant.dist-sha"
+start MANAGED_SERVICE_PLATFORM=systemd bash "$mac/start" update
+eq "assistant: a deploy leaves a unit that does not run alone" "0 false 0" "$rc $(started) $(did 'unit start')"
+start MANAGED_SERVICE_PLATFORM=systemd bash "$mac/start" start
+eq "assistant: start-proxy.sh installs and starts the unit" "0 true 1 1" "$rc $(started) $(did 'units installed') $(did 'unit start')"
+commit "$side" v6; start MANAGED_SERVICE_PLATFORM=systemd bash "$mac/start" update
+eq "assistant: a deploy restarts a running unit on changed code, and installs none" "0 true 0 1" "$rc $(started) $(did 'units installed') $(did 'unit start')"
+
+start="$(grep -v '^[[:space:]]*#' "$root/scripts/start-proxy.sh")"
+eq "start-proxy.sh does the assistant itself, once, and tells deploy-proxy.sh to leave it" "1 1" \
+    "$(printf '%s\n' "$start" | grep -c 'sync_prompt_assistant start') $(printf '%s\n' "$start" | grep -c 'deploy-proxy.sh" .*--skip-assistant')"
 
 echo "managed service deploy: $pass passed, $fail failed, $notrun not run"
 (( fail == 0 ))

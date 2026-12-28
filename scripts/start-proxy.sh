@@ -217,6 +217,8 @@ ask_choice() {
 source "${SCRIPT_DIR}/lib/proxy-runtime.sh"
 source "${SCRIPT_DIR}/lib/stack-units.sh"
 source "${SCRIPT_DIR}/lib/managed-service.sh"
+# shellcheck source=lib/prompt-assistant.sh
+source "${SCRIPT_DIR}/lib/prompt-assistant.sh"
 
 # ── Pre-flight: capture database reachability ────────────────────────────────
 # Builds use the committed .sqlx offline cache (no DB needed at build time), but
@@ -378,7 +380,8 @@ else
     FORCE_FLAG=""
     [[ "${FORCE}" == "true" ]] && FORCE_FLAG="--force"
     echo "==> deploy-proxy.sh --${BUILD_PROFILE} ${FORCE_FLAG:-}"
-    "${SCRIPT_DIR}/deploy-proxy.sh" "--${BUILD_PROFILE}" ${FORCE_FLAG:+"${FORCE_FLAG}"}
+    # --skip-assistant: Step 3c below does the prompt assistant.
+    "${SCRIPT_DIR}/deploy-proxy.sh" "--${BUILD_PROFILE}" --skip-assistant ${FORCE_FLAG:+"${FORCE_FLAG}"}
 fi
 
 # ── Step 2b: confirm this machine's state shows the live build (#628) ───────
@@ -577,129 +580,17 @@ MIKE_FORWARD_CA_REL="${MIKE_FORWARD_CA#"${PROJECT_ROOT}/"}"
 # ── Step 3c: prompt-assistant — Claude Agent SDK service (persistent) ────────
 # services/prompt-assistant/ is a small standalone Node/TypeScript service
 # (its own package.json, not part of the frontend pnpm workspace) that the SPA
-# reaches at /api/assistant via vite's dev proxy. Like proxy-forward it runs
-# detached and outlives this script (Ctrl-C stops only what runs in this
-# terminal's foreground) — a running instance is left alone unless it
-# is down, its build output has changed since it was started, or --force is
-# given (G16: a prior version of this script left a running instance alone
-# unconditionally, so a changed services/prompt-assistant/ kept serving a
-# stale dist/ until someone remembered --force).
+# reaches at /api/assistant via vite's dev proxy. It outlives this script (Ctrl-C
+# stops only what runs in this terminal's foreground). Built here every time, and
+# restarted only when it is down, runs other code than this build, or --force is
+# given (scripts/lib/prompt-assistant.sh, shared with deploy-proxy.sh).
 PROMPT_ASSISTANT_PORT="${PROMPT_ASSISTANT_PORT:-$(env_value PROMPT_ASSISTANT_PORT)}"
 PROMPT_ASSISTANT_PORT="${PROMPT_ASSISTANT_PORT:-9985}"
 
-# Content hash of every built .js file under services/prompt-assistant/dist,
-# combined into one hash — mirrors bin_sha/bins_differ's "compare content, not
-# mtimes" philosophy (proxy-runtime.sh) for a multi-file build output instead
-# of a single binary. Empty string when dist/ is missing or empty, so a first
-# build never spuriously compares equal to "no stamp yet".
-#
-# The file list is taken relative to dist/. Hashed with absolute paths, the
-# result changed with the path the checkout was reached by (/home/.../projects
-# is a symlink to /mnt/data/projects here), so a run from the other path saw
-# "stale build output" and restarted an assistant that had not changed.
-prompt_assistant_dist_sha() {
-    local dist_dir="$1/dist"
-    [[ -d "${dist_dir}" ]] || { echo ""; return 0; }
-    (
-        cd "${dist_dir}" || exit 0
-        files="$(find . -type f -name '*.js' | sort)"
-        [[ -z "${files}" ]] && exit 0
-        printf '%s\n' "${files}" | xargs bash -c 'source "$0" && sha256 "$@"' "${SCRIPT_DIR}/lib/sha256.sh" | sha256
-    )
-}
-
-ensure_prompt_assistant() {
-    local dir="${PROJECT_ROOT}/services/prompt-assistant"
-    local log="${DEPLOY_DIR}/prompt-assistant.log"
-    local stamp="${DEPLOY_DIR}/prompt-assistant.dist-sha"
-    echo
-    echo "==> Checking prompt-assistant (Claude Agent SDK service)"
-    if [[ ! -d "${dir}" ]]; then
-        echo "==> services/prompt-assistant not present — skipping" >&2
-        return 0
-    fi
-
-    local already_running=false under_launchd=false
-    if managed_service_installed && [[ "$(managed_service_platform)" == "launchd" ]]; then
-        under_launchd=true
-    fi
-    if ${under_launchd}; then
-        [[ -n "$(managed_service_pid assistant)" ]] && already_running=true
-    elif stack_units_enabled; then
-        unit_active mike-stack-assistant && already_running=true
-    else
-        lsof -ti ":${PROMPT_ASSISTANT_PORT}" -sTCP:LISTEN >/dev/null 2>&1 && already_running=true
-    fi
-
-    echo "==> Building prompt-assistant"
-    if ! ( cd "${dir}" && pnpm install --prefer-offline --silent && pnpm --silent run build ); then
-        echo "==> prompt-assistant build failed — leaving any running instance untouched" >&2
-        return 0
-    fi
-
-    local new_sha old_sha=""
-    new_sha="$(prompt_assistant_dist_sha "${dir}")"
-    [[ -f "${stamp}" ]] && old_sha="$(cat "${stamp}" 2>/dev/null || true)"
-
-    if [[ "${FORCE}" != "true" ]] && ${already_running} && [[ -n "${new_sha}" && "${new_sha}" == "${old_sha}" ]]; then
-        echo "==> prompt-assistant already running on :${PROMPT_ASSISTANT_PORT} and up to date — leaving it alone"
-        return 0
-    fi
-    if ${already_running}; then
-        local why="stale build output"
-        [[ "${FORCE}" == "true" ]] && why="--force"
-        echo "==> prompt-assistant on :${PROMPT_ASSISTANT_PORT} needs restarting (${why})"
-    fi
-
-    if ${under_launchd}; then
-        managed_service_stop assistant || true
-        free_port "${PROMPT_ASSISTANT_PORT}"
-        install_assistant_agent "$(cd "${PROJECT_ROOT}" && pwd -P)" "${PROMPT_ASSISTANT_PORT}" "${INSPECT_ADDR}"
-        [[ -s "${log}" ]] && mv -f "${log}" "${log}.1"
-        echo "==> Starting prompt-assistant under $(managed_service_identifier assistant) (log -> ${log#"${PROJECT_ROOT}/"})"
-        managed_service_restart assistant
-        STARTED_PORTS+="${PROMPT_ASSISTANT_PORT} "
-        printf '%s' "${new_sha}" > "${stamp}" 2>/dev/null || true
-        return 0
-    fi
-    if stack_units_enabled; then
-        install_stack_units
-        systemctl --user stop mike-stack-assistant.service 2>/dev/null || true
-        free_port "${PROMPT_ASSISTANT_PORT}"
-        [[ -s "${log}" ]] && mv -f "${log}" "${log}.1"
-        echo "==> Starting prompt-assistant under mike-stack-assistant (log -> ${log#"${PROJECT_ROOT}/"})"
-        unit_start mike-stack-assistant
-        STARTED_PORTS+="${PROMPT_ASSISTANT_PORT} "
-        printf '%s' "${new_sha}" > "${stamp}" 2>/dev/null || true
-        return 0
-    fi
-    free_port "${PROMPT_ASSISTANT_PORT}"
+sync_prompt_assistant start || true
+if ${PROMPT_ASSISTANT_STARTED}; then
     STARTED_PORTS+="${PROMPT_ASSISTANT_PORT} "
-    echo "==> Starting prompt-assistant on :${PROMPT_ASSISTANT_PORT} (detached; log -> ${log#"${PROJECT_ROOT}/"})"
-    mkdir -p "${DEPLOY_DIR}"
-    [[ -s "${log}" ]] && mv -f "${log}" "${log}.1"
-    # env -u: matches proxy-forward/mike-mcp — an inherited session tag would let
-    # this session's SessionEnd reap a service every session shares. The rest
-    # (G2) are the parent Claude Code session's own vars: the agent this
-    # service spawns must never inherit its effort override, its child-session
-    # marker, or its remote-control bridge/messaging channels — runTurn.ts's
-    # own env allowlist is the primary guard, this is the belt on top of it.
-    ( cd "${dir}" && \
-        PROMPT_ASSISTANT_PORT="${PROMPT_ASSISTANT_PORT}" \
-        INSPECT_URL="http://${INSPECT_ADDR}" \
-        nohup env \
-            -u CLAUDE_CODE_SESSION_ID \
-            -u CLAUDE_EFFORT \
-            -u CLAUDE_CODE_CHILD_SESSION \
-            -u CLAUDE_CODE_BRIDGE_SESSION_ID \
-            -u CLAUDE_CODE_MESSAGING_SOCKET \
-            -u CLAUDE_CODE_MESSAGING_TOKEN \
-            -u MAX_THINKING_TOKENS \
-            node dist/server.js > "${log}" 2>&1 & )
-    disown 2>/dev/null || true
-    printf '%s' "${new_sha}" > "${stamp}" 2>/dev/null || true
-}
-ensure_prompt_assistant
+fi
 
 # ── SPA + Storybook ──────────────────────────────────────────────────────────
 # The Rust proxy is already running detached (managed by deploy-proxy.sh). vite

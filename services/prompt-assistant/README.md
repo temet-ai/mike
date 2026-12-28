@@ -54,6 +54,10 @@ pnpm run build && pnpm run start     # production: dist/server.js
 pnpm run dev                          # tsx, no build step
 ```
 
+Where mike runs from a checkout, `scripts/start-proxy.sh` and, for an installed service,
+`scripts/deploy-proxy.sh` build this service and restart it when its code or lockfile changed
+(`scripts/lib/prompt-assistant.sh`).
+
 It expects the selected provider's CLI login on the machine: `claude` for the
 Claude Code mode or `codex` for the ChatGPT-backed Codex mode. No Codex token or
 API key handling lives in this service.

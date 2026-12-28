@@ -94,7 +94,9 @@ case "$*" in
     [ "$host" = omit ] && [ ! -f "$STUB/omit.down" ] || exit 255
     DEPLOY_EVERYWHERE_HOST=omit bash -c "$*" ;;
   *--build-only) : >"$STUB/mac.built"; echo "==> Build OK in 312s"; exit "$(cat "$STUB/mac.build" 2>/dev/null || echo 0)" ;;
-  *deploy-proxy.sh*) echo "==> Build OK in 4s"; echo "mac deploy output"; cat "$STUB/mac.says" 2>/dev/null; exit "$(cat "$STUB/mac.deploy" 2>/dev/null || echo 0)" ;;
+  *deploy-proxy.sh*) echo "==> Build OK in 4s"; echo "mac deploy output"
+                     if [ -f "$STUB/mac.slow" ]; then sleep 1; echo "mac deploy ended" >>"$STUB/calls"; fi
+                     cat "$STUB/mac.says" 2>/dev/null; exit "$(cat "$STUB/mac.deploy" 2>/dev/null || echo 0)" ;;
   *api/health*) [ -f "$STUB/$host.health" ] || { echo "curl: (7) Failed to connect" >&2; exit 7; }
                 cat "$STUB/$host.health" ;;
   *"machine show"*) cat "$STUB/$host.machine" ;;
@@ -227,6 +229,16 @@ eq "main moves during the deploy: the Mac compiles and installs the commit omit 
     "$(sed -n 's/^ssh mac .*--ff-only \([0-9a-f]*\) .*/\1/p' "$STUB/calls" | tr '\n' ' ' | sed 's/ $//')"
 git -C "$scratch/origin.git" update-ref refs/heads/main "$C"
 
+# The Mac answers on the new build before its deploy is over: the sidecar and the prompt assistant
+# come after the proxy, and end with the connection.
+setup macslow
+all_on "$B"; : >"$STUB/mac.slow"
+echo "==> WARNING: the prompt assistant could not be built, so any that runs stays on its old code. The end of x:" >"$STUB/mac.says"
+out="$(run "$B" && echo "all done" >>"$STUB/calls")"
+eq "the Mac's deploy outlasts its cutover: it is waited for, exits 0" "0 mac deploy ended,all done," \
+    "$? $(grep -E '^(mac deploy ended|all done)$' "$STUB/calls" | tr '\n' ',')"
+has "a prompt assistant left on its old code is shown" "mac    WARNING: the prompt assistant could not be built" "$out"
+
 setup macbuildfails
 all_on "$B"; echo 1 >"$STUB/mac.build"
 out="$(run "$B")"
@@ -278,7 +290,7 @@ has "the Mac behind: its line says it is not on the commit" \
 # ha's /api/health does not answer: named with the error.
 setup silent
 all_on "$B"; rm "$STUB/ha.health"
-out="$(run --timeout 0 "$B")"
+out="$(run "$B")"
 eq "ha silent: exits 1" 1 "$?"
 has "ha silent: ha's line gives the curl error" "failed: /api/health did not answer: curl: (7) Failed to connect" "$(line ha "$out")"
 eq "ha silent: ha was looked at three times" 3 "$(grep -c '^ssh ha .*api/health' "$STUB/calls")"
@@ -362,7 +374,7 @@ wait
 # ── 5. the right sha with a stale heartbeat is not on the commit ──────────────
 setup stale
 all_on "$B"; machine infra "$B" 400.7
-out="$(run --timeout 0 "$B")"
+out="$(run "$B")"
 eq "stale heartbeat: exits 1" 1 "$?"
 has "stale heartbeat: infra's line gives the heartbeat's age" \
     "failed: /api/health reports ${B:0:9}, heartbeat 400 s old" "$(line infra "$out")"
@@ -371,7 +383,7 @@ has "stale heartbeat: the last line names infra" "left behind on ${B:0:9}: infra
 # ── 6. the Mac deploy fails: named with its exit and last line ────────────────
 setup macfail
 all_on "$B"; machine mac "$A" 5; echo 3 >"$STUB/mac.deploy"
-out="$(run --timeout 0 "$B")"
+out="$(run "$B")"
 eq "mac deploy fails: exits 1" 1 "$?"
 has "mac deploy fails: the Mac's line gives the exit and output" \
     "failed: deploy-proxy.sh on the Mac exited 3: mac deploy output" "$(line mac "$out")"

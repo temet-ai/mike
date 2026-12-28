@@ -30,7 +30,7 @@ managed_service_platform() {
     fi
 }
 
-# $1 = proxy | forward.
+# $1 = proxy | forward | assistant (launchd only).
 managed_service_identifier() {
     case "$(managed_service_platform):$1" in
         launchd:proxy)   echo ai.temet.mike.proxy ;;
@@ -473,6 +473,7 @@ cutover_via_service() {
         refresh_mike_cli || true
         sync_service_sidecar || exit 1
         route_codex_through_sidecar "${PROJECT_ROOT}/scripts/codex-hooks/install"
+        update_prompt_assistant
         echo
         echo "==> Cutover complete. The new proxy is live and healthy under ${SERVICE_ID}."
         echo "    proxy bind:   http://${MIKE_ADDR}/v1/"
