@@ -50,6 +50,33 @@ pub async fn unconfirmed_kill_does_not_record_closure() -> anyhow::Result<()> {
     Ok(())
 }
 
+pub async fn unrecorded_kill_closes_the_surface_and_leaves_the_launch_open() -> anyhow::Result<()> {
+    let home = tempfile::tempdir()?;
+    let session = Uuid::new_v4();
+    let backend = FakeBackend::available();
+    backend
+        .find_answers
+        .lock()
+        .await
+        .push_back(Ok(Some(FakeBackend::surface(Some(session)))));
+    backend
+        .close_answers
+        .lock()
+        .await
+        .push_back(Ok(CloseOutcome::Closed {
+            process_exited: false,
+        }));
+    let config = LaunchConfig::default();
+    let mut runner = runner(&backend, &config, home.path())?;
+    let queue = LocalQueue::at(home.path().join("queue"));
+    runner.ledger = Ledger::none().with_queue(Some(queue.clone()));
+    let report = super::execute_unrecorded(&runner, session).await?;
+    assert!(report.closed);
+    assert_eq!(report.process_exited, Some(false));
+    assert!(queue.closes().is_empty());
+    Ok(())
+}
+
 pub async fn confirmed_pane_closure_preserves_exit_evidence() -> anyhow::Result<()> {
     for (pid, process_exited, expected) in [
         (Some(4242), false, Some(false)),

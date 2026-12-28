@@ -1,13 +1,15 @@
 use crate::store::persistence::launch_repo::LaunchPersist as _;
+use std::collections::HashSet;
+
 use chrono::{DateTime, Duration, Utc};
 use uuid::Uuid;
 
 use super::definition::FleetDefinition;
 use crate::base_state::BaseState;
-use crate::launch::ServerOpenRequest;
-use crate::store::persistence::PersistHandle;
+use crate::launch::{KillReport, ServerOpenRequest};
 use crate::store::persistence::fleet::FleetRow;
 use crate::store::persistence::launch::{LaunchListFilter, LaunchRow, NewRun};
+use crate::store::persistence::{PersistHandle, SessionSummaryRow};
 
 pub const RUN_PREFIX: &str = "rule-audit-";
 pub const IDLE_MINUTES: i64 = 5;
@@ -28,15 +30,37 @@ pub struct AuditLaunch {
 pub struct OneShot {
     pub launch_id: i64,
     pub session: Uuid,
+    pub folder: String,
+    pub opened: bool,
+    pub pid: Option<i32>,
+    pub machine: Option<Uuid>,
     pub has_brief: bool,
     pub last_status: Option<String>,
     pub last_seen: Option<DateTime<Utc>>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Holder {
+    ThisMachine,
+    AnotherMachine,
+    Unknown,
+}
+
+impl OneShot {
+    fn holder(&self, host: Option<Uuid>) -> Holder {
+        match (self.machine, host) {
+            (Some(machine), Some(host)) if machine == host => Holder::ThisMachine,
+            (Some(_), Some(_)) => Holder::AnotherMachine,
+            _ => Holder::Unknown,
+        }
+    }
+}
+
 #[async_trait::async_trait]
 pub trait Effects: Send + Sync {
     async fn launch(&self, launch: &AuditLaunch) -> Result<(), String>;
-    async fn kill(&self, session: Uuid) -> Result<(), String>;
+    async fn kill(&self, session: Uuid) -> Result<KillReport, String>;
+    fn process_present(&self, pid: i32) -> Option<bool>;
     async fn record_closed(&self, launch_id: i64, reason: &str) -> Result<(), String>;
 }
 
@@ -68,7 +92,7 @@ pub fn is_idle(shot: &OneShot, now: DateTime<Utc>) -> bool {
     let quiet = shot
         .last_seen
         .is_some_and(|seen| now - seen >= Duration::minutes(IDLE_MINUTES));
-    shot.has_brief && finished && quiet
+    shot.opened && shot.has_brief && finished && quiet
 }
 
 pub async fn start_after_close(
@@ -101,32 +125,67 @@ pub async fn start_after_close(
     }
 }
 
-pub async fn close_idle(effects: &dyn Effects, shots: &[OneShot], now: DateTime<Utc>) -> Vec<i64> {
+pub fn worth_watching(
+    shots: &[OneShot],
+    host: Option<Uuid>,
+    checkout_present: impl Fn(&str) -> bool,
+) -> bool {
+    shots.iter().any(|shot| match shot.holder(host) {
+        Holder::ThisMachine => true,
+        Holder::AnotherMachine => false,
+        Holder::Unknown => checkout_present(&shot.folder),
+    })
+}
+
+pub async fn close_idle(
+    effects: &dyn Effects,
+    shots: &[OneShot],
+    host: Option<Uuid>,
+    now: DateTime<Utc>,
+    reported: &mut HashSet<i64>,
+) -> Vec<i64> {
     let mut closed = Vec::new();
-    for shot in shots.iter().filter(|shot| is_idle(shot, now)) {
-        closed.extend(close_one(effects, shot).await);
+    let due = shots
+        .iter()
+        .filter(|shot| shot.holder(host) == Holder::ThisMachine && is_idle(shot, now));
+    for shot in due {
+        match close_one(effects, shot).await {
+            Ok(()) => {
+                reported.remove(&shot.launch_id);
+                closed.push(shot.launch_id);
+            }
+            Err(problem) => log_still_open(shot, &problem, reported.insert(shot.launch_id)),
+        }
     }
     closed
 }
 
-async fn close_one(effects: &dyn Effects, shot: &OneShot) -> Option<i64> {
-    if let Err(err) = effects.kill(shot.session).await {
-        log_not_killed(shot, &err);
-        return None;
+async fn close_one(effects: &dyn Effects, shot: &OneShot) -> Result<(), String> {
+    let report = effects.kill(shot.session).await?;
+    let present = shot.pid.and_then(|pid| effects.process_present(pid));
+    if !process_ended(&report, present) {
+        return Err(report.note.unwrap_or_else(|| {
+            "its pane was closed, but its process was not seen to exit".to_string()
+        }));
     }
-    let recorded = effects.record_closed(shot.launch_id, CLOSE_REASON).await;
-    recorded
-        .inspect_err(|err| log_not_recorded(shot, err))
-        .ok()
-        .map(|()| shot.launch_id)
+    effects
+        .record_closed(shot.launch_id, CLOSE_REASON)
+        .await
+        .map_err(|err| format!("its process has ended, but that could not be recorded: {err}"))
 }
 
-fn log_not_killed(shot: &OneShot, err: &dyn std::fmt::Display) {
-    tracing::warn!(session_id = %shot.session, error = %err, "fleet: could not close an idle one-shot launch");
+fn process_ended(report: &KillReport, recorded_pid_present: Option<bool>) -> bool {
+    let no_surface_left = report.closed || report.surface.is_none();
+    report.process_exited == Some(true) || (no_surface_left && recorded_pid_present == Some(false))
 }
 
-fn log_not_recorded(shot: &OneShot, err: &dyn std::fmt::Display) {
-    tracing::warn!(launch = shot.launch_id, error = %err, "fleet: closed a one-shot launch but could not record it");
+fn log_still_open(shot: &OneShot, problem: &str, first: bool) {
+    let (launch, session) = (shot.launch_id, shot.session);
+    if first {
+        tracing::warn!(launch, session_id = %session, %problem, "fleet: an idle one-shot launch is not closed yet; trying again each tick");
+    } else {
+        tracing::debug!(launch, session_id = %session, %problem, "fleet: an idle one-shot launch is still not closed");
+    }
 }
 
 struct Live<'a> {
@@ -187,11 +246,14 @@ impl Effects for Live<'_> {
             .map_err(|err| err.to_string())
     }
 
-    async fn kill(&self, session: Uuid) -> Result<(), String> {
-        crate::launch::cli::kill_for_server(self.state, session)
+    async fn kill(&self, session: Uuid) -> Result<KillReport, String> {
+        crate::launch::cli::server_ops::kill_unrecorded_for_server(self.state, session)
             .await
-            .map(|_| ())
             .map_err(|err| err.to_string())
+    }
+
+    fn process_present(&self, pid: i32) -> Option<bool> {
+        crate::launch::local_root::process_present(pid)
     }
 
     async fn record_closed(&self, launch_id: i64, reason: &str) -> Result<(), String> {
@@ -231,24 +293,28 @@ pub async fn start(
     }
 }
 
-fn shot_of(launch: &LaunchRow, status: Option<(Option<String>, DateTime<Utc>)>) -> Option<OneShot> {
+fn shot_of(launch: &LaunchRow, summaries: &[SessionSummaryRow]) -> Option<OneShot> {
     let session = launch.session_uuid?;
-    let (last_status, last_seen) = match status {
-        Some((status, seen)) => (status, Some(seen)),
-        None => (None, None),
-    };
+    let id = session.to_string();
+    let summary = summaries.iter().find(|summary| summary.session_id == id);
     Some(OneShot {
         launch_id: launch.id,
         session,
+        folder: launch.folder.clone(),
+        opened: launch.opened,
+        pid: launch.pid,
+        machine: summary.and_then(|summary| summary.machine_uuid),
         has_brief: launch.prompt_present || launch.brief_text.is_some(),
-        last_status,
-        last_seen,
+        last_status: summary.and_then(|summary| summary.last_status.clone()),
+        last_seen: summary.map(|summary| summary.last_seen),
     })
 }
 
-/// Closes finished one-shot rule audits. Returns whether any audit launch is
-/// still open, opened or not yet (or the launches could not be read).
-pub async fn close_finished(state: &BaseState, persist: &PersistHandle) -> bool {
+pub async fn close_finished(
+    state: &BaseState,
+    persist: &PersistHandle,
+    reported: &mut HashSet<i64>,
+) -> bool {
     let launches = match persist
         .launch()
         .list_launches(&LaunchListFilter {
@@ -266,44 +332,29 @@ pub async fn close_finished(state: &BaseState, persist: &PersistHandle) -> bool 
             return true;
         }
     };
-    let audits: Vec<&LaunchRow> = launches
-        .iter()
-        .filter(|l| {
-            l.opened
-                && l.run_id
-                    .as_deref()
-                    .is_some_and(|r| r.starts_with(RUN_PREFIX))
-        })
-        .collect();
-    if audits.is_empty() {
-        return !launches.is_empty();
+    if launches.is_empty() {
+        return false;
     }
-    let ids: Vec<Uuid> = audits.iter().filter_map(|l| l.session_uuid).collect();
-    let summaries = persist
-        .launch()
-        .list_sessions_by_ids(&ids)
-        .await
-        .unwrap_or_default();
-    let shots: Vec<OneShot> = audits
+    let ids: Vec<Uuid> = launches.iter().filter_map(|l| l.session_uuid).collect();
+    let summaries = match persist.launch().list_sessions_by_ids(&ids).await {
+        Ok(rows) => rows,
+        Err(err) => {
+            tracing::warn!(error = %err, "fleet: could not read the sessions of the open one-shot launches");
+            return true;
+        }
+    };
+    let shots: Vec<OneShot> = launches
         .iter()
-        .filter_map(|launch| {
-            let summary = summaries
-                .iter()
-                .find(|s| {
-                    Some(s.session_id.as_str())
-                        == launch.session_uuid.map(|u| u.to_string()).as_deref()
-                })
-                .map(|s| (s.last_status.clone(), s.last_seen));
-            shot_of(launch, summary)
-        })
+        .filter_map(|launch| shot_of(launch, &summaries))
         .collect();
     let live = Live {
         state,
         persist,
         run: "",
     };
-    close_idle(&live, &shots, Utc::now()).await;
-    true
+    let host = persist.host_machine();
+    close_idle(&live, &shots, host, Utc::now(), reported).await;
+    worth_watching(&shots, host, super::here::checkout_present)
 }
 
 #[cfg(test)]

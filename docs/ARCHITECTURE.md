@@ -2,7 +2,7 @@
 title: Architecture
 status: active
 created: 2026-01-01
-updated: 2026-12-27
+updated: 2026-12-28
 summary: Design rationale, key decisions, and domain layout for mike.
 ---
 
@@ -1462,7 +1462,7 @@ A worker with nothing to do sleeps until a table it reads changes; it does not a
 
 | Worker | Waits for | Keeps its interval while | Backstop |
 |---|---|---|---|
-| Fleet display (20 s), brief refresh (30 s), retrospective (20 s) (`mike-fleet/src/launch/fleet/idle.rs`) | `launch.fleets` or `launch.launches` change (`launch_fleets`, `launch_launches`) | its tick found a live fleet, a pending retrospective or an open rule audit | 600 s |
+| Fleet display (20 s), brief refresh (30 s), retrospective (20 s) (`mike-fleet/src/launch/fleet/idle.rs`) | `launch.fleets` or `launch.launches` change (`launch_fleets`, `launch_launches`) | its tick found a live fleet, a pending retrospective, or an open rule audit that this machine runs (or may run: its session has not reached mike yet and its folder exists here) | 600 s |
 | Both judge workers (an active rejudge run); cross-session worker (fire thresholds in force; the newest calibration rollup) | `rejudge_runs`; `guard_thresholds`; `eval_rollups` | nothing: each skips its query until its table changes. A run queued in this process drops its mark at once | none |
 | Lesson consolidation (`mike-lessons/src/lesson_worker/consolidation_worker.rs`, projects with raw lessons and, at night, with daily ones) | after a claim that took nothing: a `lessons` change (an insert, delete, or a change of stage, `embedded_at`, project, source or text revision, or of a shape finding), or the earliest time at which a project can be claimed without one: a lesson turning old enough, a due time, a refused lesson's retry, 30 s while another machine holds the project, or the next nightly hour (`project_work/next_due.sql`) | a pass of its own ended, or the idle or nightly-hour setting changed | that time; the loop looks every 30 s |
 | Lesson cache (`mike-lessons/src/lesson_worker/cache_worker.rs`) | a `lessons` change | nothing | 30 s |
