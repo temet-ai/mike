@@ -79,6 +79,12 @@ pub fn awaited<'a>(
     })
 }
 
+pub fn has_one_to_wait_for(known: &[SeatCommand], now: DateTime<Utc>) -> bool {
+    known
+        .iter()
+        .any(|command| command.finished_at.is_none() && now < waited_for_until(command))
+}
+
 pub fn overdue(
     known: &[SeatCommand],
     last_request: DateTime<Utc>,
@@ -88,11 +94,12 @@ pub fn overdue(
     if let Some(command) = known.iter().find(unheard) {
         return Some(Overdue::Ended(command));
     }
-    let running = || known.iter().filter(|command| command.finished_at.is_none());
-    if running().any(|command| now < waited_for_until(command)) {
+    if has_one_to_wait_for(known, now) {
         return None;
     }
-    running()
+    known
+        .iter()
+        .filter(|command| command.finished_at.is_none())
         .find(|command| waited_for_until(command) > last_request)
         .map(Overdue::PastItsHour)
 }

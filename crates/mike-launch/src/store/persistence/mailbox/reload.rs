@@ -217,30 +217,4 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         })
         .await
     }
-
-    pub async fn has_pending_inbound_mail(
-        self,
-        to_session_uuid: uuid::Uuid,
-    ) -> Result<bool, PersistError> {
-        crate::metrics::time_db("mailbox_has_pending_inbound", async move {
-            let exists = sqlx::query_scalar!(
-                r#"SELECT EXISTS (
-                       SELECT 1
-                         FROM mailbox.messages m
-                         JOIN sessions.sessions recip ON recip.id = m.to_session_id
-                        WHERE recip.session_uuid = $1
-                          AND m.sent_request_id IS NULL
-                          AND m.channel_delivered_at IS NULL
-                          AND m.claimed_at IS NULL
-                          AND m.consumed_at IS NULL
-                          AND m.dead_lettered_at IS NULL
-                   ) AS "exists!""#,
-                to_session_uuid,
-            )
-            .fetch_one(&self.pool)
-            .await?;
-            Ok(exists)
-        })
-        .await
-    }
 }
