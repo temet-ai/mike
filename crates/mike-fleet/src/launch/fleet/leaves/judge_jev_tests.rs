@@ -73,11 +73,11 @@ fn compose_every_criterion_shown_met_passes() {
 }
 
 #[test]
-fn compose_one_criterion_not_shown_fails_with_that_criterion() {
-    let Composed::Fail { unmet } = compose(&answers(0.9, 0.1), &input(Some(0), &[])) else {
-        panic!("a failure is composed");
-    };
-    assert_eq!(unmet, vec![("C2".to_owned(), 0.1)]);
+fn compose_one_criterion_not_shown_asks_for_a_check() {
+    assert_eq!(
+        compose(&answers(0.9, 0.1), &input(Some(0), &[])),
+        Composed::Check
+    );
 }
 
 #[test]
@@ -166,13 +166,11 @@ fn compose_a_failed_call_asks_for_a_check() {
 }
 
 #[test]
-fn answer_of_a_failure_names_what_is_needed_so_the_judge_validation_accepts_it() {
-    let input = input(Some(0), &[]);
-    let composed = Composed::Fail {
-        unmet: vec![("C2".to_owned(), 0.1)],
-    };
-    let Some(answer) = answer_of(&composed, &input) else {
-        panic!("an answer is composed");
+fn a_failed_check_names_what_is_needed_so_the_judge_validation_accepts_it() {
+    let mut input = input(Some(0), &[]);
+    input.proofs = vec![proof("C2", Standing::Failed)];
+    let Some(answer) = refuted(&input) else {
+        panic!("a failed check is an answer");
     };
     assert_eq!(answer.verdict, JudgeVerdict::Fail);
     assert_eq!(answer.criteria, vec!["C2".to_owned()]);

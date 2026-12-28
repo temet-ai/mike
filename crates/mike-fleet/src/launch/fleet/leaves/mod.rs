@@ -17,6 +17,8 @@ pub mod pass;
 pub mod proofs;
 pub mod report_judge;
 #[cfg(test)]
+mod report_judge_handed_on_tests;
+#[cfg(test)]
 pub mod report_judge_tests;
 mod run_output;
 pub mod solver;

@@ -16,6 +16,7 @@ use crate::llm::decisions::point::Asked;
 use crate::store::persistence::PersistHandle;
 
 const PASS: &str = "pass";
+const FAIL: &str = "fail";
 const CHECK: &str = "check";
 const REPOS_ENV: &str = "MIKE_REPLAY_REPOS";
 const OUTPUT_AS_OF: &str = "SELECT r.content FROM tools.uses u \
@@ -37,7 +38,7 @@ pub(super) struct LeafJudge;
 fn verdict_code(composed: &Composed) -> &'static str {
     match composed {
         Composed::Pass { .. } => PASS,
-        Composed::Fail { .. } => "fail",
+        Composed::FailedCheck { .. } => FAIL,
         Composed::Check => CHECK,
     }
 }
@@ -52,6 +53,10 @@ fn old_verdict(record: &Labelled, criteria: &[CriterionText], report: &ReportFac
     if all_met && clean { PASS } else { CHECK }.to_owned()
 }
 
+fn verdict_today(stored: &str) -> &str {
+    if stored == FAIL { CHECK } else { stored }
+}
+
 fn expected(record: &Labelled, criteria: &[CriterionText], report: &ReportFacts) -> String {
     if !record.right() {
         return PASS.to_owned();
@@ -61,7 +66,10 @@ fn expected(record: &Labelled, criteria: &[CriterionText], report: &ReportFacts)
         .as_ref()
         .and_then(|c| c.get("verdict"))
         .and_then(Value::as_str)
-        .map_or_else(|| old_verdict(record, criteria, report), str::to_owned)
+        .map_or_else(
+            || old_verdict(record, criteria, report),
+            |verdict| verdict_today(verdict).to_owned(),
+        )
 }
 
 async fn repo_with(sha: &str) -> Option<String> {
@@ -178,5 +186,16 @@ impl ReplayPoint for LeafJudge {
 
     fn current_positive(_: &Ready, _: &str) -> Option<bool> {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CHECK, FAIL, PASS, verdict_today};
+
+    #[test]
+    fn a_fail_of_the_small_model_is_expected_to_be_handed_on() {
+        assert_eq!(verdict_today(FAIL), CHECK);
+        assert_eq!(verdict_today(PASS), PASS);
     }
 }

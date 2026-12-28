@@ -182,7 +182,7 @@ points![
     (
         "leaf_judge",
         "Fleet leaf judge",
-        "The decision model answers one question per criterion for a fleet leaf."
+        "The decision model answers one question per criterion for a fleet leaf. It can pass a report; one it would fail goes to the larger model."
     ),
     (
         "mail_reply_link",

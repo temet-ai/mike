@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use super::super::test_support::DecisionsFixture;
-use super::db_tests::{decide, facts, layer, said_done, stub};
+use super::db_tests::{decide, facts, layer, owing, said_done, stub};
 use super::*;
 
 fn said_done_again() -> StopRequest {
@@ -12,7 +12,7 @@ fn said_done_again() -> StopRequest {
 }
 
 #[tokio::test]
-async fn answer_without_a_decision_the_stop_is_sent_back_once_and_goes_through_the_second_time()
+async fn answer_without_a_decision_only_a_missing_report_is_sent_back_and_only_once()
 -> anyhow::Result<()> {
     let Some(fx) = DecisionsFixture::boot(json!({})).await? else {
         return Ok(());
@@ -22,9 +22,11 @@ async fn answer_without_a_decision_the_stop_is_sent_back_once_and_goes_through_t
         stub(200, json!({"answers": 3})).await,
     ] {
         let (decisions, _) = layer(&server, &fx, true)?;
-        let first = decide(&decisions, Mode::On, (facts(0), said_done()), &fx).await;
+        let owes_nothing = decide(&decisions, Mode::On, (facts(0), said_done()), &fx).await;
+        assert_eq!(owes_nothing, Decision::LetThrough);
+        let first = decide(&decisions, Mode::On, (owing(), said_done()), &fx).await;
         assert_eq!(first, Decision::PushBack);
-        let second = decide(&decisions, Mode::On, (facts(0), said_done_again()), &fx).await;
+        let second = decide(&decisions, Mode::On, (owing(), said_done_again()), &fx).await;
         assert_eq!(second, Decision::LetThrough);
     }
     fx.finish().await
