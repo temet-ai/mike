@@ -19,10 +19,11 @@
 #      or a later commit and their heartbeat (`mike machine show --self --json`,
 #      heartbeat_age_secs) is under 180 s old, and until the Mac's deploy-proxy.sh has ended: it
 #      brings the sidecar and the prompt assistant up to date after the proxy answers. Nothing
-#      waits for deus, which may have to wait for GitHub's build or build for an hour itself. Its three machines are looked at after that,
-#      and one of them is left behind when it does not answer three looks in a row, its heartbeat
-#      is stale, deploy-infra failed, or it has missed a commit that changes the build for more
-#      than a day. So one that is stuck is named at the next deploy.
+#      waits for deus, which may have to wait for GitHub's build or build for an hour itself. Its
+#      three machines are looked at after that, and one of them is left behind when it does not
+#      answer three looks in a row, its heartbeat is stale, deploy-infra failed, or it has missed
+#      a commit that changes the build for more than a day. So one that is stuck is named at the
+#      next deploy.
 # A deploy of a newer commit ends this one's compile on a machine as long as it has installed nothing
 # there (scripts/lib/deploy-runs.sh). On omit this run then waits until omit runs that commit, and
 # takes the steps after it with that one, because the newer deploy may have been for omit alone. On
@@ -134,7 +135,7 @@ if [ "$dry" -eq 1 ]; then
   echo "       ssh mac '$(mac_cmd "$sha")'"
   echo "       then, between 22:00 and 06:00, in the background: $checkout/scripts/warm-checkouts, for omit's other checkouts"
   echo "deus, infra, ha:  $infra_cmd"
-  echo "wait:  up to $timeout s for omit and mac to report $short or a later commit in $health_url build.sha, with a heartbeat under 180 s"
+  echo "wait:  up to $timeout s for omit and mac to report $short or a later commit in $health_url build.sha, with a heartbeat under 180 s, and for the deploy on mac to end"
   echo "       deus, infra and ha are not waited for; one that has missed a commit for over a day fails the deploy"
   exit 0
 fi
