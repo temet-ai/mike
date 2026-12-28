@@ -181,7 +181,8 @@ A `PRE-EXISTING` mail is not proof that the failure predates this run. The gate 
 200 commits since its last recorded pass and keeps those that mike has down as made by a seat of
 this run. No such commit produces that mail; such commits with no suspect among them produce a
 separate no-match verdict. mike matches by the seat's name, so a respawned session still matches
-its task's seat.
+its task's seat. When mike cannot read who made the commits, the coordinator gets a mail that says
+so, names no suspect and does not call the failure pre-existing.
 
 mike knows who made a commit from its own database, where `fleet_commit` records it. A commit
 made another way, or rewritten since by a rebase or a cherry-pick, is not there. Neither is one

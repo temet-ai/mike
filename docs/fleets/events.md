@@ -60,7 +60,7 @@ Column reference: [`SCHEMA.md`](../SCHEMA.md#launchfleet_events).
 | `fleet_events_for_task(run, task)` | The run's events about one task, in order. |
 | `commit_makers(shas)` | The session and seat of each commit that has a `commit_landed` event, in any run. |
 
-All three are methods of `PersistHandle`.
+All four are methods of `persist.fleet()` (`FleetDb`).
 
 ## Kinds
 

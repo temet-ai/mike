@@ -221,7 +221,7 @@ pub async fn blame_with(
     failed: &str,
     output: &str,
 ) -> Result<Option<Blame>, Unknown> {
-    let all = commits_since(&def.repo, passed, failed).await;
+    let all = commits_since(&def.repo, passed, failed).await?;
     let in_range = all.len();
     let commits = made_by_seats(persist, def, &all).await?;
     let since = commits.len();

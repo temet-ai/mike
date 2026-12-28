@@ -1,8 +1,6 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
-use std::collections::BTreeSet;
 use std::path::Path;
-use std::time::Duration;
 
 use uuid::Uuid;
 
@@ -11,13 +9,9 @@ use super::check_run;
 use super::commit_maker::Unknown;
 use super::definition::FleetDefinition;
 use super::gate::{self, Target};
-use super::gate_blame::blame_with;
 use super::gate_failures::{inventory, summary};
-use super::gate_rerun::{
-    Rerun, cleared, only_timeouts_that_pass, recorded_reruns, rerun_lines, rerun_timeouts,
-};
+use super::gate_rerun::{Rerun, cleared, only_timeouts_that_pass, recorded_reruns, rerun_lines};
 use super::gate_slot::slot_for;
-use super::plan::ControlSeats;
 use super::watch::git;
 use crate::base_state::BaseState;
 use crate::store::persistence::PersistHandle;
@@ -27,11 +21,6 @@ pub use super::gate_blame::{Blame, Suspect, blame};
 
 const AUTOMATIC_SEAT: &str = "mike";
 const LOOK_BACK: &str = "200";
-const LOOK_AGAIN_AFTER: [Duration; 3] = [
-    Duration::from_secs(1),
-    Duration::from_secs(4),
-    Duration::from_secs(15),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decision {
@@ -169,7 +158,7 @@ pub async fn unchecked(persist: &PersistHandle, row: &FleetRow) -> Option<String
     unchecked_from(&target.commit, passed)
 }
 
-async fn commit_passed(
+pub(super) async fn commit_passed(
     persist: &PersistHandle,
     def: &FleetDefinition,
     run: &str,
@@ -193,12 +182,18 @@ async fn commit_passed(
     Some(Some(cleared(&def.gate, &check.output, &reruns)))
 }
 
-pub async fn commits_since(repo: &str, passed: Option<&str>, failed: &str) -> Vec<String> {
+pub async fn commits_since(
+    repo: &str,
+    passed: Option<&str>,
+    failed: &str,
+) -> Result<Vec<String>, Unknown> {
     let range = passed.map_or_else(|| failed.to_string(), |p| format!("{p}..{failed}"));
     let args = ["rev-list", "--reverse", "-n", LOOK_BACK, &range];
-    said(git(repo, &args, None).await)
-        .map(|list| list.lines().map(str::to_string).collect())
-        .unwrap_or_default()
+    let list = git(repo, &args, None)
+        .await
+        .ok_or_else(|| Unknown::Commits(repo.to_string()))?;
+    let list = String::from_utf8_lossy(&list);
+    Ok(list.lines().map(str::to_string).collect())
 }
 
 fn short(commit: &str) -> &str {
@@ -241,6 +236,22 @@ pub fn pre_existing_mail(
     lines.join("\n")
 }
 
+pub fn unknown_makers_mail(
+    command: &str,
+    failed: &str,
+    reruns: &[Rerun],
+    output: &str,
+    log: &Path,
+) -> String {
+    let mut lines = vec![format!(
+        "[mike gate] `{command}` failed at commit {}. mike could not read who made the commits since the last recorded pass, so it names no suspect and cannot say whether the failure is older than this run. Look at those commits yourself and tell the seat whose change it is, or add a task for it. Fail-fast may hide more past the first failure.",
+        short(failed),
+    )];
+    lines.extend(rerun_lines(reruns));
+    lines.push(summary(&inventory(output), &log.to_string_lossy()));
+    lines.join("\n")
+}
+
 pub fn one_line(command: &str, failed: &str, blame: &Blame, reruns: &[Rerun]) -> String {
     let timeouts = if only_timeouts_that_pass(reruns) {
         format!("; {} timed-out test(s) passed alone", reruns.len())
@@ -271,30 +282,7 @@ pub fn one_line(command: &str, failed: &str, blame: &Blame, reruns: &[Rerun]) ->
     }
 }
 
-fn suspect_sessions<'a>(def: &FleetDefinition, blame: &'a Blame) -> Vec<(Uuid, &'a Suspect)> {
-    let Blame::Suspects(suspects) = blame else {
-        return Vec::new();
-    };
-    let mut sessions: Vec<(Uuid, &Suspect)> = Vec::new();
-    for suspect in suspects {
-        if let Some(session) = session_of_seat(def, &suspect.seat)
-            && !sessions.iter().any(|(seen, _)| *seen == session)
-        {
-            sessions.push((session, suspect));
-        }
-    }
-    sessions
-}
-
-fn session_of_seat(def: &FleetDefinition, seat: &str) -> Option<Uuid> {
-    def.tasks
-        .values()
-        .find(|task| task.seat.as_deref() == Some(seat))
-        .and_then(|task| task.session.as_deref())
-        .and_then(|session| session.trim().parse().ok())
-}
-
-async fn mail(persist: &PersistHandle, to: Uuid, body: &str) {
+pub(super) async fn mail(persist: &PersistHandle, to: Uuid, body: &str) {
     match persist
         .launch()
         .insert_message(Uuid::new_v4(), to, None, body)
@@ -312,21 +300,6 @@ fn missing_recipient(to: Uuid) {
 
 fn failed_mail(to: Uuid, err: &crate::store::persistence::PersistError) {
     tracing::warn!(%to, error = %err, "fleet: could not mail the gate's verdict");
-}
-
-async fn last_passing(
-    persist: &PersistHandle,
-    def: &FleetDefinition,
-    run: &str,
-    failed: &str,
-) -> Option<String> {
-    let before = commits_since(&def.repo, None, failed).await;
-    for commit in before.iter().rev().skip(1) {
-        if commit_passed(persist, def, run, commit).await == Some(Some(true)) {
-            return Some(commit.clone());
-        }
-    }
-    None
 }
 
 pub async fn after_run(
@@ -357,74 +330,14 @@ pub async fn after_run(
     }
     let owners =
         super::gate_failures::tell_owners(persist, def, run, target, (code, output, log)).await;
-    tell_makers(
+    super::gate_cause::tell(
         (persist, def, run),
         target,
         (output, log),
         &owners,
-        &LOOK_AGAIN_AFTER,
+        &super::gate_cause::LOOK_AGAIN_AFTER,
     )
     .await;
-}
-
-async fn blamed(
-    (persist, def): (&PersistHandle, &FleetDefinition),
-    (passed, failed): (Option<&str>, &str),
-    output: &str,
-    look_again_after: &[Duration],
-) -> Result<Option<Blame>, Unknown> {
-    let decider = crate::llm::decisions::ambient::decider(super::gate_blame_jev::POINT);
-    let readers = (Some(persist), decider.as_ref());
-    for wait in look_again_after {
-        match blame_with(readers, def, passed, failed, output).await {
-            Ok(blame) => return Ok(blame),
-            Err(unknown) => unknown.log(),
-        }
-        tokio::time::sleep(*wait).await;
-    }
-    blame_with(readers, def, passed, failed, output).await
-}
-
-async fn tell_makers(
-    (persist, def, run): (&PersistHandle, &FleetDefinition, &str),
-    target: &Target,
-    (output, log): (&str, &Path),
-    owners: &BTreeSet<Uuid>,
-    look_again_after: &[Duration],
-) {
-    let reruns = rerun_timeouts(persist, def, run, target, output).await;
-    let passed = last_passing(persist, def, run, &target.commit).await;
-    let command = def.gate.command.as_str();
-    let range = (passed.as_deref(), target.commit.as_str());
-    let blame = match blamed((persist, def), range, output, look_again_after).await {
-        Ok(Some(blame)) => blame,
-        Ok(None) => {
-            if !only_timeouts_that_pass(&reruns)
-                && let Some(coordinator) = ControlSeats::recorded(def).coordinator
-            {
-                let body = pre_existing_mail(command, &target.commit, &reruns, output, log);
-                mail(persist, coordinator, &body).await;
-            }
-            return;
-        }
-        Err(unknown) => {
-            unknown.log();
-            return;
-        }
-    };
-    let line = one_line(command, &target.commit, &blame, &reruns);
-    let suspects = suspect_sessions(def, &blame);
-    for (session, suspect) in &suspects {
-        if !owners.contains(session) && !only_timeouts_that_pass(&reruns) {
-            let body = seat_mail(command, &target.commit, suspect, &reruns, output, log);
-            mail(persist, *session, &body).await;
-        }
-    }
-    if let Some(coordinator) = ControlSeats::recorded(def).coordinator
-        && !suspects.iter().any(|(session, _)| *session == coordinator)
-    {
-        mail(persist, coordinator, &line).await;
-    }
 }
 
 pub fn completion_mail(

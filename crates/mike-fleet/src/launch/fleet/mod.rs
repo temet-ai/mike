@@ -56,6 +56,7 @@ pub mod fork_seat;
 pub mod gate;
 pub mod gate_blame;
 pub mod gate_blame_jev;
+pub mod gate_cause;
 pub mod gate_failures;
 pub mod gate_queue;
 pub mod gate_rerun;
