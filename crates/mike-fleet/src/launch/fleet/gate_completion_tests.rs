@@ -31,6 +31,25 @@ fn completion_names_exact_command_commit_verdict_and_log() {
     }
 }
 
+async fn after_a_gate_that_ended(
+    persist: &PersistHandle,
+    def: &FleetDefinition,
+    commit: &str,
+    (name, code): (&str, Option<i32>),
+) -> anyhow::Result<()> {
+    let target = Target {
+        commit: commit.to_owned(),
+        pushed: true,
+        slot: Path::new(&def.repo).to_owned(),
+    };
+    let log = completion_log(&target, &def.gate.command, name);
+    std::fs::write(&log, "test output")?;
+    let ended = (code, "test output", log.as_path(), true);
+    after_run(persist, def, "automatic-completion", &target, ended).await;
+    assert_eq!(std::fs::read_to_string(log)?, "test output");
+    Ok(())
+}
+
 #[tokio::test]
 async fn automatic_gate_completion_reaches_acceptance_on_green_failure_and_no_exit_code()
 -> anyhow::Result<()> {
@@ -50,23 +69,8 @@ async fn automatic_gate_completion_reaches_acceptance_on_green_failure_and_no_ex
     let def = changed(json!({"repo": dir.path().to_string_lossy(),
         "coordinator": {"session": Uuid::new_v4().to_string()},
         "acceptance": {"session": acceptance.to_string()}, "gate": {"command": "old gate"}}));
-    for (name, code) in [("green", Some(0)), ("failed", Some(1)), ("no-code", None)] {
-        let target = Target {
-            commit: head.clone(),
-            pushed: true,
-            slot: dir.path().to_owned(),
-        };
-        let log = completion_log(&target, &def.gate.command, name);
-        std::fs::write(&log, "test output")?;
-        after_run(
-            &persist,
-            &def,
-            "automatic-completion",
-            &target,
-            (code, "test output", &log, true),
-        )
-        .await;
-        assert_eq!(std::fs::read_to_string(log)?, "test output");
+    for ended in [("green", Some(0)), ("failed", Some(1)), ("no-code", None)] {
+        after_a_gate_that_ended(&persist, &def, &head, ended).await?;
     }
     let inbox = persist
         .launch()

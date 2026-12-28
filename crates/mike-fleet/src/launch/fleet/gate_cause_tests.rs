@@ -60,6 +60,37 @@ async fn gate_failed_at(f: &Fixture, def: &FleetDefinition, sha: &str, waits: &[
     .await;
 }
 
+async fn while_unknown_only_the_coordinator_is_told(
+    f: &Fixture,
+    (def, coordinator): (&FleetDefinition, Uuid),
+    sha: &str,
+) -> anyhow::Result<()> {
+    f.hide_the_record().await?;
+    gate_failed_at(f, def, sha, &[]).await;
+    let told = told(f, coordinator).await?;
+    let [only] = &told.coordinator[..] else {
+        anyhow::bail!("one mail to the coordinator: {:?}", told.coordinator);
+    };
+    assert!(
+        only.contains(UNKNOWN) && only.contains(&sha[..10]),
+        "{only}"
+    );
+    assert!(!only.contains("PRE-EXISTING"), "{only}");
+    assert!(told.seat.is_empty(), "{:?}", told.seat);
+    Ok(())
+}
+
+async fn told_once_it_is_known(
+    f: &Fixture,
+    (def, coordinator): (&FleetDefinition, Uuid),
+    sha: &str,
+) -> anyhow::Result<Told> {
+    let waits = [Duration::from_millis(10); 200];
+    let (shown, ()) = tokio::join!(f.show_the_record(), gate_failed_at(f, def, sha, &waits));
+    shown?;
+    told(f, coordinator).await
+}
+
 #[tokio::test]
 async fn a_failed_gate_names_nobody_while_the_makers_are_unknown_and_the_seat_once_they_are_known()
 -> anyhow::Result<()> {
@@ -69,27 +100,9 @@ async fn a_failed_gate_names_nobody_while_the_makers_are_unknown_and_the_seat_on
     let sha = f.commit(RUN).await?.sha.unwrap_or_default();
     let coordinator = Uuid::new_v4();
     let def = a_fleet_with_control(&f, coordinator).await?;
+    while_unknown_only_the_coordinator_is_told(&f, (&def, coordinator), &sha).await?;
 
-    f.hide_the_record().await?;
-    gate_failed_at(&f, &def, &sha, &[]).await;
-    let while_unknown = told(&f, coordinator).await?;
-    let [only] = &while_unknown.coordinator[..] else {
-        anyhow::bail!(
-            "one mail to the coordinator: {:?}",
-            while_unknown.coordinator
-        );
-    };
-    assert!(
-        only.contains(UNKNOWN) && only.contains(&sha[..10]),
-        "{only}"
-    );
-    assert!(!only.contains("PRE-EXISTING"), "{only}");
-    assert!(while_unknown.seat.is_empty(), "{:?}", while_unknown.seat);
-
-    let waits = [Duration::from_millis(10); 200];
-    let (shown, ()) = tokio::join!(f.show_the_record(), gate_failed_at(&f, &def, &sha, &waits));
-    shown?;
-    let known = told(&f, coordinator).await?;
+    let known = told_once_it_is_known(&f, (&def, coordinator), &sha).await?;
     let named = format!("by {SEAT}");
     let naming = |text: &str| {
         known
