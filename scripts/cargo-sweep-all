@@ -64,6 +64,27 @@ if [[ "${CARGO_SWEEP_LEFTOVERS:-1}" != 0 ]]; then
     "${leftover_opts[@]+"${leftover_opts[@]}"}" | grep -v ': kept ' | sed "s/^/$(date '+%F %T') /"
 fi
 
+# mbx keeps the compiler's saved work of each checkout, up to 10 GB, for 30 days and also once
+# the checkout is gone (docs/DEVELOPMENT.md, "Builds and the shared cache"). It lists such a
+# checkout as stale. Its own command removes that work and leaves what other checkouts share.
+# shellcheck source=lib/preflight-toolchain.sh
+source "${root}/scripts/lib/preflight-toolchain.sh"
+mbx="$(mbx_bin_path)"
+store="${MBX_CACHE_DIR:-$(cx_mbx_store_dir "${root}")}"
+if [[ -n "${mbx}" && -d "${store}" ]]; then
+  while IFS= read -r gone; do
+    [[ "${gone}" == /* && ! -e "${gone}" ]] || continue
+    if (( dry )); then
+      echo "cargo-sweep-all: would remove the saved compile work of ${gone}, which no longer exists"
+    elif said="$(MBX_CACHE_DIR="${store}" "${mbx}" cache remove "${gone}" 2>&1 < /dev/null)"; then
+      echo "cargo-sweep-all: ${gone} no longer exists: $(grep -m 1 'learned incremental' <<< "${said}" || echo "no saved compile work left")"
+    else
+      echo "cargo-sweep-all: the saved compile work of ${gone} was not removed: ${said}"
+      status=1
+    fi
+  done < <(MBX_CACHE_DIR="${store}" "${mbx}" cache projects 2>/dev/null | awk -F'\t' '$NF == "stale" { print $1 }')
+fi
+
 # Never unlink whole target directories: a Cargo process may already be waiting
 # on their lock inode. A finished checkout's folder is emptied instead
 # (cargo-target-sweep --empty): every build goes, its Cargo lock files stay.

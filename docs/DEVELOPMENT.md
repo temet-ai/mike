@@ -73,7 +73,8 @@ without its tests still takes the crate's own features, so it shows whether the 
 The saved work of all checkouts together is kept under 20 GiB (40 on omit) and for 30 days
 (`MBX_GC_INCREMENTAL_MAX_SIZE`, `MBX_GC_INCREMENTAL_MAX_AGE`). A checkout that built every test holds about
 10 GB of it. When the disk has less free than `MBX_GC_MIN_FREE_SIZE`, mbx removes saved work first, however
-new it is.
+new it is. The six-hourly sweep (`scripts/cargo-sweep-all`) removes the saved work of a checkout that no
+longer exists.
 
 **What is still compiled whole or again**, whichever version is installed:
 
