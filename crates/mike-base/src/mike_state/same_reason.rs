@@ -13,7 +13,8 @@ const PARTS: &str = concat!(
     r"|\b[0-9]{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\b(?: [0-9]{4}\b)?)",
     r"|(?P<hex>\b(?:0x)?[0-9a-fA-F]{7,}\b)",
     r"|(?P<number>[0-9]+(?:[.,:][0-9]+)*",
-    r"(?:(?:ns|us|µs|ms|secs?|s|mins?|m|hrs?|h|d|[kKMG]i?B?)\b)?)",
+    r"(?:(?:ns|us|µs|ms|secs?|s|mins?|m|hrs?|h|d|[kKMG]i?B?)",
+    r"(?:[0-9]+(?:ms|s|m|h))*\b)?)",
 );
 
 static VARIES: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(PARTS).ok());
