@@ -4,6 +4,7 @@ use crate::llm::side_call::SideCallChain;
 use crate::llm::{LlmCallContext, LlmError};
 use crate::scoped_work::WorkClaim;
 use crate::session_state::actors;
+use crate::settings::local_llm::without_marked_off;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::launch_repo::LaunchPersist;
 use crate::store::persistence::roster_side_call::SideCallRoster;
@@ -74,7 +75,8 @@ impl Worker {
     }
 
     pub(super) async fn chain(&self) -> SideCallChain {
-        let models = self.state.in_force.settings().side_call_models.clone();
+        let settings = self.state.in_force.settings();
+        let models = without_marked_off(&settings.side_call_models, &settings.side_call_models_off);
         let capabilities = self.persist.capabilities().await;
         SideCallChain::from_models(&models, &capabilities, |model| {
             build_client(&self.state, model)

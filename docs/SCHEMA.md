@@ -763,7 +763,7 @@ the schema through `pg_read_all_data`. #633's views and #634's action record com
 temet-ai/mike#629 (`20261211100000` to `20261211100015`, one table or view per migration) adds a running
 mike's live facts to `state.boots`, the worker records (`state.workers`, `state.worker_hours`,
 `state.worker_boot_runs`), dependency conditions (`state.dependencies`), the session toggle freezes
-(`state.session_toggle_freezes`) and the views `state.settings_in_force`, `state.worker_roles`,
+(`state.session_toggle_freezes`) and the views `state.settings_in_force`, `state.session_job_roles`, `state.worker_roles`,
 `state.openrouter_credit`, `state.machine_links` and `state.mike_now`. What reads them and why:
 [`ARCHITECTURE.md`](ARCHITECTURE.md#decision-mike-state-records-what-each-running-mike-has-loaded-runs-and-depends-on).
 
@@ -1196,7 +1196,7 @@ CASCADE`.
 | `scope` | `TEXT NOT NULL DEFAULT ''` | For `openrouter_credit`, the key scope: the first 16 hex characters of the key's sha256, never the key |
 | `condition` | `TEXT NOT NULL` | `database`: `answering`, `down`. `database_load`: `ok`, `high`. `openrouter_credit`: `answering`, `out_of_credit` |
 | `since` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Moves only when the condition changes |
-| `detail` | `JSONB NOT NULL DEFAULT '{}'` | `database`: `tier` (`shared` or `local_fallback`) and the reason, or on recovery the down period; `database_load`: `db_secs_per_hour` and the report detail |
+| `detail` | `JSONB NOT NULL DEFAULT '{}'` | `database`: `tier` (`shared` or `local_fallback`) and the reason, or on recovery the down period; `database_load`: `db_secs_per_hour` and the report detail, of the latest report that has a window |
 | `affects_sessions` | `BOOLEAN NOT NULL` | True for `database` and `openrouter_credit`, false for `database_load` |
 | `checked_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Moves on every observation |
 
@@ -1236,15 +1236,26 @@ restart is added by the reader from `SETTINGS_META`. Read by `mike print-config`
 
 ### `state.worker_roles` (view)
 
-`20261211100012_state_worker_roles_view.sql`. One row per `llm.worker_leases` row, plus one per role
-that some up machine knows and nobody leases. Columns: `role`, `holder_machine`, `heartbeat_at`,
+`20261211100012_state_worker_roles_view.sql`, last rewritten by `20270101020260` (#1182). One row per
+`llm.worker_leases` row, plus one per role that some up machine knows and nobody leases. A role with a
+worker in `state.session_job_roles` that the newest boot of an up machine expects gets one row judged
+by those workers instead, with or without a lease row: `holder_machine` and `heartbeat_at` are NULL,
+`lease_fresh` is false, and `worker` is the worker that decided the status. Columns: `role`, `holder_machine`, `heartbeat_at`,
 `heartbeat_age_secs`, `lease_fresh` (the heartbeat is within the holder record's
 `lease_timeout_secs`, or 180 s with no record), `status`, `worker`, `last_skip`, `quiet_until`,
 `skip_detail`, `last_result` and `last_useful_at` (the newest over all machines). `status` is the first
 match of `retired`, `holder_down`, `build_predates_state`, `stopped`, `off`, `quiet_on_schedule`,
 `lease_expired`, `quota_wait`, `not_admitted`, `running`; a role with no lease reads `off`,
-`quiet_on_schedule`, `quota_wait`, `not_admitted` or `held_by_nobody`. The rules are
+`quiet_on_schedule`, `quota_wait`, `not_admitted` or `held_by_nobody`; a role run by session jobs reads
+`stopped`, `not_admitted`, `quota_wait`, `running`, `quiet_on_schedule` or `off`. The rules are
 in [`ARCHITECTURE.md`](ARCHITECTURE.md#decision-mike-state-records-what-each-running-mike-has-loaded-runs-and-depends-on).
+
+### `state.session_job_roles` (view)
+
+`20270101020260_session_job_roles.sql` (#1182). A fixed list, `worker` and `role`: the `session_job:`
+workers whose role no lease holds. `session_job:steering_intake` and `session_job:fleet_steerer`, both
+`steerer`. It repeats the `session_job:` entries of `worker_specs::WORKERS` that have a role; a
+database test compares the two.
 
 ### `state.session_work_standing` (view)
 

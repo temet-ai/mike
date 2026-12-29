@@ -2,7 +2,7 @@
 title: Configuration
 status: active
 created: 2026-07-08
-updated: 2026-12-23
+updated: 2026-12-29
 summary: Boot configuration reference — the four-layer precedence including the per-user config file, how MIKE_* environment variables map to fields, every documented knob and its real default, the variables that are special-cased or ignored, and persistent storage setup.
 ---
 
@@ -419,6 +419,15 @@ The model name carries the reasoning level (`-low`, `-medium`, `-high`);
 conversation id as `generation_id` and the token counts agy reports; `cost_usd` is null and the
 calls draw on the account's Gemini quota (`agy usage` shows what is left; `/api/llm/providers`
 repeats it in the provider's detail). The proxy unit's `PATH` must reach `agy`.
+
+### Turning a side-call model off for a while
+
+The runtime setting `side_calls.models_off` (default empty, in force at the next pass) lists models of
+`side_calls.models` that side calls leave out, for example `local/gemma-4-12b` while its server is
+switched off. A model named there keeps its place in `side_calls.models` and gives no notice in
+`/api/health`; when all models of a provider in the list are named there, neither does that provider's
+link. `google/x` and `openrouter/google/x` name the same model. If no model that can run is left, the
+side-call notice says so. An unreachable model that is not named there gives one notice.
 
 ## Knob table
 

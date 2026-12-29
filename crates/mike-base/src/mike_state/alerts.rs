@@ -52,8 +52,7 @@ pub fn evaluate(state: &MikeState, local: &Local, now: DateTime<Utc>) -> Alerts 
     }
     facts.push(credit_fact(state, now));
     if let Some(machine) = state.this_machine() {
-        facts.extend(link_facts(machine, now));
-        facts.extend(load_facts(machine, now));
+        facts.extend(link_facts(&with_links_to_report(machine, local), now));
         facts.extend(boot_facts(machine, now));
     }
     facts.extend(claude_account_fact(state, now));
@@ -70,6 +69,18 @@ pub fn evaluate(state: &MikeState, local: &Local, now: DateTime<Utc>) -> Alerts 
         notices,
         facts,
     }
+}
+
+fn with_links_to_report(machine: &MikeNowRow, local: &Local) -> MikeNowRow {
+    let mut machine = machine.clone();
+    if let Some(links) = machine.links.as_array_mut() {
+        links.retain(|link| {
+            link["link"]
+                .as_str()
+                .is_none_or(|name| SESSION_LINKS.contains(&name) || !local.accounts_for(name))
+        });
+    }
+    machine
 }
 
 fn fact(id: &'static str, label: &'static str, state: CapabilityState, now: DateTime<Utc>) -> Fact {
@@ -279,29 +290,6 @@ fn claude_account_fact(state: &MikeState, now: DateTime<Utc>) -> Option<Fact> {
             now,
         )
     })
-}
-
-fn load_facts(machine: &MikeNowRow, now: DateTime<Utc>) -> Vec<Fact> {
-    machine
-        .dependencies
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|row| row["dependency"] == "database_load" && row["condition"] != "ok")
-        .map(|row| Fact {
-            detail: format!(
-                "Database load is {}",
-                row["condition"].as_str().unwrap_or("unknown")
-            ),
-            fix: "See /api/db-cost for the queries that cost the most".to_owned(),
-            ..fact(
-                "database_load",
-                "Database load",
-                CapabilityState::Degraded,
-                now,
-            )
-        })
-        .collect()
 }
 
 fn boot_facts(machine: &MikeNowRow, now: DateTime<Utc>) -> Vec<Fact> {

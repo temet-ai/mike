@@ -140,8 +140,7 @@ fn alerts_now(
     now: chrono::DateTime<chrono::Utc>,
 ) -> crate::mike_state::Alerts {
     let probes = facts::Probes {
-        database_load: db_cost
-            .is_some_and(|report| report.status == crate::db_cost::report::ReportStatus::Degraded),
+        database_load: db_cost.and_then(crate::db_cost::report::load_notice),
         ..probes.clone()
     };
     facts::note(&probes, now);
@@ -173,7 +172,7 @@ fn probes_of(
         llm_failures_degrade: state.in_force.settings().health_llm_failures_degrade_status,
         judge_backlog: judge.backlog_alarm,
         capture_gap: capture_gap.alarm,
-        database_load: false,
+        database_load: None,
         vector_models: Some(vector_models_probe(state)),
         rerank_failing_since: state.rerank_service().status().failing_since,
     }

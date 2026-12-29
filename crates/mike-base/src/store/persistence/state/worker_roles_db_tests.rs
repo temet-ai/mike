@@ -8,6 +8,8 @@ use super::mike_now::WorkerRoleRow;
 use super::workers::WorkerRow;
 use crate::store::persistence::PersistHandle;
 
+mod session_jobs;
+
 const KNOWN: &[&str] = &[
     "r_running",
     "r_quiet",

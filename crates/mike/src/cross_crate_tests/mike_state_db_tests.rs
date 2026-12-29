@@ -185,6 +185,29 @@ async fn expected_worker_set_matches_records_for_current_boot() -> anyhow::Resul
 }
 
 #[tokio::test]
+async fn the_views_session_job_roles_are_those_the_workers_declare() -> anyhow::Result<()> {
+    let (db, _) = fresh().await?;
+    let persist = PersistHandle::connect(&db.database_url).await?;
+    let mut declared: Vec<(String, String)> = crate::serve::worker_specs::WORKERS
+        .iter()
+        .filter(|spec| spec.name.starts_with("session_job:"))
+        .filter_map(|spec| {
+            spec.role
+                .map(|role| (spec.name.to_owned(), role.name.to_owned()))
+        })
+        .collect();
+    declared.sort();
+    let mut listed: Vec<(String, String)> =
+        sqlx::query_as("SELECT worker, role FROM state.session_job_roles")
+            .fetch_all(persist.pool())
+            .await?;
+    listed.sort();
+    assert!(!declared.is_empty());
+    assert_eq!(listed, declared);
+    Ok(())
+}
+
+#[tokio::test]
 async fn listener_facts_reach_boot_row_when_boot_is_recorded_late() -> anyhow::Result<()> {
     let (db, machine) = fresh().await?;
     let state = state_on(&db, machine).await?;

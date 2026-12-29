@@ -19,6 +19,7 @@ fn local_fact(id: &'static str, state: CapabilityState, affects_sessions: bool) 
 fn local(facts: Vec<Fact>) -> Local {
     Local {
         facts: facts.into_iter().map(|fact| (fact.id, fact)).collect(),
+        ..Local::default()
     }
 }
 
