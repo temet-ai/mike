@@ -5,12 +5,15 @@ use clap::{Args, Subcommand};
 
 use crate::analysis::embeddings::EmbeddingService;
 use crate::config::{CliOverrides, load};
-use crate::lesson_promotion::{CoverageSettings, Environment, Options, acquire_lock, promote};
+use crate::lesson_promotion::{
+    CoverageSettings, Environment, Options, PromotionReport, acquire_lock, promote,
+};
 use crate::lessons_settings::LessonWorkerConfig;
 use crate::semantic::SemanticConfig;
 use crate::store::persistence::PersistHandle;
 
 pub const CONFLICTS_EXIT: i32 = 3;
+pub const REPLACED_EXIT: i32 = 4;
 
 #[derive(Debug, Clone, Subcommand)]
 pub enum LearningCommand {
@@ -105,6 +108,16 @@ async fn environment(persist: &PersistHandle) -> Result<Environment> {
     })
 }
 
+fn exit_code(report: &PromotionReport) -> i32 {
+    if report.has_conflicts {
+        CONFLICTS_EXIT
+    } else if report.has_replaced {
+        REPLACED_EXIT
+    } else {
+        0
+    }
+}
+
 async fn run_promote(args: PromoteArgs, cli: CliOverrides) -> Result<()> {
     let mut config = load::load(cli).context("failed to resolve config for learning promote")?;
     let Some(database_url) = config.database_url.clone() else {
@@ -135,14 +148,36 @@ async fn run_promote(args: PromoteArgs, cli: CliOverrides) -> Result<()> {
     )
     .await?;
     println!("{}", serde_json::to_string_pretty(&report.result)?);
-    if report.has_conflicts {
-        std::process::exit(CONFLICTS_EXIT);
+    match exit_code(&report) {
+        0 => Ok(()),
+        code => std::process::exit(code),
     }
-    Ok(())
 }
 
 pub async fn run(command: LearningCommand, cli: CliOverrides) -> Result<()> {
     match command {
         LearningCommand::Promote(args) => run_promote(args, cli).await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exit_code_of_a_refused_file_comes_before_that_of_a_replaced_one() {
+        for (has_conflicts, has_replaced, code) in [
+            (false, false, 0),
+            (false, true, 4),
+            (true, false, 3),
+            (true, true, 3),
+        ] {
+            let report = PromotionReport {
+                result: serde_json::Value::Null,
+                has_conflicts,
+                has_replaced,
+            };
+            assert_eq!(exit_code(&report), code, "{report:?}");
+        }
     }
 }

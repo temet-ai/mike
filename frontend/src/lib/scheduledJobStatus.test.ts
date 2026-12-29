@@ -58,6 +58,21 @@ describe('alarmLines', () => {
 		]);
 	});
 
+	it('links a file mike replaced to its project or to skills, not to the copy of its old text', () => {
+		const copy = '(old text: /home/op/.local/state/mike-learning-promotion/retired/ab-cd.md)';
+		expect(
+			about(
+				`changed since mike wrote it, written again: /home/op/mike/.claude/rules/mike-lessons.md ${copy}`,
+				`changed since mike wrote it, removed: /home/op/radar/.claude/skills/releases/SKILL.md ${copy}`,
+				`not recorded by mike, written again: /home/op/mike/.claude/worktrees/a/.claude/rules/mike-lessons.md ${copy}`
+			)
+		).toEqual([
+			['mike-lessons.md', '/projects/%2Fhome%2Fop%2Fmike'],
+			['releases', '/skills'],
+			['mike-lessons.md', '/projects/%2Fhome%2Fop%2Fmike%2F.claude%2Fworktrees%2Fa']
+		]);
+	});
+
 	it('leaves out the path of the full report and keeps an alarm no page is about', () => {
 		expect(about('something new', 'full report: /home/op/2026-12-20.txt')).toEqual([
 			[undefined, undefined]
