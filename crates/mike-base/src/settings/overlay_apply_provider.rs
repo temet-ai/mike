@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use super::SettingsOverlay;
-use super::local_llm::{LOCAL_KEY_ENV_KEY, LOCAL_URL_KEY, SIDE_CALL_MODELS_KEY};
+use super::local_llm::{
+    LOCAL_KEY_ENV_KEY, LOCAL_URL_KEY, SIDE_CALL_MODELS_KEY, SIDE_CALL_MODELS_OFF_KEY,
+};
 use crate::llm::provider::{PROVIDER_KEY, slot_for_key};
 
 pub fn apply_provider_row(
@@ -20,6 +22,10 @@ pub fn apply_provider_row(
         }
         SIDE_CALL_MODELS_KEY => {
             super::overlay_apply::set_string_list(&mut overlay.side_call_models, key, value);
+            return true;
+        }
+        SIDE_CALL_MODELS_OFF_KEY => {
+            super::overlay_apply::set_string_list(&mut overlay.side_call_models_off, key, value);
             return true;
         }
         _ => {}
@@ -107,6 +113,17 @@ mod tests {
         ]);
         assert_eq!(overlay.llm_local_url, "http://mac.local:8080/v1");
         assert_eq!(overlay.llm_local_api_key_env, "MAC_LLM_KEY");
+    }
+
+    #[test]
+    fn stored_marked_models_are_read_and_the_chain_keeps_them() {
+        assert!(applied(&[]).side_call_models_off.is_empty());
+        let overlay = applied(&[("side_calls.models_off", json!(["local/gemma-4-12b"]))]);
+        assert_eq!(overlay.side_call_models_off, ["local/gemma-4-12b"]);
+        assert_eq!(
+            overlay.side_call_models.first().map(String::as_str),
+            Some("local/gemma-4-12b")
+        );
     }
 
     #[test]

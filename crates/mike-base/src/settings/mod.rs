@@ -192,6 +192,7 @@ pub struct SettingsOverlay {
     pub llm_local_url: String,
     pub llm_local_api_key_env: String,
     pub side_call_models: Vec<String>,
+    pub side_call_models_off: Vec<String>,
 
     pub steerer_model: Option<String>,
 
@@ -276,6 +277,7 @@ impl Default for SettingsOverlay {
             llm_local_url: String::new(),
             llm_local_api_key_env: local_llm::DEFAULT_LOCAL_KEY_ENV.to_owned(),
             side_call_models: local_llm::default_side_call_models(),
+            side_call_models_off: Vec::new(),
             steerer_model: None,
             steerer_reasoning_effort: "inherit".to_owned(),
             steerer_max_output_tokens: 0,

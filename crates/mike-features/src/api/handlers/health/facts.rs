@@ -1,6 +1,7 @@
 use chrono::{DateTime, Utc};
 
 use super::ProbeState;
+use crate::db_cost::report::DEGRADED_FIX;
 use crate::mike_state::{Fact, local};
 use crate::web_base::capability::CapabilityState;
 
@@ -17,7 +18,7 @@ pub struct Probes {
     pub llm_failures_degrade: bool,
     pub judge_backlog: bool,
     pub capture_gap: bool,
-    pub database_load: bool,
+    pub database_load: Option<String>,
     pub vector_models: Option<super::vector_models::VectorModelsProbe>,
     pub rerank_failing_since: Option<DateTime<Utc>>,
 }
@@ -148,16 +149,25 @@ pub fn others(probes: &Probes, now: DateTime<Utc>) -> Vec<Fact> {
         probes.judge_backlog,
         "Closed turns are waiting longer than expected for a judge verdict",
     ));
-    found.push(flag(
-        Fact {
-            affects_sessions: false,
-            ..fact("database_load", "Database load", now)
-        },
-        probes.database_load,
-        "Database cost is over its alarm line; see /api/db-cost",
-    ));
+    found.push(database_load(probes, now));
     found.push(rerank(probes, now));
     found
+}
+
+fn database_load(probes: &Probes, now: DateTime<Utc>) -> Fact {
+    let base = Fact {
+        affects_sessions: false,
+        ..fact("database_load", "Database load", now)
+    };
+    match &probes.database_load {
+        Some(notice) => problem(
+            base,
+            CapabilityState::Degraded,
+            notice.clone(),
+            DEGRADED_FIX,
+        ),
+        None => base,
+    }
 }
 
 fn rerank(probes: &Probes, now: DateTime<Utc>) -> Fact {

@@ -210,7 +210,10 @@ mod capabilities_tests {
             .chain(others(&probes, now))
             .map(|fact| (fact.id, fact))
             .collect();
-        let local = crate::mike_state::Local { facts };
+        let local = crate::mike_state::Local {
+            facts,
+            ..crate::mike_state::Local::default()
+        };
         crate::mike_state::evaluate(&crate::mike_state::cache().current(), &local, now).status
     }
 

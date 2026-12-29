@@ -89,6 +89,7 @@ mod tests {
                 .into_iter()
                 .map(|fact| (fact.id, fact))
                 .collect(),
+                ..crate::mike_state::Local::default()
             },
             Utc::now(),
         );
@@ -128,6 +129,7 @@ mod tests {
                     .into_iter()
                     .map(|fact| (fact.id, fact))
                     .collect(),
+                ..crate::mike_state::Local::default()
             },
             Utc::now(),
         );

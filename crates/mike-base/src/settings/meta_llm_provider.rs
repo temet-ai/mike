@@ -1,6 +1,6 @@
 use super::local_llm::{
     DEFAULT_LOCAL_KEY_ENV, DEFAULT_SIDE_CALL_MODELS, LOCAL_KEY_ENV_KEY, LOCAL_URL_KEY,
-    SIDE_CALL_MODELS_KEY,
+    SIDE_CALL_MODELS_KEY, SIDE_CALL_MODELS_OFF_KEY,
 };
 use super::{SettingApplies, SettingKind, SettingMeta, SettingScope};
 use crate::llm::provider::{LlmProvider, PROVIDER_KEY, SLOTS};
@@ -127,6 +127,22 @@ fn local_entries() -> Vec<SettingMeta> {
             ),
             label: "Side call models, in order",
             description: "Models a side call tries in turn; a model that is busy, failing or over the hourly cap is skipped for the next.",
+            min_i64: None,
+            max_i64: None,
+            min_f64: None,
+            max_f64: None,
+            max_len: Some(256),
+            enum_variants: None,
+        },
+        SettingMeta {
+            key: SIDE_CALL_MODELS_OFF_KEY,
+            group: "Side calls",
+            kind: SettingKind::StringList,
+            scope: SettingScope::Global,
+            applies: SettingApplies::NextCycle,
+            default: serde_json::Value::Array(Vec::new()),
+            label: "Side call models turned off",
+            description: "Models from the list above that side calls leave out for now, written as they are there. A model named here keeps its place in the list and gives no notice; remove it here to use it again.",
             min_i64: None,
             max_i64: None,
             min_f64: None,

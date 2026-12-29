@@ -200,6 +200,37 @@ pub fn describe(report: &DbCostReport) -> String {
     }
 }
 
+pub fn load_notice(report: &DbCostReport) -> Option<String> {
+    if report.status != ReportStatus::Degraded {
+        return None;
+    }
+    let total = report.db_secs_per_hour;
+    let line = report.thresholds.total_alarm_db_secs_per_hour;
+    if report.total_over_alarm {
+        return Some(format!(
+            "Database cost is over its alarm line: {total:.1} database seconds an hour, and the line is {line:.1}"
+        ));
+    }
+    let costliest = report.offenders.first()?;
+    let ids: Vec<&str> = report
+        .offenders
+        .iter()
+        .map(|cost| cost.queryid.as_str())
+        .collect();
+    let slow = match ids.as_slice() {
+        [_] => "1 database statement exceeds its own limit".to_owned(),
+        many => format!(
+            "{} database statements exceed their own limits ({}); the costliest",
+            many.len(),
+            many.join(", ")
+        ),
+    };
+    Some(format!(
+        "{slow}: {}. Total {total:.1} database seconds an hour; alarm line {line:.1}",
+        describe_statement(costliest)
+    ))
+}
+
 pub fn wanted_texts(report: &DbCostReport) -> Vec<i64> {
     let mut ids: Vec<i64> = report
         .offenders

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, LazyLock};
 
 use arc_swap::ArcSwap;
@@ -39,26 +39,46 @@ impl Fact {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Local {
     pub facts: BTreeMap<&'static str, Fact>,
+    pub accounted_links: BTreeMap<&'static str, BTreeSet<String>>,
 }
 
 impl Local {
     pub fn fact(&self, id: &str) -> Option<&Fact> {
         self.facts.get(id)
     }
+
+    pub fn accounts_for(&self, link: &str) -> bool {
+        self.accounted_links
+            .values()
+            .any(|links| links.contains(link))
+    }
+
+    pub fn note(&mut self, fact: Fact, links: BTreeSet<String>) {
+        let newer = self
+            .facts
+            .get(fact.id)
+            .is_none_or(|held| held.observed_at <= fact.observed_at);
+        if !newer {
+            return;
+        }
+        self.accounted_links.remove(fact.id);
+        if !links.is_empty() {
+            self.accounted_links.insert(fact.id, links);
+        }
+        self.facts.insert(fact.id, fact);
+    }
 }
 
 static LOCAL: LazyLock<ArcSwap<Local>> = LazyLock::new(|| ArcSwap::from_pointee(Local::default()));
 
 pub fn note(fact: Fact) {
+    note_with_links(fact, BTreeSet::new());
+}
+
+pub fn note_with_links(fact: Fact, links: BTreeSet<String>) {
     LOCAL.rcu(|current| {
         let mut next = (**current).clone();
-        let newer = next
-            .facts
-            .get(fact.id)
-            .is_none_or(|held| held.observed_at <= fact.observed_at);
-        if newer {
-            next.facts.insert(fact.id, fact.clone());
-        }
+        next.note(fact.clone(), links.clone());
         Arc::new(next)
     });
 }

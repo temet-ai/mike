@@ -6,6 +6,7 @@ use crate::base_state::BaseState;
 use crate::llm::LlmError;
 use crate::llm::side_call::{SideCallChain, SideCallOutcome};
 use crate::roster_worker::build_client;
+use crate::settings::local_llm::without_marked_off;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::conditions::holds::sql_check_due;
 use crate::store::persistence::conditions::{ConditionRow, WordsSpec};
@@ -77,7 +78,8 @@ async fn ask_the_chain(
     row: &ConditionRow,
     user: &str,
 ) -> Option<WordsAnswer> {
-    let models = state.in_force.settings().side_call_models.clone();
+    let settings = state.in_force.settings();
+    let models = without_marked_off(&settings.side_call_models, &settings.side_call_models_off);
     let capabilities = persist.capabilities().await;
     let chain =
         SideCallChain::from_models(&models, &capabilities, |model| build_client(state, model));

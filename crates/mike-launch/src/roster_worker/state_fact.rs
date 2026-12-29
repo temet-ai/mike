@@ -1,7 +1,12 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use chrono::{DateTime, Utc};
 
+use crate::llm::link_state::provider_key;
+use crate::llm::model_ref::ModelRef;
 use crate::llm::side_call::{CallRoute, SkippedModel};
 use crate::mike_state::local::Fact;
+use crate::settings::local_llm::is_marked_off;
 use crate::store::persistence::llm_admission::FallbackWindow;
 use crate::web_base::capability::CapabilityState;
 
@@ -46,7 +51,7 @@ pub(super) fn running(
     let (state, fix) = if !route.skipped.is_empty() {
         (
             CapabilityState::Degraded,
-            "Bring the first model back, or change side_calls.models at /settings",
+            "Bring the first model back, or name it in side_calls.models_off at /settings",
         )
     } else if used_up.is_some() || route.runs_on.is_none() {
         (CapabilityState::Degraded, "")
@@ -54,6 +59,31 @@ pub(super) fn running(
         (CapabilityState::Active, "")
     };
     fact(state, parts.join(" "), fix, now)
+}
+
+pub(super) fn links_accounted_for(
+    models: &[String],
+    off: &[String],
+    route: Option<&CallRoute>,
+) -> BTreeSet<String> {
+    let mut all_off: BTreeMap<String, bool> = BTreeMap::new();
+    for model in models {
+        let marked = is_marked_off(model, off);
+        all_off
+            .entry(provider_link(model))
+            .and_modify(|all| *all &= marked)
+            .or_insert(marked);
+    }
+    let named = route.and_then(|route| route.skipped.first());
+    all_off
+        .into_iter()
+        .filter_map(|(link, all)| all.then_some(link))
+        .chain(named.map(|skipped| provider_link(&skipped.model)))
+        .collect()
+}
+
+fn provider_link(model: &str) -> String {
+    provider_key(ModelRef::parse(model.trim()).provider.as_str())
 }
 
 fn runs_on(route: &CallRoute) -> String {

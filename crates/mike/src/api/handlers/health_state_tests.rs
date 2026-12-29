@@ -104,8 +104,18 @@ async fn health_and_capabilities_read_one_state() -> anyhow::Result<()> {
         json!([{"dependency": "database_load", "condition": "high", "scope": ""}]),
     );
     let answer = one_answer(&state).await;
-    assert_eq!(answer.0, "ok", "database load alone is a notice");
+    assert_eq!(answer.0, "ok", "database load never degrades health");
     assert!(agree(&answer), "{answer:?}");
+    let Json(noted) = health(State(state.clone())).await;
+    assert!(
+        noted
+            .state
+            .notices
+            .iter()
+            .all(|notice| notice.id != "database_load"),
+        "the stored load row alone makes no notice: {:?}",
+        noted.state.notices
+    );
 
     let state = fresh_state().await?;
     cached(json!([]), json!([]));

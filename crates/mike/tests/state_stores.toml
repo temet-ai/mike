@@ -2214,12 +2214,6 @@ kind = "local"
 reason = "the outage detector's current reading, read by the health facts"
 
 [[store]]
-file = "crates/mike-features/src/db_cost/load_row.rs"
-name = "LAST"
-kind = "cache_of"
-table = "state.dependencies"
-reason = "the last database load condition written, so a row is written only on change"
-[[store]]
 file = "crates/mike-features/src/dossier/directive_point/meaning.rs"
 name = "PUSH"
 kind = "local"

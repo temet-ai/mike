@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use chrono::Utc;
@@ -148,6 +149,15 @@ impl Worker {
         }
     }
 
+    fn links_accounted_for(&self, route: Option<&CallRoute>) -> BTreeSet<String> {
+        let settings = self.state.in_force.settings();
+        state_fact::links_accounted_for(
+            &settings.side_call_models,
+            &settings.side_call_models_off,
+            route,
+        )
+    }
+
     async fn fallback_window(&self, route: &CallRoute) -> Result<Option<FallbackWindow>, Skip> {
         if route.runs_locally || route.runs_on.is_none() {
             return Ok(None);
@@ -164,13 +174,16 @@ impl Worker {
 
     async fn claim(&self, slots: usize) -> Result<Vec<RosterJob>, Refusal> {
         if !self.state.in_force.toggles().side_calls {
-            local::note(state_fact::off(Utc::now()));
+            local::note_with_links(state_fact::off(Utc::now()), self.links_accounted_for(None));
             return Err(Skip::ToggleOff.into());
         }
         let route = self.chain().await.call_route();
         let window = self.fallback_window(&route).await;
         let known = window.as_ref().ok().and_then(Option::as_ref);
-        local::note(state_fact::running(&route, known, Utc::now()));
+        local::note_with_links(
+            state_fact::running(&route, known, Utc::now()),
+            self.links_accounted_for(Some(&route)),
+        );
         let machine = self.persist.host_machine().ok_or(Skip::NoHostMachine)?;
         let boot_id = crate::mike_state::current_boot().ok_or(Skip::NoBootId)?;
         self.persist.executor_admission(REQUIREMENTS).await?;

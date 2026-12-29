@@ -14,7 +14,9 @@ use crate::machine_state::{
     Capabilities, Capability, FENCE_AFTER_SECS, MachineNow, PROBE_PERIOD_SECS, Verdict,
     YieldingMachine,
 };
-use crate::settings::local_llm::{SIDE_CALL_MODELS_KEY, default_side_call_models};
+use crate::settings::local_llm::{
+    SIDE_CALL_MODELS_KEY, SIDE_CALL_MODELS_OFF_KEY, default_side_call_models, without_marked_off,
+};
 use crate::worker_roles::{ModelNeed, Need, RoleSpec};
 
 pub const YIELDING_LIST_FOR: Duration = Duration::from_secs(30);
@@ -303,9 +305,9 @@ async fn models_verdict(
     verdict
 }
 
-async fn chain_models(persist: &PersistHandle, key: &str) -> Vec<String> {
+async fn model_list(persist: &PersistHandle, key: &str) -> Vec<String> {
     let stored = persist.setting_value(key).await.ok().flatten();
-    let models: Vec<String> = stored
+    stored
         .as_ref()
         .and_then(|value| value.as_array())
         .map(|items| {
@@ -315,11 +317,21 @@ async fn chain_models(persist: &PersistHandle, key: &str) -> Vec<String> {
                 .filter(|item| !item.is_empty())
                 .collect()
         })
-        .unwrap_or_default();
-    if models.is_empty() && key == SIDE_CALL_MODELS_KEY {
-        return default_side_call_models();
+        .unwrap_or_default()
+}
+
+async fn chain_models(persist: &PersistHandle, key: &str) -> Vec<String> {
+    let mut models = model_list(persist, key).await;
+    if key != SIDE_CALL_MODELS_KEY {
+        return models;
     }
-    models
+    if models.is_empty() {
+        models = default_side_call_models();
+    }
+    without_marked_off(
+        &models,
+        &model_list(persist, SIDE_CALL_MODELS_OFF_KEY).await,
+    )
 }
 
 pub fn chain_rank(

@@ -298,6 +298,36 @@ async fn chain_role_does_not_move_on_single_probe_flip() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn chain_role_ignores_a_model_marked_off() -> anyhow::Result<()> {
+    let Some(rig) = Rig::boot().await? else {
+        return Ok(());
+    };
+    chain_setting(&rig).await?;
+    let chain = &worker_roles::SIDE_CALL_ROSTER;
+    chain_machine(&rig, "local", true, 30).await?;
+    let claude_only = chain_machine(&rig, "claude-only", false, 60).await?;
+    assert!(!claude_only.holds_worker_role(chain, TICK).await);
+
+    rig.setting(
+        "side_calls.models_off",
+        serde_json::json!(["local/gemma-4-12b"]),
+    )
+    .await?;
+    let machine = uuid_of(&claude_only)?;
+    let claude_only = claude_only.as_machine(machine);
+    assert!(claude_only.holds_worker_role(chain, TICK).await);
+
+    rig.setting(
+        "side_calls.models_off",
+        serde_json::json!(["local/gemma-4-12b", "claude/haiku"]),
+    )
+    .await?;
+    let claude_only = claude_only.as_machine(machine);
+    assert!(!claude_only.holds_worker_role(chain, TICK).await);
+    rig.cleanup().await
+}
+
+#[tokio::test]
 async fn lesson_relations_needs_both_models() -> anyhow::Result<()> {
     let Some(rig) = Rig::boot().await? else {
         return Ok(());
