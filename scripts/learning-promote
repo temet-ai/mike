@@ -1,7 +1,7 @@
 #!/bin/sh
 # Turn accepted lessons into skills and standing lesson files once; the
-# learning_promote scheduled job calls this hourly. Exit 1 means a generated
-# file was edited by hand and was left alone.
+# learning_promote scheduled job calls this hourly. Exit 3 means a generated
+# file was changed since mike wrote it, or is not mike's, and was left alone.
 #
 # The mike binary is, in order: $MIKE_BIN; the one beside an installed package
 # (<root>/mike next to share/mike/scripts, or <prefix>/bin/mike for a Homebrew
