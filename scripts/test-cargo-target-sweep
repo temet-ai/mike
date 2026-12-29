@@ -4,6 +4,8 @@
 set -u
 # These checks are about build folders; scripts/test-leftover-sweep covers the leftover step.
 export CARGO_SWEEP_LEFTOVERS=0
+# No check here may reach the machine's own mbx store.
+export MBX_BIN=/nonexistent/mbx
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SWEEP="$script_dir/cargo-target-sweep"
@@ -406,6 +408,33 @@ grep -q "mbx-old: would empty, its session's mbx build folder" <<< "$out" \
   && chk pass "an mbx folder idle for a day is emptied" || chk fail "an mbx folder idle for a day is emptied"
 grep -q "mbx-new: would empty" <<< "$out" \
   && chk fail "an mbx folder built in today is kept" || chk pass "an mbx folder built in today is kept"
+rm -rf "$roots"
+
+echo "cargo-sweep-all — the saved compile work of a checkout that is gone is removed, no other"
+roots="$(mktemp -d)"
+mkdir -p "$roots/store" "$roots/here" "$roots/projects"
+cat > "$roots/mbx" <<STUB
+#!/usr/bin/env bash
+if [[ "\$2" == projects ]]; then
+  printf '%s\t1 GiB action cache\t0 B managed targets\t1 identities\t%s\n' "$roots/here" live "$roots/gone" stale "$roots/here" stale
+else
+  echo "\$MBX_CACHE_DIR \$*" >> "$roots/calls"
+  echo "removed learned incremental state (10.2 GiB logical)"
+fi
+STUB
+chmod +x "$roots/mbx"
+sweep_mbx() {
+  HOME="$roots/nohome" MBX_BIN="$roots/mbx" MBX_CACHE_DIR="$roots/store" CARGO_SWEEP_ROOTS="$roots/projects" \
+    CARGO_SWEEP_SCRIPT=/bin/echo CARGO_SWEEP_FLOOR_GB=0 "$script_dir/cargo-sweep-all" "$@"
+}
+out="$(sweep_mbx --dry-run)"
+[[ ! -e "$roots/calls" ]] && grep -q "would remove the saved compile work of $roots/gone" <<< "$out" \
+  && chk pass "a dry run names it and removes nothing" || chk fail "a dry run names it and removes nothing ($out)"
+out="$(sweep_mbx)"
+[[ "$(cat "$roots/calls" 2>/dev/null)" == "$roots/store cache remove $roots/gone" ]] \
+  && chk pass "only the one that is gone is removed" || chk fail "only the one that is gone is removed ($(cat "$roots/calls" 2>/dev/null))"
+grep -q "$roots/gone no longer exists: removed learned incremental state (10.2 GiB logical)" <<< "$out" \
+  && chk pass "the log says how much it held" || chk fail "the log says how much it held ($out)"
 rm -rf "$roots"
 
 echo "────────────────────────────────────────"
