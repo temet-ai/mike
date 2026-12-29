@@ -2,6 +2,8 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use crate::llm::claude::account;
+
 pub(crate) const STDOUT_FILE: &str = "stdout.log";
 
 pub(crate) const REFUSED_BY_API: &str = "the Claude API refused the run";
@@ -18,6 +20,10 @@ pub(crate) fn total_usd(stdout: &Path) -> Option<f64> {
     result_line(stdout)?.get("total_cost_usd")?.as_f64()
 }
 
+pub(crate) fn account_refusal(stdout: &Path) -> Option<account::Refusal> {
+    account::refusal_in(&result_line(stdout)?)
+}
+
 pub(crate) fn api_refusal(stdout: &Path) -> Option<String> {
     let result = result_line(stdout)?;
     let status = result.get("api_error_status")?.as_i64()?;
@@ -32,7 +38,7 @@ pub(crate) fn api_refusal(stdout: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{api_refusal, total_usd};
+    use super::{account_refusal, api_refusal, total_usd};
 
     fn written(text: &str) -> anyhow::Result<(tempfile::TempDir, std::path::PathBuf)> {
         let dir = tempfile::tempdir()?;
@@ -52,6 +58,15 @@ mod tests {
                 "the Claude API refused the run (429 usage_limit_reached): You've hit your weekly limit"
             )
         );
+        Ok(())
+    }
+
+    #[test]
+    fn account_refusal_is_found_in_a_403_result_and_not_in_a_usage_limit() -> anyhow::Result<()> {
+        let (_dir, path) = written(crate::llm::claude::bin_env::REFUSED_403)?;
+        assert_eq!(account_refusal(&path).map(|found| found.status), Some(403));
+        let (_dir, path) = written(crate::llm::claude::bin_env::LIMITED_429)?;
+        assert_eq!(account_refusal(&path), None);
         Ok(())
     }
 

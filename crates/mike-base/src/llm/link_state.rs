@@ -11,6 +11,7 @@ use crate::state_store::{LinkRow, Read, RowKey, RowValue, StateRow, StateStore};
 
 pub const STEERING: &str = "steering";
 pub const CLAUDE_CLI: &str = "claude_cli";
+pub const CLAUDE_ACCOUNT: &str = "claude_account";
 pub const DECISIONS: &str = "decisions";
 pub const RERANK: &str = "rerank";
 pub const SIDE_CALL_FALLBACK: &str = "side_call_fallback";
@@ -97,6 +98,7 @@ fn apply(key: &str, row: &LinkRow) {
     match key {
         STEERING => super::health::restore(row),
         CLAUDE_CLI => super::claude::limit::GATE.restore(row),
+        CLAUDE_ACCOUNT => super::claude::account::HOLD.restore(row),
         DECISIONS => super::decisions::breaker::SHARED.restore(row),
         _ => {
             if let Some(role) = key.strip_prefix("role:") {

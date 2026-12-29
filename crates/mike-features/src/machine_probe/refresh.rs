@@ -1,13 +1,16 @@
 use std::future::Future;
 use std::time::{Duration, Instant};
 
+use chrono::Utc;
 use secrecy::ExposeSecret;
 use tokio::time::{MissedTickBehavior, interval};
 use tokio_util::sync::CancellationToken;
 
+use super::account::{checking_client, claude_account_row};
 use super::local::probe_local;
 use super::nudger::Nudger;
 use super::rows::{agy_row, claude_row, codex_row};
+use crate::anthropic_cli::status::CliStatusDto;
 use crate::api::handlers::health::probe::{self, ProbeState};
 use crate::llm::openrouter::key_probe::{KeyProbe, probe_openrouter_key};
 use crate::llm::provider::LocalEndpoint;
@@ -25,13 +28,22 @@ async fn when(wanted: bool, probe: impl Future<Output = Vec<CapabilityRow>>) -> 
     if wanted { probe.await } else { Vec::new() }
 }
 
-async fn probe_claude(state: &AppState) -> Vec<CapabilityRow> {
-    let status = state
+async fn claude_status(state: &AppState) -> CliStatusDto {
+    state
         .anthropic_cli
         .status_cache
         .get_or_refresh(&state.anthropic_cli.cli)
-        .await;
-    vec![claude_row(&status)]
+        .await
+}
+
+async fn probe_claude(state: &AppState) -> Vec<CapabilityRow> {
+    vec![claude_row(&claude_status(state).await)]
+}
+
+async fn probe_claude_account(state: &AppState) -> Vec<CapabilityRow> {
+    let status = claude_status(state).await;
+    let client = state.judge_llm.as_ref().and_then(checking_client);
+    vec![claude_account_row(client.as_ref(), &status, Utc::now()).await]
 }
 
 async fn probe_codex() -> Vec<CapabilityRow> {
@@ -85,6 +97,10 @@ pub async fn run_pass(state: &AppState, only: Option<&[Capability]>) -> Vec<Capa
     let local = wants(only, Capability::LocalLlmEndpoint) || wants(only, Capability::LocalLlmKey);
     let found = tokio::join!(
         when(wants(only, Capability::ClaudeCli), probe_claude(state)),
+        when(
+            wants(only, Capability::ClaudeAccount),
+            probe_claude_account(state)
+        ),
         when(wants(only, Capability::CodexCli), probe_codex()),
         when(wants(only, Capability::AgyCli), probe_agy()),
         when(
@@ -102,7 +118,7 @@ pub async fn run_pass(state: &AppState, only: Option<&[Capability]>) -> Vec<Capa
         ),
     );
     [
-        found.0, found.1, found.2, found.3, found.4, found.5, found.6,
+        found.0, found.1, found.2, found.3, found.4, found.5, found.6, found.7,
     ]
     .into_iter()
     .flatten()

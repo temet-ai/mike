@@ -20,6 +20,8 @@ fn record_outcome(e: &LlmError) -> Option<LlmCallOutcome> {
         LlmError::OutputTruncated { .. } => Some(LlmCallOutcome::Truncated),
         LlmError::Transport(_) => Some(LlmCallOutcome::TransportError),
         LlmError::UsageLimited { ran: true, .. } => Some(LlmCallOutcome::RefusedRate),
+        LlmError::AccountRefused { ran: true, .. } => Some(LlmCallOutcome::HttpError),
+        LlmError::AccountRefused { ran: false, .. } => None,
         LlmError::UsageLimited { ran: false, .. }
         | LlmError::ProviderUnavailable { .. }
         | LlmError::OutOfCredit { .. }

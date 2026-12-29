@@ -2,6 +2,7 @@ use super::llm_job_models::{enabled_job_models, jobs_on};
 use super::*;
 use crate::feature_toggles::FeatureToggles;
 use crate::llm::agy::{self, AgyLogin};
+use crate::llm::claude::account;
 use crate::llm::codex::{self, CodexLogin};
 use crate::llm::model_ref::Provider;
 use crate::llm::provider::LlmProvider;
@@ -63,6 +64,18 @@ fn openrouter_problem(state: &AppState) -> Option<ProviderProblem> {
     problem("no OpenRouter API key is configured", KEY_FIX)
 }
 
+fn refused_account_problem() -> Option<ProviderProblem> {
+    let refused = account::HOLD.current()?;
+    problem(
+        format!(
+            "Claude has refused the account this machine is signed in with since {}. Claude's answer: {}",
+            account::since_text(refused.since),
+            refused.detail()
+        ),
+        &account::fix_on("the machine that runs mike"),
+    )
+}
+
 async fn claude_problem(state: &AppState) -> Option<ProviderProblem> {
     let status = state
         .anthropic_cli
@@ -77,7 +90,7 @@ async fn claude_problem(state: &AppState) -> Option<ProviderProblem> {
         );
     }
     if status.logged_in {
-        return None;
+        return refused_account_problem();
     }
     let reason = status
         .error

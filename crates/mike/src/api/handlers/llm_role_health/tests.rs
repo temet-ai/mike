@@ -202,3 +202,18 @@ fn row_claude_transport_failure_points_at_claude_auth_status() {
     assert_eq!(r.state, CapabilityState::Inert);
     assert!(r.fix.contains("claude auth status"), "{}", r.fix);
 }
+
+#[test]
+fn row_refused_claude_account_names_the_claude_fix_and_not_openrouter() {
+    for status in [401, 402, 403] {
+        let refused = LlmRoleOutcome {
+            model: "claude/sonnet".to_owned(),
+            last_http_status: Some(status),
+            ..outcome("steerer", 1, "http_error", 1)
+        };
+        let fix = failure_fix(&refused);
+        assert!(fix.contains("`claude auth login`"), "{fix}");
+        assert!(fix.contains(account::BILLING_PAGE), "{fix}");
+        assert!(!fix.to_lowercase().contains("openrouter"), "{fix}");
+    }
+}

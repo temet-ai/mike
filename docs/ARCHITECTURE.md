@@ -2,7 +2,7 @@
 title: Architecture
 status: active
 created: 2026-01-01
-updated: 2026-12-28
+updated: 2026-12-29
 summary: Design rationale, key decisions, and domain layout for mike.
 ---
 
@@ -839,6 +839,17 @@ whichever build upserted it last, and a deploy could not tell whether the new bu
   (`record_found`, spawned, the same answer skipped for 60 s). `/api/health` reads the sidecar's
   `proxy-forward/<version>+<sha> health` User-Agent and spawns `record_sidecar` at most once a
   minute, never waiting on the database. Detail text never holds a key.
+- **The refused Claude account** (#1179, `llm/claude/account.rs`). A `claude` result with HTTP 401, 402
+  or 403 is `LlmError::AccountRefused`, stored in `llm.calls` as `http_error` with its status. The
+  first one starts `account::HOLD`, saved under the link `claude_account`: every ordinary call to a
+  `claude/` model is then refused before admission, starts no CLI and records nothing, however long
+  the refusal lasts. The operator gets one desktop and log notice, and `mike_state/alerts.rs` gives one
+  health alert that names every refused machine. The probe pass writes `account:claude` from the hold,
+  and it alone can try again (`claim_retry`): one small `claude/haiku` call with the actor
+  `claude_account_check`, every 30 minutes, or at once when `claude auth status` names another account.
+  An answer or a usage limit ends the hold; another refusal, a timeout or a lost connection keeps it. A
+  run of Wright's that Claude refuses this way starts it too. Without a database there is no hold,
+  because no probe would end it, and each call returns the error.
 - **The role registry** (`crates/mike-base/src/worker_roles.rs`). `KNOWN_ROLES` and the roles that
   parts declare with their jobs are every leased role, each with what it needs: `Models` (the setting keys whose model must run here, with the tier used
   when a key is empty), `Chain` (model-chain capability requirements, from `side_calls.models`), `Embedder`,
@@ -849,8 +860,9 @@ whichever build upserted it last, and a deploy could not tell whether the new bu
   and dropped when capabilities are recorded. A model's verdict (`Capabilities::can_run`) is
   `Unknown` while the machine has no `provider:` row, `No` when the build does not know the
   provider, and otherwise the verdicts of the provider's capabilities together (`provider:openrouter`
-  needs `key:openrouter`, `claude` `cli:claude`, `codex` `cli:codex`, `agy` `cli:agy`, `local`
-  `endpoint:local_llm` and `key:local_llm`; a capability with no row is `Unknown`). A model role
+  needs `key:openrouter`, `claude` `cli:claude` and an `account:claude` that is not refused, `codex` `cli:codex`, `agy` `cli:agy`, `local`
+  `endpoint:local_llm` and `key:local_llm`; a capability with no row is `Unknown`, except
+  `account:claude`, which then counts as accepted because an older build writes none). A model role
   also reads `No` when the role's or the provider's breaker has been failing for 10 minutes or more.
   Either reads `Yes` again 20 minutes after its last failed call, so one call can clear it.
   On `No` the machine hands the role back by deleting its own lease row and does not claim; on `Yes`

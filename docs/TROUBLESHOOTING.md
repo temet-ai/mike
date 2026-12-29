@@ -2,7 +2,7 @@
 title: Troubleshooting
 status: active
 created: 2026-06-17
-updated: 2026-12-26
+updated: 2026-12-29
 summary: Fixes for common local runtime failures — DB reachability, port conflicts, inspect-API Host/Origin 403s, MCP connection errors, and stale frontend state.
 ---
 
@@ -246,6 +246,25 @@ decision point does what it does without an answer. OpenRouter has no part in it
 
 The notice shows only for the machine whose mike cannot reach the model.
 
+### The alert "Claude has refused the account on a machine"
+
+Claude answered a background call with HTTP 401, 402 or 403, usually because the plan has ended or a
+payment is past due. `claude auth status` still says the machine is signed in. The alert on the home
+page and in `/api/health` names the machine, when the refusal began and what Claude said.
+
+Run `claude auth login` on that machine, or pay or renew at <https://claude.ai/settings/billing>. mike
+tries one small call every 30 minutes, and at once when it sees another account signed in (it looks at
+least every 10 minutes), and the alert goes when Claude answers.
+
+Until then the machine starts no other background Claude call. Its Claude worker roles go to a machine
+whose account works, side calls use the next model in the chain, and a steering check with a Claude
+model is stored as not judged with the code `claude_account_refused`. When every machine is refused, a
+role that has only a Claude model has no holder, which the worker roles on the same page show.
+
+To see the state: `/api/health` lists `provider:claude` as `account_refused` under `state.links`, and
+the Machines page shows "Claude account" as not working. In `llm.calls` the checks have the actor
+`claude_account_check`.
+
 ### An LLM worker stops running and nothing says so
 
 Two rows in the capabilities list (shown on the home page and read from `/api/capabilities`) judge
@@ -255,7 +274,7 @@ session judge, lesson proposer and lesson relations. It reads `degraded` when th
 failed, `inert` when the last three or more calls all failed, and `degraded` when a role whose
 switch is on has made no call for 48 hours (72 for the lesson proposer) or at all in seven days.
 The fix line depends on the failure: HTTP 402 names the OpenRouter top-up page, 401 and 403 name
-the credentials, and a `transport_error` on a `codex/` model names `codex login status` (on a
+the credentials (on a `claude/` model all three name `claude auth login` and Claude's billing page), and a `transport_error` on a `codex/` model names `codex login status` (on a
 `claude/` model, `claude auth status`; on an `agy/` model, `agy usage`). The row's detail starts with the active `llm.provider`.
 When that provider is `claude`, `codex` or `agy` and its login is missing on the machine that runs the
 proxy, the row reads `inert` with the login fix, and no other provider takes over.

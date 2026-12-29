@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use tracing::warn;
 
+use super::Abstention;
 use super::record::EvaluationScope;
 use crate::llm::{LlmCallContext, LlmError, OpenRouterClient};
 use crate::steerer::fleet::context::{DebounceLedger, EvalTarget};
@@ -34,8 +35,15 @@ pub fn resolve_effective_client(
 
 pub enum VerdictAttempt {
     Success(Box<SteererVerdict>),
-    Refused,
+    Refused(Abstention),
     Failed,
+}
+
+fn refusal_reason(error: &LlmError) -> Abstention {
+    match error {
+        LlmError::AccountRefused { .. } => Abstention::AccountRefused,
+        _ => Abstention::GovernorRefused,
+    }
 }
 
 fn log_verdict_call_refused(target: &EvalTarget, steerer_id: i64, e: &LlmError) {
@@ -44,7 +52,7 @@ fn log_verdict_call_refused(target: &EvalTarget, steerer_id: i64, e: &LlmError) 
         session_id = %target.session_id,
         steerer_id,
         error = %e,
-        "steerer fleet: evaluation window stopped — call governor refused (ceiling/rate limit)"
+        "steerer fleet: verdict call refused before or by the provider — not judged"
     );
 }
 
@@ -82,7 +90,7 @@ pub async fn attempt_verdict(
         Err(e) if e.is_refusal() => {
             log_verdict_call_refused(target, steerer.id, &e);
             allow_debounce_retry(debounce, target, steerer.id);
-            VerdictAttempt::Refused
+            VerdictAttempt::Refused(refusal_reason(&e))
         }
         Err(e) => {
             log_verdict_call_failed(target, steerer.id, &e);

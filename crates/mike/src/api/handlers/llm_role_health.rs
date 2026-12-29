@@ -1,5 +1,6 @@
 use super::*;
 use crate::feature_toggles::FeatureToggles;
+use crate::llm::claude::account;
 use crate::llm::model_ref::{ModelRef, Provider};
 use crate::store::persistence::lessons::maintenance_budget::MaintenanceRefusal;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
@@ -97,11 +98,14 @@ fn provider_of(model: &str) -> Provider {
 
 fn failure_fix(outcome: &LlmRoleOutcome) -> String {
     match outcome.last_http_status {
+        Some(401..=403) if provider_of(&outcome.model) == Provider::Claude => {
+            account::fix_on("the machine that made the call")
+        }
         Some(402) => format!(
             "Add credit at {TOP_UP_URL}, or set the role's model to a codex/ or agy/ model at {MODEL_SETTINGS}."
         ),
         Some(401 | 403) => format!(
-            "The provider rejected the credentials. Check the OpenRouter API key, or run `codex login` for a codex/ model or `claude auth login` for a claude/ model, then check the role's model at {MODEL_SETTINGS}."
+            "The provider rejected the credentials. Check the OpenRouter API key, or run `codex login` for a codex/ model, then check the role's model at {MODEL_SETTINGS}."
         ),
         None if provider_of(&outcome.model) == Provider::Codex => format!(
             "Run `codex login status` on the machine that runs the proxy and log in again if it is signed out, or set the role's model to an OpenRouter model at {MODEL_SETTINGS}."

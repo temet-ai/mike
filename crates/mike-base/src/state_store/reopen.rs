@@ -73,6 +73,7 @@ async fn every_llm_link_reads_back_after_reopen() -> anyhow::Result<()> {
     let keys = [
         link_state::STEERING.to_owned(),
         link_state::CLAUDE_CLI.to_owned(),
+        link_state::CLAUDE_ACCOUNT.to_owned(),
         link_state::DECISIONS.to_owned(),
         link_state::RERANK.to_owned(),
         link_state::SIDE_CALL_FALLBACK.to_owned(),
@@ -158,6 +159,41 @@ async fn claude_gate_and_provider_backoff_hold_after_reopen() -> anyhow::Result<
         crate::llm::backoff::pause(provider),
         crate::llm::backoff::delay_for(3)
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_refused_claude_account_holds_after_reopen() -> anyhow::Result<()> {
+    use crate::llm::LlmError;
+    use crate::llm::claude::account::{HOLD, RETRY_EVERY};
+
+    let reopen = Reopen::boot().await?;
+    let began = wall_ms(TimeDelta::minutes(-10));
+    let refused = || {
+        Err(LlmError::AccountRefused {
+            status: 403,
+            ran: true,
+            message: "a payment is past due".to_owned(),
+        })
+    };
+    assert!(HOLD.settle(&refused(), began).is_some());
+    assert!(HOLD.claim_retry(began, Some("org/a")).is_none());
+    reopen.flush().await;
+    let before = HOLD.current();
+    let rows = reopen.persist.load_llm_links(reopen.machine).await?;
+    assert_eq!(rows.len(), 1);
+    HOLD.restore(&LinkRow::default());
+    assert!(HOLD.admit().is_ok());
+
+    link_state::restore(rows);
+    assert_eq!(HOLD.current(), before);
+    assert!(HOLD.admit().is_err());
+    assert_eq!(HOLD.settle(&refused(), Utc::now()), None);
+    let due = began + RETRY_EVERY;
+    let early = due - TimeDelta::seconds(1);
+    assert!(HOLD.claim_retry(early, Some("org/a")).is_none());
+    assert!(HOLD.claim_retry(due, Some("org/a")).is_some());
+    assert!(HOLD.claim_retry(due, Some("org/a")).is_none());
     Ok(())
 }
 

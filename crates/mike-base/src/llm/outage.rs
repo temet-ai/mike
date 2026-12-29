@@ -143,17 +143,24 @@ fn log_recovered(message: &str) {
     tracing::warn!(target: "mike::operator_notice", "{message}");
 }
 
-fn log_notice(notice: &OperatorNotice) {
-    let message = notice.message();
-    match notice.kind {
-        NoticeKind::Down => log_down(&message),
-        NoticeKind::Recovered => log_recovered(&message),
+fn log_notice(kind: NoticeKind, message: &str) {
+    match kind {
+        NoticeKind::Down => log_down(message),
+        NoticeKind::Recovered => log_recovered(message),
     }
 }
 
+pub(crate) fn announce(kind: NoticeKind, title: &'static str, message: String) {
+    log_notice(kind, &message);
+    DesktopSink.deliver(kind, title, message);
+}
+
 fn emit(notice: OperatorNotice) {
-    log_notice(&notice);
-    DesktopSink.deliver(&notice);
+    let title = match notice.kind {
+        NoticeKind::Down => "mike: background model calls are failing",
+        NoticeKind::Recovered => "mike: background model calls recovered",
+    };
+    announce(notice.kind, title, notice.message());
 }
 
 pub fn note_failure(role: LlmRole, error: &str) {
@@ -185,12 +192,12 @@ pub(crate) fn restore(role: &str, row: &LinkRow) {
 struct DesktopSink;
 
 impl DesktopSink {
-    fn command(notice: &OperatorNotice) -> Option<(&'static str, Vec<String>)> {
-        let title = match notice.kind {
-            NoticeKind::Down => "mike: background model calls are failing",
-            NoticeKind::Recovered => "mike: background model calls recovered",
-        };
-        let urgency = match notice.kind {
+    fn command(
+        kind: NoticeKind,
+        title: &str,
+        message: String,
+    ) -> Option<(&'static str, Vec<String>)> {
+        let urgency = match kind {
             NoticeKind::Down => "critical",
             NoticeKind::Recovered => "normal",
         };
@@ -199,16 +206,15 @@ impl DesktopSink {
             .find(|p| on_path(p))?;
         Some((
             program,
-            vec![
-                format!("--urgency={urgency}"),
-                title.to_owned(),
-                notice.message(),
-            ],
+            vec![format!("--urgency={urgency}"), title.to_owned(), message],
         ))
     }
 
-    fn deliver(&self, notice: &OperatorNotice) {
-        let Some((program, args)) = Self::command(notice) else {
+    fn deliver(&self, kind: NoticeKind, title: &str, message: String) {
+        if cfg!(any(test, feature = "test-seams")) {
+            return;
+        }
+        let Some((program, args)) = Self::command(kind, title, message) else {
             return;
         };
         std::thread::spawn(move || {

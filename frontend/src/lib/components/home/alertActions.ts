@@ -11,6 +11,7 @@ const ACTIONS: Record<string, AlertAction> = {
 	steering_failures: { label: 'Open steering settings', href: '/settings/steering#steerer' },
 	'link:steering': { label: 'Open steering settings', href: '/settings/steering#steerer' },
 	capture_gap: { label: 'Open setup checks', href: '/settings/setup#checks' },
+	claude_account: { label: 'Open machines', href: '/machines' },
 	llm_credit: { label: 'Open integrations', href: '/settings/integrations' },
 	worker_role: { label: 'Open workers', href: '/settings/workers' },
 	database_load: { label: 'Open prompt cache and costs', href: '/diagnostics/prompt-cache' }

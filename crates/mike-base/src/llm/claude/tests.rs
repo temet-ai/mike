@@ -376,3 +376,51 @@ async fn run_gated_usage_limit_refuses_later_calls_without_running_claude() -> a
     assert_eq!(std::fs::read_to_string(&calls)?.lines().count(), 1);
     Ok(())
 }
+
+async fn outcome_of(reply: &str, gate: &LimitGate) -> anyhow::Result<Result<Value, LlmError>> {
+    let dir = tempfile::tempdir()?;
+    let bin = fake_claude(dir.path(), "limited", reply)?;
+    let schema = schema();
+    Ok(run_gated(
+        &bin.display().to_string(),
+        request(&schema, "high", Duration::from_secs(10)),
+        &ProcessEnvironment,
+        gate,
+    )
+    .await)
+}
+
+#[tokio::test]
+async fn run_with_a_403_result_is_an_account_refusal() -> anyhow::Result<()> {
+    for status in [403_u16, 402, 401] {
+        let reply = bin_env::REFUSED_403.replace("403", &status.to_string());
+        let gate = LimitGate::new();
+        if let Some(earlier) = Instant::now().checked_sub(limit::FIRST_WAIT) {
+            gate.limited(earlier);
+        }
+        let outcome = outcome_of(&reply, &gate).await?;
+        let Err(LlmError::AccountRefused {
+            status: found,
+            ran: true,
+            message,
+        }) = outcome
+        else {
+            anyhow::bail!("HTTP {status} must refuse the account, got {outcome:?}");
+        };
+        assert_eq!(found, status);
+        assert!(message.contains("a payment is past due"), "{message}");
+        assert_eq!(gate.limited(Instant::now()), limit::FIRST_WAIT);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn run_with_a_lost_connection_result_is_a_transport_error() -> anyhow::Result<()> {
+    let reply = r#"{"type":"result","subtype":"success","is_error":true,"api_error_status":null,"result":"API Error: Unable to connect to API (ECONNRESET)"}"#;
+    let outcome = outcome_of(reply, &LimitGate::new()).await?;
+    assert!(
+        matches!(outcome, Err(LlmError::Transport(ref m)) if m.contains("ECONNRESET")),
+        "{outcome:?}"
+    );
+    Ok(())
+}

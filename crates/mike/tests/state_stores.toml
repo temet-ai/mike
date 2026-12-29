@@ -354,6 +354,13 @@ table = "state.llm_links"
 reason = "provider timeout streaks, key provider:<name>"
 
 [[store]]
+file = "crates/mike-base/src/llm/claude/account.rs"
+name = "HOLD"
+kind = "handle"
+table = "state.llm_links"
+reason = "the refused Claude account and its next check, key claude_account"
+
+[[store]]
 file = "crates/mike-base/src/llm/claude/limit.rs"
 name = "GATE"
 kind = "handle"

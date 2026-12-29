@@ -165,7 +165,10 @@ pub async fn refused(error: &LlmError, provider: Provider, role: LlmRole) {
     };
     let Some(scope) = error.refusal() else { return };
     let cause = error.limit_name();
-    if matches!(error, LlmError::PlanLeftToSessions { .. }) {
+    if matches!(
+        error,
+        LlmError::PlanLeftToSessions { .. } | LlmError::AccountRefused { .. }
+    ) {
         refused_by(provider.as_str(), cause);
         postpone(Completion::Wait("resource_refused", scope.wait_secs()));
         return;

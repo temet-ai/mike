@@ -117,6 +117,7 @@ function caps(failed: Record<string, string> = {}): MachineNow['capabilities'] {
 		'provider:codex',
 		'provider:local',
 		'cli:claude',
+		'account:claude',
 		'cli:codex',
 		'cli:agy',
 		'key:openrouter',
@@ -178,6 +179,7 @@ export const MACHINES: MachineNow[] = [
 		up_basis: 'heartbeat',
 		caps_known: true,
 		capabilities: caps({
+			'account:claude': 'HTTP 403: a payment is past due',
 			'cli:agy': 'agy not found on PATH',
 			'setting:judge.model': 'judge.model names claude/haiku, which this machine cannot run'
 		}),
@@ -317,6 +319,39 @@ export const MIKE_STATE_DEGRADED: MikeState = {
 		}
 	]
 };
+
+const CLAUDE_REFUSAL =
+	"Claude's answer: HTTP 403: Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due · Pay or renew at https://claude.ai/settings/billing (if you just paid, try again shortly).";
+
+/** What /api/mike/state says while Claude refuses the accounts on the named machines. */
+function claudeAccountRefused(machines: string, names: string): MikeState {
+	return {
+		...MIKE_STATE_OK,
+		status: 'degraded',
+		alerts: [
+			{
+				id: 'claude_account',
+				label: 'Claude account',
+				state: 'degraded',
+				affects_sessions: true,
+				known: true,
+				detail: `Claude has refused the account on ${machines}. ${CLAUDE_REFUSAL}`,
+				fix: `Run \`claude auth login\` on ${names}, or pay or renew at [Claude's billing page](https://claude.ai/settings/billing). mike tries again every 30 minutes.`,
+				observed_at: T
+			}
+		]
+	};
+}
+
+export const MIKE_STATE_CLAUDE_ACCOUNT_REFUSED = claudeAccountRefused(
+	'studio (since 2026-12-10 07:30 UTC)',
+	'studio'
+);
+
+export const MIKE_STATE_CLAUDE_ACCOUNTS_REFUSED = claudeAccountRefused(
+	'studio (since 2026-12-10 07:30 UTC), laptop (since 2026-12-10 08:14 UTC) and rack (since 2026-12-10 09:21 UTC)',
+	'studio, laptop and rack'
+);
 
 function files(kind: InstructionKind, prefix: string, n: number): InstructionFile[] {
 	return Array.from({ length: n }, (_, i) => ({

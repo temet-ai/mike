@@ -15,6 +15,7 @@ pub enum Abstention {
     Debounced,
     AlreadyFiredForTurn,
     GovernorRefused,
+    AccountRefused,
     LlmCallFailed,
     VerdictDeclined,
     ConfidenceBelowThreshold,
@@ -41,6 +42,7 @@ impl Abstention {
             Self::Debounced => "debounced",
             Self::AlreadyFiredForTurn => "already_fired_for_turn",
             Self::GovernorRefused => "governor_refused",
+            Self::AccountRefused => "claude_account_refused",
             Self::LlmCallFailed => "llm_call_failed",
             Self::VerdictDeclined => "verdict_declined",
             Self::ConfidenceBelowThreshold => "confidence_below_threshold",
@@ -66,6 +68,9 @@ impl Abstention {
             Self::Debounced => "not judged: debounced after a recent intervention",
             Self::AlreadyFiredForTurn => "not judged: the steerer already fired for this turn",
             Self::GovernorRefused => "not judged: the LLM call governor refused the call",
+            Self::AccountRefused => {
+                "not judged: Claude refuses the account this machine is signed in with"
+            }
             Self::LlmCallFailed => "not judged: the LLM verdict call failed",
             Self::VerdictDeclined => "judged: the verdict declined to fire",
             Self::ConfidenceBelowThreshold => {
