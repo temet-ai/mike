@@ -121,6 +121,16 @@ async fn session_job_role_is_judged_by_its_workers_not_by_the_lease() -> anyhow:
     let two = host(&persist).await?;
     expect(&persist, one.boot, BOTH).await?;
     expect(&persist, two.boot, BOTH).await?;
+    one_machine_reports_with_and_without_a_lease(&persist, &one).await?;
+    a_worker_counts_on_any_machine(&persist, &one, &two).await?;
+    a_worker_no_current_boot_expects_is_ignored(&persist, &one, &two).await?;
+    db.cleanup().await
+}
+
+async fn one_machine_reports_with_and_without_a_lease(
+    persist: &PersistHandle,
+    one: &Host,
+) -> anyhow::Result<()> {
     let cases = [
         (
             "both report",
@@ -161,50 +171,52 @@ async fn session_job_role_is_judged_by_its_workers_not_by_the_lease() -> anyhow:
         ("nothing reports", Vec::new(), "stopped", STEER),
     ];
     for (case, rows, status, worker) in &cases {
-        records_are(&persist, &one, rows).await?;
-        assert_reads(&persist, &format!("{case}, no lease"), status, worker).await?;
+        records_are(persist, one, rows).await?;
+        assert_reads(persist, &format!("{case}, no lease"), status, worker).await?;
     }
-    lease(&persist, ROLE, one.machine, OLD_LEASE_SECS).await?;
+    lease(persist, ROLE, one.machine, OLD_LEASE_SECS).await?;
     for (case, rows, status, worker) in &cases {
-        records_are(&persist, &one, rows).await?;
-        assert_reads(&persist, &format!("{case}, old lease"), status, worker).await?;
+        records_are(persist, one, rows).await?;
+        assert_reads(persist, &format!("{case}, old lease"), status, worker).await?;
     }
-    db.cleanup().await
+    Ok(())
 }
 
-#[tokio::test]
-async fn session_job_role_takes_a_worker_from_any_machine_and_ignores_unexpected_ones()
--> anyhow::Result<()> {
-    let (db, persist) = isolated().await?;
-    let one = host(&persist).await?;
-    let two = host(&persist).await?;
-    expect(&persist, one.boot, BOTH).await?;
-    expect(&persist, two.boot, BOTH).await?;
-    lease(&persist, ROLE, one.machine, OLD_LEASE_SECS).await?;
-
+async fn a_worker_counts_on_any_machine(
+    persist: &PersistHandle,
+    one: &Host,
+    two: &Host,
+) -> anyhow::Result<()> {
     let half = [working(INTAKE, one.boot), stale(STEER, one.boot)];
-    records_are(&persist, &one, &half).await?;
-    records_are(&persist, &two, &[working(STEER, two.boot)]).await?;
-    assert_reads(&persist, "alive on another machine", "running", STEER).await?;
-    records_are(&persist, &two, &[stale(STEER, two.boot)]).await?;
-    assert_reads(&persist, "stale on both machines", "stopped", STEER).await?;
+    records_are(persist, one, &half).await?;
+    records_are(persist, two, &[working(STEER, two.boot)]).await?;
+    assert_reads(persist, "alive on another machine", "running", STEER).await?;
+    records_are(persist, two, &[stale(STEER, two.boot)]).await?;
+    assert_reads(persist, "stale on both machines", "stopped", STEER).await?;
 
     let refused = skipping(STEER, two.boot, "cannot_serve");
-    records_are(&persist, &two, &[refused]).await?;
-    let role = assert_reads(&persist, "stale here, refused there", "not_admitted", STEER).await?;
+    records_are(persist, two, &[refused]).await?;
+    let role = assert_reads(persist, "stale here, refused there", "not_admitted", STEER).await?;
     assert_eq!(
         role.skip_detail.as_deref(),
         Some("session_job:fleet_steerer says cannot_serve")
     );
+    Ok(())
+}
 
-    expect(&persist, one.boot, &[INTAKE]).await?;
-    expect(&persist, two.boot, &[INTAKE]).await?;
-    assert_reads(&persist, "no boot expects the steerer", "running", INTAKE).await?;
+async fn a_worker_no_current_boot_expects_is_ignored(
+    persist: &PersistHandle,
+    one: &Host,
+    two: &Host,
+) -> anyhow::Result<()> {
+    expect(persist, one.boot, &[INTAKE]).await?;
+    expect(persist, two.boot, &[INTAKE]).await?;
+    assert_reads(persist, "no boot expects the steerer", "running", INTAKE).await?;
 
-    expect(&persist, one.boot, &[]).await?;
-    expect(&persist, two.boot, &[]).await?;
-    let by_lease = steerer(&persist).await?;
+    expect(persist, one.boot, &[]).await?;
+    expect(persist, two.boot, &[]).await?;
+    let by_lease = steerer(persist).await?;
     assert_eq!(by_lease.holder_machine, Some(one.machine));
     assert_eq!(by_lease.status, "lease_expired");
-    db.cleanup().await
+    Ok(())
 }
