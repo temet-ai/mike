@@ -294,6 +294,9 @@ pub async fn promote(
         &state,
         apply,
     );
+    if apply {
+        store_json(&state.join("manifest.json"), &manifest)?;
+    }
     let exclude_skipped = apply_excludes(&collect_excludes(&plan, &routing, &conflicts), apply);
     let published = if apply {
         publish_outcomes(persist, &mut ledger).await
@@ -324,7 +327,6 @@ pub async fn promote(
     });
     if apply {
         store_json(&state.join("skill-installs.json"), &ledger)?;
-        store_json(&state.join("manifest.json"), &manifest)?;
         store_json(&state.join("latest.json"), &result)?;
     }
     Ok(PromotionReport {
