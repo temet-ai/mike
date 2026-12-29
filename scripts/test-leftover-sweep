@@ -41,6 +41,11 @@ g -C "$repo" worktree add "$scratch/-proj/checkout-session/scratchpad/base" -b s
 printf 'work\n' > "$scratch/-proj/checkout-session/scratchpad/base/edit.txt"
 old "$scratch/-proj/checkout-session"
 mkdir -p "$scratch/-other/gone-session" && old "$scratch/-other"
+# The layout Claude Code uses now: every session's folder under s/, whatever its project.
+mkdir -p "$scratch/s/111/scratchpad" "$scratch/s/222/scratchpad" "$scratch/s/333/scratchpad/clone"
+printf 'x\n' > "$scratch/s/111/scratchpad/out"
+g -C "$scratch/s/333/scratchpad/clone" init
+old "$scratch/s/111" "$scratch/s/333"
 
 run() {
   LEFTOVER_SWEEP_ROOTS="$roots/projects" LEFTOVER_SWEEP_SCRATCH="$roots/scratch/claude-1000" "$script_dir/leftover-sweep" "$@"
@@ -74,6 +79,10 @@ out="$(cd "$wt/busy" && run)"
 [[ -d "$scratch/-proj/new-session" ]] && chk pass "a new, empty scratch folder stays" || chk fail "a new, empty scratch folder stays"
 [[ -f "$scratch/-proj/checkout-session/scratchpad/base/edit.txt" ]] && grep -q "kept $scratch/-proj/checkout-session (.*holds a git checkout" <<< "$out" &&
   chk pass "a scratch folder holding a worktree with work stays and is listed" || chk fail "a scratch folder holding a worktree with work stays and is listed"
+[[ ! -d "$scratch/s/111" ]] && chk pass "an idle scratch folder under s/ is removed" || chk fail "an idle scratch folder under s/ is removed"
+[[ -d "$scratch/s/222" ]] && chk pass "a new scratch folder under s/ stays" || chk fail "a new scratch folder under s/ stays"
+[[ -d "$scratch/s/333/scratchpad/clone/.git" ]] && grep -q "kept $scratch/s/333 (.*holds a git checkout" <<< "$out" &&
+  chk pass "a scratch folder under s/ holding a clone stays and is listed" || chk fail "a scratch folder under s/ holding a clone stays and is listed"
 [[ ! -d "$scratch/-other" ]] && chk pass "a project folder left empty is removed" || chk fail "a project folder left empty is removed"
 grep -q "removed 3 worktree(s)" <<< "$out" && chk pass "the summary counts the removed worktrees" || chk fail "the summary counts the removed worktrees ($(tail -1 <<< "$out"))"
 

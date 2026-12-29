@@ -18,8 +18,9 @@
 # Sessions add a worktree for every task and almost never remove it: on 2026-11-29
 # temet-proxy alone had 71GB of them, most clean and long merged.
 #
-# A scratchpad folder (<scratch>/claude-<uid>/<project>/<session>, where Claude Code keeps
-# a session's temporary files) is removed when nothing in it was written for the same
+# A scratchpad folder (<scratch>/claude-<uid>/s/<number>, before December 2026
+# <scratch>/claude-<uid>/<project>/<session>, where Claude Code keeps a session's
+# temporary files) is removed when nothing in it was written for the same
 # number of days, no process works inside it, and it holds no git checkout (sessions put
 # worktrees there too, and one the rules above keep holds work). On 2026-11-29 omit had 62GB of them in
 # 2,073 folders, which nothing had ever removed.
@@ -170,7 +171,7 @@ for root in "${scratch[@]+"${scratch[@]}"}"; do
   root="$(cd "${root}" && pwd -P)"
   case "${swept_roots}" in *" ${root} "*) continue ;; esac
   swept_roots="${swept_roots}${root} "
-  for project in "${root}"/-*/; do
+  for project in "${root}"/-*/ "${root}"/s/; do
     [[ -d "${project}" ]] || continue
     for session in "${project}"*/; do
       session="${session%/}"
