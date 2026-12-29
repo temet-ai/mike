@@ -210,6 +210,7 @@ function build(spec: Spec, now: number): ScheduledJob {
 		run_requested_at: null,
 		last_trigger: 'schedule',
 		consecutive_failures: 0,
+		repeated: null,
 		detail: '',
 		fix: '',
 		group: spec.group,
@@ -314,10 +315,13 @@ function alarmed(finished: string, code: number, tail: readonly string[]): Parti
 }
 
 /** The learning promotion left alone a file it generates, because someone edited it. */
-export const HAND_EDITED: Partial<ScheduledJob> = alarmed('2026-11-13 03:33 UTC', 3, [
-	'edited by hand: /home/op/mike/.claude/rules/mike-lessons.md',
-	'full report: ~/.local/state/mike-learning-promotion/latest.json'
-]);
+export const HAND_EDITED: Partial<ScheduledJob> = {
+	...alarmed('2026-11-13 03:33 UTC', 3, [
+		'edited by hand: /home/op/mike/.claude/rules/mike-lessons.md',
+		'full report: ~/.local/state/mike-learning-promotion/latest.json'
+	]),
+	repeated: { times: 41, since: '2026-11-08T21:33:00Z' }
+};
 
 /** The usage audit found a rule that stopped applying and an open metrics alarm. */
 export const DEAD_RULES: Partial<ScheduledJob> = alarmed('2026-11-08 06:04 UTC', 1, [

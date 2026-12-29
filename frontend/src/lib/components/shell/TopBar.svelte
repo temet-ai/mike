@@ -9,6 +9,7 @@
 	import StatusIndicators from './StatusIndicators.svelte';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import MobileNavigation from './MobileNavigation.svelte';
+	import NoticesMenu from './NoticesMenu.svelte';
 
 	interface Props {
 		stats: StatsResponse | null;
@@ -75,6 +76,7 @@
 	</div>
 
 	<div class="right">
+		<NoticesMenu />
 		<StatusIndicators {stats} showCommandShortcut={false} />
 
 		<span class="text-[var(--text-faint)]" aria-hidden="true">·</span>

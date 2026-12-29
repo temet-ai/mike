@@ -28,7 +28,7 @@ fn three_different_reasons_raise_nothing() {
         (at(1, 2, 0), "no such table"),
         (at(1, 3, 0), "disk is full"),
     ]);
-    assert!(failing.is_failing());
+    assert_eq!(failing.first_at, Some(at(1, 1, 0)));
     assert!(failing.shown().is_empty(), "{failing:?}");
 }
 

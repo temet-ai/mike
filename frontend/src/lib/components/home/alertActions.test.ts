@@ -11,6 +11,8 @@ describe('alertAction', () => {
 		['claude_account', 'Open machines', '/machines'],
 		['llm_credit', 'Open integrations', '/settings/integrations'],
 		['worker_role', 'Open workers', '/settings/workers'],
+		['side_calls', 'Open settings', '/settings'],
+		['restart_pending', 'Open settings', '/settings'],
 		['database_load', 'Open prompt cache and costs', '/diagnostics/prompt-cache']
 	];
 	it.each(table)('maps %s', (id, label, href) => {
@@ -21,5 +23,20 @@ describe('alertAction', () => {
 			label: 'Open machines',
 			href: '/machines'
 		});
+	});
+	it.each([
+		['job_failing', 'Open the job', '/machines#failing-job-0193a1b2-learning_promote'],
+		['worker_failing', 'Open the worker', '/machines#failing-worker-0193a1b2-memory_keeper']
+	])('opens the address a %s fact brings', (id, label, href) => {
+		expect(alertAction({ id, href })).toEqual({ label, href });
+	});
+	it('takes the address over the page known for the id', () => {
+		expect(alertAction({ id: 'worker_role', href: '/machines#mac' })).toEqual({
+			label: 'Open workers',
+			href: '/machines#mac'
+		});
+	});
+	it('falls back to the machines page when a failing fact brings no address', () => {
+		expect(alertAction({ id: 'job_failing' }).href).toBe('/machines');
 	});
 });

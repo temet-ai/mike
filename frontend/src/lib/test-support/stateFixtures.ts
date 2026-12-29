@@ -2,6 +2,8 @@ import type {
 	MachineNow,
 	MikeState,
 	ProjectState,
+	RepeatedFailure,
+	Fact,
 	SessionState,
 	InstructionFile,
 	InstructionKind
@@ -277,7 +279,189 @@ export const MIKE_STATE_OK: MikeState = {
 	work: [],
 	work_known: true,
 	work_read_at: T,
+	failing_read_at: T,
+	failing: [],
 	state: {}
+};
+
+const OMIT = '0193a1b2-7c4d-7e5f-8a9b-0c1d2e3f4a01';
+const MAC = '0193a1b2-7c4d-7e5f-8a9b-0c1d2e3f4a02';
+
+const on = (kind: 'job' | 'worker', name: string, machine: string, uuid: string) => ({
+	kind,
+	name,
+	machine_uuid: uuid,
+	machine_name: machine,
+	anchor: `failing-${kind}-${uuid}-${name}`
+});
+
+const PROMOTE_ALARM = 'an alarm (exit code 3)';
+const PROMOTE_TIMES = {
+	ended: PROMOTE_ALARM,
+	times: 41,
+	since: '2026-12-05T20:33:00Z',
+	last_at: '2026-12-10T03:33:00Z'
+};
+const AUDIT_TIMES = {
+	ended: 'an alarm (exit code 1)',
+	times: 3,
+	since: '2026-11-22T06:04:00Z',
+	last_at: '2026-12-06T06:04:00Z'
+};
+
+/** What keeps failing, one row for each shape the Machines page draws. */
+export const FAILING: RepeatedFailure[] = [
+	{
+		...on('job', 'learning_promote', 'omit', OMIT),
+		passes: [
+			{
+				pass: null,
+				first_at: PROMOTE_TIMES.since,
+				last_at: PROMOTE_TIMES.last_at,
+				reasons: [
+					{
+						...PROMOTE_TIMES,
+						text: 'edited by hand: /home/op/mike/.claude/rules/mike-lessons.md'
+					}
+				],
+				differing_latest: []
+			}
+		],
+		report: {
+			run_id: 48213,
+			finished_at: PROMOTE_TIMES.last_at,
+			path: '/home/op/.local/state/mike-learning-promotion/latest.json'
+		},
+		report_path: '/home/op/.local/state/mike-learning-promotion/latest.json'
+	},
+	{
+		...on('job', 'lesson_relations', 'mac', MAC),
+		passes: [
+			{
+				pass: null,
+				first_at: '2026-12-03T22:06:00Z',
+				last_at: '2026-12-09T22:06:00Z',
+				reasons: [
+					{
+						ended: 'exit code 1',
+						text: 'Error: the second model did not answer in 120 seconds',
+						times: 6,
+						since: '2026-12-03T22:06:00Z',
+						last_at: '2026-12-08T22:06:00Z'
+					}
+				],
+				differing_latest: [
+					{
+						ended: 'exit code 2',
+						text: 'Error: the database refused the connection: too many clients already'
+					}
+				]
+			}
+		],
+		report: null,
+		report_path: null
+	},
+	{
+		...on('job', 'usage_audit', 'omit', OMIT),
+		passes: [
+			{
+				pass: null,
+				first_at: AUDIT_TIMES.since,
+				last_at: AUDIT_TIMES.last_at,
+				reasons: [
+					{
+						...AUDIT_TIMES,
+						text: 'filter rule "Shortens the tool list" has not applied since 6 Nov'
+					},
+					{
+						...AUDIT_TIMES,
+						text: "1 alarm about mike's own judges is open, since 2 Nov 2026 — see /settings/workers"
+					},
+					{
+						...AUDIT_TIMES,
+						text: 'cache re-write rate is 14.2 percent, over its line of 8 percent'
+					},
+					{
+						...AUDIT_TIMES,
+						text: 'mean context is 312,480 tokens, over its line of 250,000, driven by 6 sessions in /mnt/data/projects/temet/temet-proxy/.claude/worktrees/issue-1180 that were never compacted'
+					}
+				],
+				differing_latest: []
+			}
+		],
+		report: null,
+		report_path: '/home/op/.local/state/mike-audit/2026-12-06.txt'
+	},
+	{
+		...on('worker', 'memory_keeper', 'omit', OMIT),
+		passes: [
+			{
+				pass: 'scheduled',
+				first_at: '2026-12-07T04:00:00Z',
+				last_at: '2026-12-10T09:50:00Z',
+				reasons: [
+					{
+						text: 'error returned from database: duplicate key value violates unique constraint "memory_items_project_id_kind_content_sha256_key": Key (project_id, kind, content_sha256)=(3, decision, \\x9f3a51c08e7744bb19d2e6b0a4c7f3d85512ab90ce6b7f1d2208e5a94f6c3b17) already exists., while writing the consolidated items of 14 sessions, item 212 of 640, statement INSERT INTO memory.items (project_id, kind, content, content_sha256, source_turn_id) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+						times: 212,
+						since: '2026-12-07T04:00:00Z',
+						last_at: '2026-12-10T09:50:00Z'
+					},
+					{
+						text: 'no project folder for location 0193a1b2-7c4d-7e5f-8a9b-0c1d2e3f4a11',
+						times: 9,
+						since: '2026-12-10T07:10:00Z',
+						last_at: '2026-12-10T09:50:00Z'
+					}
+				],
+				differing_latest: []
+			},
+			{
+				pass: 'event',
+				first_at: '2026-12-09T14:20:00Z',
+				last_at: '2026-12-10T09:41:00Z',
+				reasons: [
+					{
+						text: 'the embedding server did not answer: connection refused',
+						times: 57,
+						since: '2026-12-09T14:20:00Z',
+						last_at: '2026-12-10T09:41:00Z'
+					}
+				],
+				differing_latest: []
+			}
+		],
+		report: null,
+		report_path: null
+	}
+];
+
+const notice = (id: string, label: string, detail: string, href?: string): Fact => ({
+	id,
+	label,
+	state: 'degraded',
+	affects_sessions: false,
+	known: true,
+	detail,
+	fix: '',
+	...(href ? { href } : {}),
+	observed_at: T
+});
+
+const JOB_FAILING = notice(
+	'job_failing',
+	'Job keeps failing',
+	'learning_promote on omit has failed the same way 41 times in a row since 2026-12-05 20:33 UTC. It ended with an alarm (exit code 3): edited by hand: /home/op/mike/.claude/rules/mike-lessons.md',
+	`/machines#${FAILING[0]!.anchor}`
+);
+
+/** One job that keeps failing, and a fact that could not be read. */
+export const MIKE_STATE_ONE_NOTICE: MikeState = {
+	...MIKE_STATE_OK,
+	notices: [
+		JOB_FAILING,
+		{ ...notice('listener', 'Config listener', 'Not known since the start'), known: false }
+	],
+	failing: [FAILING[0]!]
 };
 
 export const MIKE_STATE_DEGRADED: MikeState = {
@@ -318,6 +502,29 @@ export const MIKE_STATE_DEGRADED: MikeState = {
 			observed_at: T
 		}
 	]
+};
+
+/** Two alerts and six notices, two of them about LLM links. */
+export const MIKE_STATE_MANY_NOTICES: MikeState = {
+	...MIKE_STATE_DEGRADED,
+	notices: [
+		JOB_FAILING,
+		notice(
+			'worker_failing',
+			'Worker keeps failing',
+			'memory_keeper on omit has failed the same way 212 times in a row since 2026-12-07 04:00 UTC in its scheduled passes, and 57 times in a row since 2026-12-09 14:20 UTC in its event passes. The reason: error returned from database: duplicate key value violates unique constraint "memory_items_project_id_kind_content_sha256_key" (and 2 more reasons)',
+			`/machines#${FAILING[3]!.anchor}`
+		),
+		notice('link', 'LLM link', 'LLM link provider:agy is logged out'),
+		notice('link', 'LLM link', 'LLM link provider:local is unreachable'),
+		notice('worker_role', 'Worker role', 'Worker role steerer is lease expired'),
+		notice(
+			'side_calls',
+			'Side calls',
+			'Side calls run on openrouter/deepseek-v4. The first model, local/gemma-4-12b, is left out since 2026-12-04 20:21 UTC: the local LLM: unreachable: connect.'
+		)
+	],
+	failing: FAILING
 };
 
 const CLAUDE_REFUSAL =

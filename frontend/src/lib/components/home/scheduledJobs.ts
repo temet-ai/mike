@@ -65,6 +65,8 @@ export interface RowView {
 	statusTip: string;
 	attention: boolean;
 	lastRan: string;
+	/** How often in a row it has failed the same way; takes the place of lastRan. Null when it has not. */
+	streak: string | null;
 	next: string;
 	runDisabled: boolean;
 	runTip: string;
@@ -164,6 +166,15 @@ function lastRanLine(job: ScheduledJob, status: JobStatus, now: number): string 
 	const startedMs = parseIso(startedIso)?.getTime() ?? now;
 	const when = startedMs > now ? 'just now' : relativeTime(startedIso, now);
 	return `${running ? 'started' : 'ran'} ${when}${by}`;
+}
+
+/** "41 in a row since 8 Nov, 23:33"; a run under way shows its own start instead. */
+function streakLine(job: ScheduledJob, status: JobStatus, timeZone: string): string | null {
+	const since = parseIso(job.repeated?.since);
+	if (!job.repeated || !since || !ATTENTION.includes(status)) return null;
+	const ms = since.getTime();
+	const month = since.toLocaleDateString('en-GB', { timeZone, month: 'short' });
+	return `${job.repeated.times} in a row since ${zonedParts(ms, timeZone).day} ${month}, ${localClock(ms, timeZone)}`;
 }
 
 function nextLine(job: ScheduledJob, status: JobStatus, ctx: RowContext): string {
@@ -294,6 +305,7 @@ export function rowView(job: ScheduledJob, ctx: RowContext): RowView {
 		statusTip: `${statusTip(job, status, ctx)}${workerTip}`,
 		attention,
 		lastRan: lastRanLine(job, status, ctx.now),
+		streak: streakLine(job, status, ctx.timeZone),
 		next: nextLine(job, status, ctx),
 		runDisabled: RUN_BLOCKED.includes(status),
 		runTip: runTip(job, status),

@@ -1,4 +1,5 @@
 import { ApiError } from '$lib/api';
+import type { ExternalHref } from '$lib/resolveHref';
 
 export type ScheduledJobState =
 	'ok' | 'failing' | 'overdue' | 'never_run' | 'off' | 'running' | 'unavailable';
@@ -35,6 +36,12 @@ export interface ScheduledJobWindow {
 	minute: number;
 }
 
+/** How often in a row the job has failed the same way. */
+export interface RepeatedRuns {
+	times: number;
+	since: string;
+}
+
 export interface ScheduledJob {
 	id: string;
 	label: string;
@@ -58,6 +65,8 @@ export interface ScheduledJob {
 	/** What started the last run; null when there is no recorded run. */
 	last_trigger: ScheduledJobTrigger | null;
 	consecutive_failures: number;
+	/** Null when the job does not keep failing the same way, or from a proxy that does not say. */
+	repeated: RepeatedRuns | null;
 	detail: string;
 	fix: string;
 	/** Which block of the panel the job sits in; null from a proxy that does not say. */
@@ -95,6 +104,7 @@ export async function getScheduledJobs(): Promise<ScheduledJobsResponse> {
 			running_since: job.running_since ?? null,
 			run_requested_at: job.run_requested_at ?? null,
 			last_trigger: job.last_trigger ?? null,
+			repeated: job.repeated ?? null,
 			group: job.group ?? null,
 			window: job.window ?? null,
 			enabled_key: job.enabled_key ?? null,
@@ -109,6 +119,11 @@ export interface RunJobAccepted {
 	job: string;
 	run_requested_at: string;
 	already_requested: boolean;
+}
+
+/** Where the report a run kept opens, as plain text. */
+export function runReportHref(runId: number): ExternalHref {
+	return `/api/scheduled-jobs/runs/${runId}/report`;
 }
 
 /**

@@ -117,10 +117,6 @@ impl Failing {
         }
     }
 
-    pub fn is_failing(&self) -> bool {
-        self.first_at.is_some()
-    }
-
     pub fn shown(&self) -> Vec<Repeated> {
         let mut shown: Vec<Repeated> = self
             .raised

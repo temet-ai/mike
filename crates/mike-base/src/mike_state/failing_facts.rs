@@ -40,11 +40,7 @@ fn failing_fact(row: &RepeatedFailure, now: DateTime<Utc>) -> Fact {
 fn in_words(row: &RepeatedFailure) -> String {
     let counts: Vec<String> = row.passes.iter().filter_map(pass_in_words).collect();
     format!(
-        "{} {} on {} has failed the same way {}.{}",
-        match row.kind {
-            FailingKind::Job => "Job",
-            FailingKind::Worker => "Worker",
-        },
+        "{} on {} has failed the same way {}.{}",
         row.name,
         row.machine_name.as_deref().unwrap_or("an unknown machine"),
         counts.join(", and "),

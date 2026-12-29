@@ -362,6 +362,7 @@
 				selector: 'a'
 			})
 		).toBeInTheDocument();
+		await expect(within(promotion).getByText('41 in a row since 8 Nov, 23:33')).toBeInTheDocument();
 		// A closed row names what its alarm is about, and how many more there are.
 		const audit = row(canvasElement, 'usage_audit');
 		await expect(audit.hasAttribute('data-open')).toBe(false);
@@ -374,6 +375,10 @@
 		await expect(box(audit).height).toBeCloseTo(box(row(canvasElement, 'cargo_sweep')).height, 0);
 		await expectStatusReserve(canvasElement);
 		await userEvent.click(toggle);
+		// The count of failures in a row takes the "ran" line, so it moves nothing either.
+		const streak = promotion.querySelector<HTMLElement>('[data-slot="scheduled-job-when"]')!;
+		const plain = audit.querySelector<HTMLElement>('[data-slot="scheduled-job-when"]')!;
+		await expect(box(streak).height).toBeCloseTo(box(plain).height, 0);
 		await expect(within(promotion).getByRole('link', { name: 'mike-lessons.md' })).toHaveAttribute(
 			'href',
 			project

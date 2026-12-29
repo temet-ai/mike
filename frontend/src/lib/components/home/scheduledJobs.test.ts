@@ -155,6 +155,17 @@ describe('rowView', () => {
 		expect(words({ state: 'never_run', last_started_at: null })).toBe('never ran');
 	});
 
+	it('says how often in a row a job failed the same way, and since when', () => {
+		const repeated = { times: 41, since: '2026-11-08T21:33:00Z' };
+		const streak = (overrides: Partial<ScheduledJob>) =>
+			rowView(job({ repeated, ...overrides }), ctx).streak;
+		expect(streak({ state: 'failing' })).toBe('41 in a row since 8 Nov, 23:33');
+		expect(streak({ last_exit_code: 3 })).toBe('41 in a row since 8 Nov, 23:33');
+		expect(streak({ state: 'failing', repeated: null })).toBeNull();
+		// A run under way shows its own start.
+		expect(streak({ running_since: at(-1_000) })).toBeNull();
+	});
+
 	it('reads last ran and next on the South African clock', () => {
 		const view = rowView(job(), ctx);
 		expect(view.lastRan).toBe('ran 3h ago');
