@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Fact } from '$lib/api/state';
-import { noticeKey, noticeLists } from './notices';
+import { noticeKey, noticeLists, noticeWords } from './notices';
 
 function fact(id: string, detail: string, overrides: Partial<Fact> = {}): Fact {
 	return {
@@ -32,5 +32,19 @@ describe('noticeLists', () => {
 			notices: [fact('link', 'a is down'), fact('link', 'b is down'), fact('link', 'a is down')]
 		});
 		expect(notices.map(noticeKey)).toEqual(['link:a is down', 'link:b is down']);
+	});
+});
+
+describe('noticeWords', () => {
+	it('says a title once, and keeps a sentence that needs its subject', () => {
+		const words = (id: string, label: string, detail: string) =>
+			noticeWords(fact(id, detail, { label }));
+		expect(words('link', 'LLM link', 'LLM link provider:agy is logged out')).toBe(
+			'provider:agy is logged out'
+		);
+		expect(words('worker_role', 'Worker role', 'Worker role steerer is lease expired')).toBe(
+			'steerer is lease expired'
+		);
+		expect(words('side_calls', 'Side calls', 'Side calls run on x')).toBe('Side calls run on x');
 	});
 });

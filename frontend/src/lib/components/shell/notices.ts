@@ -22,3 +22,13 @@ export function noticeLists(state: Pick<MikeState, 'alerts' | 'notices'>): Notic
 		});
 	return { alerts: known(state.alerts), notices: known(state.notices) };
 }
+
+/** Notices whose words begin with their own title, which the list already shows above them. */
+const STARTS_WITH_ITS_TITLE = ['link', 'link:steering', 'worker_role'];
+
+export function noticeWords(fact: Fact): string {
+	const title = `${fact.label} `;
+	return STARTS_WITH_ITS_TITLE.includes(fact.id) && fact.detail.startsWith(title)
+		? fact.detail.slice(title.length)
+		: fact.detail;
+}

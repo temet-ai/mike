@@ -8,7 +8,7 @@
 	import { StatusMark } from '$lib/components/ui/status-mark';
 	import { resolveAppPath } from '$lib/resolveHref';
 	import { formatSastStamp } from '$lib/time';
-	import { noticeKey, noticeLists, type NoticeLists } from './notices';
+	import { noticeKey, noticeLists, type NoticeLists, noticeWords } from './notices';
 
 	interface Props {
 		/** Reads what is wrong now. Stories pass fixtures; the top bar uses the inspect API. */
@@ -88,7 +88,7 @@
 						{action.label}
 					</a>
 				</div>
-				<p class="nm-detail">{localiseUtc(fact.detail)}</p>
+				<p class="nm-detail">{localiseUtc(noticeWords(fact))}</p>
 			</li>
 		{/each}
 	</ul>
