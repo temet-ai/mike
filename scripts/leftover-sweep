@@ -18,12 +18,13 @@
 # Sessions add a worktree for every task and almost never remove it: on 2026-11-29
 # temet-proxy alone had 71GB of them, most clean and long merged.
 #
-# A scratchpad folder (<scratch>/claude-<uid>/s/<number>, before December 2026
-# <scratch>/claude-<uid>/<project>/<session>, where Claude Code keeps a session's
-# temporary files) is removed when nothing in it was written for the same
-# number of days, no process works inside it, and it holds no git checkout (sessions put
-# worktrees there too, and one the rules above keep holds work). On 2026-11-29 omit had 62GB of them in
-# 2,073 folders, which nothing had ever removed.
+# A scratchpad folder, where Claude Code keeps a session's temporary files, is
+# <scratch>/claude-<uid>/s/<number>. The output of its background commands, and all of it
+# before December 2026, is in <scratch>/claude-<uid>/<project>/<session>. Either is removed
+# when nothing in it was written for the same number of days, no process works inside it, and
+# it holds no git checkout (sessions put worktrees there too, and one the rules above keep
+# holds work). On 2026-11-29 omit had 62GB of them in 2,073 folders, which nothing had ever
+# removed.
 #
 # Usage: leftover-sweep [--dry-run]       --dry-run says what would go and removes nothing.
 # Env:   LEFTOVER_SWEEP_ROOTS   colon-separated folders holding repositories
