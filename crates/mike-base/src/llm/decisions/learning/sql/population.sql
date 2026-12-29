@@ -12,7 +12,8 @@ WITH due AS MATERIALIZED (
 ), labels AS MATERIALIZED (
     SELECT e.id, e.item_key, e.session_id, e.group_key, e.writer, e.target,
            coalesce(e.ask, CASE WHEN e.ask_digest IS NOT NULL THEN $9::jsonb -> e.id::text END) AS ask,
-           e.features, e.decided_at, e.known_at, e.source, e.source_version
+           e.features, e.decided_at, e.known_at, e.source, e.source_version,
+           decisions.learning_example_stands(e.id) AS stands
       FROM decisions.learning_evidence e
      WHERE e.point = $1 AND e.variant = $2 AND e.axis = $3
        AND e.item_key IN (SELECT item_key FROM due)
@@ -54,7 +55,7 @@ WITH due AS MATERIALIZED (
       ) ranked ON d.target_type = 'choice'
      WHERE (d.session_id IS NULL OR l.session_id IS NULL OR d.session_id = l.session_id)
        AND l.decided_at <= d.first_asked_at + interval '1 minute'
-       AND decisions.learning_example_stands(l.id)
+       AND l.stands
        AND (n.features -> d.question_key IS NULL OR n.features -> d.question_key = l.features)
        AND CASE d.target_type
              WHEN 'yes_no' THEN l.target IN ('true', 'false')
@@ -96,30 +97,6 @@ WITH due AS MATERIALIZED (
       FROM (SELECT session_id FROM due WHERE session_id IS NOT NULL
             UNION
             SELECT session_id FROM aligned WHERE session_id IS NOT NULL) s
-), current_answers AS MATERIALIZED (
-    SELECT d.item_id,
-           CASE WHEN bool_and(e.overridden_by IS NULL AND w.answer IS NOT NULL)
-                     AND min(w.answer) = max(w.answer)
-                THEN min(w.answer) END AS answer,
-           CASE WHEN bool_or(e.overridden_by IS NOT NULL) THEN 'overridden'
-                WHEN min(e.status) = max(e.status) AND bool_and(e.status IS NOT NULL)
-                THEN min(e.status) END AS status,
-           CASE WHEN min(e.effective #>> '{}') = max(e.effective #>> '{}')
-                 AND bool_and(coalesce(jsonb_typeof(e.effective) IN ('string', 'boolean', 'number'), false))
-                THEN min(e.effective #>> '{}') END AS effective
-      FROM due d
-      JOIN decisions.attempt_answers w ON w.item_id = d.item_id
-      JOIN decisions.attempts a ON a.id = w.attempt_id
-      LEFT JOIN decisions.effects e ON e.attempt_id = a.id AND e.item_id = d.item_id
-                                   AND e.decided_at <= $5
-                                   AND (e.delivered_at IS NULL OR e.delivered_at <= $5)
-     WHERE w.decides AND w.set_aside_by IS NULL
-       AND a.role = 'active' AND a.outcome IN ('answered', 'partly_answered')
-       AND a.asked_at <= $5 AND $6 <> ''
-       AND (a.answerer_revision = $6 OR starts_with(a.answerer_revision, $6 || '+'))
-       AND CASE WHEN $7 THEN a.origin = 'rule' AND w.method = 'rule'
-                ELSE a.origin <> 'rule' AND w.method = 'local_model' END
-     GROUP BY d.item_id
 )
 SELECT d.item_id, d.item_key, d.first_asked_at, d.target_type = 'yes_no' AS yes_no,
        array_remove(ARRAY[f.family, l.group_key, d.group_key], NULL) AS group_keys,
@@ -130,7 +107,31 @@ SELECT d.item_id, d.item_key, d.first_asked_at, d.target_type = 'yes_no' AS yes_
   FROM due d
   LEFT JOIN aligned l ON l.item_id = d.item_id
   LEFT JOIN families f ON f.session_id = coalesce(d.session_id, l.session_id)
-  LEFT JOIN current_answers c ON c.item_id = d.item_id
+  LEFT JOIN LATERAL (
+      SELECT min(w.item_id) AS item_id,
+             CASE WHEN bool_and(e.overridden_by IS NULL AND w.answer IS NOT NULL)
+                       AND min(w.answer) = max(w.answer)
+                  THEN min(w.answer) END AS answer,
+             CASE WHEN bool_or(e.overridden_by IS NOT NULL) THEN 'overridden'
+                  WHEN min(e.status) = max(e.status) AND bool_and(e.status IS NOT NULL)
+                  THEN min(e.status) END AS status,
+             CASE WHEN min(e.effective #>> '{}') = max(e.effective #>> '{}')
+                   AND bool_and(coalesce(jsonb_typeof(e.effective) IN ('string', 'boolean', 'number'), false))
+                  THEN min(e.effective #>> '{}') END AS effective
+        FROM decisions.attempt_answers w
+        JOIN decisions.attempts a ON a.id = w.attempt_id
+        LEFT JOIN decisions.effects e ON e.attempt_id = a.id AND e.item_id = w.item_id
+                                     AND e.decided_at <= $5
+                                     AND (e.delivered_at IS NULL OR e.delivered_at <= $5)
+       WHERE w.item_id = d.item_id
+         AND w.decides AND w.set_aside_by IS NULL
+         AND a.role = 'active' AND a.outcome IN ('answered', 'partly_answered')
+         AND a.asked_at <= $5 AND $6 <> ''
+         AND (a.answerer_revision = $6 OR starts_with(a.answerer_revision, $6 || '+'))
+         AND CASE WHEN $7 THEN a.origin = 'rule' AND w.method = 'rule'
+                  ELSE a.origin <> 'rule' AND w.method = 'local_model' END
+      HAVING count(*) > 0
+  ) c ON true
   LEFT JOIN decisions.learning_replays r ON NOT $7 AND c.item_id IS NULL
                                         AND r.example_id = l.id AND r.model = $8
                                         AND r.error IS NULL
