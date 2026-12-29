@@ -159,11 +159,18 @@ pub async fn check_resource(provider: Provider, role: LlmRole) -> Result<(), Llm
     })
 }
 
+fn ends_the_check(error: &LlmError, role: LlmRole) -> bool {
+    role == LlmRole::Steerer && matches!(error, LlmError::AccountRefused { .. })
+}
+
 pub async fn refused(error: &LlmError, provider: Provider, role: LlmRole) {
     let Ok(db) = RUN.try_with(|r| r.db.clone()) else {
         return;
     };
     let Some(scope) = error.refusal() else { return };
+    if ends_the_check(error, role) {
+        return;
+    }
     let cause = error.limit_name();
     if matches!(
         error,

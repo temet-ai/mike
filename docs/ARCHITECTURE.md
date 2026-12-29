@@ -848,7 +848,9 @@ whichever build upserted it last, and a deploy could not tell whether the new bu
   and it alone can try again (`claim_retry`): one small `claude/haiku` call with the actor
   `claude_account_check`, every 30 minutes, or at once when `claude auth status` names another account.
   An answer or a usage limit ends the hold; another refusal, a timeout or a lost connection keeps it. A
-  run of Wright's that Claude refuses this way starts it too. Without a database there is no hold,
+  run of Wright's that Claude refuses this way starts it too. An input of session work waits 60 seconds
+  without a shared pause, so another machine can take it; a steering check, which only this machine can
+  run, ends at once and is stored as not judged with `claude_account_refused`. Without a database there is no hold,
   because no probe would end it, and each call returns the error.
 - **The role registry** (`crates/mike-base/src/worker_roles.rs`). `KNOWN_ROLES` and the roles that
   parts declare with their jobs are every leased role, each with what it needs: `Models` (the setting keys whose model must run here, with the tier used
