@@ -30,7 +30,8 @@
 # Env:   LEFTOVER_SWEEP_ROOTS   colon-separated folders holding repositories
 #                               (default ~/projects and the folder holding this checkout's parent)
 #        LEFTOVER_SWEEP_SCRATCH colon-separated scratch roots (default $CLAUDE_CODE_TMPDIR,
-#                               ~/.claude/.cache/tmp, $TMPDIR and /tmp, each with claude-<uid> appended)
+#                               ~/.claude/.cache/tmp, $TMPDIR, /tmp and the temporary folders of mike's
+#                               fleets, each with claude-<uid> appended)
 #        LEFTOVER_SWEEP_DAYS    idle days before anything goes (default 3)
 # Runs on Linux and macOS (bash 3.2, BSD tools).
 set -u
@@ -63,6 +64,10 @@ else
   # environment does not carry.
   for tmp in "${CLAUDE_CODE_TMPDIR:-}" "${HOME}/.claude/.cache/tmp" "${TMPDIR:-}" /tmp; do
     [[ -n "${tmp}" ]] && scratch+=("${tmp%/}/claude-${uid}")
+  done
+  # mike gives the sessions of a fleet a temporary folder of their own, one per repository.
+  for tmp in "${HOME}/.local/state/mike/seats"/*/tmp; do
+    [[ -d "${tmp}" ]] && scratch+=("${tmp}/claude-${uid}")
   done
 fi
 

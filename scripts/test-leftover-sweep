@@ -86,6 +86,14 @@ out="$(cd "$wt/busy" && run)"
 [[ ! -d "$scratch/-other" ]] && chk pass "a project folder left empty is removed" || chk fail "a project folder left empty is removed"
 grep -q "removed 3 worktree(s)" <<< "$out" && chk pass "the summary counts the removed worktrees" || chk fail "the summary counts the removed worktrees ($(tail -1 <<< "$out"))"
 
+echo "leftover-sweep — without LEFTOVER_SWEEP_SCRATCH it goes through the scratch of a fleet's sessions"
+seat="$roots/home/.local/state/mike/seats/proj/tmp/claude-$(id -u)/s"
+mkdir -p "$seat/444/scratchpad/clone" && g -C "$seat/444/scratchpad/clone" init && old "$seat/444"
+out="$(HOME="$roots/home" TMPDIR="$roots/none" CLAUDE_CODE_TMPDIR="" LEFTOVER_SWEEP_ROOTS="$roots/none" \
+  "$script_dir/leftover-sweep" --dry-run)"
+grep -q "kept $seat/444 (.*holds a git checkout" <<< "$out" &&
+  chk pass "an idle folder of a fleet's session is judged" || chk fail "an idle folder of a fleet's session is judged ($out)"
+
 rm -rf "$roots"
 echo "passed=$pass failed=$fail"
 (( fail == 0 ))
