@@ -14,6 +14,7 @@ fn read_at_age(age_secs: Option<i64>) -> anyhow::Result<Value> {
     let mut row = machine_row(machine, json!([]), json!([]));
     row.role_counts = json!({"holder_down": 1});
     let mike = MikeState {
+        failing: crate::mike_state::cache::FailingNow::default(),
         read_at: age_secs.map(|age| now - TimeDelta::seconds(age)),
         machine: Some(machine),
         machines: vec![row],

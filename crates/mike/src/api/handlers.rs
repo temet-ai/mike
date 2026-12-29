@@ -69,6 +69,7 @@ mod request_list_db_error_tests;
 mod request_transform;
 #[cfg(test)]
 mod running_request_reads_tests;
+pub(crate) mod scheduled_job_report;
 mod scheduled_jobs;
 mod scheduled_jobs_status;
 pub(crate) mod scoped_work;

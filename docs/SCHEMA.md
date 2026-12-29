@@ -1152,6 +1152,7 @@ pruning of the boot that wrote it.
 | `skip_detail` | `TEXT` | The words of the check behind `last_skip`, when the machine cannot do the work; cleared with `last_skip` (`20261231210501`, like the next two) |
 | `last_result` | `JSONB` | What the last pass did, from a worker that reports it: `reason`, `counts`, `useful`, `error` |
 | `last_useful_at` | `TIMESTAMPTZ` | When a pass last stored something; an upsert keeps the later value |
+| `failing` | `JSONB NOT NULL DEFAULT '{}'` | What fails, for each kind of pass that has not ended well since (`20270101020270`, #1180): `event`, and `scheduled` for a pass on its schedule or asked for by hand. Each holds `first_at`, `last_at`, `latest` (the reasons of the latest failure, each with `times` in a row and `since`) and `raised` (those that repeated often enough for a notice; `mike_state::failing`). A write of an older pass does not replace a newer one |
 
 Routine writes go through the state writer when the outcome, skip reason or result reason changes, otherwise every
 half `record_interval_secs` capped at 60 s (every 30 s for the 60 s minimum interval); each write
@@ -8742,7 +8743,7 @@ restart. About fifteen rows a day per machine; no retention sweep.
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY` | Surrogate key |
 | `job_name` | `TEXT NOT NULL` | `Job.name`: `learning_promote`, `learning_audit`, `lessons_commit`, `usage_audit` |
 | `machine_uuid` | `UUID NULL` | The machine that ran it (`machine.json`); `NULL` when that proxy had no identity. Per-machine jobs restore only their own machine's rows; leased jobs restore from any machine |
-| `trigger` | `TEXT NOT NULL` | `schedule` or `manual` (`POST /api/scheduled-jobs/{name}/run`). Only `schedule` rows restore the period slot |
+| `trigger` | `TEXT NOT NULL` | `schedule` or `manual` (`POST /api/scheduled-jobs/{name}/run`, or the job's command or script started by a person; `scheduled_jobs/by_hand.rs`). Only `schedule` rows restore the period slot |
 | `started_at` / `finished_at` | `TIMESTAMPTZ NOT NULL` | When the run started and ended; `finished_at >= started_at` |
 | `duration_ms` | `BIGINT NOT NULL` | Wall time of the script |
 | `result_kind` | `TEXT NOT NULL` | `succeeded`, `alarmed`, `exited`, `signalled`, `timed_out`, `unrunnable` (`runner::RunResult`) |
@@ -8751,8 +8752,18 @@ restart. About fifteen rows a day per machine; no retention sweep.
 | `output_tail` | `TEXT NOT NULL` | The last 20 lines of stdout and stderr the runner keeps, newline-joined; for a learning promotion that raised an alarm, one line per file in conflict and the path of its report |
 | `consecutive_failures` | `INTEGER NOT NULL` | Failures in a row after this run was recorded |
 | `retry_after` | `TIMESTAMPTZ NULL` | The schedule's backoff hold after this run; `NULL` when none |
+| `failing` | `JSONB NULL` | The job's failures and alarms since its last good run, as they stood after this one, in the form of one entry of `state.workers.failing`; `{}` after a good run. `NULL` on a row of an older build: `PersistHandle::count_earlier_job_failures` works it out from the earlier rows when mike starts (`20270101020270`, #1180) |
 
 **Indexes:** `idx_jobs_runs_job_started`: `(job_name, started_at DESC)` — the latest-run reads.
+
+### `jobs.run_reports`
+
+The report a run that did not end well wrote, as it was when the run ended (`20270101020270`,
+#1180), because the next run rewrites the file and no other machine can read it. `run_id` is the
+primary key and references `jobs.runs` with `ON DELETE CASCADE`; `path` is the file as the run's
+`full report:` line names it; `body` is its text. Written in the transaction that records the run
+(`scheduled_jobs/report.rs`), only for a file under `~/.local/state` that was written after the run
+began. Read by `GET /api/scheduled-jobs/runs/{id}/report`.
 
 ---
 

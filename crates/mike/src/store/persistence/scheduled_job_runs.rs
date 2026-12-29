@@ -3,6 +3,8 @@ use uuid::Uuid;
 
 use super::PersistError;
 
+mod failing;
+
 #[cfg(test)]
 #[path = "scheduled_job_runs_db_tests.rs"]
 mod scheduled_job_runs_db_tests;
@@ -30,37 +32,6 @@ pub(crate) struct LatestJobRuns {
 }
 
 impl crate::store::persistence::web_repo::WebDb<'_> {
-    pub(crate) async fn record_scheduled_job_run(
-        self,
-        run: &JobRunRow,
-    ) -> Result<(), PersistError> {
-        crate::metrics::time_db("record_scheduled_job_run", async move {
-            sqlx::query!(
-                r#"INSERT INTO jobs.runs
-                       (job_name, machine_uuid, trigger, started_at, finished_at, duration_ms,
-                        result_kind, exit_code, result_detail, output_tail,
-                        consecutive_failures, retry_after)
-                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)"#,
-                run.job_name,
-                run.machine_uuid,
-                run.trigger,
-                run.started_at,
-                run.finished_at,
-                run.duration_ms,
-                run.result_kind,
-                run.exit_code,
-                run.result_detail,
-                run.output_tail,
-                run.consecutive_failures,
-                run.retry_after,
-            )
-            .execute(&self.pool)
-            .await?;
-            Ok(())
-        })
-        .await
-    }
-
     pub(crate) async fn latest_scheduled_job_runs(
         self,
         job_name: &str,

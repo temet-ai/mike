@@ -9,6 +9,7 @@ use crate::mike_state::{Alerts, Fact, MikeState, SettingsInForce};
 use crate::state::AppState;
 use crate::store::persistence::state::actor_work::ActorWork;
 use crate::store::persistence::state::mike_now::{MikeNowRow, WorkerRoleRow};
+use crate::store::persistence::state::repeated_failures::RepeatedFailure;
 
 #[derive(Debug, Serialize)]
 pub(crate) struct MikeStateAnswer {
@@ -20,6 +21,8 @@ pub(crate) struct MikeStateAnswer {
     pub roles_known: bool,
     pub roles_read_at: Option<DateTime<Utc>>,
     pub roles: Option<Vec<WorkerRoleRow>>,
+    pub failing_read_at: Option<DateTime<Utc>>,
+    pub failing: Option<Vec<RepeatedFailure>>,
     pub work_known: bool,
     pub work_read_at: Option<DateTime<Utc>>,
     pub work: Option<Vec<ActorWork>>,
@@ -67,6 +70,8 @@ fn answer(
         roles_known: roles.is_some(),
         roles_read_at: mike.read_at,
         roles: roles.map(<[WorkerRoleRow]>::to_vec),
+        failing_read_at: mike.failing.read_at,
+        failing: mike.failing.known_at(now).map(<[RepeatedFailure]>::to_vec),
         work_known: actors.is_some(),
         work_read_at: work.read_at,
         work: actors.map(<[ActorWork]>::to_vec),

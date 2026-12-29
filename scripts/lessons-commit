@@ -14,6 +14,9 @@
 set -euo pipefail
 
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+# shellcheck source=/dev/null
+. "$repo/scripts/lib/by-hand.sh"
+by_hand lessons_commit "$repo"
 cd "$repo"
 
 gitdir=$(git rev-parse --git-dir)

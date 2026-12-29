@@ -6,8 +6,8 @@ use super::control::{RunFacts, RunRecord, Trigger};
 use super::jobs::Job;
 use super::runner::{RunResult, SCHEMA_MISMATCH};
 use super::schedule::Schedule;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::scheduled_job_runs::{JobRunRow, LatestJobRuns};
+use crate::store::persistence::{PersistError, PersistHandle};
 
 #[cfg(test)]
 #[path = "history_tests.rs"]
@@ -121,10 +121,9 @@ pub(super) async fn load(
     job: &Job,
     machine: Option<Uuid>,
 ) -> Option<LatestJobRuns> {
-    let scope = if job.leased { None } else { machine };
     match persist
         .web()
-        .latest_scheduled_job_runs(job.name, scope)
+        .latest_scheduled_job_runs(job.name, scope(job, machine))
         .await
     {
         Ok(runs) => Some(runs),
@@ -135,12 +134,42 @@ pub(super) async fn load(
     }
 }
 
-pub(super) async fn save(persist: &PersistHandle, job: &Job, outcome: &Outcome<'_>) {
+fn scope(job: &Job, machine: Option<Uuid>) -> Option<Uuid> {
+    if job.leased { None } else { machine }
+}
+
+pub(super) async fn count_earlier_failures(
+    persist: &PersistHandle,
+    job: &Job,
+    machine: Option<Uuid>,
+) {
     if let Err(e) = persist
         .web()
-        .record_scheduled_job_run(&row(job, outcome))
+        .count_earlier_job_failures(job.name, scope(job, machine))
         .await
     {
+        tracing::warn!(job = job.name, error = %e, "scheduled_jobs: the failures of earlier runs were not counted; the next run counts them");
+    }
+}
+
+pub(super) async fn try_save(
+    persist: &PersistHandle,
+    job: &Job,
+    outcome: &Outcome<'_>,
+) -> Result<(), PersistError> {
+    let report = super::report::kept_report(outcome.record).await;
+    persist
+        .web()
+        .record_scheduled_job_run(
+            &row(job, outcome),
+            scope(job, outcome.machine),
+            report.as_ref(),
+        )
+        .await
+}
+
+pub(super) async fn save(persist: &PersistHandle, job: &Job, outcome: &Outcome<'_>) {
+    if let Err(e) = try_save(persist, job, outcome).await {
         tracing::warn!(job = job.name, error = %e, "scheduled_jobs: could not record the run in the database — it stays in memory only");
     }
 }

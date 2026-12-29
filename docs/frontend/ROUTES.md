@@ -2,7 +2,7 @@
 title: Frontend Architecture — Routes, Components, Stores, API
 status: active
 created: 2026-06-21
-updated: 2026-12-26
+updated: 2026-12-29
 summary: Route-by-route audit of the SvelteKit SPA — route map, layout hierarchy, component inventory, stores, WebSocket integration, and the typed API client.
 ---
 
@@ -59,7 +59,7 @@ Every file under `frontend/src/routes/`. Dynamic segments use `[name]` syntax; t
 | `/skills/[id]` | `routes/skills/[id]/+page.svelte` | `SkillStateBadge`, `SkillFilesViewer`, `SkillLessonList`, `SkillEvidence`, `SkillRevisionList`, `SkillPlacementAdvice` (`skills/`); `SectionCard` | One skill draft: its files, the lessons behind it, evidence, revisions and placement. |
 | `/proposals` | `routes/proposals/+page.svelte` | `shared/ProjectTabs` around `proposals/ProposalRow` | Lessons that belong in a rule or an agent definition, for you to accept or decline. |
 | `/diagnostics/memory` | `routes/diagnostics/memory/+page.svelte` | Memory diagnostics dashboard; `SectionCard` | Process RSS, store budget, top-N entries, SPA eviction counters. |
-| `/machines` | `routes/machines/+page.svelte` | `machines/MachinesTable`; `SectionCard`, `FilteredEmptyState`, `LoadErrorBanner` | Every machine that runs mike, from the heartbeat each one writes every minute. |
+| `/machines` | `routes/machines/+page.svelte` | `machines/MachinesTable`, `machines/KeepsFailingTable`; `SectionCard`, `FilteredEmptyState`, `LoadErrorBanner` | Every machine that runs mike, from the heartbeat each one writes every minute, and the jobs and workers that keep failing the same way. A failure's row has its own address (`#failing-job-…`, `#failing-worker-…`). |
 | `/wright` | `routes/wright/+page.svelte` | `WrightBand`, `WrightTriage`, `WrightConversation`, `WrightProblemRow`, `WrightProblemDetail`, `WrightActionRow`, `WrightFixRow`, `WrightFollowupRow` (`wright/`) | What is wrong in mike now and before, what Wright did about each and what a fix changed, with the conversation on top. |
 | `/settings` | `routes/settings/+page.svelte` | `SettingsPage`, `FeatureToggleRow`, `SettingRow`, `SettingsSection`, `CapabilityPanel`, `LaunchBackendValidationCard` | Hub: feature toggles + the general settings catalogue. Subsystems with their own page below are excluded here. |
 | `/settings/steering` | `routes/settings/steering/+page.svelte` | `SettingsPage`, `DecisionsSettings`, `PageAlarms`, `ModelTable` (`settings/`) | Steerer fleet config (model, thresholds), the live steerer list from `/api/steerers`, the decisions switch and settings, and the alarms of this area. The decision points are on `/decisions`. |
@@ -195,6 +195,7 @@ The components once at the top level of `lib/components/` now live in `detail/` 
 | `SessionOverview` | `shell/SessionOverview.svelte` | `now`, `timeline` snippet | `/sessions/[id]` landing dashboard; embeds the timeline below the seam. |
 | `SessionsColumn` | `shell/SessionsColumn.svelte` | `now` | Legacy session-list column (Storybook harness only; no longer mounted by the layout). |
 | `SessionTimeline` | `shell/SessionTimeline.svelte` | `detailStore`, `now` | Unified session-wide band timeline with windowing. |
+| `NoticesMenu` | `shell/NoticesMenu.svelte` | `load?`, `pollMs?` | Top-bar button with a count, and the list of what is wrong now: alerts first, then notices, each with one link. Reads `GET /api/mike/state` every minute while the page is visible. |
 | `StatusIndicators` | `shell/StatusIndicators.svelte` | `stats` | Top-bar status pills (persistence on/off, etc.). |
 | `ToolUsesPanel` | `shell/ToolUsesPanel.svelte` | `sessionId`, `now` | Side panel: full session tool-use table (paginated). Mounted by `SessionOverview`. |
 | `TopBar` | `shell/TopBar.svelte` | `stats`, `onRefresh` | Top chrome: endpoints, LIVE/PAUSED, refresh/pause buttons. |

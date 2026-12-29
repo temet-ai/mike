@@ -33,6 +33,8 @@ mod agents_scanner_bulk_upsert;
 mod agents_scanner_db;
 #[path = "integration/ask_ledger.rs"]
 mod ask_ledger;
+#[path = "integration/by_hand_runs.rs"]
+mod by_hand_runs;
 #[path = "integration/case_insensitive_names.rs"]
 mod case_insensitive_names;
 #[path = "integration/change_log.rs"]

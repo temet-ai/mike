@@ -2,7 +2,7 @@
 title: Frontend Component Catalogue
 status: active
 created: 2026-09-08
-updated: 2026-12-26
+updated: 2026-12-29
 summary: Every component-name family (Card, Panel, Row, ...) with two or more members, its canonical component, and why every other member is not yet an extension of it.
 ---
 
@@ -555,3 +555,4 @@ Highest importer count (3); a generic masked key/value table for HTTP headers.
 - `frontend/src/lib/components/code-findings/RuleCatalogueTable.svelte` — keep: every code rule mike runs, grouped by language with severity, source and what each replaces; built on `ui/data-table`, a different row type (`CodeRuleInfo`).
 - `frontend/src/lib/components/settings/knowledge/KnowledgeKindsTable.svelte` — keep: the `/settings/knowledge` list, one row per knowledge kind with items, embedded, waiting and failed counts, an embedding switch and tune and delete actions; built on `ui/data-table`, a different row type (`KnowledgeKind`).
 - `frontend/src/lib/components/code-findings/CheckoutRulesTable.svelte` — keep: the watched checkouts joined to the project rule files each loads, with the load error printed in full under its row; built on `ui/data-table`, a different row type (`CodeProjectRules`).
+- `frontend/src/lib/components/machines/KeepsFailingTable.svelte` — keep: the jobs and workers that keep failing the same way, on `/machines`; one row group per failure with a line for each count and start, every reason in full, and its report; built on `ui/data-table`, a different row type (`RepeatedFailure`).

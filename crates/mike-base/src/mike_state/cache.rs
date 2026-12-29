@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::InForce;
 use crate::store::persistence::state::mike_now::{MikeNowRow, WorkerRoleRow};
+use crate::store::persistence::state::repeated_failures::RepeatedFailure;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 pub const REFRESH_EVERY: Duration = Duration::from_secs(30);
@@ -21,6 +22,21 @@ pub struct MikeState {
     pub machine: Option<Uuid>,
     pub machines: Vec<MikeNowRow>,
     pub roles: Vec<WorkerRoleRow>,
+    pub failing: FailingNow,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct FailingNow {
+    pub read_at: Option<DateTime<Utc>>,
+    pub rows: Vec<RepeatedFailure>,
+}
+
+impl FailingNow {
+    pub fn known_at(&self, now: DateTime<Utc>) -> Option<&[RepeatedFailure]> {
+        self.read_at
+            .is_some_and(|at| now - at <= ROLES_FRESH_FOR)
+            .then_some(self.rows.as_slice())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -94,6 +110,15 @@ pub async fn read(
     persist: &PersistHandle,
     machine: Option<Uuid>,
 ) -> Result<MikeState, PersistError> {
+    let mut state = read_machines(persist, machine).await?;
+    state.failing = read_failing(persist, &state.machines).await;
+    Ok(state)
+}
+
+async fn read_machines(
+    persist: &PersistHandle,
+    machine: Option<Uuid>,
+) -> Result<MikeState, PersistError> {
     let (machines, roles) =
         tokio::try_join!(persist.read_mike_now(None), persist.read_worker_roles())?;
     Ok(MikeState {
@@ -101,7 +126,28 @@ pub async fn read(
         machine,
         machines,
         roles,
+        failing: FailingNow::default(),
     })
+}
+
+async fn read_failing(persist: &PersistHandle, machines: &[MikeNowRow]) -> FailingNow {
+    let read = persist.read_repeated_failures(machines);
+    match tokio::time::timeout(READ_DEADLINE, read).await {
+        Ok(Ok(rows)) => FailingNow {
+            read_at: Some(Utc::now()),
+            rows,
+        },
+        Ok(Err(error)) => failing_not_read(&error.to_string()),
+        Err(_) => failing_not_read("timed out"),
+    }
+}
+
+fn failing_not_read(reason: &str) -> FailingNow {
+    tracing::warn!(
+        reason,
+        "what keeps failing was not read; the last one is kept"
+    );
+    FailingNow::default()
 }
 
 pub struct Cache {
@@ -153,8 +199,12 @@ pub fn poke() {
 
 pub async fn refresh_once(persist: &PersistHandle) {
     let machine = persist.host_machine();
-    match tokio::time::timeout(READ_DEADLINE, read(persist, machine)).await {
-        Ok(Ok(state)) => {
+    match tokio::time::timeout(READ_DEADLINE, read_machines(persist, machine)).await {
+        Ok(Ok(mut state)) => {
+            state.failing = read_failing(persist, &state.machines).await;
+            if state.failing.read_at.is_none() {
+                state.failing = CACHE.current().failing.clone();
+            }
             CACHE.offer(state);
         }
         Ok(Err(error)) => kept_last(&error.to_string()),

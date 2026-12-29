@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::super::{PersistError, PersistHandle};
+use crate::mike_state::failing::WorkerFailing;
 use crate::worker_state::Refusal;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, sqlx::FromRow)]
@@ -30,6 +31,9 @@ pub struct WorkerRow {
     pub last_result: Option<serde_json::Value>,
     #[serde(default)]
     pub last_useful_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    #[sqlx(json)]
+    pub failing: WorkerFailing,
 }
 
 impl WorkerRow {
@@ -65,6 +69,7 @@ pub struct WorkerFinish {
     pub error: Option<String>,
     pub result: Option<serde_json::Value>,
     pub useful_at: Option<DateTime<Utc>>,
+    pub failing: WorkerFailing,
     pub before_finished: Option<DateTime<Utc>>,
     pub before_window: Option<DateTime<Utc>>,
     pub seeded: bool,
@@ -82,14 +87,14 @@ struct MachineWorkerRow {
 const SELECT_WORKER: &str = r"SELECT machine_uuid, worker, role, boot_id, cadence_kind,
         cadence_secs, record_interval_secs, lease_timeout_secs, last_started_at, last_finished_at,
         last_outcome, last_skip, last_due, last_window_start, last_trigger, quiet_until,
-        last_error, updated_at, skip_detail, last_result, last_useful_at
+        last_error, updated_at, skip_detail, last_result, last_useful_at, failing
    FROM state.workers
   WHERE machine_uuid = $1 AND worker = $2";
 
 const SELECT_ALL_WORKERS: &str = r"SELECT machine_uuid, worker, role, boot_id, cadence_kind,
         cadence_secs, record_interval_secs, lease_timeout_secs, last_started_at, last_finished_at,
         last_outcome, last_skip, last_due, last_window_start, last_trigger, quiet_until,
-        last_error, updated_at, skip_detail, last_result, last_useful_at
+        last_error, updated_at, skip_detail, last_result, last_useful_at, failing
    FROM state.workers
   ORDER BY machine_uuid, worker";
 
@@ -97,11 +102,12 @@ const UPSERT_WORKERS: &str = r"INSERT INTO state.workers AS w
         (machine_uuid, worker, role, boot_id, cadence_kind, cadence_secs, record_interval_secs,
          lease_timeout_secs, last_started_at, last_finished_at, last_outcome, last_skip, last_due,
          last_window_start, last_trigger, quiet_until, last_error, updated_at, skip_detail,
-         last_result, last_useful_at)
+         last_result, last_useful_at, failing)
     SELECT $1, r.worker, r.role, r.boot_id, r.cadence_kind, r.cadence_secs, r.record_interval_secs,
            r.lease_timeout_secs, r.last_started_at, r.last_finished_at, r.last_outcome, r.last_skip,
            r.last_due, r.last_window_start, r.last_trigger, r.quiet_until, r.last_error,
-           COALESCE(r.updated_at, now()), r.skip_detail, r.last_result, r.last_useful_at
+           COALESCE(r.updated_at, now()), r.skip_detail, r.last_result, r.last_useful_at,
+           COALESCE(r.failing, '{}'::jsonb)
       FROM jsonb_populate_recordset(NULL::state.workers, $2) r
     ON CONFLICT (machine_uuid, worker) DO UPDATE SET
         role = EXCLUDED.role,
@@ -128,14 +134,18 @@ const UPSERT_WORKERS: &str = r"INSERT INTO state.workers AS w
         updated_at = GREATEST(w.updated_at, EXCLUDED.updated_at),
         skip_detail = EXCLUDED.skip_detail,
         last_result = EXCLUDED.last_result,
-        last_useful_at = GREATEST(w.last_useful_at, EXCLUDED.last_useful_at)";
+        last_useful_at = GREATEST(w.last_useful_at, EXCLUDED.last_useful_at),
+        failing = CASE WHEN w.last_finished_at IS NULL
+                            OR EXCLUDED.last_finished_at >= w.last_finished_at
+                       THEN EXCLUDED.failing ELSE w.failing END";
 
 const FINISH_WORKER: &str = r"WITH finished AS (
         INSERT INTO state.workers AS w
             (machine_uuid, worker, role, boot_id, cadence_kind, cadence_secs, record_interval_secs,
              lease_timeout_secs, last_finished_at, last_outcome, last_due, last_window_start,
-             last_trigger, last_error, updated_at, last_result, last_useful_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, now(), $19, $20)
+             last_trigger, last_error, updated_at, last_result, last_useful_at, failing)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, now(), $19, $20,
+                $21)
         ON CONFLICT (machine_uuid, worker) DO UPDATE SET
             role = EXCLUDED.role,
             boot_id = EXCLUDED.boot_id,
@@ -160,6 +170,9 @@ const FINISH_WORKER: &str = r"WITH finished AS (
             last_error = EXCLUDED.last_error,
             last_result = EXCLUDED.last_result,
             last_useful_at = GREATEST(w.last_useful_at, EXCLUDED.last_useful_at),
+            failing = CASE WHEN w.last_finished_at IS NULL
+                                OR EXCLUDED.last_finished_at >= w.last_finished_at
+                           THEN EXCLUDED.failing ELSE w.failing END,
             updated_at = now()
         RETURNING 1
     ),
@@ -272,6 +285,7 @@ impl PersistHandle {
                 .bind(finish.started_at)
                 .bind(&finish.result)
                 .bind(finish.useful_at)
+                .bind(sqlx::types::Json(&finish.failing))
                 .fetch_one(&self.pool)
                 .await?;
             Ok(first)

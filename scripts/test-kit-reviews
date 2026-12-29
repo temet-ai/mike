@@ -97,7 +97,7 @@ OUT=""; ERR=""; RC=0
 run_job() {
   rm -rf "$SCRATCH/state"
   OUT="$(cd "$SCRATCH" && env -i PATH="$SCRATCH/nobin:/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin" HOME="$HOME_DIR" \
-    STUB_DIR="$FIX" KIT_REVIEWS_STATE="$SCRATCH/state" "$@" 2>"$SCRATCH/err" </dev/null)"
+    MIKE_JOB_RUN=kit_reviews STUB_DIR="$FIX" KIT_REVIEWS_STATE="$SCRATCH/state" "$@" 2>"$SCRATCH/err" </dev/null)"
   RC=$?
   ERR="$(cat "$SCRATCH/err")"
 }

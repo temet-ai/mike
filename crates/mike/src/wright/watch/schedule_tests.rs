@@ -45,6 +45,7 @@ fn state() -> MikeState {
             role("rerank_nightly", B),
             role("embedder", B),
         ],
+        failing: crate::mike_state::cache::FailingNow::default(),
     }
 }
 

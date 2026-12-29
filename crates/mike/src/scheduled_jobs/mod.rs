@@ -1,8 +1,12 @@
 mod alarm;
+pub(crate) mod by_hand;
 mod control;
 mod history;
 mod jobs;
 mod lease;
+pub(crate) mod part;
+pub(crate) mod reasons;
+pub(crate) mod report;
 mod root;
 mod run_now;
 mod runner;
@@ -31,7 +35,7 @@ pub(crate) use jobs::leased_job_names;
 pub(crate) use jobs::{JOBS, Job};
 pub(crate) use root::{Presence, locate};
 pub(crate) use run_now::{RefusalReason, RunRefusal, request_run};
-pub(crate) use view::{JobState, JobView, build_view};
+pub(crate) use view::{JobScope, JobState, JobView, Repeats, build_view};
 
 use crate::worker_state::{DueReason, Ran, Refusal, Skip, WorkerRecord};
 use control::{RunRecord, Trigger};
@@ -181,10 +185,24 @@ impl Worker {
             return;
         };
         self.machine = persist.host_machine();
+        history::count_earlier_failures(persist, self.job, self.machine).await;
         let Some(runs) = history::load(persist, self.job, self.machine).await else {
             return;
         };
         self.schedule = history::restore(self.job, &runs).schedule;
+    }
+
+    async fn take_stored_failures(&mut self) {
+        let Some(persist) = &self.persist else {
+            return;
+        };
+        let Some(runs) = history::load(persist, self.job, self.machine).await else {
+            return;
+        };
+        if runs.latest.is_some() {
+            let stored = history::restore(self.job, &runs).schedule;
+            self.schedule = std::mem::take(&mut self.schedule).with_failures_of(&stored);
+        }
     }
 
     fn skipped(&self, skip: Skip) {
@@ -242,6 +260,7 @@ impl Worker {
         if let Some(record) = &self.record {
             record.started();
         }
+        self.take_stored_failures().await;
         let Some(report) = self.run_alive(TICK).await else {
             return;
         };
@@ -326,6 +345,10 @@ impl Worker {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "repeated_db_tests.rs"]
+mod repeated_db_tests;
 
 #[cfg(test)]
 #[path = "state_db_tests.rs"]

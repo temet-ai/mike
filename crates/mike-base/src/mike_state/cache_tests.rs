@@ -22,6 +22,7 @@ fn state(status: &str, age: f64) -> MikeState {
         machine: Some(Uuid::nil()),
         machines: Vec::new(),
         roles: vec![role(status, age)],
+        failing: crate::mike_state::cache::FailingNow::default(),
     }
 }
 

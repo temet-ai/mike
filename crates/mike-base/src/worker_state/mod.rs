@@ -19,6 +19,8 @@ mod alive_tests;
 #[cfg(test)]
 mod db_tests;
 #[cfg(test)]
+mod failing_db_tests;
+#[cfg(test)]
 mod idle_db_tests;
 #[cfg(test)]
 mod idle_tests;

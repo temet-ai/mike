@@ -73,6 +73,7 @@ mod tests {
             known: true,
             detail: String::new(),
             fix: String::new(),
+            href: None,
             observed_at: Utc::now(),
         }
     }

@@ -50,6 +50,7 @@ pub(crate) fn machine_row(machine: Uuid, links: Value, dependencies: Value) -> M
 fn cached(links: Value, dependencies: Value) {
     let machine = Uuid::new_v4();
     cache().offer(MikeState {
+        failing: crate::mike_state::cache::FailingNow::default(),
         read_at: Some(Utc::now()),
         machine: Some(machine),
         machines: vec![machine_row(machine, links, dependencies)],

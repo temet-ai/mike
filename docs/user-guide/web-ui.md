@@ -67,6 +67,7 @@ The top bar is on every page.
 | **Search** | Opens the search box above |
 | `proxy → http://localhost:9988` | The address Claude Code sends its requests to |
 | `fwd → api.anthropic.com` | Where mike forwards them |
+| **Notices** | How many things need you, and the list of them: what does not work, and each job or background worker that keeps failing the same way. Each has a link to where to look. A notice cannot be dismissed; it goes when the fault does |
 | Status indicators | Whether the page is connected to mike, how many requests were captured (click it for the feed), and **Persistence off** when mike is not saving what it captures |
 | **pause** / **resume** | Stops and restarts live updates in your browser. Capture carries on |
 | **refresh** | Reloads the counts |

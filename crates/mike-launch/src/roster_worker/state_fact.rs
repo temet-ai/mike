@@ -21,6 +21,7 @@ fn fact(state: CapabilityState, detail: String, fix: &str, now: DateTime<Utc>) -
         known: true,
         detail,
         fix: fix.to_owned(),
+        href: None,
         observed_at: now,
     }
 }
