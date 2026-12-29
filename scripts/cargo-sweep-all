@@ -26,6 +26,8 @@
 # CACHEDIR.TAG are target folders too (target/fleet, target/fleet-check, any
 # CARGO_TARGET_DIR=target/<name>); nothing else is searched inside one.
 #
+# A build folder with a file .sweep-keep in it, or beside it, is left alone.
+#
 # Usage: cargo-sweep-all [--dry-run]    --dry-run reports what would go, deletes nothing.
 set -u
 
@@ -226,9 +228,15 @@ warm() {
   return 1
 }
 
+# A project says that a build folder stays as it is, however long nothing is built in it, with a
+# file .sweep-keep in that folder or the one above: for an engine compiled once and copied into
+# every new checkout, being idle is its normal state.
+marked() { [[ -e "$1/.sweep-keep" || -e "$(dirname "$1")/.sweep-keep" ]]; }
+
 kept=()
 for dir in "${targets[@]+"${targets[@]}"}"; do
   [[ -d "${dir}" ]] || continue
+  marked "${dir}" && continue
   tree="$(dirname "${dir}")"
   why=""
   if warm "${dir}"; then
