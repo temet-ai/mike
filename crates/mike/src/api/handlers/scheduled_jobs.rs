@@ -97,7 +97,7 @@ async fn gather(state: &AppState) -> ScheduledJobsResponse {
                 .map(|(_, name)| name.clone())
         });
         super::scheduled_jobs_status::fill(&mut view, job, &roles);
-        view.repeated = repeats(&failing, &view, machine_uuid);
+        view.repeated = repeats(failing, &view, machine_uuid);
         jobs.push(view);
     }
     ScheduledJobsResponse {
