@@ -99,11 +99,8 @@ elsewhere since. The lessons stay on their sides and the pair keeps its height.
 		).toBeVisible();
 
 		const row = canvasElement.querySelector<HTMLElement>('[data-slot="topic-merge-row"]')!;
-		await waitFor(() =>
-			expect(
-				row.getAnimations({ subtree: true }).filter((a) => a.playState === 'running')
-			).toHaveLength(0)
-		);
+		// A finished animation that is still there holds the opening row shut.
+		await waitFor(() => expect(row.getAnimations({ subtree: true })).toHaveLength(0));
 		const height = row.getBoundingClientRect().height;
 		const undone =
 			'Merge undone. 1 of 2 lessons went back to price-list; the rest have been filed elsewhere since.';
