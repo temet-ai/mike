@@ -12,6 +12,7 @@ use crate::state_store::LinkRow;
 use crate::store::persistence::test_support::{TestDb, TestDbHandle};
 use crate::worker_roles::{self, Need, RoleSpec};
 
+mod account;
 mod beats;
 mod builds;
 mod executors;

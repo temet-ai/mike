@@ -28,6 +28,8 @@ use crate::store::persistence::test_support::{
 };
 use crate::store::retention::RetentionPolicy;
 
+mod account_refused;
+
 struct Fixture {
     handle: TestDbHandle,
     db: PersistHandle,

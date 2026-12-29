@@ -100,3 +100,30 @@ fn side_call_claude_limit_never_exceeds_the_fallback_limit() {
     assert_eq!(lowered.fallback_limit_for(Provider::Claude), 5);
     assert_eq!(lowered.fallback_limit_for(Provider::OpenRouter), 5);
 }
+
+#[test]
+fn side_call_route_refused_account_leaves_claude_out_with_the_reason() {
+    let mut capabilities = healthy();
+    let account = Capability::ClaudeAccount;
+    let since = Utc::now() - chrono::Duration::hours(2);
+    capabilities.rows.insert(
+        account.as_str().to_owned(),
+        crate::machine_state::CapabilityState {
+            ok: false,
+            detail: Some("HTTP 403: a payment is past due".to_owned()),
+            checked_at: Utc::now(),
+            since,
+        },
+    );
+    let route = chain(&["claude/haiku", FALLBACK], &capabilities).call_route();
+    assert_eq!(route.runs_on.as_deref(), Some(FALLBACK));
+    assert_eq!(
+        route.skipped,
+        [SkippedModel {
+            position: 0,
+            model: "claude/haiku".to_owned(),
+            reason: "the Claude account: HTTP 403: a payment is past due".to_owned(),
+            since: Some(since),
+        }]
+    );
+}

@@ -40,7 +40,10 @@ impl OpenRouterClient {
                     RecordFields {
                         usage: None,
                         generation_id: None,
-                        http_status: None,
+                        http_status: match &e {
+                            LlmError::AccountRefused { status, .. } => Some(*status),
+                            _ => None,
+                        },
                         latency: started.elapsed(),
                         request_body: Some(sent_body),
                     },

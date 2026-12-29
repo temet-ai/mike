@@ -223,7 +223,7 @@ async fn decide(persist: &PersistHandle, spec: &'static RoleSpec) -> Verdict {
         Need::Chain { key } => chain_verdict(persist, &caps, key).await,
         Need::Embedder => caps.has(Capability::EmbedderEndpoint),
         Need::Reranker => caps.has(Capability::RerankerEndpoint),
-        Need::ClaudeCli => caps.has(Capability::ClaudeCli),
+        Need::ClaudeCli => caps.claude_cli(),
     }
 }
 

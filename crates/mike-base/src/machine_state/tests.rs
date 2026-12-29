@@ -83,6 +83,23 @@ fn knows_without_capability_rows_is_false() {
 }
 
 #[test]
+fn can_run_claude_follows_the_account_and_treats_a_missing_row_as_accepted() {
+    let claude = ModelRef::parse("claude/haiku");
+    let mut rows = all_providers();
+    rows.push((Capability::ClaudeCli, true));
+    assert_eq!(caps(&rows).can_run(&claude), Verdict::Yes);
+    assert_eq!(caps(&rows).claude_cli(), Verdict::Yes);
+    rows.push((Capability::ClaudeAccount, false));
+    rows.push((Capability::AgyCli, true));
+    assert!(caps(&rows).can_run(&claude).is_no());
+    assert!(caps(&rows).claude_cli().is_no());
+    assert_eq!(
+        caps(&rows).can_run(&ModelRef::parse("agy/gemini-low")),
+        Verdict::Yes
+    );
+}
+
+#[test]
 fn capability_parse_round_trips_every_name() {
     for capability in Provider::ALL
         .into_iter()

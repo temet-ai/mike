@@ -2,7 +2,7 @@
 title: Database Schema Reference
 status: active
 created: 2026-05-01
-updated: 2026-12-28
+updated: 2026-12-29
 summary: Reference for mike's multi-schema Postgres database — tables, columns, FKs, indexes, views, and triggers. The migrations are the source of truth.
 ---
 
@@ -271,7 +271,7 @@ does not refuse a value because of it. No row ever holds a key.
 | Column | Type | Purpose |
 |---|---|---|
 | `machine_uuid` | `UUID NOT NULL` | FK → `projects.machines(machine_uuid)` ON DELETE CASCADE |
-| `capability` | `TEXT NOT NULL` | CHECK, a closed set plus the prefix `setting:`: `provider:openrouter`, `provider:claude`, `provider:codex`, `provider:local`, `provider:agy`, `cli:claude`, `cli:codex`, `cli:agy`, `key:openrouter`, `key:local_llm`, `endpoint:local_llm`, `endpoint:embedder`, `endpoint:reranker`, and `setting:<key>` (migration `20261217100031`, #633): one row per checked model setting in force, `ok` whether this machine can run what the setting names, `detail` ending ` \| roles: <roles that need it>`. Read by the Wright check `setting_machine_cannot_run` |
+| `capability` | `TEXT NOT NULL` | CHECK, a closed set plus the prefix `setting:`: `provider:openrouter`, `provider:claude`, `provider:codex`, `provider:local`, `provider:agy`, `cli:claude`, `cli:codex`, `cli:agy`, `account:claude` (`20270101020250`, #1179: not ok while Claude refuses the signed-in account; a machine with no such row counts as accepted), `key:openrouter`, `key:local_llm`, `endpoint:local_llm`, `endpoint:embedder`, `endpoint:reranker`, and `setting:<key>` (migration `20261217100031`, #633): one row per checked model setting in force, `ok` whether this machine can run what the setting names, `detail` ending ` \| roles: <roles that need it>`. Read by the Wright check `setting_machine_cannot_run` |
 | `ok` | `BOOLEAN NOT NULL` | Whether the last probe found it working |
 | `detail` | `TEXT` | Why not, in words (`key rejected (401); read from <env var>`, `unreachable: …`); never the key |
 | `checked_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Moves on every probe |
@@ -870,9 +870,9 @@ view reads `projects.machines`, `projects.machine_capabilities`, `state.machine_
 ### `state.llm_links`
 
 Per machine and link: the LLM link stores (steering health, role outages with `announced`, the
-claude CLI usage-limit gate, provider timeout backoff, the decision breaker, side-call link breakers
+claude CLI usage-limit gate, the refused Claude account, provider timeout backoff, the decision breaker, side-call link breakers
 and their fallback window, the reranker breaker). Primary key `(machine_uuid, link)`; `link` is
-`steering`, `claude_cli`, `decisions`, `rerank`, `side_call_fallback`, `role:<role>`, `provider:<name>`
+`steering`, `claude_cli`, `claude_account` (`20270101020250`, #1179), `decisions`, `rerank`, `side_call_fallback`, `role:<role>`, `provider:<name>`
 or `side_call:<model>`. Columns: `failures`, `failing_since`, `announced`, `open_until`, `cooldown_ms`,
 `hold_until`, `hold_wait_ms`, `timeout_streak`, `recent_calls TIMESTAMPTZ[]`, `last_failure JSONB`,
 `updated_at`. Loaded whole for this machine at boot (`llm/link_state.rs::restore`).
@@ -880,6 +880,11 @@ A provider timeout records its latest time as the only entry in `recent_calls`, 
 `failing_since` for the start of the streak. After one probe period of failure, lease admission
 blocks the affected provider until two probe periods have elapsed since its last timeout.
 Older rows without a last timeout use the start of the streak. The next successful call clears it.
+The `claude_account` row exists only while Claude refuses the account this machine is signed in with
+(HTTP 401, 402 or 403). `failing_since` is the first refusal, `hold_until` the time of the next check,
+`announced` whether the operator's notice was given, and `last_failure` holds `status`, `message` and
+`account` (the organisation and address `claude auth status` names). The machine probe's check deletes
+the row when Claude answers it, or answers it with a usage limit.
 
 ### `state.llm_limiter_windows`
 
@@ -1279,9 +1284,11 @@ old, and `unknown` after.
 
 ### `state.machine_links` (view)
 
-`20261211100014_state_machine_links_view.sql`, last rewritten by `20261231231310` (#1078). One condition per machine and LLM link, listed when
+`20261211100014_state_machine_links_view.sql`, last rewritten by `20270101020250` (#1179). One condition per machine and LLM link, listed when
 the machine has a `state.llm_links` row for it or a capability the link needs. First match wins:
-`logged_out`, `no_key` or `unreachable` (a needed `projects.machine_capabilities` row is not ok),
+`logged_out`, `account_refused`, `no_key` or `unreachable` (a needed `projects.machine_capabilities`
+row is not ok; the links `provider:claude`, `claude_cli` and `claude_account` need both `cli:claude`
+and `account:claude`, and a signed-out CLI is named first),
 `out_of_credit` (`provider:openrouter`, when its scope is out of credit), `usage_limited`,
 `breaker_open`, `backing_off`, `answering` (no failures), `unknown`. `decisions` is the link to mike's
 own decision model: it needs no capability, and its condition comes

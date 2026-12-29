@@ -1,6 +1,7 @@
 use crate::store::persistence::web_repo::WebPersist as _;
 use std::path::Path;
 
+use chrono::Utc;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -9,6 +10,7 @@ use super::conversation_file::{self, Purpose};
 use super::home::RunDir;
 use super::supervise::RunEnd;
 use super::{RunMode, compare, finding, refusal};
+use crate::llm::claude::account;
 use crate::store::persistence::wright::{Accepted, AcceptedRun};
 
 pub(super) const NOT_LIVE: &str =
@@ -191,6 +193,12 @@ pub(crate) async fn settle(ctx: &EngineerContext, run: &Ended<'_>, outcome: &Run
     settled
 }
 
+fn note_refused_account(dir: &RunDir) {
+    if let Some(refusal) = refusal::account_refusal(&dir.stdout) {
+        account::tell(account::HOLD.refused(refusal, Utc::now()));
+    }
+}
+
 async fn settle_output(ctx: &EngineerContext, run: &Ended<'_>, outcome: &RunEnd) -> Settled {
     let code = match outcome {
         RunEnd::Killed { reason } => {
@@ -199,6 +207,7 @@ async fn settle_output(ctx: &EngineerContext, run: &Ended<'_>, outcome: &RunEnd)
         }
         RunEnd::Exited { code } => *code,
     };
+    note_refused_account(run.dir);
     let bytes = match read(&run.dir.output, run.mode, code) {
         Ok(bytes) => bytes,
         Err(reason) => {

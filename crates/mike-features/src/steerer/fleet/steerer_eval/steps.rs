@@ -116,13 +116,17 @@ async fn written_verdict(
 ) -> Result<SteererVerdict, Exit> {
     match attempt_verdict(call, window.target, steerer, state.debounce).await {
         VerdictAttempt::Success(verdict) => Ok(*verdict),
-        VerdictAttempt::Refused => {
-            state.outcome.refused = true;
-            state.outcome.abstain(Abstention::GovernorRefused);
+        VerdictAttempt::Refused(Abstention::AccountRefused) => {
+            state.outcome.abstain(Abstention::AccountRefused);
             Err(Exit::not_judged(
-                StepOutcome::StopWindow,
-                Abstention::GovernorRefused,
+                StepOutcome::Continue,
+                Abstention::AccountRefused,
             ))
+        }
+        VerdictAttempt::Refused(reason) => {
+            state.outcome.refused = true;
+            state.outcome.abstain(reason);
+            Err(Exit::not_judged(StepOutcome::StopWindow, reason))
         }
         VerdictAttempt::Failed => {
             state.outcome.failed = true;

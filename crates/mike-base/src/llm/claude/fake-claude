@@ -31,6 +31,7 @@ case "$mode" in
         cat "$dir/reply"
         exit 1
         ;;
+    counted) cat >/dev/null; echo x >> "$dir/calls" ;;
     *) exit 64 ;;
 esac
 cat "$dir/reply"

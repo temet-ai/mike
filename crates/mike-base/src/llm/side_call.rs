@@ -163,6 +163,7 @@ fn falls_through(error: &LlmError) -> bool {
         | LlmError::RateLimited { .. }
         | LlmError::SpendCeilingExceeded { .. }
         | LlmError::UsageLimited { .. }
+        | LlmError::AccountRefused { .. }
         | LlmError::PlanLeftToSessions { .. }
         | LlmError::OutOfCredit { .. } => true,
         LlmError::Http { status } => matches!(status, 500..=599 | 401 | 402 | 403 | 404 | 429),
@@ -353,7 +354,10 @@ impl SideCallChain {
     fn note_failure(link: &Link, error: &LlmError) {
         if is_local_busy(error)
             || is_limiter_refusal(error)
-            || matches!(error, LlmError::OutOfCredit { .. })
+            || matches!(
+                error,
+                LlmError::OutOfCredit { .. } | LlmError::AccountRefused { .. }
+            )
         {
             return;
         }

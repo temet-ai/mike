@@ -7,6 +7,8 @@ use serde_json::Value;
 use super::cache::{MikeState, RolesAt, not_known_since};
 use super::credit::{self, Credit};
 use super::local::{Fact, Local};
+use crate::llm::claude::account;
+use crate::llm::link_state::CLAUDE_ACCOUNT;
 use crate::store::persistence::state::mike_now::MikeNowRow;
 use crate::web_base::capability::CapabilityState;
 
@@ -14,6 +16,7 @@ pub const OK: &str = "ok";
 pub const DEGRADED: &str = "degraded";
 
 pub const SESSION_LINKS: [&str; 1] = [crate::llm::link_state::STEERING];
+const ACCOUNT_REFUSED: &str = "account_refused";
 const OUR_MODEL_FIX: &str = "Check that the model's server runs and that this machine reaches the \
                              address in the setting local_answers.url";
 pub const FLAGGED_ROLE_STATUSES: [&str; 6] = [
@@ -53,6 +56,7 @@ pub fn evaluate(state: &MikeState, local: &Local, now: DateTime<Utc>) -> Alerts 
         facts.extend(load_facts(machine, now));
         facts.extend(boot_facts(machine, now));
     }
+    facts.extend(claude_account_fact(state, now));
     facts.extend(role_facts(state, now));
     let alerts: Vec<Fact> = facts.iter().filter(|fact| fact.counts()).cloned().collect();
     let notices = facts
@@ -149,7 +153,9 @@ fn link_facts(machine: &MikeNowRow, now: DateTime<Utc>) -> Vec<Fact> {
         .filter_map(|link| {
             let name = link["link"].as_str()?;
             let condition = link["condition"].as_str()?;
-            if matches!(condition, "answering" | "unknown") {
+            if matches!(condition, "answering" | "unknown" | ACCOUNT_REFUSED)
+                || name == CLAUDE_ACCOUNT
+            {
                 return None;
             }
             let session = SESSION_LINKS.contains(&name);
@@ -178,6 +184,101 @@ fn link_facts(machine: &MikeNowRow, now: DateTime<Utc>) -> Vec<Fact> {
             })
         })
         .collect()
+}
+
+struct RefusedMachine {
+    name: String,
+    since: Option<DateTime<Utc>>,
+    answer: Option<String>,
+}
+
+impl RefusedMachine {
+    fn named(&self) -> String {
+        match self.since {
+            Some(since) => format!("{} (since {})", self.name, account::since_text(since)),
+            None => self.name.clone(),
+        }
+    }
+}
+
+fn refused_machine(machine: &MikeNowRow) -> Option<RefusedMachine> {
+    let link = machine
+        .links
+        .as_array()?
+        .iter()
+        .find(|link| link["link"] == CLAUDE_ACCOUNT)?;
+    let since = link["failing_since"]
+        .as_str()
+        .and_then(|since| since.parse::<DateTime<Utc>>().ok());
+    let refused = link["condition"] == ACCOUNT_REFUSED;
+    if !refused && since.is_none() {
+        return None;
+    }
+    Some(RefusedMachine {
+        name: machine
+            .name
+            .clone()
+            .unwrap_or_else(|| machine.machine_uuid.to_string()),
+        since,
+        answer: link["detail"]
+            .as_str()
+            .filter(|_| refused)
+            .map(str::to_owned),
+    })
+}
+
+fn listed(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [only] => only.clone(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
+}
+
+fn refusals_in_words(refused: &[RefusedMachine]) -> String {
+    let answers: BTreeSet<Option<&str>> = refused.iter().map(|m| m.answer.as_deref()).collect();
+    let sentences: Vec<String> = answers
+        .into_iter()
+        .map(|answer| {
+            let machines: Vec<String> = refused
+                .iter()
+                .filter(|machine| machine.answer.as_deref() == answer)
+                .map(RefusedMachine::named)
+                .collect();
+            let said = answer.map_or_else(String::new, |said| {
+                format!(" Claude's answer: {}", account::closed(said))
+            });
+            format!(
+                "Claude has refused the account on {}.{said}",
+                listed(&machines)
+            )
+        })
+        .collect();
+    sentences.join(" ")
+}
+
+fn claude_account_fact(state: &MikeState, now: DateTime<Utc>) -> Option<Fact> {
+    let refused: Vec<RefusedMachine> = state
+        .machines
+        .iter()
+        .filter(|machine| machine.up)
+        .filter_map(refused_machine)
+        .collect();
+    if refused.is_empty() {
+        return None;
+    }
+    let names: Vec<String> = refused.iter().map(|machine| machine.name.clone()).collect();
+    Some(Fact {
+        affects_sessions: true,
+        detail: refusals_in_words(&refused),
+        fix: account::linked_fix_on(&listed(&names)),
+        ..fact(
+            "claude_account",
+            "Claude account",
+            CapabilityState::Degraded,
+            now,
+        )
+    })
 }
 
 fn load_facts(machine: &MikeNowRow, now: DateTime<Utc>) -> Vec<Fact> {

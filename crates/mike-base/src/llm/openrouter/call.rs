@@ -335,6 +335,9 @@ impl OpenRouterClient {
                 .attempt_local_verdict(&target.model, system, user, schema, live)
                 .await;
         }
+        if target.provider == Provider::Claude {
+            self.admit_claude_account()?;
+        }
         if target.provider != Provider::OpenRouter {
             self.admit_paid(target.provider)?;
         }

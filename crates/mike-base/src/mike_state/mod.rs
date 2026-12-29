@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod account_link_db_tests;
 pub mod alerts;
 pub mod boot;
 pub mod boot_live;

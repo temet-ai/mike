@@ -464,3 +464,21 @@ async fn side_chain_hands_off_on_out_of_credit() -> anyhow::Result<()> {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn side_call_refused_account_is_answered_by_the_next_model() -> anyhow::Result<()> {
+    use crate::llm::claude::bin_env::{FakeClaude, REFUSED_403};
+
+    let _cli = FakeClaude::failing(REFUSED_403)?;
+    let next = answering(true).await;
+    let chain = SideCallChain::new(vec![
+        link(&next, "claude/haiku")?,
+        link(&next, "google/second")?,
+    ]);
+    let outcome = chain
+        .verdict::<TestVerdict>("sys", "user", test_schema())
+        .await?;
+    assert_eq!(outcome.model, "google/second");
+    assert!(chain.links.iter().all(|link| link.pause().is_none()));
+    Ok(())
+}

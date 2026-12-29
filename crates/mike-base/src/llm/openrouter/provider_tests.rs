@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use super::test_support::{TestSink, TestVerdict, test_schema};
 use super::*;
-use crate::llm::claude::bin_env::BinEnv;
+use crate::llm::claude::bin_env::{BinEnv, FakeClaude, REFUSED_403};
 use crate::llm::provider::tests::InstalledProvider;
 
 const CLI_SUCCESS: &str = r#"{"is_error":false,"subtype":"success","session_id":"sess-1","usage":{"input_tokens":3,"cache_creation_input_tokens":100,"cache_read_input_tokens":20,"output_tokens":9},"modelUsage":{"claude-sonnet-5-5":{}},"structured_output":{"label":true},"result":"{\"label\":true}","type":"result"}"#;
@@ -153,6 +153,40 @@ async fn a_claude_model_set_on_one_role_runs_the_cli_without_any_provider() -> a
     assert_eq!(
         sink.recorded().first().map(|c| c.model.clone()).as_deref(),
         Some("claude/haiku")
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[serial_test::serial(llm_provider)]
+async fn a_refused_account_without_a_database_is_asked_again_on_every_call() -> anyhow::Result<()> {
+    let cli = FakeClaude::failing(REFUSED_403)?;
+    let sink = Arc::new(TestSink::default());
+    let judge = client("claude/haiku", sink.clone(), LlmRole::SessionJudge)?;
+    for call in 1..=2 {
+        let outcome = judge
+            .verdict::<TestVerdict>("sys", "user", test_schema())
+            .await;
+        assert!(
+            matches!(
+                outcome,
+                Err(LlmError::AccountRefused {
+                    status: 403,
+                    ran: true,
+                    ..
+                })
+            ),
+            "{outcome:?}"
+        );
+        assert_eq!(cli.starts(), call);
+    }
+    let calls = sink.recorded();
+    assert_eq!(calls.len(), 2);
+    assert!(
+        calls
+            .iter()
+            .all(|call| matches!(call.outcome, LlmCallOutcome::HttpError)
+                && call.http_status == Some(403))
     );
     Ok(())
 }

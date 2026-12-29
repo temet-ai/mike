@@ -8,6 +8,7 @@ describe('alertAction', () => {
 		['steering_failures', 'Open steering settings', '/settings/steering#steerer'],
 		['link:steering', 'Open steering settings', '/settings/steering#steerer'],
 		['capture_gap', 'Open setup checks', '/settings/setup#checks'],
+		['claude_account', 'Open machines', '/machines'],
 		['llm_credit', 'Open integrations', '/settings/integrations'],
 		['worker_role', 'Open workers', '/settings/workers'],
 		['database_load', 'Open prompt cache and costs', '/diagnostics/prompt-cache']

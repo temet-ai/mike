@@ -49,6 +49,13 @@ pub enum LlmError {
         message: String,
     },
 
+    #[error("Claude refuses the account this machine is signed in with (HTTP {status}): {message}")]
+    AccountRefused {
+        status: u16,
+        ran: bool,
+        message: String,
+    },
+
     #[error(
         "{used_pct}% of the Claude plan is used, and mike's background calls stop at {limit_pct}% (decisions.claude_plan_share_pct)"
     )]
@@ -100,6 +107,7 @@ impl LlmError {
             Self::CeilingExceeded { window_secs, .. } => Refusal::Provider(seconds(*window_secs)),
             Self::RateLimited { .. } => Refusal::Provider(60),
             Self::ProviderUnavailable { .. } => Refusal::Provider(60),
+            Self::AccountRefused { .. } => Refusal::Provider(60),
             Self::OutOfCredit { .. } => Refusal::Provider(900),
             Self::SpendCeilingExceeded { .. } => Refusal::Role(300),
             Self::FallbackAllowanceUsed { wait_secs, .. } => Refusal::Role(seconds(*wait_secs)),
@@ -112,6 +120,7 @@ impl LlmError {
         match self {
             Self::SessionCapReached { .. } => "session_cap",
             Self::UsageLimited { .. } => "usage_limit",
+            Self::AccountRefused { .. } => "account_refused",
             Self::PlanLeftToSessions { .. } => "plan_left_to_sessions",
             Self::CeilingExceeded { .. } => "call_ceiling",
             Self::RateLimited { .. } => "rate_limit",

@@ -9,6 +9,7 @@ use super::LlmError;
 use crate::environment::{Environment, ProcessEnvironment};
 use limit::LimitGate;
 
+pub mod account;
 #[cfg(any(test, feature = "test-seams"))]
 pub mod bin_env;
 pub mod limit;
@@ -201,22 +202,47 @@ fn transport(message: String) -> LlmError {
     LlmError::Transport(message)
 }
 
+enum FailureKind {
+    UsageLimit,
+    AccountRefused(account::Refusal),
+    Other,
+}
+
+impl FailureKind {
+    fn of(stdout: &str) -> Self {
+        if limit::usage_limited(stdout) {
+            return Self::UsageLimit;
+        }
+        result_object(stdout)
+            .and_then(|result| account::refusal_in(&result))
+            .map_or(Self::Other, Self::AccountRefused)
+    }
+}
+
 struct ExecFailure {
     message: String,
-    limited: bool,
+    kind: FailureKind,
 }
 
 impl ExecFailure {
     fn into_error(self) -> LlmError {
-        if self.limited {
-            LlmError::UsageLimited {
+        match self.kind {
+            FailureKind::UsageLimit => LlmError::UsageLimited {
                 ran: true,
                 wait_secs: 0,
                 message: self.message,
-            }
-        } else {
-            transport(self.message)
+            },
+            FailureKind::AccountRefused(refusal) => LlmError::AccountRefused {
+                status: refusal.status,
+                ran: true,
+                message: refusal.said,
+            },
+            FailureKind::Other => transport(self.message),
         }
+    }
+
+    fn rejects_the_effort(&self) -> bool {
+        matches!(self.kind, FailureKind::Other) && effort_rejected(&self.message)
     }
 }
 
@@ -280,10 +306,10 @@ async fn run_once(
                 resolved_path(bin),
                 output.status
             ),
-            limited: false,
+            kind: FailureKind::Other,
         }));
     }
-    let limited = limit::usage_limited(&stdout);
+    let kind = FailureKind::of(&stdout);
     if !output.status.success() {
         return Ok(Err(ExecFailure {
             message: format!(
@@ -291,7 +317,7 @@ async fn run_once(
                 output.status,
                 failure_message(&stdout, &stderr)
             ),
-            limited,
+            kind,
         }));
     }
     let outcome = result_object(&stdout)
@@ -299,7 +325,7 @@ async fn run_once(
         .and_then(|result| completion_payload(req.model, &result));
     Ok(outcome.map_err(|message| ExecFailure {
         message: format!("claude: {message}"),
-        limited,
+        kind,
     }))
 }
 
@@ -348,6 +374,10 @@ pub async fn run_gated(
                 message,
             })
         }
+        Err(refused @ LlmError::AccountRefused { .. }) => {
+            gate.answered();
+            Err(refused)
+        }
         Err(e) => Err(e),
     }
 }
@@ -362,7 +392,7 @@ async fn run_with_effort(
         Ok(payload) => return Ok(payload),
         Err(failure) => failure,
     };
-    if failure.limited || effort.is_none() || !effort_rejected(&failure.message) {
+    if effort.is_none() || !failure.rejects_the_effort() {
         return Err(failure.into_error());
     }
     tracing::warn!(

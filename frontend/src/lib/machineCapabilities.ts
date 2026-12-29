@@ -6,6 +6,7 @@ const NAMES: Record<string, string> = {
 	'provider:local': 'local provider',
 	'provider:agy': 'agy provider',
 	'cli:claude': 'claude CLI',
+	'account:claude': 'Claude account',
 	'cli:codex': 'codex CLI',
 	'cli:agy': 'agy CLI',
 	'key:openrouter': 'OpenRouter key',

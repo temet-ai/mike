@@ -5,6 +5,7 @@ use crate::store::persistence::test_support::{
     TestDb, TestDbHandle, seed_machine, seed_project, seed_session_turns,
 };
 use uuid::Uuid;
+mod account_refused;
 mod answers;
 mod left_out;
 mod recovery;

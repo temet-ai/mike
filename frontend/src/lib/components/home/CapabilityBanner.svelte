@@ -4,6 +4,7 @@
 	import { TriangleAlert, X } from '@lucide/svelte';
 	import { getMikeState, type Fact } from '$lib/api/state';
 	import { capabilityBannerDismissal } from '$lib/stores/capabilityBannerDismissal.svelte';
+	import { localiseUtc } from '$lib/components/settings/capabilityTime';
 	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { resolveAppPath } from '$lib/resolveHref';
@@ -47,7 +48,7 @@
 				<strong class="cap-banner__title" data-slot="capability-banner-title">
 					{alert.known ? `${alert.label} is ${alert.state}` : `${alert.label} not checked yet`}
 				</strong>
-				<span class="cap-banner__summary">{alert.detail}</span>
+				<span class="cap-banner__summary">{localiseUtc(alert.detail)}</span>
 			</div>
 			<div class="cap-banner__actions">
 				<Button variant="outline" size="sm" href={resolveAppPath(action.href)}>

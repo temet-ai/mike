@@ -36,6 +36,7 @@ pub const NUDGE_FLOOR_SECS: u64 = 120;
 pub enum Capability {
     Provider(Provider),
     ClaudeCli,
+    ClaudeAccount,
     CodexCli,
     AgyCli,
     OpenRouterKey,
@@ -47,8 +48,9 @@ pub enum Capability {
 }
 
 impl Capability {
-    pub const PROBED: [Capability; 8] = [
+    pub const PROBED: [Capability; 9] = [
         Self::ClaudeCli,
+        Self::ClaudeAccount,
         Self::CodexCli,
         Self::AgyCli,
         Self::OpenRouterKey,
@@ -78,6 +80,7 @@ impl Capability {
             Self::Provider(Provider::Local) => "provider:local",
             Self::Provider(Provider::Agy) => "provider:agy",
             Self::ClaudeCli => "cli:claude",
+            Self::ClaudeAccount => "account:claude",
             Self::CodexCli => "cli:codex",
             Self::AgyCli => "cli:agy",
             Self::OpenRouterKey => "key:openrouter",
@@ -107,6 +110,7 @@ impl Capability {
             ),
             Self::Provider(provider) => format!("the {} provider", provider.as_str()),
             Self::ClaudeCli => "the claude CLI".to_owned(),
+            Self::ClaudeAccount => "the Claude account".to_owned(),
             Self::CodexCli => "the codex CLI".to_owned(),
             Self::AgyCli => "the agy CLI".to_owned(),
             Self::OpenRouterKey => "the OpenRouter key".to_owned(),
@@ -225,6 +229,21 @@ impl Capabilities {
         }
     }
 
+    fn refused_account(&self, provider: Provider) -> Option<&CapabilityState> {
+        self.get(Capability::ClaudeAccount)
+            .filter(|state| provider == Provider::Claude && !state.ok)
+    }
+
+    fn account_accepted(&self, provider: Provider) -> Verdict {
+        self.refused_account(provider)
+            .map_or(Verdict::Yes, |_| self.has(Capability::ClaudeAccount))
+    }
+
+    pub fn claude_cli(&self) -> Verdict {
+        self.has(Capability::ClaudeCli)
+            .and(self.account_accepted(Provider::Claude))
+    }
+
     pub fn can_run(&self, model: &ModelRef) -> Verdict {
         if !self.known() {
             return Verdict::Unknown;
@@ -240,6 +259,7 @@ impl Capabilities {
             .fold(Verdict::Yes, |verdict, capability| {
                 verdict.and(self.has(*capability))
             })
+            .and(self.account_accepted(model.provider))
     }
 
     pub fn left_out(&self, model: &ModelRef) -> Option<LeftOut> {
@@ -251,6 +271,7 @@ impl Capabilities {
             Capability::for_provider(model.provider)
                 .iter()
                 .find_map(|capability| self.get(*capability).filter(|state| !state.ok))
+                .or_else(|| self.refused_account(model.provider))
         } else {
             self.get(provider)
         };
