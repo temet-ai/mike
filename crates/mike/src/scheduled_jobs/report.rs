@@ -58,4 +58,4 @@ async fn written_by_the_run(
 
 #[cfg(test)]
 #[path = "report_db_tests.rs"]
-mod report_db_tests;
+pub(crate) mod report_db_tests;

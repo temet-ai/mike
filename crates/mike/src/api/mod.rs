@@ -14,6 +14,7 @@ pub(crate) mod proposer_pass;
 pub(crate) mod request_span;
 pub mod rerank_search;
 pub(crate) mod route_counter;
+pub(crate) mod scheduled_job_report;
 pub(crate) mod scheduled_job_run;
 pub(crate) mod session_context;
 pub(crate) mod session_delivery;

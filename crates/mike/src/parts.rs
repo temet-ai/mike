@@ -24,7 +24,7 @@ pub(crate) fn all() -> Vec<Part<AppState>> {
         crate::prompt_assistant::part(),
         crate::api::tether_tools::part(),
         crate::project_pairs::part(),
-        crate::scheduled_jobs::part::part(),
+        crate::api::scheduled_job_report::part(),
     ]
 }
 

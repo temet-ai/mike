@@ -1,7 +1,13 @@
+#[cfg(test)]
+mod db_tests;
+mod part;
+
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::http::header::{CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
 use axum::response::IntoResponse;
+
+pub(crate) use part::part;
 
 use crate::state::AppState;
 use crate::store::persistence::web_repo::WebPersist as _;

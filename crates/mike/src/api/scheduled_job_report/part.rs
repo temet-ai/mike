@@ -1,6 +1,6 @@
 use axum::routing::get;
 
-use crate::api::handlers::scheduled_job_report::get_run_report;
+use super::get_run_report;
 use crate::parts::{Part, Route};
 use crate::state::AppState;
 use crate::web_base::route_manifest::{Coverage, route};
@@ -17,6 +17,6 @@ pub(crate) fn part() -> Part<AppState> {
             ),
             get(get_run_report),
         )],
-        ..Part::named("scheduled_jobs")
+        ..Part::named("scheduled_job_report")
     }
 }

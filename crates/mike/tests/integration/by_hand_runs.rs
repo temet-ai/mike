@@ -17,7 +17,7 @@ struct Machine {
 }
 
 fn checkout() -> PathBuf {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root = mike_base::test_paths::crate_dir().join("../..");
     root.canonicalize().unwrap_or(root)
 }
 

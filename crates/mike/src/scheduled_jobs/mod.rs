@@ -4,7 +4,6 @@ mod control;
 mod history;
 mod jobs;
 mod lease;
-pub(crate) mod part;
 pub(crate) mod reasons;
 pub(crate) mod report;
 mod root;
