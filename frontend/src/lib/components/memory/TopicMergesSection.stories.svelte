@@ -170,13 +170,11 @@ may move the pair below it.
 		const topOf = (id: number) => rowOf(id).getBoundingClientRect().top;
 		const press = (id: number, name: string) =>
 			userEvent.click(within(rowOf(id)).getByRole('button', { name }));
-		const settled = (id: number) =>
+		// Svelte holds an opening row shut with an animation that has already finished, so any animation
+		// left in the list, running or not, means a row still has to move.
+		const settled = () =>
 			waitFor(() =>
-				expect(
-					rowOf(id)
-						.getAnimations({ subtree: true })
-						.filter((a) => a.playState === 'running')
-				).toHaveLength(0)
+				expect(rowOf(1).closest('ul')!.getAnimations({ subtree: true })).toHaveLength(0)
 			);
 
 		await expect(canvas.getByRole('alert')).toHaveTextContent('Could not load the topics');
@@ -195,7 +193,7 @@ may move the pair below it.
 		const firstLesson = await within(rowOf(1)).findByText(/^Lesson 1000 · convention/);
 		await waitFor(() => expect(firstLesson).toBeVisible());
 		await expect(within(rowOf(1)).getByRole('heading', { name: /kiln-firing · 2/ })).toBeVisible();
-		await settled(1);
+		await settled();
 		const below = topOf(2);
 		await press(1, 'Same topic');
 		await waitFor(() => expect(headerOf(1)).toHaveFocus());
@@ -222,7 +220,7 @@ may move the pair below it.
 		const many = await within(rowOf(2)).findByRole('group', { name: /74 lessons/ });
 		await expect(many.querySelectorAll('li')).toHaveLength(74);
 		await waitFor(() => expect(many).toHaveAttribute('tabindex', '0'));
-		await settled(2);
+		await settled();
 		const belowLong = topOf(3);
 		await press(2, 'Different topics');
 		await expect(await within(rowOf(2)).findByText('Kept apart. No lesson moved.')).toBeVisible();
@@ -237,7 +235,7 @@ may move the pair below it.
 		// A refusal stands beside the pressed button in mike's own words, and moves nothing.
 		await userEvent.click(headerOf(3));
 		await within(rowOf(3)).findByText(/^Lesson 3000/);
-		await settled(3);
+		await settled();
 		const belowRefused = topOf(4);
 		await press(3, 'Same topic');
 		await expect(await within(rowOf(3)).findByRole('alert')).toHaveTextContent(REFUSED);
