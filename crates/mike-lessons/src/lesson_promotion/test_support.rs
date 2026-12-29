@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::drafts::DraftSets;
 use super::ledger::{Ledger, Measured};
 use super::model::{DraftRow, LessonRow, Recipe};
-use super::owned::{Conflicts, Manifest, leads_outside, reconcile};
+use super::owned::{Conflicts, Manifest, Reconciled, Replaced, leads_outside, reconcile};
 use super::plan::{PlanInputs, SkillPlan, plan_skills};
 use super::settle::{SettleInputs, Settled, settle};
 
@@ -103,6 +103,7 @@ pub(super) struct Outcome {
     pub plan: SkillPlan,
     pub settled: Settled,
     pub conflicts: Conflicts,
+    pub replaced: BTreeMap<String, Replaced>,
 }
 
 pub(super) struct Home {
@@ -192,11 +193,15 @@ impl Home {
                 measured: &case.measured,
             },
         );
-        let conflicts = reconcile(&plan.desired, &mut self.manifest, &state, true);
+        let Reconciled {
+            conflicts,
+            replaced,
+        } = reconcile(&plan.desired, &mut self.manifest, &state, true);
         Ok(Outcome {
             plan,
             settled,
             conflicts,
+            replaced,
         })
     }
 }

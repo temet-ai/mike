@@ -187,11 +187,11 @@ Do not diagnose every repeated lesson as a new
 learning event, or treat a merged reader fix as proof that your live chain is complete.
 This also does not repair older per-turn change records.
 
-A route is not a file-write receipt. Routes are saved before generated files are reconciled,
-and a manually edited or unowned generated file is preserved as a conflict. A missing or
+A route is not a file-write receipt. Routes are saved before generated files are written,
+and a file without mike's marker line is left alone and reported. A missing or
 stale standing file can therefore coexist with a standing route and suppressed injection.
-Inspect the promotion report, preserve your edits, and reconcile the reported conflict
-before relying on the rule. Preview with `mike learning promote --dry-run` before applying
+Read the promotion report, and settle each file it lists under `conflicts` as described in
+[files mike wrote that changed](#files-mike-wrote-that-changed) before relying on the rule. Preview with `mike learning promote --dry-run` before applying
 promotion again. Dry-run prevents persistent promotion writes, but still computes routes
 and can send hand-written instruction text to the configured embedding service for
 coverage; it is not an offline preview. Do not delete a rule, clear its route or alter tags
@@ -574,17 +574,35 @@ registered to this machine. Automatic discovery recognizes a root containing
 itself. This helper root is separate from the project checkout receiving generated rules.
 
 Inspect the run's output and exit code. On builds with the promotion alarm handling,
-exit **3** means it finished with generated-file conflicts, not that every file was
-successfully updated. The scheduler reports that as an alarm rather than an ordinary
-failed command. Other nonzero exits remain failures. Preserve manual edits and inspect
-`conflicts` in the JSON output; an applied run also saves its report to
+exit **3** means it finished and left at least one file alone, and exit **4** means it
+replaced or removed at least one changed file, kept the old text, and left none alone. The
+scheduler reports both as an alarm rather than a failed command, and names the files. Other
+nonzero exits remain failures. The JSON output lists the files under `conflicts` and
+`replaced`; an applied run also saves its report to
 `~/.local/state/mike-learning-promotion/latest.json`. A dry run does not update that saved
 report. Match the report to the run rather than trusting an older file.
 
-Resolve the reported conflict before applying promotion again, then verify the generated
-file and the session's actual context. The run may have made other changes before raising
-the alarm; do not assume exit 3 rolled everything back. See
+A run that raises either alarm has still written its other files. See
 [scheduled-job troubleshooting](troubleshooting.md#check-a-scheduled-job).
+
+### Files mike wrote that changed
+
+Every lesson and skill file mike writes holds the line `<!-- mike-learning-generated:v1 -->`. That line
+decides what a run does with a file whose text has changed:
+
+| The file | What the run does | Exit code |
+|---|---|---|
+| Holds the line | Copies the changed text to `~/.local/state/mike-learning-promotion/retired/`, then writes the current file, or removes it when no lesson needs it any more. `replaced` names the file, and `old_text` is the path of the copy. | 4 |
+| Does not hold the line | Leaves the file as it is and names it under `conflicts` on every run. | 3 |
+| Holds the line, but could not be copied or written | Leaves the file as it is and gives the reason under `conflicts`. | 3 |
+
+To change what a lesson says, change the lesson in mike; an edit in the file is replaced on
+the next run. If you made such an edit, open the copy to get your text back.
+
+To keep a file as your own, take the line out. Mike then stops updating it, so its lessons
+can go stale. To hand the file back, put the line in again, or move the file away; the next
+run writes the current one. Older builds wrote some skill reference files without the line,
+and those are named under `conflicts` when their skill changes.
 
 ## What is on in a fresh install
 

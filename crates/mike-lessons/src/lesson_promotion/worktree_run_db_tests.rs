@@ -204,3 +204,43 @@ async fn rules_file_lesson_taken_out_is_not_written_again() -> anyhow::Result<()
     }
     db.cleanup().await
 }
+
+#[tokio::test]
+async fn the_report_names_a_replaced_file_and_its_copy() -> anyhow::Result<()> {
+    let test_db = TestDb::bootstrap()
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
+    let db = test_db.acquire().await?;
+    let persist = db.persist().await?;
+    let dir = tempfile::Builder::new()
+        .prefix(".mike-replaced-run-")
+        .tempdir_in(folder_a_checkout_may_live_in())?;
+    let checkout = dir.path().join("proj");
+    std::fs::create_dir_all(checkout.join(".git"))?;
+    let environment = Environment {
+        home: dir.path().join("home"),
+        root: dir.path().join("root"),
+        machine_uuid: Uuid::new_v4(),
+    };
+    standing_lesson(&persist, environment.machine_uuid, &checkout).await?;
+    let first = promote(&persist, None, &environment, &Options::default()).await?;
+    assert!(!first.has_replaced, "{}", first.result["replaced"]);
+    let standing = checkout.join(STANDING_FILE);
+    let body = std::fs::read_to_string(&standing)?;
+    let edited = format!("{body}my note\n");
+    std::fs::write(&standing, &edited)?;
+
+    let second = promote(&persist, None, &environment, &Options::default()).await?;
+
+    assert!(second.has_replaced);
+    assert!(!second.has_conflicts, "{}", second.result["conflicts"]);
+    let replaced = &second.result["replaced"][standing.display().to_string()];
+    assert_eq!(replaced["was"], "changed");
+    assert_eq!(replaced["now"], "written again");
+    let copy = replaced["old_text"].as_str().unwrap_or_default();
+    assert_eq!(std::fs::read_to_string(copy)?, edited);
+    assert_eq!(std::fs::read_to_string(&standing)?, body);
+    let saved: Value = load_json(&environment.state_dir().join("latest.json"))?;
+    assert_eq!(saved["replaced"], second.result["replaced"]);
+    db.cleanup().await
+}

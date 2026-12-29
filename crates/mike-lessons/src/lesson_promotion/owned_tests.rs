@@ -3,7 +3,11 @@ use std::fs;
 use super::super::worktrees::common_dir;
 use super::*;
 
-fn count_archived(state: &Path) -> usize {
+pub(super) fn generated(text: &str) -> String {
+    format!("{MARKER}\n{text}\n")
+}
+
+pub(super) fn count_archived(state: &Path) -> usize {
     fs::read_dir(state.join("retired")).map_or(0, |entries| entries.count())
 }
 
@@ -19,15 +23,18 @@ fn a_conflict_preserves_siblings_and_retirement_preserves_manual_edits() -> anyh
     }
     let desired: BTreeMap<String, String> = paths
         .iter()
-        .map(|path| (path.display().to_string(), "generated".to_owned()))
+        .map(|path| (path.display().to_string(), generated("lessons")))
         .collect();
     let mut manifest = Manifest::new();
-    assert!(reconcile(&desired, &mut manifest, &state, true).is_empty());
+    assert_eq!(
+        reconcile(&desired, &mut manifest, &state, true),
+        Reconciled::default()
+    );
     fs::write(&paths[1], "my edited memory")?;
-    let conflicts = reconcile(&desired, &mut manifest, &state, true);
+    let conflicts = reconcile(&desired, &mut manifest, &state, true).conflicts;
     assert!(conflicts.contains_key(&paths[1].display().to_string()));
     assert!(paths.iter().all(|path| path.exists()));
-    let retired = reconcile(&BTreeMap::new(), &mut manifest, &state, true);
+    let retired = reconcile(&BTreeMap::new(), &mut manifest, &state, true).conflicts;
     assert!(retired.contains_key(&paths[1].display().to_string()));
     assert_eq!(fs::read_to_string(&paths[1])?, "my edited memory");
     assert!(
@@ -44,15 +51,16 @@ fn a_conflict_preserves_siblings_and_retirement_preserves_manual_edits() -> anyh
 fn a_retired_file_takes_its_emptied_skill_directory_with_it() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let skill = dir.path().join("skills/tool-old/SKILL.md");
-    atomic_write(&skill, "generated")?;
-    let mut manifest = Manifest::from([(skill.display().to_string(), sha256_hex(b"generated"))]);
-    let conflicts = reconcile(
+    let body = generated("lessons");
+    atomic_write(&skill, &body)?;
+    let mut manifest = Manifest::from([(skill.display().to_string(), sha256_hex(body.as_bytes()))]);
+    let reconciled = reconcile(
         &BTreeMap::new(),
         &mut manifest,
         &dir.path().join("state"),
         true,
     );
-    assert!(conflicts.is_empty());
+    assert_eq!(reconciled, Reconciled::default());
     assert!(!skill.parent().is_some_and(Path::exists));
     assert!(manifest.is_empty());
     Ok(())
@@ -69,7 +77,7 @@ fn a_dry_run_changes_no_file_but_still_reports_conflicts() -> anyhow::Result<()>
         (fresh.display().to_string(), "generated".to_owned()),
         (foreign.display().to_string(), "generated".to_owned()),
     ]);
-    let conflicts = reconcile(&desired, &mut Manifest::new(), &state, false);
+    let conflicts = reconcile(&desired, &mut Manifest::new(), &state, false).conflicts;
     assert!(!fresh.exists());
     assert_eq!(fs::read_to_string(&foreign)?, "mine");
     assert_eq!(conflicts.len(), 1);
@@ -86,15 +94,12 @@ fn a_foreign_file_with_the_same_text_is_adopted_and_a_different_one_is_a_conflic
     fs::write(&same, "body")?;
     fs::write(&different, "other")?;
     let mut manifest = Manifest::new();
-    assert!(matches!(
-        write_owned(&same, "body", &mut manifest, true)?,
-        Owned::Adopted
-    ));
+    assert_eq!(
+        write_owned(&same, "body", &mut manifest, dir.path(), true),
+        Ok(None)
+    );
     assert_eq!(manifest[&same.display().to_string()], sha256_hex(b"body"));
-    assert!(matches!(
-        write_owned(&different, "body", &mut manifest, true)?,
-        Owned::Conflict(_)
-    ));
+    assert!(write_owned(&different, "body", &mut manifest, dir.path(), true).is_err());
     assert_eq!(fs::read_to_string(&different)?, "other");
     Ok(())
 }
@@ -114,28 +119,34 @@ fn an_unrecorded_file_of_mikes_own_is_rewritten_and_its_old_text_is_kept() -> an
         (foreign.display().to_string(), new.clone()),
     ]);
 
-    let conflicts = reconcile(&desired, &mut Manifest::new(), &state, false);
+    let conflicts = reconcile(&desired, &mut Manifest::new(), &state, false).conflicts;
     assert_eq!(conflicts.len(), 1);
     assert_eq!(fs::read_to_string(&skill)?, old);
     assert!(!state.exists());
 
     let mut manifest = Manifest::new();
-    let conflicts = reconcile(&desired, &mut manifest, &state, true);
+    let reconciled = reconcile(&desired, &mut manifest, &state, true);
     assert_eq!(
-        conflicts.keys().collect::<Vec<_>>(),
+        reconciled.conflicts.keys().collect::<Vec<_>>(),
         vec![&foreign.display().to_string()]
     );
     assert_eq!(fs::read_to_string(&skill)?, new);
     assert_eq!(fs::read_to_string(&foreign)?, "my own skill");
     let kept = state.join("retired").join(format!(
-        "{}.md",
-        sha256_hex(skill.display().to_string().as_bytes())
+        "{}-{}.md",
+        sha256_hex(skill.display().to_string().as_bytes()),
+        &sha256_hex(old.as_bytes())[..12]
     ));
-    assert_eq!(fs::read_to_string(kept)?, old);
-
-    fs::write(&skill, format!("{new}my note\n"))?;
-    let conflicts = reconcile(&desired, &mut manifest, &state, true);
-    assert!(conflicts.contains_key(&skill.display().to_string()));
+    assert_eq!(fs::read_to_string(&kept)?, old);
+    let replaced = Replaced {
+        old_text: kept.display().to_string(),
+        was: Was::NotRecorded,
+        now: Now::WrittenAgain,
+    };
+    assert_eq!(
+        reconciled.replaced,
+        BTreeMap::from([(skill.display().to_string(), replaced)])
+    );
     Ok(())
 }
 
@@ -144,16 +155,20 @@ fn an_owned_file_is_rewritten_when_the_body_changes() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("a/SKILL.md");
     let mut manifest = Manifest::new();
-    assert!(matches!(
-        write_owned(&path, "one", &mut manifest, true)?,
-        Owned::Written
-    ));
-    assert!(matches!(
-        write_owned(&path, "two", &mut manifest, true)?,
-        Owned::Written
-    ));
-    assert_eq!(fs::read_to_string(&path)?, "two");
-    assert_eq!(manifest[&path.display().to_string()], sha256_hex(b"two"));
+    let state = dir.path().join("state");
+    for text in ["one", "two"] {
+        let body = generated(text);
+        assert_eq!(
+            write_owned(&path, &body, &mut manifest, &state, true),
+            Ok(None)
+        );
+        assert_eq!(fs::read_to_string(&path)?, body);
+        assert_eq!(
+            manifest[&path.display().to_string()],
+            sha256_hex(body.as_bytes())
+        );
+    }
+    assert_eq!(count_archived(&state), 0);
     Ok(())
 }
 
@@ -203,7 +218,7 @@ fn the_git_folder_of_a_plain_checkout_and_of_a_linked_worktree() -> anyhow::Resu
     Ok(())
 }
 
-fn copies_of(body: &str, paths: &[&PathBuf]) -> BTreeMap<PathBuf, StandingCopy> {
+pub(super) fn copies_of(body: &str, paths: &[&PathBuf]) -> BTreeMap<PathBuf, StandingCopy> {
     paths
         .iter()
         .map(|path| {
@@ -227,34 +242,41 @@ fn a_worktree_copy_is_adopted_by_its_marker_and_leaves_with_the_checkouts_file()
     let edited = dir.path().join("edited/rules/mike-lessons.md");
     let body = format!("{MARKER}\nnew lessons\n");
     let by_hand = format!("{MARKER}\nnew lessons and my note\n");
-    atomic_write(&stale, &format!("{MARKER}\nold lessons\n"))?;
+    atomic_write(&stale, format!("{MARKER}\nold lessons\n"))?;
     atomic_write(&foreign, "my own rules")?;
     let desired = BTreeMap::from([(checkout.display().to_string(), body.clone())]);
     let copies = copies_of(&body, &[&stale, &foreign, &edited]);
     let mut manifest = Manifest::new();
 
-    let conflicts = reconcile_with_copies(&desired, &copies, &mut manifest, &state, true);
+    let reconciled = reconcile_with_copies(&desired, &copies, &mut manifest, &state, true);
     for path in [&checkout, &stale, &edited] {
         assert_eq!(fs::read_to_string(path)?, body);
     }
     assert_eq!(fs::read_to_string(&foreign)?, "my own rules");
     assert_eq!(
-        conflicts.keys().collect::<Vec<_>>(),
+        reconciled.conflicts.keys().collect::<Vec<_>>(),
         vec![&foreign.display().to_string()]
+    );
+    assert_eq!(
+        reconciled.replaced.keys().collect::<Vec<_>>(),
+        vec![&stale.display().to_string()]
     );
 
     fs::write(&edited, &by_hand)?;
-    let conflicts = reconcile_with_copies(&desired, &copies, &mut manifest, &state, true);
-    assert!(conflicts.contains_key(&edited.display().to_string()));
-    assert_eq!(fs::read_to_string(&edited)?, by_hand);
+    let reconciled = reconcile_with_copies(&desired, &copies, &mut manifest, &state, true);
+    assert_eq!(
+        reconciled.replaced.keys().collect::<Vec<_>>(),
+        vec![&edited.display().to_string()]
+    );
+    assert_eq!(fs::read_to_string(&edited)?, body);
 
     let (none, no_copies) = (BTreeMap::new(), BTreeMap::new());
     reconcile_with_copies(&none, &no_copies, &mut manifest, &state, true);
     assert!(!checkout.exists());
     assert!(!stale.exists());
+    assert!(!edited.exists());
     assert_eq!(fs::read_to_string(&foreign)?, "my own rules");
-    assert_eq!(fs::read_to_string(&edited)?, by_hand);
-    assert_eq!(count_archived(&state), 2);
+    assert_eq!(count_archived(&state), 5);
     Ok(())
 }
 
@@ -269,7 +291,8 @@ fn a_worktree_that_cannot_be_written_is_reported_and_the_others_are_still_writte
     let writable = dir.path().join("writable/rules/mike-lessons.md");
     let copies = copies_of("body", &[&blocked, &writable]);
     let mut manifest = Manifest::new();
-    let conflicts = reconcile_with_copies(&BTreeMap::new(), &copies, &mut manifest, &state, true);
+    let conflicts =
+        reconcile_with_copies(&BTreeMap::new(), &copies, &mut manifest, &state, true).conflicts;
     assert_eq!(
         conflicts.keys().collect::<Vec<_>>(),
         vec![&blocked.display().to_string()]
@@ -311,9 +334,9 @@ fn a_rules_or_skills_folder_linked_outside_the_checkout_is_left_alone_without_an
     let mut manifest = Manifest::from([(retired.display().to_string(), sha256_hex(b"generated"))]);
 
     let copies = copies_of("body", &[&copy]);
-    let conflicts = reconcile_with_copies(&desired, &copies, &mut manifest, &state, true);
+    let reconciled = reconcile_with_copies(&desired, &copies, &mut manifest, &state, true);
 
-    assert_eq!(conflicts, Conflicts::new());
+    assert_eq!(reconciled, Reconciled::default());
     assert!(leads_outside(&checkout, &standing, &state));
     assert!(leads_outside(&checkout, &skill, &state));
     assert!(!leads_outside(&checkout, &own, &state));
@@ -338,7 +361,10 @@ fn the_operators_own_skills_folder_may_be_a_link() -> anyhow::Result<()> {
     let skill = home.join(".claude/skills/shared-workflows/SKILL.md");
     let desired = BTreeMap::from([(skill.display().to_string(), "body".to_owned())]);
     let state = home.join(".local/state/promotion");
-    assert!(reconcile(&desired, &mut Manifest::new(), &state, true).is_empty());
+    assert_eq!(
+        reconcile(&desired, &mut Manifest::new(), &state, true),
+        Reconciled::default()
+    );
     assert_eq!(
         fs::read_to_string(dotfiles.join("skills/shared-workflows/SKILL.md"))?,
         "body"
@@ -358,7 +384,8 @@ fn a_generated_file_that_became_a_link_is_replaced_and_a_pipe_is_a_conflict() ->
         checkout.join(".claude/skills/old/SKILL.md"),
     ];
     let kept = checkout.join("kept.md");
-    atomic_write(&kept, "generated")?;
+    let old = generated("lessons");
+    atomic_write(&kept, &old)?;
     fs::create_dir_all(checkout.join(".claude/rules"))?;
     std::os::unix::fs::symlink(&kept, &linked)?;
     for pipe in &pipes {
@@ -369,15 +396,15 @@ fn a_generated_file_that_became_a_link_is_replaced_and_a_pipe_is_a_conflict() ->
         .map(|path| (path.display().to_string(), "body".to_owned()))
         .into();
     let mut manifest: Manifest = [&linked, &pipes[1]]
-        .map(|path| (path.display().to_string(), sha256_hex(b"generated")))
+        .map(|path| (path.display().to_string(), sha256_hex(old.as_bytes())))
         .into();
 
-    let conflicts = reconcile(&desired, &mut manifest, &state, true);
+    let conflicts = reconcile(&desired, &mut manifest, &state, true).conflicts;
 
     let expected = pipes.map(|path| path.display().to_string());
     assert_eq!(conflicts.into_keys().collect::<Vec<_>>(), expected);
     assert_eq!(fs::read_to_string(&linked)?, "body");
-    assert_eq!(fs::read_to_string(&kept)?, "generated");
+    assert_eq!(fs::read_to_string(&kept)?, old);
     Ok(())
 }
 
@@ -434,7 +461,7 @@ fn a_generated_file_or_folder_that_leads_away_or_nowhere_does_not_stop_the_other
         .map(|path| (path.display().to_string(), "body".to_owned()))
         .into();
 
-    let conflicts = reconcile(&desired, &mut Manifest::new(), &state, true);
+    let conflicts = reconcile(&desired, &mut Manifest::new(), &state, true).conflicts;
 
     assert_eq!(
         conflicts.into_keys().collect::<Vec<_>>(),
@@ -455,16 +482,17 @@ fn a_generated_file_that_cannot_be_removed_is_reported_and_the_others_are_still_
     fs::create_dir(&state)?;
     fs::write(state.join("retired"), "a file where the archive belongs")?;
     let (old, new) = (dir.path().join("old.md"), dir.path().join("new.md"));
-    fs::write(&old, "generated")?;
+    let body = generated("lessons");
+    fs::write(&old, &body)?;
     let name = |path: &Path| path.display().to_string();
-    let mut manifest = Manifest::from([(name(&old), sha256_hex(b"generated"))]);
+    let mut manifest = Manifest::from([(name(&old), sha256_hex(body.as_bytes()))]);
     let desired = BTreeMap::from([(name(&new), "body".to_owned())]);
-    let conflicts = reconcile(&desired, &mut manifest, &state, true);
+    let conflicts = reconcile(&desired, &mut manifest, &state, true).conflicts;
     assert_eq!(conflicts.into_keys().collect::<Vec<_>>(), [name(&old)]);
     assert_eq!(
         manifest.into_keys().collect::<Vec<_>>(),
         [name(&new), name(&old)]
     );
-    assert_eq!(fs::read_to_string(&old)?, "generated");
+    assert_eq!(fs::read_to_string(&old)?, body);
     Ok(())
 }

@@ -9,7 +9,8 @@ use super::drafts::{
     DraftSets, TopicCandidate, chosen_draft, drafted_references, feeds_topic_skill, keep_reviewed,
 };
 use super::ledger::{Ledger, LedgerEntry, hold, retired_without_proof};
-use super::model::{DraftRow, LessonRow, Recipe, skill_key};
+use super::model::{DraftRow, LessonRow, MARKER, Recipe, skill_key};
+use super::owned::already_holds;
 use super::render::{
     lessons_reference, recipe_skill, shared_memory, shared_skill, skill_folder, slug, topic_skill,
 };
@@ -257,6 +258,15 @@ fn emit(
     }
 }
 
+fn drafted_text(inputs: &PlanInputs<'_>, checkout: &Path, file: &str, stored: String) -> String {
+    let current = || (inputs.holds)(checkout, file) && already_holds(&checkout.join(file), &stored);
+    if stored.contains(MARKER) || current() {
+        return stored;
+    }
+    let ending = if stored.ends_with('\n') { "" } else { "\n" };
+    format!("{stored}{ending}{MARKER}\n")
+}
+
 fn write_skill(
     inputs: &PlanInputs<'_>,
     ledger: &mut Ledger,
@@ -280,7 +290,8 @@ fn write_skill(
         plan.fresh.insert(key.to_owned());
     }
     let folder = &candidate.folder;
-    let skill_dir = checkout.join(".claude/skills").join(folder);
+    let skill = format!(".claude/skills/{folder}");
+    let skill_dir = checkout.join(&skill);
     let path = skill_dir.join("SKILL.md");
     if let Some(entry) = ledger.get_mut(key) {
         entry.lesson_watermark = watermark;
@@ -295,7 +306,10 @@ fn write_skill(
         .and_then(|row| row.topic.clone())
         .unwrap_or_else(|| folder.clone());
     let skill_md = match draft {
-        Some(found) => found.skill_md.clone(),
+        Some(found) => {
+            let file = format!("{skill}/SKILL.md");
+            drafted_text(inputs, checkout, &file, found.skill_md.clone())
+        }
         None => topic_skill(folder, &checkout_name, &topic, &candidate.rows),
     };
     let reference = skill_dir.join(LESSONS_FILE);
@@ -308,9 +322,11 @@ fn write_skill(
     if let Some(found) = draft {
         plan.authored.insert(key.to_owned());
         for (name, content) in drafted_references(found) {
-            let file = skill_dir.join("references").join(format!("{name}.md"));
-            plan.desired.insert(file.display().to_string(), content);
-            extra.push(file.display().to_string());
+            let file = format!("{skill}/references/{name}.md");
+            let path = checkout.join(&file).display().to_string();
+            let text = drafted_text(inputs, checkout, &file, content);
+            plan.desired.insert(path.clone(), text);
+            extra.push(path);
         }
     }
     plan.extra.insert(key.to_owned(), extra);

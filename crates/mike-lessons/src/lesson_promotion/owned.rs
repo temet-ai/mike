@@ -3,6 +3,7 @@ use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::model::MARKER;
@@ -15,25 +16,70 @@ const MAX_OWNED_BYTES: u64 = 8 * 1024 * 1024;
 pub(super) type Manifest = BTreeMap<String, String>;
 pub(super) type Conflicts = BTreeMap<String, String>;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(super) enum Was {
+    #[serde(rename = "changed")]
+    Changed,
+    #[serde(rename = "not recorded")]
+    NotRecorded,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(super) enum Now {
+    #[serde(rename = "written again")]
+    WrittenAgain,
+    #[serde(rename = "removed")]
+    Removed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(super) struct Replaced {
+    pub old_text: String,
+    pub was: Was,
+    pub now: Now,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Reconciled {
+    pub conflicts: Conflicts,
+    pub replaced: BTreeMap<String, Replaced>,
+}
+
+impl Reconciled {
+    fn note(&mut self, path: &str, outcome: Result<Option<Replaced>, String>) -> bool {
+        let settled = outcome.is_ok();
+        match outcome {
+            Ok(None) => {}
+            Ok(Some(replaced)) => {
+                self.replaced.insert(path.to_owned(), replaced);
+            }
+            Err(message) => {
+                self.conflicts.insert(path.to_owned(), message);
+            }
+        }
+        settled
+    }
+}
+
 pub(super) fn sha256_hex(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
-pub(super) fn atomic_write(path: &Path, body: &str) -> std::io::Result<()> {
+pub(super) fn atomic_write(path: &Path, body: impl AsRef<[u8]>) -> std::io::Result<()> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent)?;
     let mut staged = tempfile::Builder::new()
         .prefix(".mike-")
         .tempfile_in(parent)?;
-    staged.write_all(body.as_bytes())?;
+    staged.write_all(body.as_ref())?;
     staged.as_file().sync_all()?;
     staged.persist(path).map_err(|error| error.error)?;
     Ok(())
 }
 
-fn conflict_message(path: &Path) -> String {
+fn left_alone(refusal: &str, path: &Path) -> String {
     format!(
-        "Generated memory/skill was edited or is not owned: {}; preserve and reconcile it",
+        "{refusal}: {}; it does not hold mike's marker, so mike left it alone; move it away, or add the line `{MARKER}` to hand it to mike",
         path.display()
     )
 }
@@ -82,45 +128,53 @@ fn existing_file(path: &Path) -> Result<Vec<u8>, String> {
     inside::read_regular(path, MAX_OWNED_BYTES).map_err(|error| format!("Left alone: {error}"))
 }
 
-pub(super) enum Owned {
-    Written,
-    Adopted,
-    Conflict(String),
+fn is_marked(bytes: &[u8]) -> bool {
+    String::from_utf8_lossy(bytes).contains(MARKER)
+}
+
+pub(super) fn already_holds(path: &Path, body: &str) -> bool {
+    existing_file(path).is_ok_and(|existing| existing == body.as_bytes())
 }
 
 pub(super) fn write_owned(
     path: &Path,
     body: &str,
     manifest: &mut Manifest,
+    state: &Path,
     apply: bool,
-) -> std::io::Result<Owned> {
+) -> Result<Option<Replaced>, String> {
     let key = path.display().to_string();
-    let digest = sha256_hex(body.as_bytes());
+    let mut replaced = None;
     if path.exists() {
-        let existing = match existing_file(path) {
-            Ok(existing) => existing,
-            Err(refused) => return Ok(Owned::Conflict(refused)),
-        };
-        let owned = manifest
-            .get(&key)
-            .is_some_and(|known| *known == sha256_hex(&existing));
+        let existing = existing_file(path)?;
         if existing == body.as_bytes() {
-            manifest.insert(key, digest);
-            return Ok(if owned {
-                Owned::Written
-            } else {
-                Owned::Adopted
-            });
+            manifest.insert(key, sha256_hex(&existing));
+            return Ok(None);
         }
-        if !owned {
-            return Ok(Owned::Conflict(conflict_message(path)));
+        if !is_marked(&existing) {
+            return Err(left_alone(
+                "Generated memory/skill was edited or is not owned",
+                path,
+            ));
+        }
+        let was = match manifest.get(&key) {
+            Some(recorded) if *recorded == sha256_hex(&existing) => None,
+            Some(_) => Some(Was::Changed),
+            None => Some(Was::NotRecorded),
+        };
+        if let Some(was) = was {
+            replaced = Some(Replaced {
+                old_text: archive(&key, &existing, state, apply)?,
+                was,
+                now: Now::WrittenAgain,
+            });
         }
     }
     if apply {
-        atomic_write(path, body)?;
+        atomic_write(path, body).map_err(|error| format!("Could not write {key}: {error}"))?;
     }
-    manifest.insert(key, digest);
-    Ok(Owned::Written)
+    manifest.insert(key, sha256_hex(body.as_bytes()));
+    Ok(replaced)
 }
 
 fn remove_emptied_directories(path: &Path) {
@@ -134,34 +188,44 @@ fn remove_emptied_directories(path: &Path) {
     }
 }
 
-fn archive(path: &str, bytes: &[u8], state: &Path) -> std::io::Result<()> {
-    let kept = state
-        .join("retired")
-        .join(format!("{}.md", sha256_hex(path.as_bytes())));
-    atomic_write(&kept, &String::from_utf8_lossy(bytes))
+fn archive(path: &str, bytes: &[u8], state: &Path, apply: bool) -> Result<String, String> {
+    let content = sha256_hex(bytes);
+    let kept = state.join("retired").join(format!(
+        "{}-{}.md",
+        sha256_hex(path.as_bytes()),
+        &content[..12]
+    ));
+    if apply {
+        atomic_write(&kept, bytes)
+            .map_err(|error| format!("Could not keep a copy of {path}: {error}"))?;
+    }
+    Ok(kept.display().to_string())
 }
 
-fn retire(old: &str, recorded: &str, state: &Path, apply: bool) -> std::io::Result<Option<String>> {
+fn retire(
+    old: &str,
+    recorded: &str,
+    state: &Path,
+    apply: bool,
+) -> Result<Option<Replaced>, String> {
     let path = Path::new(old);
     if !path.exists() {
         return Ok(None);
     }
-    let bytes = match existing_file(path) {
-        Ok(bytes) => bytes,
-        Err(refused) => return Ok(Some(refused)),
-    };
-    if sha256_hex(&bytes) != recorded {
-        return Ok(Some(format!(
-            "Preserved manually edited retired file: {}",
-            path.display()
-        )));
+    let bytes = existing_file(path)?;
+    if !is_marked(&bytes) {
+        return Err(left_alone("Preserved manually edited retired file", path));
     }
+    let old_text = archive(old, &bytes, state, apply)?;
     if apply {
-        archive(old, &bytes, state)?;
-        fs::remove_file(path)?;
+        fs::remove_file(path).map_err(|error| format!("Could not remove {old}: {error}"))?;
         remove_emptied_directories(path);
     }
-    Ok(None)
+    Ok((sha256_hex(&bytes) != recorded).then_some(Replaced {
+        old_text,
+        was: Was::Changed,
+        now: Now::Removed,
+    }))
 }
 
 pub(super) fn reconcile(
@@ -169,20 +233,12 @@ pub(super) fn reconcile(
     manifest: &mut Manifest,
     state: &Path,
     apply: bool,
-) -> Conflicts {
-    let mut conflicts = Conflicts::new();
+) -> Reconciled {
+    let mut reconciled = Reconciled::default();
     for (path, body) in desired {
-        if led_away(Path::new(path), state) {
-            continue;
-        }
-        let taken_back = take_back(Path::new(path), body, manifest, state, apply)
-            .map_err(|error| format!("Could not keep a copy of {path}: {error}"));
-        let left = match taken_back {
-            Ok(()) => write_or_report(Path::new(path), body, manifest, apply),
-            Err(message) => Some(message),
-        };
-        if let Some(message) = left {
-            conflicts.insert(path.clone(), message);
+        if !led_away(Path::new(path), state) {
+            let outcome = write_owned(Path::new(path), body, manifest, state, apply);
+            reconciled.note(path, outcome);
         }
     }
     let retired: Vec<(String, String)> = manifest
@@ -194,64 +250,12 @@ pub(super) fn reconcile(
         if led_away(Path::new(&old), state) {
             continue;
         }
-        let left = retire(&old, &recorded, state, apply)
-            .unwrap_or_else(|error| Some(format!("Could not remove {old}: {error}")));
-        match left {
-            Some(message) => {
-                conflicts.insert(old, message);
-            }
-            None => {
-                manifest.remove(&old);
-            }
+        let outcome = retire(&old, &recorded, state, apply);
+        if reconciled.note(&old, outcome) {
+            manifest.remove(&old);
         }
     }
-    conflicts
-}
-
-fn unrecorded_generated(path: &Path, manifest: &Manifest) -> Option<Vec<u8>> {
-    if manifest.contains_key(&path.display().to_string()) || !path.exists() {
-        return None;
-    }
-    existing_file(path)
-        .ok()
-        .filter(|existing| String::from_utf8_lossy(existing).contains(MARKER))
-}
-
-fn adopt_generated(path: &Path, manifest: &mut Manifest) {
-    if let Some(existing) = unrecorded_generated(path, manifest) {
-        manifest.insert(path.display().to_string(), sha256_hex(&existing));
-    }
-}
-
-fn take_back(
-    path: &Path,
-    body: &str,
-    manifest: &mut Manifest,
-    state: &Path,
-    apply: bool,
-) -> std::io::Result<()> {
-    let Some(existing) = unrecorded_generated(path, manifest) else {
-        return Ok(());
-    };
-    let key = path.display().to_string();
-    if apply && existing != body.as_bytes() {
-        archive(&key, &existing, state)?;
-    }
-    manifest.insert(key, sha256_hex(&existing));
-    Ok(())
-}
-
-fn write_or_report(
-    path: &Path,
-    body: &str,
-    manifest: &mut Manifest,
-    apply: bool,
-) -> Option<String> {
-    match write_owned(path, body, manifest, apply) {
-        Ok(Owned::Written | Owned::Adopted) => None,
-        Ok(Owned::Conflict(message)) => Some(message),
-        Err(error) => Some(format!("Could not write {}: {error}", path.display())),
-    }
+    reconciled
 }
 
 pub(super) fn reconcile_with_copies(
@@ -260,23 +264,20 @@ pub(super) fn reconcile_with_copies(
     manifest: &mut Manifest,
     state: &Path,
     apply: bool,
-) -> Conflicts {
+) -> Reconciled {
     let mut copied: Manifest = copies
         .keys()
         .filter_map(|path| manifest.remove_entry(&path.display().to_string()))
         .collect();
-    let mut conflicts = reconcile(desired, manifest, state, apply);
+    let mut reconciled = reconcile(desired, manifest, state, apply);
     for (path, copy) in copies {
-        if led_away(path, state) {
-            continue;
-        }
-        adopt_generated(path, &mut copied);
-        if let Some(message) = write_or_report(path, &copy.body, &mut copied, apply) {
-            conflicts.insert(path.display().to_string(), message);
+        if !led_away(path, state) {
+            let outcome = write_owned(path, &copy.body, &mut copied, state, apply);
+            reconciled.note(&path.display().to_string(), outcome);
         }
     }
     manifest.append(&mut copied);
-    conflicts
+    reconciled
 }
 
 const EXCLUDE: &str = "info/exclude";
@@ -312,3 +313,7 @@ pub(super) fn add_exclude_lines(common: &Path, lines: &[String]) -> std::io::Res
 #[cfg(test)]
 #[path = "owned_tests.rs"]
 mod owned_tests;
+
+#[cfg(test)]
+#[path = "replaced_tests.rs"]
+mod replaced_tests;

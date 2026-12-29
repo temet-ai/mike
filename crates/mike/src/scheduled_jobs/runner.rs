@@ -93,7 +93,7 @@ fn classify(status: ExitStatus) -> RunResult {
 
 fn alarm_or_failure(result: RunResult, alarm: Option<Alarm>) -> RunResult {
     match (result, alarm) {
-        (RunResult::Exited(code), Some(alarm)) if code == alarm.exit => RunResult::Alarmed(code),
+        (RunResult::Exited(code), Some(alarm)) if alarm.covers(code) => RunResult::Alarmed(code),
         (other, _) => other,
     }
 }
@@ -293,9 +293,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_script_that_exits_nonzero_reports_the_code_and_its_stderr() -> anyhow::Result<()> {
-        let dir = promote_in("echo conflict in memory.md >&2\nexit 4")?;
+        let dir = promote_in("echo conflict in memory.md >&2\nexit 5")?;
         let report = run_job(dir.path(), &quick(Duration::from_secs(30))).await;
-        assert_eq!(report.result, RunResult::Exited(4));
+        assert_eq!(report.result, RunResult::Exited(5));
         assert_eq!(report.tail, vec!["conflict in memory.md".to_owned()]);
         Ok(())
     }

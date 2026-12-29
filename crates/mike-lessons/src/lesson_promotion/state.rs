@@ -67,7 +67,7 @@ pub(super) fn load_json<T: DeserializeOwned + Default>(path: &Path) -> Result<T>
 
 pub(super) fn store_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     let text = serde_json::to_string_pretty(value)?;
-    atomic_write(path, &format!("{text}\n")).with_context(|| format!("writing {}", path.display()))
+    atomic_write(path, format!("{text}\n")).with_context(|| format!("writing {}", path.display()))
 }
 
 pub(super) fn load_recipes(directory: &Path) -> Vec<Recipe> {

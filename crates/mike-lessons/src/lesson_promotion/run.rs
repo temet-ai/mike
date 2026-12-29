@@ -12,7 +12,9 @@ use super::cleanup::{CleanupReport, clean_up};
 use super::drafts::DraftSets;
 use super::ledger::{Ledger, Measured, shipped_skills};
 use super::model::{LessonRow, STANDING_FILE};
-use super::owned::{Conflicts, Manifest, add_exclude_lines, leads_outside, reconcile_with_copies};
+use super::owned::{
+    Conflicts, Manifest, Reconciled, add_exclude_lines, leads_outside, reconcile_with_copies,
+};
 use super::plan::{PlanInputs, SkillPlan, group_by_project, plan_skills};
 use super::publish::{Published, publish_outcomes, report_installs};
 use super::routing::{CoverageSettings, Routing, RoutingInputs, route_lessons};
@@ -32,6 +34,7 @@ pub struct Options {
 pub struct PromotionReport {
     pub result: Value,
     pub has_conflicts: bool,
+    pub has_replaced: bool,
 }
 
 struct Facts {
@@ -116,7 +119,7 @@ struct Summary<'a> {
     plan: &'a SkillPlan,
     settled: &'a Settled,
     measured: &'a Measured,
-    conflicts: &'a Conflicts,
+    reconciled: &'a Reconciled,
     routing: &'a Routing,
     cleanup: &'a CleanupReport,
     published: &'a Published,
@@ -160,7 +163,8 @@ fn result_json(summary: &Summary<'_>) -> Value {
         "held_for_approval": plan.held_for_approval,
         "install_report": summary.install_report,
         "skills": skills,
-        "conflicts": summary.conflicts,
+        "conflicts": summary.reconciled.conflicts,
+        "replaced": summary.reconciled.replaced,
         "topic_skills": plan.emitted.len(),
         "topic_skill_projects": checkouts.len(),
         "authored_skills": settled.authored,
@@ -287,7 +291,7 @@ pub async fn promote(
             measured: &measured,
         },
     );
-    let conflicts = reconcile_with_copies(
+    let reconciled = reconcile_with_copies(
         &plan.desired,
         &routing.standing_copies,
         &mut manifest,
@@ -297,7 +301,10 @@ pub async fn promote(
     if apply {
         store_json(&state.join("manifest.json"), &manifest)?;
     }
-    let exclude_skipped = apply_excludes(&collect_excludes(&plan, &routing, &conflicts), apply);
+    let exclude_skipped = apply_excludes(
+        &collect_excludes(&plan, &routing, &reconciled.conflicts),
+        apply,
+    );
     let published = if apply {
         publish_outcomes(persist, &mut ledger).await
     } else {
@@ -316,7 +323,7 @@ pub async fn promote(
         plan: &plan,
         settled: &settled,
         measured: &measured,
-        conflicts: &conflicts,
+        reconciled: &reconciled,
         routing: &routing,
         cleanup: &cleanup,
         published: &published,
@@ -331,7 +338,8 @@ pub async fn promote(
     }
     Ok(PromotionReport {
         result,
-        has_conflicts: !conflicts.is_empty(),
+        has_conflicts: !reconciled.conflicts.is_empty(),
+        has_replaced: !reconciled.replaced.is_empty(),
     })
 }
 

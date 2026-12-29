@@ -1,6 +1,7 @@
 use std::fs;
 
 use super::super::ledger::{Live, LiveRow, Measured};
+use super::super::owned::sha256_hex;
 use super::super::test_support::{Case, Home, draft, key, lessons, project_uuid, today};
 use super::*;
 
@@ -192,7 +193,7 @@ fn an_accepted_draft_authors_the_skill_and_its_references() -> anyhow::Result<()
         {"name": "lessons", "when_to_read": "x", "content": "overwrite"},
         {"name": "../escape", "when_to_read": "x", "content": "escape"},
     ]);
-    let expected = authored.skill_md.clone();
+    let expected = format!("{}{MARKER}\n", authored.skill_md);
     let mut case = Case::new(pair());
     case.drafts = vec![authored];
     let outcome = home.run(case)?;
@@ -200,11 +201,67 @@ fn an_accepted_draft_authors_the_skill_and_its_references() -> anyhow::Result<()
     assert_eq!(read(&dir.join("SKILL.md"))?, expected);
     assert_eq!(
         read(&dir.join("references/restarting.md"))?,
-        "# Restarting\n"
+        format!("# Restarting\n{MARKER}\n")
     );
     assert_ne!(read(&dir.join("references/lessons.md"))?, "overwrite");
     assert!(!dir.join("escape.md").exists());
     assert_eq!(outcome.settled.authored, 1);
+    Ok(())
+}
+
+fn with_reference(content: &str) -> Case {
+    let mut authored = draft(5, None, 2, "Drafted body.");
+    authored.reference_files = serde_json::json!([
+        {"name": "restarting", "when_to_read": "you restart.", "content": content},
+    ]);
+    let mut case = Case::new(pair());
+    case.drafts = vec![authored];
+    case
+}
+
+#[test]
+fn a_drafted_skill_and_its_references_all_carry_the_marker() -> anyhow::Result<()> {
+    let mut home = Home::new()?;
+    let marked = format!("# Restarting\n{MARKER}\nStop it first.");
+    for (content, expected) in [
+        ("# Restarting", format!("# Restarting\n{MARKER}\n")),
+        (&marked, marked.clone()),
+    ] {
+        let outcome = home.run(with_reference(content))?;
+        assert!(outcome.conflicts.is_empty(), "{:?}", outcome.conflicts);
+        assert!(outcome.replaced.is_empty(), "{:?}", outcome.replaced);
+        assert_eq!(outcome.plan.desired.len(), 3);
+        for path in outcome.plan.desired.keys() {
+            assert_eq!(read(Path::new(path))?.matches(MARKER).count(), 1, "{path}");
+        }
+        let reference = home.skills().join(DEPLOY).join("references/restarting.md");
+        assert_eq!(read(&reference)?, expected);
+        assert!(read(&skill_path(&home, DEPLOY))?.starts_with("---\n"));
+    }
+    Ok(())
+}
+
+#[test]
+fn an_unmarked_reference_is_left_while_its_draft_is_unchanged_and_refused_once_it_changes()
+-> anyhow::Result<()> {
+    let mut home = Home::new()?;
+    let legacy = "# Restarting\n";
+    home.run(with_reference(legacy))?;
+    let reference = home.skills().join(DEPLOY).join("references/restarting.md");
+    let name = reference.display().to_string();
+    std::fs::write(&reference, legacy)?;
+    home.manifest
+        .insert(name.clone(), sha256_hex(legacy.as_bytes()));
+
+    let unchanged = home.run(with_reference(legacy))?;
+    assert!(unchanged.conflicts.is_empty(), "{:?}", unchanged.conflicts);
+    assert!(unchanged.replaced.is_empty(), "{:?}", unchanged.replaced);
+    assert_eq!(read(&reference)?, legacy);
+
+    let changed = home.run(with_reference("# Restarting safely\n"))?;
+    assert_eq!(changed.conflicts.keys().collect::<Vec<_>>(), [&name]);
+    assert!(changed.replaced.is_empty(), "{:?}", changed.replaced);
+    assert_eq!(read(&reference)?, legacy);
     Ok(())
 }
 

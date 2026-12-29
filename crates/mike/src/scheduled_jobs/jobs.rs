@@ -48,15 +48,15 @@ pub(super) const PROMOTE: Job = Job {
     nice: 10,
     leased: false,
     alarm: Some(Alarm {
-        exit: 3,
-        text: AlarmText::ConflictsInReport {
+        exits: &[3, 4],
+        text: AlarmText::FilesInReport {
             kept_at: "~/.local/state/mike-learning-promotion/latest.json",
         },
     }),
     enabled_key: LEARNING_PROMOTE_ENABLED_KEY,
     enabled_by_default: true,
     schedule_text: "hourly at :30 from 20:30 to 03:30 UTC",
-    failure_hint: "It runs `mike learning promote` (MIKE_BIN, else mike on PATH, else ~/.local/bin/mike). Exit code 3 means generated files conflict with manual edits; any other non-zero code is a failure; the conflicts are in ~/.local/state/mike-learning-promotion/latest.json.",
+    failure_hint: "It runs `mike learning promote` (MIKE_BIN, else mike on PATH, else ~/.local/bin/mike). Exit code 3 means it left a file alone, because the file does not hold mike's marker or could not be copied or written; exit code 4 means it replaced a changed file and kept the old text; any other non-zero code is a failure. The files are under conflicts and replaced in ~/.local/state/mike-learning-promotion/latest.json.",
 };
 
 pub(super) const AUDIT: Job = Job {
@@ -150,7 +150,7 @@ pub(super) const USAGE_AUDIT: Job = Job {
     nice: 10,
     leased: true,
     alarm: Some(Alarm {
-        exit: 1,
+        exits: &[1],
         text: AlarmText::OutputTail,
     }),
     enabled_key: USAGE_AUDIT_ENABLED_KEY,

@@ -204,8 +204,8 @@ Do not expect that release to show these controls. On a build that includes them
    explain a failed command, a missed window while mike was stopped, or no recorded
    run yet. Check the proxy log for `scheduled_jobs` around that time. **raised an alarm**
    is not a failure: the job did its work and found something that needs you. The link
-   under it opens what the alarm is about, such as a generated file edited by hand;
-   expand the row for every alarm of that run.
+   under it opens what the alarm is about, such as a generated file that
+   changed since mike wrote it; expand the row for every alarm of that run.
 
 **Run now is real work, not a preview.** Depending on the job it can write project files,
 change settings, run tests or call a model provider. Read the description and settings
@@ -228,9 +228,12 @@ For **learning promotion**, successful command discovery is only the first step.
 command separately locates its helper scripts through `MIKE_SCRIPTS_ROOT`, local/package
 paths or a checkout registered to this machine. If it reports that it cannot find the
 Mike scripts folder, check that root rather than installing Python. On current builds,
-exit **3** is a completed run with an alarm for generated-file conflicts, not an all-clear
-or a generic launch failure. Read the run's JSON `conflicts` and preserve manual edits;
-other updates may already have happened. [Promotion checkpoints](memory.md#promotion-started-but-did-it-finish)
+exits **3** and **4** are completed runs with an alarm. Exit 4 means a changed file was
+replaced and its old text kept; `replaced` in the run's JSON names the file and the copy, and
+nothing needs repair. Exit 3 means a file was left alone, and `conflicts` gives the reason:
+it does not hold mike's marker line, or it could not be copied or written.
+[What mike does with a changed file](memory.md#files-mike-wrote-that-changed) says how to
+keep such a file or hand it back. [Promotion checkpoints](memory.md#promotion-started-but-did-it-finish)
 explain the report location, dry-run limits and verification steps.
 
 This is source behavior added after `v0.1.0-alpha.5`, not confirmation that a release or
