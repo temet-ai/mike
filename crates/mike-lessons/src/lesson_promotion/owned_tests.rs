@@ -100,6 +100,46 @@ fn a_foreign_file_with_the_same_text_is_adopted_and_a_different_one_is_a_conflic
 }
 
 #[test]
+fn an_unrecorded_file_of_mikes_own_is_rewritten_and_its_old_text_is_kept() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let state = dir.path().join("state");
+    let skill = dir.path().join("skills/migrations/SKILL.md");
+    let foreign = dir.path().join("skills/mine/SKILL.md");
+    let old = format!("---\nname: migrations\n---\n{MARKER}\nold text\n");
+    let new = format!("---\nname: migrations\n---\n{MARKER}\nnew text\n");
+    atomic_write(&skill, &old)?;
+    atomic_write(&foreign, "my own skill")?;
+    let desired = BTreeMap::from([
+        (skill.display().to_string(), new.clone()),
+        (foreign.display().to_string(), new.clone()),
+    ]);
+
+    let conflicts = reconcile(&desired, &mut Manifest::new(), &state, false);
+    assert_eq!(conflicts.len(), 1);
+    assert_eq!(fs::read_to_string(&skill)?, old);
+    assert!(!state.exists());
+
+    let mut manifest = Manifest::new();
+    let conflicts = reconcile(&desired, &mut manifest, &state, true);
+    assert_eq!(
+        conflicts.keys().collect::<Vec<_>>(),
+        vec![&foreign.display().to_string()]
+    );
+    assert_eq!(fs::read_to_string(&skill)?, new);
+    assert_eq!(fs::read_to_string(&foreign)?, "my own skill");
+    let kept = state.join("retired").join(format!(
+        "{}.md",
+        sha256_hex(skill.display().to_string().as_bytes())
+    ));
+    assert_eq!(fs::read_to_string(kept)?, old);
+
+    fs::write(&skill, format!("{new}my note\n"))?;
+    let conflicts = reconcile(&desired, &mut manifest, &state, true);
+    assert!(conflicts.contains_key(&skill.display().to_string()));
+    Ok(())
+}
+
+#[test]
 fn an_owned_file_is_rewritten_when_the_body_changes() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("a/SKILL.md");

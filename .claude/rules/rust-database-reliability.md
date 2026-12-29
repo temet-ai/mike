@@ -26,6 +26,11 @@ summary: Rust conventions, set-based SQL, test isolation and outbound-call resil
   derived tables and `LATERAL` are allowed.
 - Carry surrogate IDs through `RETURNING id`; do not recover them by querying a content hash.
   Do not index or add `UNIQUE` to a SHA column. An `INCLUDE` payload is allowed.
+- mike runs PostgreSQL 19. New SQL may use `ON CONFLICT DO SELECT` and `RETURNING old/new`; when
+  one replaces `DO NOTHING`, the caller must still be able to tell an insert from a duplicate.
+- Spell out `STORED` on a generated column that will be indexed: an unspecified one is virtual
+  and cannot be. Default a new database-owned UUID to `uuidv7()`, and prefer a bigint identity key
+  where nothing outside the database needs the id.
 
 ## Tests
 

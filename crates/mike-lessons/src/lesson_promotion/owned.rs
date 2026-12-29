@@ -134,6 +134,13 @@ fn remove_emptied_directories(path: &Path) {
     }
 }
 
+fn archive(path: &str, bytes: &[u8], state: &Path) -> std::io::Result<()> {
+    let kept = state
+        .join("retired")
+        .join(format!("{}.md", sha256_hex(path.as_bytes())));
+    atomic_write(&kept, &String::from_utf8_lossy(bytes))
+}
+
 fn retire(old: &str, recorded: &str, state: &Path, apply: bool) -> std::io::Result<Option<String>> {
     let path = Path::new(old);
     if !path.exists() {
@@ -150,10 +157,7 @@ fn retire(old: &str, recorded: &str, state: &Path, apply: bool) -> std::io::Resu
         )));
     }
     if apply {
-        let archive = state
-            .join("retired")
-            .join(format!("{}.md", sha256_hex(old.as_bytes())));
-        atomic_write(&archive, &String::from_utf8_lossy(&bytes))?;
+        archive(old, &bytes, state)?;
         fs::remove_file(path)?;
         remove_emptied_directories(path);
     }
@@ -171,7 +175,13 @@ pub(super) fn reconcile(
         if led_away(Path::new(path), state) {
             continue;
         }
-        if let Some(message) = write_or_report(Path::new(path), body, manifest, apply) {
+        let taken_back = take_back(Path::new(path), body, manifest, state, apply)
+            .map_err(|error| format!("Could not keep a copy of {path}: {error}"));
+        let left = match taken_back {
+            Ok(()) => write_or_report(Path::new(path), body, manifest, apply),
+            Err(message) => Some(message),
+        };
+        if let Some(message) = left {
             conflicts.insert(path.clone(), message);
         }
     }
@@ -198,16 +208,37 @@ pub(super) fn reconcile(
     conflicts
 }
 
+fn unrecorded_generated(path: &Path, manifest: &Manifest) -> Option<Vec<u8>> {
+    if manifest.contains_key(&path.display().to_string()) || !path.exists() {
+        return None;
+    }
+    existing_file(path)
+        .ok()
+        .filter(|existing| String::from_utf8_lossy(existing).contains(MARKER))
+}
+
 fn adopt_generated(path: &Path, manifest: &mut Manifest) {
+    if let Some(existing) = unrecorded_generated(path, manifest) {
+        manifest.insert(path.display().to_string(), sha256_hex(&existing));
+    }
+}
+
+fn take_back(
+    path: &Path,
+    body: &str,
+    manifest: &mut Manifest,
+    state: &Path,
+    apply: bool,
+) -> std::io::Result<()> {
+    let Some(existing) = unrecorded_generated(path, manifest) else {
+        return Ok(());
+    };
     let key = path.display().to_string();
-    if manifest.contains_key(&key) || !path.exists() {
-        return;
+    if apply && existing != body.as_bytes() {
+        archive(&key, &existing, state)?;
     }
-    if let Ok(existing) = existing_file(path)
-        && existing.starts_with(MARKER.as_bytes())
-    {
-        manifest.insert(key, sha256_hex(&existing));
-    }
+    manifest.insert(key, sha256_hex(&existing));
+    Ok(())
 }
 
 fn write_or_report(
