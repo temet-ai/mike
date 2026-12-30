@@ -4,23 +4,18 @@ use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use tokio::time::{MissedTickBehavior, interval};
 
-use super::learning::{LearningPass, Studied, Which, learn};
 use super::part::LabelSettings;
 use super::second_judge::{self, SecondPass};
-use crate::change_feed::{ChangeFeed, Generation};
 use crate::llm::OpenRouterClient;
+use crate::llm::decisions::learning::example_store::{questions, withdraw_what_no_longer_stands};
 use crate::llm::decisions::trace::{self, CatchUp};
 use crate::parts::PartSettings as _;
 use crate::state::AppState;
-use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistHandle;
 use crate::worker_roles::{Need, RoleSpec};
 use crate::worker_state::{Cadence, DueReason, Ran, RunResult, WorkerSpec, find_or_open};
 
 pub(super) const TICK_INTERVAL: Duration = Duration::from_secs(3600);
-
-const NEW_EXAMPLES: [RowChangedTable; 1] = [RowChangedTable::LearningExamples];
-const MORE_MAY_FOLLOW: Duration = Duration::from_secs(60);
 
 pub static ROLE: RoleSpec = RoleSpec {
     name: "decision_labels",
@@ -41,65 +36,23 @@ pub fn spawn_decision_labels(state: &AppState) {
         let record = find_or_open(Some(&persist), WORKER).await;
         let mut ticker = interval(TICK_INTERVAL);
         ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
-        let mut studied = Studied::default();
-        let mut since = state.change_feed.generation();
         loop {
-            let which = tokio::select! {
+            tokio::select! {
                 biased;
                 () = shutdown.cancelled() => break,
-                _ = ticker.tick() => Which::Every,
-                () = new_examples(&state.change_feed, since) => Which::WithNewExamples,
-            };
-            since = state.change_feed.generation();
+                _ = ticker.tick() => {}
+            }
             if let Err(refusal) = persist.worker_role_admission(&ROLE, TICK_INTERVAL).await {
                 record.refused(refusal);
                 continue;
             }
             record.started();
-            let mut pass = match which {
-                Which::Every => run_pass(&state, &persist, Utc::now()).await,
-                Which::WithNewExamples => Pass::default(),
-            };
-            learning_pass(&state, &persist, which, &mut studied, &mut pass).await;
-            let empty = !pass.useful();
-            let ran = match which {
-                Which::Every => Ran::scheduled(empty, DueReason::Scheduled),
-                Which::WithNewExamples => Ran::event(empty),
-            };
+            let mut pass = run_pass(&state, &persist, Utc::now()).await;
+            pass.collect_evidence(&persist).await;
+            let ran = Ran::scheduled(!pass.useful(), DueReason::Scheduled);
             record.ran_with(pass.result(), ran).await;
         }
     });
-}
-
-async fn new_examples(feed: &ChangeFeed, since: Generation) {
-    while !feed.changed_since(&NEW_EXAMPLES, since) {
-        feed.wait_for_change(&NEW_EXAMPLES, since, TICK_INTERVAL)
-            .await;
-    }
-    tokio::time::sleep(MORE_MAY_FOLLOW).await;
-}
-
-pub async fn learning_pass(
-    state: &AppState,
-    persist: &PersistHandle,
-    which: Which,
-    studied: &mut Studied,
-    pass: &mut Pass,
-) {
-    if !LabelSettings::in_force(&state.in_force).fitted_models {
-        return;
-    }
-    if !pass.leave_out_texts(persist).await {
-        return;
-    }
-    if which == Which::Every {
-        studied.collected = super::sources::collect(persist).await;
-        pass.errors.extend_from_slice(studied.collected.errors());
-    }
-    let overlay = state.in_force.settings();
-    let learnt = learn(persist, &overlay, which, studied).await;
-    pass.learning = pass.keep("learning", learnt);
-    pass.errors.append(&mut pass.learning.errors);
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -108,7 +61,7 @@ pub struct Pass {
     pub texts_withdrawn: i64,
     pub captured: CatchUp,
     pub second: SecondPass,
-    pub learning: LearningPass,
+    pub examples_withdrawn: u64,
     pub errors: Vec<String>,
 }
 
@@ -118,7 +71,7 @@ impl Pass {
             || self.texts_withdrawn > 0
             || self.second.labelled > 0
             || self.captured.useful()
-            || self.learning.is_useful()
+            || self.examples_withdrawn > 0
     }
 
     fn counts(&self) -> Value {
@@ -131,7 +84,7 @@ impl Pass {
             "older_decisions_left_out": self.captured.older.left_out,
             "second_answers": self.second.labelled,
             "second_answers_failed": self.second.failed,
-            "learning": self.learning.counts(),
+            "examples_withdrawn": self.examples_withdrawn,
         })
     }
 
@@ -145,6 +98,19 @@ impl Pass {
             counts: self.counts(),
             useful: self.useful(),
             error: (!self.errors.is_empty()).then(|| self.errors.join("; ")),
+        }
+    }
+
+    pub async fn collect_evidence(&mut self, persist: &PersistHandle) {
+        if !self.leave_out_texts(persist).await {
+            return;
+        }
+        let collected = super::sources::collect(persist).await;
+        self.errors.extend(collected);
+        let asked = questions(persist).await;
+        for asked in self.keep("questions with examples", asked) {
+            let gone = withdraw_what_no_longer_stands(persist, &asked).await;
+            self.examples_withdrawn += self.keep("examples that no longer stand", gone) as u64;
         }
     }
 

@@ -115,7 +115,6 @@ pub mod calls_today;
 pub mod deferred;
 pub mod env;
 pub mod export;
-mod fitted;
 pub mod fleet_counts;
 pub mod learning;
 pub mod likeness;
@@ -149,8 +148,6 @@ pub use trace::by_default;
 
 #[cfg(test)]
 mod deferred_tests;
-#[cfg(test)]
-mod fitted_tests;
 #[cfg(test)]
 mod label_doc_tests;
 #[cfg(test)]

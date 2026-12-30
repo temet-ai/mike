@@ -1,12 +1,11 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use super::{ItemTrace, LEARNING, keys, take_features};
-use crate::llm::decisions::learning::Learned;
 use crate::llm::decisions::learning::features::features_of;
 use crate::llm::decisions::record::{DecisionMode, DecisionSubject};
 use crate::llm::decisions::{Answer, Question};
@@ -106,8 +105,6 @@ pub struct AnswerRow {
     pub question_key: String,
     pub method: &'static str,
     pub decides: bool,
-    pub artifact_id: Option<i64>,
-    pub digest: Option<String>,
     pub answer: Option<String>,
     pub probability: Option<f64>,
     pub shares: Option<Value>,
@@ -244,7 +241,7 @@ impl Opportunity {
         }
     }
 
-    pub fn with_the_numbers_a_fit_reads(mut self, asking: &Asking<'_>) -> Self {
+    pub fn with_its_numbers(mut self, asking: &Asking<'_>) -> Self {
         if asking.state.get(LEARNING).is_some() {
             return self;
         }
@@ -308,53 +305,11 @@ pub fn answer_row(question_key: &str, method: &'static str, answer: &Answer) -> 
         question_key: question_key.to_owned(),
         method,
         decides: true,
-        artifact_id: None,
-        digest: None,
         answer,
         probability: probability.map(|p| p.clamp(0.0, 1.0)),
         shares,
         set_aside_by: None,
     }
-}
-
-impl AnswerRow {
-    pub fn learned(question_key: &str, fit: &Learned) -> Self {
-        Self {
-            decides: fit.decides,
-            artifact_id: Some(fit.artifact_id),
-            digest: Some(fit.digest.clone()),
-            answer: Some(fit.text.clone()),
-            probability: Some(fit.confidence.clamp(0.0, 1.0)),
-            set_aside_by: fit.set_aside_by,
-            ..answer_row(question_key, "learned", &fit.answer)
-        }
-    }
-
-    pub fn made_by(self, maker: Option<&Maker>) -> Self {
-        match maker {
-            None => self,
-            Some(maker) => Self {
-                method: if maker.artifact_id.is_some() {
-                    "learned"
-                } else {
-                    self.method
-                },
-                artifact_id: maker.artifact_id,
-                digest: maker.digest.clone(),
-                probability: maker.probability,
-                shares: maker.shares.clone(),
-                ..self
-            },
-        }
-    }
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct Maker {
-    pub artifact_id: Option<i64>,
-    pub digest: Option<String>,
-    pub probability: Option<f64>,
-    pub shares: Option<Value>,
 }
 
 pub fn answer_rows(method: &'static str, answers: &BTreeMap<String, Answer>) -> Vec<AnswerRow> {

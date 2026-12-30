@@ -8,12 +8,9 @@ use tokio_util::sync::CancellationToken;
 use crate::analysis::AnalyzerRegistry;
 use crate::compose_prompt::ComposerService;
 use crate::config::live::LiveConfig;
-use crate::decision_labels::LabelSettings;
 use crate::filter::service::FilterService;
 use crate::in_flight::InFlightRegistry;
-use crate::lesson_worker::relevance::{check_history, reload_selection};
-use crate::llm::decisions::learning::served;
-use crate::parts::PartSettings as _;
+use crate::lesson_worker::relevance::{check_history, refresh_shares};
 use crate::state::AppState;
 use crate::steerer::service::SteeringService;
 use crate::store::RequestStore;
@@ -70,9 +67,8 @@ pub fn spawn_config_reloader(state: &AppState) -> ConfigReloader {
 }
 
 async fn reload_loop(signal: Arc<Notify>, targets: ReloadTargets, shutdown: CancellationToken) {
-    let mut is_done = true;
     loop {
-        if !next_reload(&signal, &shutdown, is_done).await {
+        if !next_reload(&signal, &shutdown).await {
             return;
         }
         tokio::select! {
@@ -80,18 +76,17 @@ async fn reload_loop(signal: Arc<Notify>, targets: ReloadTargets, shutdown: Canc
             _ = shutdown.cancelled() => return,
             _ = tokio::time::sleep(COALESCE_WINDOW) => {}
         }
-        is_done = reload_once(&targets).await;
+        reload_once(&targets).await;
     }
 }
 
-async fn reload_once(targets: &ReloadTargets) -> bool {
+async fn reload_once(targets: &ReloadTargets) {
     reload_in_force(targets).await;
     reload_steerers(targets.steerers.as_deref()).await;
     reload_filters(targets.filters.as_deref()).await;
     apply_live_config(targets).await;
-    let models_are_checked = reload_fitted_models(targets).await;
+    reload_lesson_choice(targets).await;
     log_reloaded();
-    models_are_checked
 }
 
 async fn reload_steerers(steerers: Option<&SteeringService>) {
@@ -125,33 +120,23 @@ async fn reload_in_force(targets: &ReloadTargets) {
     }
 }
 
-async fn reload_fitted_models(targets: &ReloadTargets) -> bool {
+async fn reload_lesson_choice(targets: &ReloadTargets) {
     let Some(persist) = &targets.persist else {
-        return true;
+        return;
     };
-    let fits = LabelSettings::in_force(&targets.in_force).fitted_models;
     let relevance = targets.lesson_cache.load().relevance.clone();
     check_history(&relevance, persist).await;
-    reload_selection(&relevance, persist, fits).await;
-    let done = if fits {
-        served::reload(persist).await.map(|_| ())
-    } else {
-        served::stop(persist).await
-    };
-    done.inspect_err(|error| {
-        tracing::warn!(%error, "db_listener: the fitted decision models are out until they can be checked again");
-    })
-    .is_ok()
+    refresh_shares(&relevance, persist).await;
 }
 
-async fn next_reload(signal: &Notify, shutdown: &CancellationToken, is_done: bool) -> bool {
+async fn next_reload(signal: &Notify, shutdown: &CancellationToken) -> bool {
     loop {
         tokio::select! {
             biased;
             _ = shutdown.cancelled() => return false,
             _ = signal.notified() => return true,
             _ = tokio::time::sleep(BACKSTOP_WHILE_DISCONNECTED) => {
-                if !is_done || !crate::mike_state::listener::is_connected() {
+                if !crate::mike_state::listener::is_connected() {
                     return true;
                 }
             }

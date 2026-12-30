@@ -1,22 +1,16 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
-use std::time::Instant;
 
 use arc_swap::ArcSwapOption;
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
 use super::facts::{Facts, considered};
-use super::fit_cost;
-use super::fit_in_use::FitInUse;
 use super::holdings::SessionHoldings;
 use super::marks::ChangeMark;
 use super::outcome;
-use super::selection_model::ActiveSelection;
 use super::session_audience::SessionAudience;
-use super::situation::{
-    Placed, SessionStates, Situations, StateNow, WantedState, best_probability, judged, sorted,
-};
+use super::situation::{Placed, SessionStates, Situations, StateNow, WantedState, judged, sorted};
 use super::snapshot::{InjectableLesson, LessonSnapshot, Repeats};
 use super::supply_hold;
 use super::wording::{Wording, query_weights};
@@ -46,7 +40,6 @@ const NEAREST_BELOW_FLOOR: usize = 3;
 pub struct LessonRelevance {
     pub(super) state: Mutex<State>,
     holdings: SessionHoldings,
-    model: FitInUse,
     shares: ArcSwapOption<DrawShares>,
 }
 
@@ -74,10 +67,8 @@ pub struct Selection<'a> {
     pub considered: Vec<Considered<'a>>,
     pub below_floor: usize,
     pub situation_held: usize,
-    pub unlikely: usize,
     pub over_budget: usize,
     pub best_score: Option<f32>,
-    pub best_probability: Option<f32>,
     pub floor: Option<f32>,
     pub semantic_ready: bool,
 }
@@ -94,7 +85,6 @@ pub enum LeftAt {
     Chosen,
     BelowFloor,
     SituationHeld,
-    Unlikely,
     OverBudget,
 }
 
@@ -110,7 +100,6 @@ pub struct Ask<'q> {
     pub query: &'q str,
     pub limit: usize,
     pub audience: SessionAudience,
-    pub topic_only: Option<&'q HashSet<i64>>,
     pub program: bool,
 }
 
@@ -166,35 +155,23 @@ impl LessonRelevance {
             .take_while(|(_, relevance)| *relevance >= floor)
             .count();
         let (above, below) = ranked.split_at(passing);
-        let now = Instant::now();
-        let model = self.model.at(now);
-        let judge = |rows| judged(model.as_deref(), rows, |lesson| facts.known(lesson));
-        let found = sorted(judge(above), ask.topic_only);
-        let probability = best_probability(&found.likely, ask.topic_only)
-            .into_iter()
-            .chain(best_probability(&found.unlikely, ask.topic_only))
-            .reduce(f32::max);
+        let judge = |rows| judged(rows, |lesson| facts.known(lesson));
+        let found = sorted(judge(above));
         let distinct = newest_of_each_rule(&found.likely, repeats);
         let chosen = within_budget(&distinct, ask.limit);
         super::scores::remember_chosen(ask.session, &chosen);
         let nearest = below.get(..below.len().min(NEAREST_BELOW_FLOOR));
         let nearest = nearest.filter(|_| floor.is_finite()).unwrap_or_default();
-        let selection = Selection {
+        Selection {
             below_floor: below.len(),
             situation_held: found.situation_held.len(),
-            unlikely: found.unlikely.len(),
             over_budget: found.likely.len() - chosen.len(),
             best_score: ranked.first().map(|(_, relevance)| *relevance),
-            best_probability: probability,
             floor: floor.is_finite().then_some(floor),
             semantic_ready: facts.semantic_ready(),
             considered: considered(&found, &chosen, judge(nearest)),
             chosen: chosen.into_iter().map(|placed| placed.lesson).collect(),
-        };
-        if let Some(fit) = model {
-            fit_cost::time(&fit, &selection.considered, ask.topic_only);
         }
-        selection
     }
 
     fn ranked<'a>(
@@ -263,10 +240,6 @@ impl LessonRelevance {
         true
     }
 
-    pub fn replace_model(&self, model: Option<ActiveSelection>) {
-        self.model.confirm(model, Instant::now());
-    }
-
     pub fn replace_shares(&self, shares: DrawShares) {
         self.shares.store(Some(Arc::new(shares)));
     }
@@ -293,10 +266,6 @@ impl LessonRelevance {
             Some((lesson.id, cosine(query, document)))
         };
         Some(lessons.iter().filter_map(matched).collect())
-    }
-
-    pub fn fit_in_force(&self) -> Option<i64> {
-        self.model.at(Instant::now()).map(|model| model.fit_id)
     }
 
     pub async fn holds_vectors(&self, key: &VectorsKey) -> bool {

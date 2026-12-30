@@ -32,7 +32,7 @@
 	import { versionName } from '$lib/decisions/list';
 	import { QUESTION_OF } from '$lib/decisions/points';
 	import { nameOf, type DetailLine } from '$lib/decisions/weekly';
-	import { actionWords, counted, MODES, modeWord, outcomeWords } from '$lib/decisions/words';
+	import { actionWords, MODES, modeWord, outcomeWords } from '$lib/decisions/words';
 	import DecisionWeeks from './DecisionWeeks.svelte';
 	import HeldLessons from './HeldLessons.svelte';
 	import Part from './Part.svelte';
@@ -77,7 +77,6 @@
 
 	const question = $derived(QUESTION_OF[point.point]);
 	const by = $derived(point.answered_by);
-	const learned = $derived(point.learning?.active ?? 0);
 	const volume = $derived(point.volume);
 	const effects = $derived(point.effects);
 
@@ -109,7 +108,6 @@
 				count: volume?.asked,
 				note: joined([
 					[volume?.by_rule, 'more settled by a rule'],
-					[volume?.by_fit, 'more by a learned model'],
 					[volume?.reused, 'more from an earlier equal question'],
 					[volume?.lost, 'may be missing from these counts']
 				])
@@ -331,19 +329,12 @@
 				{:else if by === null}
 					nothing yet
 				{:else if by.kind === 'learned'}
-					<a class="link" href={pointHref(point.point, { days, tab: 'learning' })}>learned model</a>
+					learned model
 				{:else}
 					{by.kind === 'rule' ? 'rule in code' : by.name}
 				{/if}
 				{#if by && point.answering_since}
 					<div class="under">since {formatMoment(point.answering_since)}</div>
-				{/if}
-				{#if by?.kind === 'model' && learned > 0}
-					<div class="under">
-						<a class="link" href={pointHref(point.point, { days, tab: 'learning' })}>
-							A learned model answers {counted(learned, 'of the questions', 'of the questions')}
-						</a>
-					</div>
 				{/if}
 			</dd>
 			<dt>Question version</dt>
@@ -410,8 +401,6 @@
 				No calls in the last {windowLabel(days)}. Last asked {formatDay(point.last_asked_at, now)}.
 			{:else if (volume?.by_rule ?? 0) > 0}
 				A rule in code settles this point, so no model is asked.
-			{:else if (volume?.by_fit ?? 0) > 0}
-				A learned model answers this point, so no other model is asked.
 			{:else}
 				mike has not reached this point yet.
 			{/if}

@@ -6,13 +6,9 @@ mod summary;
 mod traced;
 
 #[cfg(test)]
-mod lesson_fit_tests;
-#[cfg(test)]
 mod tests;
 
-pub use learning::{
-    Activation, Fit, InUse, Learned, Learning, Load, Selected, Served, Source, Terms, Training,
-};
+pub use learning::{Learning, Source, Training};
 pub use point::{
     EarlierModel, Failure, LabelSource, MachineCalls, PromptTimes, QuestionSet, VersionCalls,
 };

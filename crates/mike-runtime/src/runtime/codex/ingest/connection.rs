@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::IngestSource;
 use super::envelope::{EnvelopeInput, envelope};
 use crate::runtime::codex::{
-    ExclusionReason, IntakeContext, IntakeResult, RequestId, RpcScope, TrafficClass, observe,
+    ExclusionReason, IntakeContext, IntakeResult, RequestId, RpcScope, observe,
 };
 use crate::runtime::{RuntimeContractError, RuntimeObservation};
 
@@ -32,7 +32,7 @@ impl IngestFrame {
     pub fn intake_context(&self) -> IntakeContext<'_> {
         IntakeContext {
             rpc_scope: self.rpc_scope.as_ref(),
-            traffic_class: TrafficClass::OrdinaryContent,
+            ..IntakeContext::ordinary()
         }
     }
 }
@@ -128,7 +128,7 @@ impl IngestConnection {
         });
         let context = IntakeContext {
             rpc_scope: rpc_scope.as_ref(),
-            traffic_class: TrafficClass::OrdinaryContent,
+            ..IntakeContext::ordinary()
         };
         match observe(envelope, raw, context)? {
             IntakeResult::Excluded(reason) => Ok(IngestOutcome::Excluded {

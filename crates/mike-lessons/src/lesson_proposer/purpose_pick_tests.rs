@@ -186,17 +186,3 @@ fn effects_answer_yes_for_the_chosen_topic_and_no_only_below_the_floor() {
     );
     assert_eq!(said(false), [None, None, None, None]);
 }
-
-#[test]
-fn effective_is_true_only_for_the_one_candidate_that_would_be_taken() {
-    let answers = BTreeMap::from([
-        (question_key(0), noul_answer(0.75)),
-        (question_key(1), noul_answer(0.9)),
-        (question_key(2), noul_answer(0.1)),
-    ]);
-    let read = |index| effective(&answers, &json!({ THIS_QUESTION: question_key(index) }));
-    assert_eq!(read(1).as_deref(), Some("true"));
-    assert_eq!(read(2).as_deref(), Some("false"));
-    assert_eq!(read(0), None, "likely the same, but another one was taken");
-    assert_eq!(effective(&answers, &json!({})), None);
-}

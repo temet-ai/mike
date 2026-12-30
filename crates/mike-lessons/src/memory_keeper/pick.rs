@@ -11,7 +11,6 @@ use super::resolve::{Pick, Resolution, ResolveInput, ThreadFacts, ranked_candida
 use super::said::said;
 use super::snapshot::ProjectThreads;
 use crate::llm::decisions::env::{DecisionEnv, head_chars, tail_chars};
-use crate::llm::decisions::learning::replay::Composer;
 use crate::llm::decisions::likeness::with_numbers;
 use crate::llm::decisions::operator_text::typed_by_operator;
 use crate::llm::decisions::point::{Asked, Decider, choice, noul};
@@ -191,23 +190,6 @@ pub fn effective_about(answers: &BTreeMap<String, Answer>, _: &Value) -> Option<
 
 pub fn is_about(probability: f64) -> bool {
     probability >= ABOUT_AT
-}
-
-pub fn composers() -> Vec<Composer> {
-    vec![
-        Composer {
-            point: POINT,
-            axis: QUESTION,
-            version: 1,
-            effective: effective_thread,
-        },
-        Composer {
-            point: POINT,
-            axis: ABOUT,
-            version: 1,
-            effective: effective_about,
-        },
-    ]
 }
 
 fn threads_shown(project: &ProjectThreads, candidates: &[Pick]) -> Vec<SourceRef> {

@@ -271,16 +271,11 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             .map(|l| l.choice.and_then(|choice| choice.situation).map(f64::from))
             .collect();
         let choices: Vec<Option<Choice>> = lessons.iter().map(|l| l.choice).collect();
-        let probabilities: Vec<Option<f64>> = choices
-            .iter()
-            .map(|choice| choice.as_ref()?.selection?.useful)
-            .collect();
         let fans: Vec<Option<i32>> = choices
             .iter()
             .map(|choice| choice.as_ref()?.fan)
             .map(|fan| fan.map(|fan| i32::try_from(fan).unwrap_or(i32::MAX)))
             .collect();
-        let calibrations: Vec<Option<i64>> = vec![None; lessons.len()];
         let by_words: Vec<Option<bool>> = choices
             .iter()
             .map(|choice| choice.as_ref()?.by_words)
@@ -302,9 +297,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 .bind(placement.fresh())
                 .bind(rules)
                 .bind(situations)
-                .bind(probabilities)
                 .bind(fans)
-                .bind(calibrations)
                 .bind(by_words)
                 .bind(supplies)
                 .bind(attempts)

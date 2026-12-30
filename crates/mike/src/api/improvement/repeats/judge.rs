@@ -12,7 +12,6 @@ use super::pairs::{
 };
 use super::part::RepeatsSettings;
 use crate::analysis::exchange::sources;
-use crate::llm::decisions::learning;
 use crate::llm::decisions::likeness::with_numbers;
 use crate::llm::decisions::point::{Asked, Decider, point_mode};
 use crate::llm::decisions::record::{DecisionMode, DecisionSubject};
@@ -57,10 +56,7 @@ fn decider(state: &AppState) -> Option<Decider> {
 }
 
 fn answered_by(decider: &Decider) -> String {
-    match learning::version(POINT, QUESTION_SET) {
-        Some(fitted) => format!("{} {fitted}", decider.model()),
-        None => decider.model().to_owned(),
-    }
+    decider.model().to_owned()
 }
 
 fn turns_shown(group: &[(&PushbackPrompt, &PushbackPrompt)]) -> BTreeSet<i64> {

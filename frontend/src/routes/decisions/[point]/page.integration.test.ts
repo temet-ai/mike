@@ -12,10 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PointDetail } from '$lib/api/decisions';
 import { __resetApiCacheForTests, invalidateApiCache } from '$lib/stores/cache/apiCache.svelte';
 import { decisionsAnswer, type Answer } from '$lib/decisions/__fixtures__/api';
-import { detailFixture, LEARNED_CASES, NOW, without } from '$lib/decisions/__fixtures__/points';
-import { PROGRESS_POINTS } from '$lib/decisions/__fixtures__/progress';
+import { detailFixture, NOW, without } from '$lib/decisions/__fixtures__/points';
 import { QUESTIONS_IN_PARTS } from '$lib/decisions/__fixtures__/records';
-import { formatMoment } from '$lib/decisions/format';
 import { openAt, page } from '$lib/test-support/navigation.svelte';
 
 vi.mock('$app/state', async () => await import('$lib/test-support/navigation.svelte'));
@@ -27,7 +25,6 @@ import Page from './+page.svelte';
 configure({ asyncUtilTimeout: 15_000 });
 
 let answer: (path: string, method: string) => Answer | null;
-let sent: { path: string; body: unknown }[] = [];
 
 const text = () => document.body.textContent?.replace(/\s+/g, ' ') ?? '';
 
@@ -61,7 +58,6 @@ async function open(point: string, search = ''): Promise<void> {
 beforeEach(() => {
 	__resetApiCacheForTests();
 	answer = (path) => decisionsAnswer(path);
-	sent = [];
 	Element.prototype.scrollIntoView = vi.fn();
 	vi.stubGlobal(
 		'ResizeObserver',
@@ -75,8 +71,6 @@ beforeEach(() => {
 	vi.stubGlobal(
 		'fetch',
 		vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-			if (init?.method === 'POST')
-				sent.push({ path: String(input), body: JSON.parse(String(init.body)) });
 			const { status = 200, body } = answer(String(input), init?.method ?? 'GET') ?? {
 				status: 404,
 				body: {}
@@ -129,6 +123,12 @@ describe('overview', () => {
 		await open('turn_judge', '?tab=overview#weeks');
 		await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1));
 		expect(text()).toContain('Same answer on corrections');
+	});
+
+	it('names a learned model that answered last', async () => {
+		await open('session_judge');
+		const by = [...document.querySelectorAll('dt')].find((dt) => dt.textContent === 'Answered by');
+		expect(by?.nextElementSibling?.textContent).toContain('learned model');
 	});
 
 	it('explains a point that was never asked, and one not asked in the window', async () => {
@@ -288,13 +288,8 @@ describe('evidence, learning and questions', () => {
 		expect(part('Outcome not known').textContent).toContain('47');
 	});
 
-	it('shows fits, the model in use, machines and every change', async () => {
+	it('shows what was proven, where it comes from and every change', async () => {
 		await open('turn_judge', '?tab=learning');
-		const fits = screen.getByRole('table', { name: 'Fits' });
-		expect(within(fits).getAllByRole('button', { expanded: false })).toHaveLength(3);
-		await fireEvent.click(within(fits).getAllByRole('button', { expanded: false })[0] as Element);
-		expect(fits.textContent).toContain('Difference +15 points, 97.5% interval +6 to +24');
-		expect(fits.textContent).toContain('brier');
 		const examples = screen.getByRole('table', { name: 'Examples' });
 		expect(
 			within(examples)
@@ -310,243 +305,11 @@ describe('evidence, learning and questions', () => {
 			'decision_page_review writer not known kept, not used The page shows the answer while the review is written.'
 		]);
 		expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent?.trim())).toEqual([
-			'Progress',
-			'Learned models',
-			'Fits',
 			'Changes',
 			'Examples',
 			'Sources'
 		]);
-		expect(fits.textContent).toContain('7fa09c'.repeat(10));
-		expect(tableRows('What this fit was measured by', [0, 1, 2])).toEqual([
-			['To train', 'cases with the second most common answer', '96 of 20 met'],
-			['To calibrate', 'cases', '18 of 20 not met'],
-			['To test', 'separate sessions or tasks', '41 of 30 met']
-		]);
-		expect(tableRows('Learning curve', [0, 3, 4, 5])).toEqual([
-			['25% of the sessions', '41 of 60', '68%', '38 of 60'],
-			['50% of the sessions', '49 of 60', '82%', '38 of 60'],
-			['100% of the sessions', '56 of 60', '93%', '38 of 60']
-		]);
-		expect(tableRows('Chosen models', [0, 1])).toEqual([
-			['corrected turn_judge_program_v2', 'model 12'],
-			['reaction turn_judge_program_v2', 'model 7']
-		]);
-		expect(tableRows('Learned models by machine', [0, 3, 4])).toEqual([
-			['desk', '180', 'model 12'],
-			['desk', '90', 'model 7'],
-			['laptop', '40', 'model 10 an earlier model'],
-			['laptop', '0', 'no answer in 28 days'],
-			['server', '0', 'no answer in 28 days'],
-			['studio', '0', 'no answer in 28 days']
-		]);
-		for (const word of ['Could not read the model', 'Needs a newer mike', 'Not in use'])
-			expect(text()).toContain(word);
-		expect(text()).toContain('the features of this build are older than the model');
-		expect(screen.getAllByText('Reversed')).toHaveLength(2);
-	});
-
-	it('keeps chosen, switched on, loaded and answering apart', async () => {
-		answerWith(LEARNED_CASES.not_loaded);
-		await open('turn_judge', '?tab=learning');
-		expect(tableRows('Chosen models', [0])).toHaveLength(2);
-		expect(text()).toContain('No machine has loaded a chosen model or answered with one yet.');
-		cleanup();
-		await invalidateApiCache('');
-
-		answerWith(LEARNED_CASES.not_answering);
-		await open('turn_judge', '?tab=learning');
-		const loaded = formatMoment(LEARNED_CASES.not_answering().learned.machines[0]?.loaded_at);
-		expect(loaded).toMatch(/^\d\d? Dec \d\d:\d\d$/);
-		expect(tableRows('Learned models by machine', [0, 2, 3, 4])).toEqual([
-			['desk', `Loaded model 12, ${loaded}`, '0', 'no answer in 28 days']
-		]);
-		cleanup();
-		await invalidateApiCache('');
-
-		answerWith(LEARNED_CASES.switched_off);
-		await open('turn_judge', '?tab=learning');
-		expect(text()).toContain('Fitted models are switched off, so none of these answers.');
-		expect(screen.getByRole('link', { name: 'Open the setting' }).getAttribute('href')).toBe(
-			'/settings/steering#setting-decision_labels.fitted_models'
-		);
-	});
-
-	it('says who took a model for lessons back', async () => {
-		answerWith(LEARNED_CASES.lesson_by_hand);
-		await open('lesson_supply', '?tab=learning');
-		expect(text()).toContain('No learned model is chosen.');
-		expect(text()).toContain('model 3 taken out of use. Taken back by hand. It held back');
-		expect(tableRows('Learned models by machine', [2])).toEqual([['not reported']]);
-		const fits = within(screen.getByRole('table', { name: 'Fits' }));
-		await fireEvent.click(fits.getByRole('button', { expanded: false }));
-		expect(text()).toContain('It would hold back lessons that sessions used');
-		cleanup();
-		await invalidateApiCache('');
-		answerWith(LEARNED_CASES.lesson_by_mike);
-		await open('lesson_supply', '?tab=learning');
-		expect(text()).toContain('model 3 taken out of use. Did worse in use. Sessions used 9');
-	});
-
-	it('takes a model out of use after a reason and a second click', async () => {
-		let taken = false;
-		answer = (path, method) => {
-			if (method === 'POST') {
-				taken = true;
-				return { body: {} };
-			}
-			const now = taken ? LEARNED_CASES.lesson_by_hand() : LEARNED_CASES.lesson_chosen();
-			return path.includes('/points/lesson_supply?') ? { body: now } : decisionsAnswer(path);
-		};
-		await open('lesson_supply', '?tab=learning');
-		expect(text()).toContain('desk has model 3 loaded.');
-		await fireEvent.click(screen.getByRole('button', { name: 'Take model 3 out of use' }));
-		const confirm = screen.getByRole<HTMLButtonElement>('button', { name: 'Take out of use' });
-		expect(confirm.disabled).toBe(true);
-		await fireEvent.input(screen.getByRole('textbox', { name: 'Reason' }), {
-			target: { value: ' It holds back too much. ' }
-		});
-		await fireEvent.click(confirm);
-		await screen.findByText(/No learned model is chosen\./);
-		expect(sent).toEqual([
-			{
-				path: '/api/lessons/selection/3/take-back',
-				body: { why: 'It holds back too much.' }
-			}
-		]);
-	});
-
-	it('changes nothing when taking a model back is refused, and keeps the reason', async () => {
-		answer = (path, method) =>
-			method === 'POST'
-				? { status: 409, body: { error: 'none is in force' } }
-				: decisionsAnswer(path);
-		await open('turn_judge', '?tab=learning');
-		const before = tableRows('Learned models by machine', [0, 1, 2, 3, 4, 5]);
-		await fireEvent.click(screen.getByRole('button', { name: 'Take model 12 out of use' }));
-		const reason = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Reason' });
-		await fireEvent.input(reason(), { target: { value: 'It is slow.' } });
-		await fireEvent.click(screen.getByRole('button', { name: 'Take out of use' }));
-		await screen.findByText('Could not take the model out of use: none is in force');
-		expect(reason().value).toBe('It is slow.');
-		expect(sent).toEqual([
-			{
-				path: '/api/decisions/fitted/in-force',
-				body: {
-					point: 'turn_judge',
-					variant: 'turn_judge_program_v2',
-					axis: 'corrected',
-					artifact_id: null,
-					reason: 'It is slow.'
-				}
-			}
-		]);
-		expect(document.querySelectorAll('tbody[data-model]')).toHaveLength(2);
-		expect(tableRows('Learned models by machine', [0, 1, 2, 3, 4, 5])).toEqual(before);
-		await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-		expect(screen.queryByRole('textbox', { name: 'Reason' })).toBeNull();
-	});
-
-	it('shows a status and a cause it does not know as sent', async () => {
-		const judge = detailFixture('turn_judge');
-		answer = (path) =>
-			path.includes('/points/turn_judge?')
-				? {
-						body: {
-							...judge,
-							learned: {
-								...judge.learned,
-								machines: judge.learned.machines.map((row) => ({ ...row, loaded: 'half_loaded' }))
-							},
-							activations: judge.activations.map((row) => ({ ...row, cause: 'made_up' }))
-						}
-					}
-				: decisionsAnswer(path);
-		await open('turn_judge', '?tab=learning');
-		expect(screen.getAllByText('half_loaded')).toHaveLength(6);
-		expect(text()).toContain('model 12 chosen. made_up.');
-	});
-
-	it('tells a count that was never kept from one that nobody has made yet', async () => {
-		const judge = detailFixture('turn_judge');
-		const empty = (needs: PointDetail['needs']) => needs.map((need) => ({ ...need, have: null }));
-		const fits = judge.fits.map((fit) => ({ ...fit, requirements: empty(fit.requirements ?? []) }));
-		answerWith(() => ({ ...judge, needs: empty(judge.needs), fits }));
-		await open('turn_judge', '?tab=learning');
-		const list = within(screen.getByRole('table', { name: 'Fits' }));
-		await fireEvent.click(list.getAllByRole('button', { expanded: false })[0] as Element);
-		expect(tableRows('What this fit was measured by', [2]).flat().sort().reverse()).toEqual([
-			'not recorded needs 30',
-			'not recorded needs 20',
-			'not recorded needs 20'
-		]);
-		cleanup();
-		await invalidateApiCache('');
-		answerWith(() => ({ ...judge, needs: empty(judge.needs), fits: [] }));
-		await open('turn_judge', '?tab=learning');
-		const progress = screen.getByRole('region', { name: 'Progress' }).textContent;
-		expect(progress).toContain('needs 30');
-		expect(progress).not.toContain('not recorded');
-		expect(screen.queryByRole('table', { name: 'Fits' })).toBeNull();
-	});
-
-	it('keeps the chosen fit, the groups and the places through a refresh', async () => {
-		let later = false;
-		const old = PROGRESS_POINTS.thread_pick();
-		const [first] = old.fits;
-		if (!first) throw new Error('No fit in the fixture');
-		const both = { before: { right: 20, total: 40 }, after: { right: 30, total: 40 } };
-		const tested = { ...first, ...both, axis: 'where', decision: 'kept' as const };
-		const fits = [
-			...old.fits.filter((fit) => fit.axis !== 'where'),
-			{ ...tested, key: 'one', at: '2026-12-20T08:00:00Z' },
-			{ ...tested, key: 'two', at: '2026-12-22T08:00:00Z' }
-		];
-		const newest = [
-			{ ...tested, key: 'three', at: '2026-12-26T17:30:00Z' },
-			{ ...tested, axis: 'late', key: 'four', at: '2026-12-26T17:30:00Z' }
-		];
-		answerWith(() => ({ ...old, fits: later ? [...newest, ...fits] : fits }));
-		await open('thread_pick', '?tab=learning');
-		const names = () =>
-			[...document.querySelectorAll('[data-question]')].map((row) =>
-				row.getAttribute('data-question')
-			);
-		const slots = () => within(screen.getByRole('group', { name: 'Fits of where, oldest first' }));
-		await fireEvent.click(slots().getByRole('button', { name: /^20 December/ }));
-		const before = names();
-		later = true;
-		await invalidateApiCache('/api/decisions');
-		document.dispatchEvent(new Event('visibilitychange'));
-		await waitFor(() => expect(slots().getAllByRole('button')).toHaveLength(3));
-		expect(names()).toEqual(before);
-		expect(slots().getByRole('button', { pressed: true }).getAttribute('aria-label')).toMatch(
-			/^20 December/
-		);
-		const late = document.querySelector('[data-question="thread_pick_v2/late"]');
-		expect(late?.closest('[data-group]')?.getAttribute('data-group')).toBe('few');
-		expect(late?.textContent).not.toMatch(/chosen/i);
-	});
-
-	it('says under Fits what became of a chosen model, and compares no model for lessons', async () => {
-		answerWith(PROGRESS_POINTS.turn_judge);
-		await open('turn_judge', '?tab=learning');
-		const table = () => screen.getByRole('table', { name: 'Fits' });
-		const results = [...table().querySelectorAll('[data-slot="status-mark"]')].map((mark) =>
-			mark.textContent?.trim()
-		);
-		expect(results.filter((result) => result === 'Chosen')).toHaveLength(2);
-		expect(results.filter((result) => result === 'Chosen, later replaced')).toHaveLength(3);
-		const heads = () =>
-			within(table())
-				.getAllByRole('columnheader')
-				.map((head) => head.textContent?.trim());
-		expect(heads()).toContain('Before');
-		cleanup();
-		await invalidateApiCache('');
-		answerWith(PROGRESS_POINTS.lesson_supply);
-		await open('lesson_supply', '?tab=learning');
-		expect(heads()).toEqual(['When', 'Question', 'Result', 'Test cases', 'Reason']);
+		expect(screen.getAllByText('Reversed')).toHaveLength(1);
 	});
 
 	it('names the versions that were asked when none of the present ones was', async () => {
@@ -608,7 +371,7 @@ describe('evidence, learning and questions', () => {
 		expect(text()).toMatch(
 			{
 				evidence: /No proven cases yet\. Proof needed/,
-				learning: /0 cases to learn from\..*Proof needed/,
+				learning: /No change of model is recorded here/,
 				questions: /These versions have not been asked yet/
 			}[tab] as RegExp
 		);
@@ -676,11 +439,11 @@ describe('names and fields the page cannot use', () => {
 		expect(text()).toContain('the database is away');
 		answer = (path) => decisionsAnswer(path);
 		await fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-		await screen.findByText('Learned.');
+		await screen.findByText('Unresolved.');
 		expect(text()).not.toContain('Could not load');
 	});
 
-	it('works with a mike older than the exceptions, the times before and the row keys', async () => {
+	it('works with a mike older than the exceptions, the times before and the counts of the window', async () => {
 		const judge = detailFixture('turn_judge');
 		answer = (path) =>
 			path.includes('/points/turn_judge?')
@@ -691,9 +454,7 @@ describe('names and fields the page cannot use', () => {
 							label_sources: judge.label_sources.map((row) => without(row, 'counted')),
 							training: judge.training.map((row) =>
 								without(without(row, 'window_answered'), 'window_answered_right')
-							),
-							fits: judge.fits.map((row) => without(row, 'key')),
-							activations: judge.activations.map((row) => without(row, 'key'))
+							)
 						}
 					}
 				: decisionsAnswer(path);
@@ -702,9 +463,7 @@ describe('names and fields the page cannot use', () => {
 		await fireEvent.click(screen.getByRole('tab', { name: 'Evidence' }));
 		expect(await screen.findByTitle('124 of 142 proven right')).toBeTruthy();
 		await fireEvent.click(screen.getByRole('tab', { name: 'Learning' }));
-		const fits = await screen.findByRole('table', { name: 'Fits' });
-		await fireEvent.click(within(fits).getAllByRole('button', { expanded: false })[0] as Element);
-		expect(within(fits).getAllByRole('button', { expanded: true })).toHaveLength(1);
+		expect(await screen.findByRole('table', { name: 'Examples' })).toBeTruthy();
 	});
 
 	const FIELDS = Object.keys(detailFixture('turn_judge')) as (keyof PointDetail)[];

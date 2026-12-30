@@ -26,25 +26,25 @@ The page keeps three kinds of evidence apart, because they do not say the same t
 - **Clues**: something that happened later points to right or wrong and leaves room for doubt, or settles only the easy cases. Clues are counted **for** and **against**, and never turned into a percentage. A sign from you can be a clue too, when it does not settle the whole question.
 - **Same answer as**: Claude, or Jev, answered the same question, and this is how often the answers matched. Two models can make the same mistake, so a match proves nothing. Jev is an outside model that mike used until 26 December 2026.
 
-Only proven cases can train and test a learned model. A model that did well enough is first **chosen**, then loaded by each machine, and then it answers. The **Learning** tab shows these steps apart. You can take a chosen model out of use there. mike then goes back to its usual answer, and the model and its figures are kept.
+Only proven cases train mike's decision model. Clues and matching answers do not.
 
-**Progress**, at the top of the **Learning** tab, shows how far each question is.
+The **Evidence** tab of a point shows where each kind came from, and how many answers have no known outcome. It covers the window you choose.
 
-- With too few cases, it shows how much there is of what a fit needs. A **preview** learns from the cases there are, to see whether there is anything to learn. It makes no model.
-- **Over time** has two bars for each fit: how often mike was right without the fitted model and with it, on the same newer cases. A bright bar is the model that is chosen now, a dim bar one that was chosen before, and an outlined bar one that was not chosen. **On trial** means that a model did well on past cases and is now tried beside real prompts. Its answers are not used yet.
-- **Learning curve** shows the model by itself, after learning from a quarter, half and all of its sessions. The grey area is the most that always giving one same answer gets right. The sentence below says whether the model is clearly above it, too close to tell, or not above it. Without a figure for the grey area, nothing shows whether anything was learned. The line is cyan only for a model that is clearly above.
-- Tests on hard or partial cases show counts and no percentage, because they do not say how good the point is.
+The **Learning** tab covers all proven cases so far.
 
-The **Evidence** tab of a point shows where each kind came from, and how many answers have no known outcome.
+- **Changes** lists when one model took over answers from another at this point, and why.
+- **Examples** counts the proven cases by question, by who proved them and by the right answer. **Sessions** counts separate sessions or tasks, so ten cases from one session count as one. Cases marked **only for testing** are not used for training.
+- **Sources** says where evidence about this point can come from, and what mike does with it.
 
-## The four states
+## The three states
 
-- **Learned**: a model fitted on proven cases has answered at least one of the point's questions in the last 28 days.
 - **Rule**: a rule in code settled more cases in the last 28 days than the model was asked about. This does not change with the window you choose.
-- **Unresolved**: the usual model answers. The line under the name says what is missing: a first proven case, more cases, a fitted model that did well enough, or the first answer of one that is chosen already.
+- **Unresolved**: the usual model answers. The line under the name says how many proven cases there are to learn from, or what a first one needs.
 - **Inactive**: mike is not asking. The point or the feature that asks it is off, no work has reached it, or it was not asked in the last 28 days.
 
 An unresolved point still works: while its mode is On, mike acts on its answers.
+
+Where a point or an old decision says **learned model**, the answer came from a small model made for that one question. mike no longer uses such models. The decisions they answered are kept.
 
 ## Reading time and volume
 

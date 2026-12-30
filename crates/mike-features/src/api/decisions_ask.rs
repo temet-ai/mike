@@ -10,7 +10,6 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::base_state::BaseState;
-use crate::llm::decisions::learning::replay::{Composer, Effective};
 use crate::llm::decisions::point::{Asked, Decider, noul};
 use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::decisions::trace::{self, ByRule, Delivery, ItemEffect, ItemTrace, Trace};
@@ -20,7 +19,6 @@ use crate::store::persistence::{PersistError, PersistHandle};
 
 const MODEL: &str = "model";
 const OFF: &str = "off";
-const FITTED: &str = "local/learned";
 const CONSUMER: &str = "docs_agent_script";
 const BY_CHANGED_FILES: &str = "changed_files";
 const YES_AT: f64 = 0.5;
@@ -62,28 +60,11 @@ pub fn external_point(point: &str, question_set: &str) -> Option<(&'static str, 
         .find(|(p, q)| *p == point && *q == question_set)
 }
 
-fn answerer(asked: &Asked, model: &str) -> String {
-    let is_fitted = |answer: &&Answer| {
-        matches!(
-            answer,
-            Answer::Noul {
-                confidence: Some(_),
-                ..
-            }
-        )
-    };
-    match asked.answers.values().filter(is_fitted).count() {
-        0 => model.to_owned(),
-        all if all == asked.answers.len() => FITTED.to_owned(),
-        _ => format!("{FITTED} and {model}"),
-    }
-}
-
 pub fn answer_of(asked: &Asked, applies: bool, model: &str) -> AskAnswer {
     let decided = applies && !asked.failed();
     AskAnswer {
         decided_by: if decided { MODEL } else { OFF },
-        answered_by: decided.then(|| answerer(asked, model)),
+        answered_by: decided.then(|| model.to_owned()),
         record_id: asked.record_id,
         answers: decided
             .then(|| serde_json::to_value(&asked.answers).ok())
@@ -129,30 +110,6 @@ fn subject_of<'a>(
 
 fn needed(answer: &Answer) -> Option<bool> {
     Some(answer.noul()? >= YES_AT)
-}
-
-fn effective(answers: &BTreeMap<String, Answer>, category: &str) -> Option<String> {
-    Some(needed(answers.get(category)?)?.to_string())
-}
-
-fn composer(axis: &'static str, effective: Effective) -> Composer {
-    Composer {
-        point: DOCS_AGENT,
-        axis,
-        version: 1,
-        effective,
-    }
-}
-
-pub fn composers() -> Vec<Composer> {
-    vec![
-        composer("architecture", |answers, _| {
-            effective(answers, "architecture")
-        }),
-        composer("schema", |answers, _| effective(answers, "schema")),
-        composer("guides", |answers, _| effective(answers, "guides")),
-        composer("ui_help", |answers, _| effective(answers, "ui_help")),
-    ]
 }
 
 fn place(run: Uuid, category: &str) -> String {
@@ -299,10 +256,6 @@ pub async fn post_went_on(
 }
 
 #[cfg(test)]
-#[path = "decisions_ask_fitted_tests.rs"]
-mod fitted_tests;
-
-#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -347,20 +300,6 @@ mod tests {
     }
 
     #[test]
-    fn answered_by_names_the_fitted_model_when_it_answered() {
-        let by = |answers| answer_of(&Asked::answered(answers), true, "local/small-1").answered_by;
-        let (fitted, asked) = (said(0.9, Some(0.9)), said(0.2, None));
-        assert_eq!(
-            by(both(fitted.clone(), fitted.clone())).as_deref(),
-            Some("local/learned")
-        );
-        assert_eq!(
-            by(both(fitted, asked)).as_deref(),
-            Some("local/learned and local/small-1")
-        );
-    }
-
-    #[test]
     fn effects_name_what_mike_acted_on_only_when_the_script_used_it() {
         let answers = both(said(0.9, None), said(0.2, None));
         let run = Uuid::from_u128(1);
@@ -378,18 +317,6 @@ mod tests {
                 .iter()
                 .all(|one| one.action == "none" && one.effective.is_none())
         );
-    }
-
-    #[test]
-    fn composers_read_each_category_the_way_the_script_does() {
-        let answers = both(said(0.5, None), said(0.49, None));
-        let read = |axis: &str| {
-            let composer = composers().into_iter().find(|one| one.axis == axis)?;
-            (composer.effective)(&answers, &Value::Null)
-        };
-        assert_eq!(read("guides").as_deref(), Some("true"));
-        assert_eq!(read("schema").as_deref(), Some("false"));
-        assert_eq!(read("ui_help"), None);
     }
 
     #[test]

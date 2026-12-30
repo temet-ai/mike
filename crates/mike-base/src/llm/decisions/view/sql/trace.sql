@@ -9,7 +9,7 @@ answers AS (
     SELECT w.item_id,
            jsonb_agg(jsonb_build_object(
                'method', w.method, 'decides', w.decides, 'answer', w.answer,
-               'probability', w.probability, 'artifact_id', w.artifact_id)
+               'probability', w.probability)
                ORDER BY w.decides DESC, w.method) AS answers
       FROM asked JOIN decisions.attempt_answers w USING (attempt_id)
      GROUP BY w.item_id

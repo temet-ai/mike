@@ -1,5 +1,5 @@
 SELECT k.message_id, k.session_id, k.later_turn_id, k.earlier_turn_id, k.read_as, k.is_quoted,
-       k.open_because, k.seconds_after, k.fitted_as, k.asked_at IS NOT NULL AS is_asked,
+       k.open_because, k.seconds_after,
        t.user_prompt AS text, t.id AS message_turn_id, t.created_at AS said_at,
        decisions.learning_group(k.session_id) AS group_key
   FROM memory.reply_links k

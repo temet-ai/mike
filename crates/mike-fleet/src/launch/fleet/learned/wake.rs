@@ -177,7 +177,7 @@ mod tests {
         let said = |picked: &str, p: f64| {
             let answers = json!({WAKE_QUESTION: {
                 "type": "choice", "choice": picked, "probabilities": {picked: p}}});
-            in_effect(&super::super::composers::stored(&answers))
+            in_effect(&super::super::stored::stored(&answers))
         };
         assert_eq!(said("unrelated", 0.8).as_deref(), Some(HELD));
         assert_eq!(said("not_yet", 0.8).as_deref(), Some(HELD));

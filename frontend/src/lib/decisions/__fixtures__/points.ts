@@ -1,17 +1,11 @@
 import type {
-	Activation,
-	FitPhase,
-	LearnedModels,
-	MachineUse,
 	PointDetail,
 	PointsReport,
 	PointState,
 	PointSummary,
 	PromptTimes,
 	QuestionVersion,
-	Requirement,
 	RetiredPoint,
-	SelectedModel,
 	WindowDays
 } from '$lib/api/decisions';
 import { REGISTRY } from './registry';
@@ -69,7 +63,6 @@ function madeUp(at: number, days: WindowDays): PointSummary {
 			refused: 0,
 			by_rule: 0,
 			reused: 0,
-			by_fit: 0,
 			lost: 0,
 			bypassed: []
 		},
@@ -92,14 +85,7 @@ function madeUp(at: number, days: WindowDays): PointSummary {
 		effects: { recorded: 0, delivered: 0, failed: 0, last_at: null },
 		learning: {
 			examples: 0,
-			groups: 0,
-			last_fit_at: null,
-			last_fit_result: null,
-			selected: 0,
-			loaded_on: null,
-			served: 0,
-			last_served_at: null,
-			active: 0
+			groups: 0
 		}
 	};
 }
@@ -113,13 +99,11 @@ const IDLE: Partial<PointSummary['volume']> = {
 
 /** One point for each case the pages have to tell apart. */
 const SPECIAL: Record<string, Change> = {
-	// A learned model answers two of its questions.
+	// Every kind of evidence, and most of it proven.
 	turn_judge: {
-		state: 'learned',
-		why: 'A fitted model answers 2 of its questions. Right on 58 of 60 newer cases, before 49.',
+		why: '306 proven cases from 96 sessions or tasks to learn from.',
 		volume: {
 			eligible: 1602,
-			by_fit: 310,
 			bypassed: [{ reason: 'the turn had no request', count: 61 }]
 		},
 		labels: {
@@ -131,17 +115,12 @@ const SPECIAL: Record<string, Change> = {
 		},
 		effects: { recorded: 90, delivered: 87, failed: 3, last_at: ago(20) },
 		learning: {
-			examples: 412,
-			groups: 96,
-			last_fit_at: ago(900),
-			last_fit_result: 'activated',
-			selected: 2,
-			loaded_on: 1,
-			served: 310,
-			last_served_at: ago(6),
-			active: 2
+			examples: 306,
+			groups: 96
 		}
 	},
+	// Last answered by a model fitted to this point, which mike no longer uses.
+	session_judge: { answered_by: { kind: 'learned', name: 'learned' } },
 	// Two versions of the questions, and skips.
 	supply_verdict: {
 		volume: {
@@ -170,8 +149,16 @@ const SPECIAL: Record<string, Change> = {
 		volume: { ...IDLE, by_rule: 310 }
 	},
 	// Few and some proven cases.
-	thread_pick: { labels: { independent: { right: 3, total: 4 } } },
-	project_merge: { labels: { independent: { right: 11, total: 16 } } },
+	thread_pick: {
+		why: '4 proven cases from 3 sessions or tasks to learn from.',
+		labels: { independent: { right: 3, total: 4 } },
+		learning: { examples: 4, groups: 3 }
+	},
+	project_merge: {
+		why: '16 proven cases from 9 sessions or tasks to learn from.',
+		labels: { independent: { right: 11, total: 16 } },
+		learning: { examples: 16, groups: 9 }
+	},
 	// Answered by another model than the rest, and only recorded.
 	topic_merge: {
 		policy: { mode: 'shadow' },
@@ -249,7 +236,7 @@ export function longNamedPoint(): PointSummary {
 
 export function pointsFixture(days: WindowDays = 7, layerOn = true): PointsReport {
 	const points = LIVE.map((p) => pointFixture(p.point, days));
-	const states: Record<PointState, number> = { learned: 0, rule: 0, inactive: 0, unresolved: 0 };
+	const states: Record<PointState, number> = { rule: 0, inactive: 0, unresolved: 0 };
 	for (const point of points) states[point.state] += 1;
 	return {
 		generated_at: new Date(NOW).toISOString(),
@@ -303,80 +290,38 @@ function versionsOf(summary: PointSummary): QuestionVersion[] {
 	}));
 }
 
-const DIGEST = '7fa09c'.repeat(10);
-
-function machineUse(
-	machine: string,
+/** Proven cases of one question, all from one writer. */
+function provenCases(
+	summary: PointSummary,
 	axis: string,
-	loaded: MachineUse['loaded'],
-	change: Partial<MachineUse> = {}
-): MachineUse {
+	answers: { target: string; right: number }[]
+): Partial<PointDetail> {
+	const { examples, groups } = summary.learning;
+	const share = examples / answers.length;
 	return {
-		machine,
-		variant: 'turn_judge_program_v2',
-		axis,
-		loaded,
-		loaded_model: 12,
-		loaded_at: ago(860),
-		error: null,
-		served: 0,
-		served_model: null,
-		last_served_at: null,
-		...change
+		training: answers.map(({ target, right }) => ({
+			variant: summary.variants[0] ?? '',
+			axis,
+			target,
+			writer: 'session',
+			source: 'accepted_work',
+			observes: 'Work built on the answer without a change.',
+			role: 'fit',
+			examples: share,
+			groups: Math.min(share, groups),
+			answered: share,
+			answered_right: right,
+			window_answered: share,
+			window_answered_right: right,
+			first_at: '2026-11-20T08:00:00Z',
+			last_at: ago(400)
+		}))
 	};
 }
 
-/** Two chosen models. One answers on one machine while another machine still uses the model before it. */
-function judgeModels(): LearnedModels {
-	const chosen = (axis: string, model: number, reason: string): SelectedModel => ({
-		variant: 'turn_judge_program_v2',
-		axis,
-		model,
-		digest: DIGEST,
-		since: ago(880),
-		reason,
-		kind: 'shared'
-	});
-	return {
-		switched_on: true,
-		selected: [
-			chosen('corrected', 12, 'Right on 58 of 60 newer cases, before 49.'),
-			chosen('reaction', 7, 'Right on 51 of 60 newer cases, before 44.')
-		],
-		machines: [
-			machineUse('desk', 'corrected', 'loaded', {
-				served: 180,
-				served_model: 12,
-				last_served_at: ago(6)
-			}),
-			machineUse('desk', 'reaction', 'loaded', {
-				loaded_model: 7,
-				served: 90,
-				served_model: 7,
-				last_served_at: ago(6)
-			}),
-			machineUse('laptop', 'corrected', 'loaded', {
-				loaded_model: 10,
-				served: 40,
-				served_model: 10,
-				last_served_at: ago(35)
-			}),
-			machineUse('laptop', 'reaction', 'corrupt', {
-				loaded_model: 7,
-				error: 'the file does not match its digest'
-			}),
-			machineUse('server', 'corrected', 'too_new', {
-				error: 'the features of this build are older than the model'
-			}),
-			machineUse('studio', 'corrected', 'stopped', { loaded_model: null })
-		],
-		here: { machine: 'desk', lesson_model: null }
-	};
-}
-
-/** The turn judge: examples, three fits, a rollback, three moves and machines that could not read a model or stopped using one. */
-function learnedDetail(summary: PointSummary): Partial<PointDetail> {
-	const [program, plain] = ['turn_judge_program_v2', 'turn_judge_v4'];
+/** The turn judge: examples, their sources, labels of every kind and three moves. */
+function judgeDetail(summary: PointSummary): Partial<PointDetail> {
+	const program = 'turn_judge_program_v2';
 	const axis = 'corrected';
 	/** What the window holds of each source: answered, and right. Together the point's proven cases. */
 	const WINDOW = [
@@ -393,36 +338,6 @@ function learnedDetail(summary: PointSummary): Partial<PointDetail> {
 		difference_high: null,
 		decided_by: 'jev'
 	};
-	const fit = {
-		variant: program,
-		axis,
-		manifest: 'c41d'.repeat(16),
-		windows: {
-			from: '2026-11-20T08:00:00Z',
-			calibration_from: '2026-12-09T08:00:00Z',
-			test_from: '2026-12-15T08:00:00Z',
-			to: '2026-12-25T08:00:00Z'
-		},
-		counts: { true: 140, false: 272 },
-		metrics: { brier: 0.081 },
-		policy: { groups: 30, per_answer: 20 },
-		train: 251,
-		calibration: 101,
-		reserved: 0,
-		code_version: 'fit-3'
-	};
-	const need = (
-		phase: FitPhase,
-		what: string,
-		have: number | null,
-		want: number | null
-	): Requirement => ({ variant: program, axis, phase, what, have, want, proof: null });
-	const requirements = [
-		need('test', 'separate sessions or tasks', 41, 30),
-		need('train', 'cases with the second most common answer', 96, 20),
-		need('calibration', 'cases', 18, 20)
-	];
-	const activation = { variant: program, axis, run_id: null, digest: DIGEST };
 	return {
 		training: [
 			[
@@ -519,8 +434,6 @@ function learnedDetail(summary: PointSummary): Partial<PointDetail> {
 				reason: 'The page shows the answer while the review is written.'
 			}
 		],
-		needs: requirements,
-		learned: judgeModels(),
 		label_sources: [
 			['partial', 'follow_up_mail', 'session', 24, 4],
 			['agreement', 'unsure_turns', 'claude', 11, 8],
@@ -537,118 +450,6 @@ function learnedDetail(summary: PointSummary): Partial<PointDetail> {
 			last_at: ago(300)
 		})),
 		labels: { ...summary.labels, partial: { right: 24, total: 28 } },
-		fits: [
-			{
-				...fit,
-				id: 3,
-				key: 'fit-3',
-				requirements,
-				at: ago(900),
-				decision: 'activated',
-				reason: 'Right on 58 of 60 newer cases, before 49.',
-				before: { right: 49, total: 60 },
-				after: { right: 58, total: 60 },
-				gain: 0.15,
-				gain_low: 0.06,
-				gain_high: 0.24,
-				certainty: 0.975,
-				curve: [
-					[25, 14, 62, 41, 0.66],
-					[50, 28, 125, 49, 0.48],
-					[100, 55, 251, 56, 0.29]
-				].map(([percent, groups, cases, right, log_loss]) => ({
-					percent: percent as number,
-					groups: groups as number,
-					cases: cases as number,
-					right: right as number,
-					tested: 60,
-					tested_groups: 41,
-					tested_whole: 60,
-					right_if_same: 38,
-					best_fixed: 38,
-					log_loss: log_loss as number,
-					why: null
-				})),
-				tested_on: { whole: 60, part: 0 },
-				test: 60,
-				artifact_id: 12,
-				compared_with: null
-			},
-			{
-				...fit,
-				id: 2,
-				key: 'fit-2',
-				at: ago(3800),
-				decision: 'kept',
-				reason: 'The gain could be chance: the interval holds zero.',
-				before: { right: 40, total: 52 },
-				after: { right: 41, total: 52 },
-				gain: 0.031,
-				gain_low: -0.05,
-				gain_high: 0.09,
-				certainty: 0.95,
-				curve: [],
-				tested_on: { whole: 52, part: 0 },
-				test: 52,
-				artifact_id: 11,
-				compared_with: 10
-			},
-			{
-				...fit,
-				id: 1,
-				key: 'fit-1',
-				variant: plain,
-				at: ago(9000),
-				decision: 'insufficient',
-				reason: '18 sessions of the 30 a fit needs.',
-				before: null,
-				after: null,
-				gain: null,
-				gain_low: null,
-				gain_high: null,
-				certainty: null,
-				curve: [],
-				tested_on: null,
-				test: 0,
-				artifact_id: null,
-				compared_with: null
-			}
-		],
-		activations: [
-			{
-				...activation,
-				id: 4,
-				key: 'use-4',
-				artifact_id: 12,
-				previous_id: null,
-				cause: 'better',
-				reason: 'Right on 58 of 60 newer cases, before 49',
-				at: ago(880),
-				in_force: true
-			},
-			{
-				...activation,
-				id: 3,
-				key: 'use-3',
-				artifact_id: null,
-				previous_id: 10,
-				cause: 'worse_in_use',
-				reason: 'Right on 30 of 44 since it was put in use, before 38',
-				at: ago(2800),
-				in_force: false
-			},
-			{
-				...activation,
-				id: 2,
-				key: 'use-2',
-				artifact_id: 10,
-				previous_id: null,
-				cause: 'better',
-				reason: 'Right on 40 of 48 newer cases, before 34',
-				at: ago(7000),
-				in_force: false
-			}
-		],
 		moves: [
 			{
 				...move,
@@ -770,167 +571,29 @@ export function detailOf(summary: PointSummary, days: WindowDays = 7): PointDeta
 		label_sources: [],
 		training: [],
 		sources: [],
-		needs: [],
-		fits: [],
-		activations: [],
-		learned: {
-			switched_on: true,
-			selected: [],
-			machines: [],
-			here: { machine: 'desk', lesson_model: null }
-		},
 		moves: [],
 		reviews: [],
-		...(summary.point === 'turn_judge' ? learnedDetail(summary) : {})
+		...provenDetail(summary)
 	};
 }
 
-/** The model for lessons: chosen, taken back by a person, or taken back by mike. */
-function lessonPoint(chosen: boolean, cause: 'by_hand' | 'worse_in_use'): PointDetail {
-	const base = detailFixture('lesson_supply');
-	const [variant, axis] = ['lesson_supply_v5', 'applies'];
-	const change = { variant, axis, run_id: null, digest: null };
-	const need = (
-		phase: FitPhase,
-		what: string,
-		have: number,
-		want: number | null,
-		proof: string | null = null
-	): Requirement => ({ variant, axis, phase, what, have, want, proof });
-	const needs = [
-		need('train', 'lessons that applied', 210, 100),
-		need('train', 'separate sessions', 88, null),
-		need(
-			'test',
-			'sessions where a known lesson applied, to hold it back',
-			80,
-			75,
-			'loses_used_lessons'
-		),
-		need(
-			'test',
-			'sessions sent a known lesson by the draw, to send it unasked',
-			4,
-			30,
-			'too_few_drawn_families'
-		)
-	];
-	const taken: Activation = {
-		...change,
-		id: 3,
-		key: 'lessons:3:out',
-		artifact_id: null,
-		previous_id: 3,
-		cause,
-		reason:
-			cause === 'by_hand'
-				? 'It held back a lesson the work needed'
-				: 'Sessions used 9 of the 60 lessons it held back',
-		at: ago(60),
-		in_force: false
-	};
-	return {
-		...base,
-		learned: {
-			switched_on: true,
-			selected: chosen
-				? [
-						{
-							variant,
-							axis,
-							model: 3,
-							digest: null,
-							since: ago(700),
-							reason: 'It holds back 38 of 100 lessons that do not apply.',
-							kind: 'lessons'
-						}
-					]
-				: [],
-			machines: [
-				{
-					...machineUse('desk', axis, null),
-					variant,
-					loaded_model: null,
-					loaded_at: null,
-					served: 210,
-					served_model: 3,
-					last_served_at: ago(65)
-				}
-			],
-			here: { machine: 'desk', lesson_model: chosen ? 3 : null }
-		},
-		needs,
-		fits: [
-			{
-				key: 'lessons:3',
-				id: 3,
-				variant,
-				axis,
-				at: ago(710),
-				manifest: 'c41d'.repeat(16),
-				decision: 'activated',
-				reason: 'It holds back 38 of 100 lessons that do not apply',
-				before: null,
-				after: null,
-				gain: null,
-				gain_low: null,
-				gain_high: null,
-				certainty: null,
-				train: 402,
-				calibration: 120,
-				test: 88,
-				reserved: null,
-				curve: [],
-				tested_on: null,
-				requirements: needs,
-				windows: null,
-				counts: {},
-				metrics: {},
-				policy: {},
-				artifact_id: 3,
-				compared_with: null,
-				code_version: null
-			}
-		],
-		activations: [
-			...(chosen ? [] : [taken]),
-			{
-				...change,
-				id: 3,
-				key: 'lessons:3',
-				artifact_id: 3,
-				previous_id: null,
-				cause: 'better',
-				reason: 'It holds back 38 of 100 lessons that do not apply',
-				at: ago(700),
-				in_force: chosen
-			}
-		]
-	};
-}
-
-/** The steps between a chosen model and one that answers, and what taking a model back leaves. */
-export const LEARNED_CASES = {
-	not_loaded: (): PointDetail => withModels({ machines: [] }),
-	not_answering: (): PointDetail =>
-		withModels({ machines: [machineUse('desk', 'corrected', 'loaded')] }),
-	switched_off: (): PointDetail => withModels({ switched_on: false }),
-	lesson_chosen: (): PointDetail => lessonPoint(true, 'by_hand'),
-	lesson_by_hand: (): PointDetail => lessonPoint(false, 'by_hand'),
-	lesson_by_mike: (): PointDetail => lessonPoint(false, 'worse_in_use')
-};
-
-/** The turn judge with other facts about its chosen models, none of which answers. */
-function withModels(change: Partial<LearnedModels>): PointDetail {
-	const judge = detailFixture('turn_judge');
-	return {
-		...judge,
-		state: 'unresolved',
-		why: 'A fitted model is chosen for 2 of its questions, and it has not answered yet.',
-		learning: { ...judge.learning, active: 0, served: 0 },
-		volume: { ...judge.volume, by_fit: 0 },
-		learned: { ...judge.learned, ...change }
-	};
+function provenDetail(summary: PointSummary): Partial<PointDetail> {
+	switch (summary.point) {
+		case 'turn_judge':
+			return judgeDetail(summary);
+		case 'thread_pick':
+			return provenCases(summary, 'thread', [
+				{ target: 'm1', right: 2 },
+				{ target: 'none', right: 1 }
+			]);
+		case 'project_merge':
+			return provenCases(summary, 'same_project', [
+				{ target: 'true', right: 5 },
+				{ target: 'false', right: 6 }
+			]);
+		default:
+			return {};
+	}
 }
 
 export function retiredFixture(): { points: RetiredPoint[] } {

@@ -15,15 +15,14 @@
 	name="Default"
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		for (const word of ['Learned', 'Rule', 'Unresolved', 'Inactive'])
+		for (const word of ['Rule', 'Unresolved', 'Inactive'])
 			await expect(canvas.getByText(word)).toBeInTheDocument();
 		const boxes = [...canvasElement.querySelectorAll('[data-slot="state-glyph"]')];
-		await expect(boxes.map((box) => box.getBoundingClientRect().width)).toEqual([13, 13, 13, 13]);
+		await expect(boxes.map((box) => box.getBoundingClientRect().width)).toEqual([13, 13, 13]);
 	}}
 >
 	{#snippet template()}
 		<div class="w-[200px] bg-[var(--surface-bg)] p-4">
-			<StateGlyph state="learned" />
 			<StateGlyph state="rule" />
 			<StateGlyph state="unresolved" />
 			<StateGlyph state="inactive" />

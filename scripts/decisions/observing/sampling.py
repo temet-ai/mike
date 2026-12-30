@@ -8,7 +8,7 @@ import concurrent.futures
 import hashlib
 import json
 
-from . import candidates, capture, seal
+from . import capture, seal
 
 VERSION = 1
 KIND = "decision_sample"
@@ -18,7 +18,6 @@ AT_ONCE = 1000
 EVERY = 1_000_000
 ALWAYS_OPEN = ("lesson_supply",)
 AGAIN = ("abstained", "conflicting")
-TURNS = (candidates.REASON, *(name for name in seal.REASONS if name != candidates.REASON))
 LABELLED, ABSTAINED, CONFLICTING = "labelled", *AGAIN
 
 
@@ -91,14 +90,9 @@ def is_unlinked(row):
     return all(cite["relation"] == "first_after_the_decision" for cite in row["cite"])
 
 
-def marked(entries, differ):
-    return [{**entry, "told": {**entry["told"], candidates.REASON: entry["row"]["item_id"] in differ}} for entry in entries]
-
-
 def holds(entry, mixed=frozenset()):
     told = entry["told"]
-    return {candidates.REASON: told.get(candidates.REASON, False),
-            "answers_differ": told["answers_differ"], "call_failed": told["call_failed"],
+    return {"answers_differ": told["answers_differ"], "call_failed": told["call_failed"],
             "close_call": told["margin"] is not None and told["margin"] < CLOSE,
             "answer_mix": told["was_answered"] and family(entry["row"]) in mixed, "few_examples": True}
 
@@ -111,7 +105,7 @@ def several_answers(entries):
     return frozenset(name for name, found in groups.items() if len(found) > 1)
 
 
-def draw(entries, examples, seed, limit, random, per_session, focus=seal.REASONS, again=()):
+def draw(entries, examples, seed, limit, random, per_session, focus=seal.DRAWN_FOR, again=()):
     """(the drawn entries, the random draws that already had a review, facts about the frame)"""
     asked = [entry for entry in entries if entry["told"]["asked_a_model"]]
     is_open = {id(entry): entry["review"] is None or entry["review"] in again for entry in asked}
@@ -141,7 +135,7 @@ def pick(entries, examples, seed, most, per_session, focus):
     left = {entry["row"]["item_id"]: entry for entry in entries}
     order = {item: rank(seed, "focus", item) for item in left}
     by_family, by_session, by_answer = collections.Counter(), collections.Counter(), collections.Counter()
-    picked, reasons = [], [name for name in TURNS if name in focus]
+    picked, reasons = [], [name for name in seal.DRAWN_FOR if name in focus]
     while reasons and len(picked) < most:
         for reason in list(reasons):
             able = [entry for entry in left.values()
@@ -171,8 +165,7 @@ def pick(entries, examples, seed, most, per_session, focus):
 
 def named(seed, options, entries, drawn):
     """A changed focus or selection needs a new notebook entry even with the same seed."""
-    frame = [[entry["row"]["item_id"], entry["review"], entry["told"].get(candidates.REASON, False)]
-             for entry in entries]
+    frame = [[entry["row"]["item_id"], entry["review"]] for entry in entries]
     selected = [[entry["row"]["item_id"], entry["part"], entry["reason"]] for entry in drawn]
     return rank(seed, "sample", options, frame, selected)[:10]
 

@@ -116,13 +116,6 @@ pub fn name_of(key: &str) -> Option<&'static str> {
         .map(|(_, name, _)| *name)
 }
 
-pub fn effective(answers: &BTreeMap<String, Answer>, _ask: &Value) -> Option<String> {
-    let asked = Asked::answered(answers.clone());
-    asked.choice(WHICH)?;
-    let named = pick(&asked).map_or(UNKNOWN, |(key, _, _)| key);
-    Some(named.to_owned())
-}
-
 fn shortened(screen: &str) -> Vec<String> {
     let screen = blocked_signatures::without_secrets(screen);
     let is_longer = screen.chars().nth(SCREEN_CHARS).is_some();

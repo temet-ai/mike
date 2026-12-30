@@ -10,7 +10,6 @@ use uuid::Uuid;
 
 use super::timing::Trace;
 use super::{CLIENT_ROUTE, ForPromptRequest, ForPromptResponse, Prepared, at_step, prepare};
-use crate::lesson_cache::fit_cost::counted;
 use crate::lesson_delivery::recipient;
 use crate::llm::decisions::asked_for;
 use crate::state::AppState;
@@ -76,8 +75,7 @@ async fn serve(state: &AppState, request: Request, admission: &Semaphore) -> Res
     let Ok(_permit) = admission.try_acquire() else {
         return skip(&mut trace, "busy");
     };
-    let cost = trace.fit_cost();
-    let call = counted(cost, receive(state, (request, client), &mut trace));
+    let call = receive(state, (request, client), &mut trace);
     match timeout_at(deadline, in_prompt(id, deadline, call)).await {
         Ok(Ok((request, prepared, response))) if Instant::now() < deadline => {
             if !response.status().is_success() {
@@ -155,11 +153,7 @@ pub(crate) async fn for_prompt(
         trace.finish("busy");
         return empty();
     };
-    let cost = trace.fit_cost();
-    let call = counted(
-        cost,
-        Box::pin(prepare(state, session, &mut request, &mut trace)),
-    );
+    let call = Box::pin(prepare(state, session, &mut request, &mut trace));
     match timeout_at(deadline, in_prompt(id, deadline, call)).await {
         Ok(prepared) if Instant::now() < deadline => {
             trace.phase("apply");

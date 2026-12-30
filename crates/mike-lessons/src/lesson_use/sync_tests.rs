@@ -50,14 +50,6 @@ fn an_example_has_a_row_only_for_what_the_receipt_settled_and_the_answer_our_rea
 }
 
 #[test]
-fn being_sent_or_drawn_is_no_answer_of_the_reader() {
-    for chance in [1.0, 0.05] {
-        let rows = said(|supply| supply.chance = chance);
-        assert!(rows.iter().all(|row| row[3] == "unknown"), "{rows:?}");
-    }
-}
-
-#[test]
 fn a_situational_lesson_that_is_about_the_work_was_asked_more_than_the_log_shows() {
     let situational = |chance: f64| {
         said(move |supply| {

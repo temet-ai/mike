@@ -43,8 +43,6 @@ fn shown(toggles: &FeatureToggles, settings: &SettingsOverlay, read: &Read) -> P
     let conditions = Conditions {
         toggles,
         settings,
-        fitted_models: true,
-        lesson_model_here: None,
         now: noon(),
         days: 7,
     };
@@ -80,7 +78,7 @@ fn the_report_lists_every_registered_point_and_no_retired_name() {
             .all(|p| !RETIRED.contains(&p.def.point))
     );
     let s = &report.states;
-    assert_eq!(s.learned + s.rule + s.inactive + s.unresolved, POINTS.len());
+    assert_eq!(s.rule + s.inactive + s.unresolved, POINTS.len());
 }
 
 #[test]

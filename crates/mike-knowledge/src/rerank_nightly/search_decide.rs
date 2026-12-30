@@ -4,14 +4,12 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use serde_json::{Value, json};
 
 use super::first_ten::{ResultGrade, Scored};
+use crate::llm::decisions::Question;
 use crate::llm::decisions::env::{DecisionEnv, head_chars};
-use crate::llm::decisions::learning::replay::Composer;
 use crate::llm::decisions::likeness::with_numbers;
 use crate::llm::decisions::point::{Asked, Decider, noul};
 use crate::llm::decisions::record::DecisionSubject;
-use crate::llm::decisions::this_answer::this_answer;
 use crate::llm::decisions::trace::{ItemEffect, ItemTrace, SourceRef, Trace};
-use crate::llm::decisions::{Answer, Question};
 use crate::search_events::numbers::{Graded, of_result};
 use crate::search_events::sources::behind;
 use crate::semantic::unanswered::Unanswered;
@@ -79,20 +77,6 @@ pub fn question_key(position: usize) -> String {
 
 pub fn is_relevant(probability: f64) -> bool {
     probability >= MIN_RELEVANT
-}
-
-pub fn effective_relevance(answers: &BTreeMap<String, Answer>, ask: &Value) -> Option<String> {
-    let (_, answer) = this_answer(answers, ask)?;
-    Some(is_relevant(answer.noul()?).to_string())
-}
-
-pub fn composers() -> Vec<Composer> {
-    vec![Composer {
-        point: POINT,
-        axis: "result_*",
-        version: 1,
-        effective: effective_relevance,
-    }]
 }
 
 pub struct Shown<'a> {

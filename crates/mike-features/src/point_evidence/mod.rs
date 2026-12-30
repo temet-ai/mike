@@ -1,7 +1,6 @@
 mod asked;
 pub mod blind;
 mod carried_out;
-pub mod composers;
 pub mod examples;
 mod later;
 mod meant;
@@ -26,8 +25,6 @@ mod blind_calls_tests;
 mod blind_fixture;
 #[cfg(test)]
 mod blind_tests;
-#[cfg(test)]
-mod composers_tests;
 #[cfg(test)]
 mod examples_tests;
 #[cfg(test)]

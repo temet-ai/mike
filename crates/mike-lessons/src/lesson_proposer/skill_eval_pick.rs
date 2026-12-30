@@ -8,12 +8,10 @@ use super::numbers::{History, of_message};
 use super::rounds::{self, Skill, Standing};
 use super::trigger::{Choice, Offer};
 use crate::llm::decisions::env::{DecisionEnv, head_chars};
-use crate::llm::decisions::learning::replay::Composer;
 use crate::llm::decisions::likeness::{short_hash, with_numbers};
 use crate::llm::decisions::point::{Asked, Decider, choice};
-use crate::llm::decisions::this_answer::this_answer;
 use crate::llm::decisions::trace::{ItemEffect, ItemTrace, SourceRef, Trace};
-use crate::llm::decisions::{Answer, Question, record::DecisionSubject};
+use crate::llm::decisions::{Question, record::DecisionSubject};
 use crate::store::persistence::PersistError;
 
 pub const POINT: &str = "skill_trigger";
@@ -138,20 +136,6 @@ pub fn loaded(asked: &Asked, key: &str) -> Option<String> {
 fn effective(asked: &Asked, key: &str) -> Option<String> {
     asked.choice(key)?;
     Some(loaded(asked, key).unwrap_or_else(|| NONE_KEY.to_owned()))
-}
-
-pub fn effective_skill(answers: &BTreeMap<String, Answer>, ask: &Value) -> Option<String> {
-    let (key, _) = this_answer(answers, ask)?;
-    effective(&Asked::answered(answers.clone()), key)
-}
-
-pub fn composers() -> Vec<Composer> {
-    vec![Composer {
-        point: POINT,
-        axis: "message_*",
-        version: 1,
-        effective: effective_skill,
-    }]
 }
 
 fn choices(standing: &Standing, count: usize) -> Option<Vec<Choice>> {

@@ -56,7 +56,6 @@ fn select<'a>(
             query: QUERY,
             limit: 5,
             audience: SessionAudience::Operator,
-            topic_only: None,
             program: false,
         },
     )

@@ -114,7 +114,7 @@ describe('words of a row', () => {
 		expect(marks('fleet_triage').at(-1)).toBe('differs by fleet');
 		expect(marks('skill_trigger').at(-1)).toBe('off');
 		expect(marks('lesson_shape').at(-1)).toBe('rule in code');
-		expect(marks('turn_judge').at(-1)).toBe('2 learned');
+		expect(marks('session_judge').at(-1)).toBe('learned model');
 	});
 
 	it('names no usual model when none answers half of the points', () => {

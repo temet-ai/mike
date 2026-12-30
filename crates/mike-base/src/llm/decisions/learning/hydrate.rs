@@ -39,15 +39,10 @@ struct Stored {
     ask: Option<Value>,
 }
 
-async fn stored(
-    persist: &PersistHandle,
-    examples: &[i64],
-    whole_call: bool,
-) -> Result<Vec<Stored>, PersistError> {
+async fn stored(persist: &PersistHandle, examples: &[i64]) -> Result<Vec<Stored>, PersistError> {
     crate::metrics::time_db("learning_text_of_example", async {
         Ok(sqlx::query_as(include_str!("sql/texts_of_examples.sql"))
             .bind(examples)
-            .bind(whole_call)
             .fetch_all(persist.pool())
             .await?)
     })
@@ -79,23 +74,13 @@ async fn exact_text(
     Ok(text.filter(is_exact))
 }
 
-pub async fn text_of(
-    persist: &PersistHandle,
-    example: i64,
-    whole_call: bool,
-) -> Result<Option<Value>, PersistError> {
-    let mut texts = texts_of(persist, &[example], whole_call).await?;
-    Ok(texts.remove(&example))
-}
-
 pub async fn texts_of(
     persist: &PersistHandle,
     examples: &[i64],
-    whole_call: bool,
 ) -> Result<HashMap<i64, Value>, PersistError> {
     let mut texts = HashMap::new();
     for batch in examples.chunks(TEXTS_AT_ONCE) {
-        for one in stored(persist, batch, whole_call).await? {
+        for one in stored(persist, batch).await? {
             let example = one.id;
             if let Some(text) = exact_text(persist, one).await? {
                 texts.insert(example, text);

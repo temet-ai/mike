@@ -1,6 +1,5 @@
 use uuid::Uuid;
 
-use super::selection::FitRow;
 use super::shape_apply::{RewrittenRule, ShapeRewrite, Terms, rewrite_on};
 use crate::lesson_use::evidence::Evidence;
 use crate::lesson_use::examples::records_at;
@@ -44,10 +43,6 @@ impl SituationFixture {
 
     pub async fn isolated() -> anyhow::Result<Self> {
         Self::on(Self::server().await?.acquire_isolated().await?, "current").await
-    }
-
-    pub async fn put_in_force(&self, fit: &FitRow) -> anyhow::Result<i64> {
-        Ok(self.handle.lessons().store_selection_fit(fit).await?)
     }
 
     async fn server() -> anyhow::Result<TestDb> {

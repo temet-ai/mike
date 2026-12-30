@@ -18,8 +18,6 @@ pub struct Supply {
     pub family_id: i64,
     pub request_id: i64,
     pub supplied_at: DateTime<Utc>,
-    pub chance: f64,
-    pub kept_back_are_read: bool,
     pub stayed_back: bool,
     pub kind: String,
     pub lesson: String,

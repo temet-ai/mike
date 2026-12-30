@@ -7,7 +7,7 @@ SELECT e.id, e.source, e.source_version, e.source_key, e.ask_digest, coalesce(e.
   FROM decisions.learning_evidence e
   -- OFFSET 0: without it learning_call runs for every example, also where its answer is not used.
   LEFT JOIN LATERAL (
-        SELECT decisions.learning_call(e.point, e.variant, e.axis, e.item_key, e.decided_at, $2) AS ask
+        SELECT decisions.learning_call(e.point, e.variant, e.axis, e.item_key, e.decided_at, false) AS ask
          WHERE e.ask IS NULL AND e.ask_digest IS NULL
         OFFSET 0) call ON true
  WHERE e.id = ANY($1)

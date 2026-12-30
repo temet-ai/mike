@@ -7,8 +7,6 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use super::env::{DecisionEnv, Pace};
-use super::learning::reading::THIS_QUESTION;
-use super::learning::replay::Composer;
 use super::point::{Asked, Decider, choice, record_outcome};
 use super::record::DecisionSubject;
 use super::trace::{ItemEffect, ItemTrace, LEARNING, Trace};
@@ -166,17 +164,7 @@ fn effects(group: &[&Candidate], guesses: &[(String, f64, String)]) -> Vec<ItemE
 }
 
 fn asker(decider: &Decider) -> String {
-    format!("{QUESTION_SET}/{}", decider.answerer_revision(QUESTION_SET))
-}
-
-fn one_answerer(decider: &Decider, list: &[Candidate]) -> Decider {
-    let all: Vec<&Candidate> = list.iter().collect();
-    let calls: Vec<(Value, BTreeMap<String, Question>)> = all
-        .chunks(GROUP)
-        .map(|group| (learning_state(group), questions(group)))
-        .collect();
-    let calls = calls.iter().map(|(state, questions)| (state, questions));
-    decider.one_answerer(QUESTION_SET, calls)
+    format!("{QUESTION_SET}/{}", decider.answerer_revision())
 }
 
 fn accept_probability(answer: &Answer) -> Option<(f64, String)> {
@@ -194,20 +182,6 @@ fn accept_probability(answer: &Answer) -> Option<(f64, String)> {
         .copied()
         .unwrap_or(if choice == ACCEPT { top } else { 0.0 });
     Some((accept, choice.clone()))
-}
-
-pub fn effective(answers: &BTreeMap<String, Answer>, ask: &Value) -> Option<String> {
-    let this = ask.get(THIS_QUESTION)?.as_str()?;
-    accept_probability(answers.get(this)?).map(|(_, top)| top)
-}
-
-pub fn composers() -> Vec<Composer> {
-    vec![Composer {
-        point: POINT,
-        axis: "*",
-        version: 1,
-        effective,
-    }]
 }
 
 pub fn compose(asked: &Asked, group: &[&Candidate]) -> Vec<(String, f64, String)> {
@@ -246,7 +220,7 @@ fn in_force(decider: &Decider, candidates: &[Candidate]) -> Suggested {
 pub fn cached(env: Option<&DecisionEnv>, candidates: &[Candidate]) -> Suggested {
     env.and_then(|env| env.decider(POINT))
         .filter(Decider::applies)
-        .map(|decider| in_force(&one_answerer(&decider, candidates), candidates))
+        .map(|decider| in_force(&decider, candidates))
         .unwrap_or_default()
 }
 
@@ -260,7 +234,6 @@ pub fn spawn_fill(env: Option<DecisionEnv>, candidates: Vec<Candidate>) {
     let Some(decider) = env.and_then(|env| env.decider(POINT)) else {
         return;
     };
-    let decider = one_answerer(&decider, &candidates);
     let fresh: Vec<Candidate> = candidates
         .into_iter()
         .filter(|c| !is_fresh(&decider, c) && FILLING.insert(c.key.clone()))
@@ -418,9 +391,6 @@ pub async fn record_operator_decision(persist: &PersistHandle, decided: Decided<
     record_outcome(persist, record_id, label, label_source, evidence).await;
 }
 
-#[cfg(test)]
-#[path = "proposal_queue_fitted_tests.rs"]
-mod fitted_tests;
 #[cfg(test)]
 #[path = "proposal_queue_tests.rs"]
 mod tests;

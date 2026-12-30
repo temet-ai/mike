@@ -5,7 +5,7 @@ use super::examples::{ON_RETURN, SCORED, SHARE_NAMED, Source, WENT_ON_ALONE};
 use super::pauses;
 use crate::judge_worker::session_poll::jev::questions::{OUTCOME, QUALITY};
 use crate::judge_worker::session_poll::jev::whole_session;
-use crate::llm::decisions::learning::replay::{Rebuilder, Rebuilding};
+use crate::llm::decisions::learning::hydrate::{Rebuilder, Rebuilding};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 fn next_turn_in(source_key: &str) -> Option<i64> {

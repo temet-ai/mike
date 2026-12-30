@@ -2,12 +2,12 @@ WITH given AS (
     SELECT o.id, o.state_hash, nullif(o.state, 'null'::jsonb) AS state,
            nullif(o.questions, 'null'::jsonb) AS questions, o.features, t.sources,
            ARRAY(SELECT jsonb_array_elements_text(t.missing)) AS missing,
-           ARRAY(SELECT jsonb_array_elements_text(t.cut)) AS cut, t.feature_version, t.encoder
+           ARRAY(SELECT jsonb_array_elements_text(t.cut)) AS cut, t.feature_version
       FROM jsonb_to_recordset($1) AS e(opportunity jsonb)
      CROSS JOIN LATERAL jsonb_to_record(e.opportunity) AS o(
            id uuid, state_hash text, state jsonb, questions jsonb, features jsonb, subject jsonb)
      CROSS JOIN LATERAL jsonb_to_record(o.subject -> 'trace') AS t(
-           sources jsonb, missing jsonb, cut jsonb, feature_version text, encoder text)
+           sources jsonb, missing jsonb, cut jsonb, feature_version text)
 ),
 asked AS (
     SELECT g.id, jsonb_object_agg(q.key, q.value) AS questions
@@ -22,10 +22,10 @@ numbers AS (
      GROUP BY g.id
 )
 INSERT INTO decisions.snapshots
-       (opportunity_id, state_hash, state, questions, features, sources, missing, cut, feature_version, encoder)
+       (opportunity_id, state_hash, state, questions, features, sources, missing, cut, feature_version)
 SELECT DISTINCT ON (g.id)
        g.id, g.state_hash, g.state, a.questions, coalesce(n.features, '{}'), g.sources, g.missing,
-       g.cut, CASE WHEN n.id IS NULL THEN g.feature_version ELSE n.version END, g.encoder
+       g.cut, CASE WHEN n.id IS NULL THEN g.feature_version ELSE n.version END
   FROM given g
   LEFT JOIN asked a ON a.id = g.id
   LEFT JOIN numbers n ON n.id = g.id

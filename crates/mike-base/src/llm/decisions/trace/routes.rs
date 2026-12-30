@@ -9,7 +9,7 @@ use super::entry::{
     AnswerRow, Asking, Attempt, Eligibility, Entry, Opportunity, Origin, answer_rows, role_of,
 };
 use super::writer::{self, Work};
-use super::{ByFit, ByRule, Draft, NotAsked, take_features};
+use super::{ByRule, Draft, NotAsked, take_features};
 use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::decisions::{Answer, Question, reuse};
@@ -72,19 +72,10 @@ impl Decider {
     ) -> Option<Asked> {
         writer::written_soon(self.persist()).await;
         let mut facts = state.clone();
-        let numbers = take_features(&mut facts);
-        let numbers =
-            Some(&numbers).filter(|given| given.as_object().is_some_and(|n| !n.is_empty()));
-        let earlier =
-            reuse::in_force(self, question_set, (&facts, numbers, questions), within).await?;
+        take_features(&mut facts);
+        let earlier = reuse::in_force(self, question_set, (&facts, questions), within).await?;
         let asking = self.asking(question_set, state, questions, subject);
-        let rows = answer_rows("local_model", &earlier.answers)
-            .into_iter()
-            .map(|row| {
-                let maker = earlier.makers.get(&row.question_key);
-                row.made_by(maker)
-            })
-            .collect();
+        let rows = answer_rows("local_model", &earlier.answers);
         let attempt_id =
             Draft::of(self, &asking, &json!({})).reused(earlier.record_id, &earlier.decision, rows);
         Some(Asked {
@@ -108,29 +99,6 @@ impl Decider {
         let answerer = format!("rule/{}", by.rule);
         let rows = answer_rows("rule", &by.answers);
         self.settled_here(opportunity, (Origin::Rule, answerer), rows, by.answers)
-    }
-
-    pub fn settled_by_fit(
-        &self,
-        question_set: &'static str,
-        state: &Value,
-        questions: &BTreeMap<String, Question>,
-        subject: &DecisionSubject,
-        by: ByFit,
-    ) -> Asked {
-        let asking = self.asking(question_set, state, questions, subject);
-        let opportunity = Opportunity::of(&asking, self.persist().host_machine())
-            .with_the_numbers_a_fit_reads(&asking);
-        let answerer = format!("local/learned+{}", by.digest);
-        let rows = answer_rows("learned", &by.answers)
-            .into_iter()
-            .map(|row| AnswerRow {
-                artifact_id: by.artifact_id,
-                digest: Some(by.digest.clone()),
-                ..row
-            })
-            .collect();
-        self.settled_here(opportunity, (Origin::Fresh, answerer), rows, by.answers)
     }
 
     fn settled_here(

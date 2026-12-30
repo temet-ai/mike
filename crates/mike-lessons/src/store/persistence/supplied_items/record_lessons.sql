@@ -25,12 +25,11 @@ given AS (
            CASE WHEN said.at_step THEN 'step' WHEN NOT said.at_step THEN 'prompt' END AS given_at,
            u.attempt IS NOT NULL AND said.chosen_for_it AS chosen_for_it
       FROM UNNEST($2::bigint[], $3::text[], $4::float8[], $7::text[], $8::float8[],
-                  $9::float8[], $10::integer[], $11::bigint[], $12::boolean[], $13::integer[],
-                  $14::uuid[], $15::float8[])
+                  $9::integer[], $10::boolean[], $11::integer[], $12::uuid[], $13::float8[])
            WITH ORDINALITY
-           AS u(lesson_id, route, score, chosen_by, situation_score, use_probability, fan,
-                calibration_id, matched_by_words, supplies, attempt, chance, place)
-     CROSS JOIN LATERAL jsonb_to_record($16::jsonb -> (u.place - 1)::integer) AS said(
+           AS u(lesson_id, route, score, chosen_by, situation_score, fan,
+                matched_by_words, supplies, attempt, chance, place)
+     CROSS JOIN LATERAL jsonb_to_record($14::jsonb -> (u.place - 1)::integer) AS said(
            text text, revision integer, chosen_revision integer, at_step boolean, chosen_for_it boolean)
       JOIN memory.lessons l ON l.id = u.lesson_id
 ),
@@ -41,12 +40,12 @@ sent_as AS (
 )
 INSERT INTO memory.supplied_items
        (session_id, request_id, item_kind, lesson_id, route, score, chance, item_text,
-        chosen_by, situation_score, use_probability, fan, calibration_id,
-        matched_by_words, decision_attempt, lesson_revision, given_at, decision_known)
+        chosen_by, situation_score, fan, matched_by_words, decision_attempt, lesson_revision,
+        given_at, decision_known)
 SELECT s.id, $1, 'lesson', u.lesson_id, u.route, u.score,
        CASE WHEN u.attempt IS NULL OR u.decision_known THEN u.chance END,
        coalesce(u.said, u.now_says), u.chosen_by, u.situation_score,
-       u.use_probability, u.fan, u.calibration_id, u.matched_by_words, u.attempt, u.revision, u.given_at,
+       u.fan, u.matched_by_words, u.attempt, u.revision, u.given_at,
        u.decision_known
   FROM sent_as u
  CROSS JOIN session s

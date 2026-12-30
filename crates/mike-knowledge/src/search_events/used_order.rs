@@ -6,11 +6,10 @@ use uuid::Uuid;
 use super::numbers::{Placed, exposed, of_the_order, option_key};
 use super::sources::{Behind, behind};
 use crate::llm::decisions::env::DecisionEnv;
-use crate::llm::decisions::learning::Learned;
 use crate::llm::decisions::likeness::with_numbers;
 use crate::llm::decisions::point::{Decider, choice};
 use crate::llm::decisions::record::DecisionSubject;
-use crate::llm::decisions::trace::{AnsweredHere, ByRule, ItemEffect, ItemTrace, Trace};
+use crate::llm::decisions::trace::{ByRule, ItemEffect, ItemTrace, Trace};
 use crate::llm::decisions::{Answer, Question};
 use crate::rerank_nightly::search_decide::{POINT, QUESTION_SET};
 use crate::semantic::KnowledgeState;
@@ -78,29 +77,6 @@ fn in_the_order_of_the_search() -> ByRule {
     }
 }
 
-fn kept_because(learned: Option<&Learned>, applies: bool) -> Option<&'static str> {
-    match (applies, learned.map(|by| by.decides)) {
-        (_, None) => Some(SEARCH_ORDER),
-        (false, Some(_)) => Some("shadow"),
-        (true, Some(false)) => Some("not_sure_enough"),
-        (true, Some(true)) => None,
-    }
-}
-
-fn effect(search: Uuid, learned: Option<&Learned>, kept: Option<&str>) -> ItemEffect {
-    let moved = learned.filter(|_| kept.is_none());
-    let action = if moved.is_some() {
-        "ordered"
-    } else {
-        NOTHING_DONE
-    };
-    let mut effect = ItemEffect::new(AXIS, CONSUMER, action);
-    effect.effective = Some(moved.map_or_else(|| json!(option_key(1)), |by| json!(by.text)));
-    effect.overridden_by = learned.and(kept).map(str::to_owned);
-    effect.destination = moved.map(|_| subject_key(search));
-    effect
-}
-
 pub struct Ordered {
     search: Uuid,
     decider: Decider,
@@ -108,32 +84,27 @@ pub struct Ordered {
     references: Vec<String>,
     facts: Value,
     questions: BTreeMap<String, Question>,
-    answered: AnsweredHere,
-    kept: Option<&'static str>,
+}
+
+fn effect() -> ItemEffect {
+    ItemEffect {
+        effective: Some(json!(option_key(1))),
+        ..ItemEffect::new(AXIS, CONSUMER, NOTHING_DONE)
+    }
 }
 
 impl Ordered {
-    fn learned(&self) -> Option<&Learned> {
-        self.answered.fit(AXIS)
-    }
-
     async fn note(self) {
         let behind = behind(self.decider.persist(), &self.references, self.caller).await;
-        let facts = (&self.facts, &self.questions);
-        let about = subject(self.search, behind);
-        let done = self
-            .decider
-            .record_here(QUESTION_SET, facts, &about, &self.answered);
-        let applied = if self.kept.is_none() {
-            "chosen"
-        } else {
-            NOTHING_DONE
-        };
-        let score = self.learned().map_or(1.0, |by| by.confidence);
-        let composed = done.composed(json!({ "score": score }));
-        let effect = effect(self.search, self.learned(), self.kept);
+        let done = self.decider.answer_by_default(
+            QUESTION_SET,
+            (&self.facts, &self.questions),
+            &subject(self.search, behind),
+            in_the_order_of_the_search,
+        );
+        let composed = done.composed(json!({ "score": 1.0 }));
         self.decider
-            .mark_items(&done, composed, applied, &[effect])
+            .mark_items(&done, composed, NOTHING_DONE, &[effect()])
             .await;
     }
 
@@ -144,54 +115,27 @@ impl Ordered {
     }
 }
 
-pub fn by_expected_use(
+pub fn as_shown(
     env: Option<&DecisionEnv>,
     (query, caller): (&str, Option<Uuid>),
-    answer: &mut Value,
+    answer: &Value,
 ) -> Option<Ordered> {
     let decider = env?.decider(POINT)?;
-    let items = answer.get_mut("items")?.as_array_mut()?;
+    let items = answer.get("items")?.as_array()?;
     let placed: Vec<Placed> = items
         .iter()
         .map(Placed::of_answer)
         .collect::<Option<Vec<_>>>()
         .map(exposed)
         .filter(|placed| placed.len() > 1)?;
-    let facts = facts(query, &placed);
-    let questions = BTreeMap::from([(AXIS.to_owned(), question(&placed))]);
-    let answered = decider.answer_here(
-        QUESTION_SET,
-        (&facts, &questions),
-        in_the_order_of_the_search,
-    );
-    let learned = answered.fit(AXIS);
-    let kept = kept_because(learned, decider.applies());
-    if let (Some(by), None) = (learned, kept) {
-        *items = reordered(std::mem::take(items), placed.len(), &by.chances);
-    }
     Some(Ordered {
         search: Uuid::new_v4(),
         decider,
         caller,
         references: placed.iter().map(|p| p.reference.clone()).collect(),
-        facts,
-        questions,
-        answered,
-        kept,
+        facts: facts(query, &placed),
+        questions: BTreeMap::from([(AXIS.to_owned(), question(&placed))]),
     })
-}
-
-fn reordered(page: Vec<Value>, offered: usize, chances: &BTreeMap<String, f64>) -> Vec<Value> {
-    let chance = |at: usize| chances.get(&option_key(at + 1)).copied().unwrap_or(0.0);
-    let mut order: Vec<usize> = (0..offered).collect();
-    order.sort_by(|a, b| chance(*b).total_cmp(&chance(*a)).then(a.cmp(b)));
-    let mut places: Vec<Option<Value>> = page.into_iter().map(Some).collect();
-    let mut arranged: Vec<Value> = order
-        .into_iter()
-        .filter_map(|at| places.get_mut(at)?.take())
-        .collect();
-    arranged.extend(places.into_iter().flatten());
-    arranged
 }
 
 #[cfg(test)]

@@ -45,9 +45,8 @@ impl<'a> Computers<'a> {
             .iter()
             .flat_map(|d| {
                 let asked = d.machines.iter().map(|m| m.machine.as_str());
-                let learned = d.learned.machines.iter().map(|m| m.machine.as_str());
                 let prompts = d.prompt_times.iter().map(|p| p.machine.as_str());
-                asked.chain(learned).chain(prompts)
+                asked.chain(prompts)
             })
             .collect();
         names.sort_unstable();

@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::sync::Arc;
 use std::time::Duration;
 
 use axum::{Json, extract::State, http::StatusCode};
@@ -8,7 +7,6 @@ use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use crate::lesson_cache::fit_cost::{FitCost, Tried};
 use crate::metrics::time_db;
 use crate::observability::spans::spawn_tracked;
 use crate::state::AppState;
@@ -21,7 +19,6 @@ pub(super) struct Trace<'a> {
     started: Instant,
     phase: &'static str,
     event: Event,
-    cost: Arc<FitCost>,
 }
 
 struct Event {
@@ -35,7 +32,6 @@ struct Event {
     at_step: bool,
     elapsed: i64,
     phases: BTreeMap<&'static str, i64>,
-    fit: Option<Tried>,
 }
 
 impl<'a> Trace<'a> {
@@ -55,14 +51,8 @@ impl<'a> Trace<'a> {
                 at_step: false,
                 elapsed: 0,
                 phases: BTreeMap::new(),
-                fit: None,
             },
-            cost: Arc::default(),
         }
-    }
-
-    pub fn fit_cost(&self) -> Arc<FitCost> {
-        Arc::clone(&self.cost)
     }
 
     pub fn session(&mut self, id: Uuid) {
@@ -97,7 +87,6 @@ impl<'a> Trace<'a> {
 impl Drop for Trace<'_> {
     fn drop(&mut self) {
         self.end_phase();
-        self.event.fit = self.cost.read();
         let e = &self.event;
         tracing::debug!(request_id = %e.request, client = e.client, outcome = e.outcome,
             server_us = e.elapsed, phases_us = ?e.phases, "lesson prompt completed");
@@ -133,17 +122,15 @@ impl Event {
         let updated = sqlx::query(
             "INSERT INTO decisions.lesson_prompt_timings AS t
                  (request_id, session_uuid, machine_uuid, client, server_outcome, server_us,
-                  budget_ms, phases_us, last_phase, reason, selected, at_step, fit_tried, fit_us,
-                  fit_settles)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+                  budget_ms, phases_us, last_phase, reason, selected, at_step)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
              ON CONFLICT (request_id) DO UPDATE SET
                   session_uuid = coalesce(excluded.session_uuid,t.session_uuid),
                   machine_uuid = excluded.machine_uuid, server_outcome = excluded.server_outcome,
                   server_us = excluded.server_us, budget_ms = excluded.budget_ms,
                   phases_us = excluded.phases_us, last_phase = excluded.last_phase,
                   reason = excluded.reason, selected = excluded.selected,
-                  at_step = excluded.at_step, fit_tried = excluded.fit_tried,
-                  fit_us = excluded.fit_us, fit_settles = excluded.fit_settles
+                  at_step = excluded.at_step
              WHERE t.server_outcome IS NULL AND t.client = excluded.client
              AND (excluded.session_uuid IS NULL OR t.session_uuid = excluded.session_uuid)",
         )
@@ -159,9 +146,6 @@ impl Event {
         .bind(self.reason)
         .bind(self.selected)
         .bind(self.at_step)
-        .bind(self.fit.map(|tried| tried.fit))
-        .bind(self.fit.map(|tried| tried.micros))
-        .bind(self.fit.map(|tried| tried.settles))
         .execute(persist.pool())
         .await?;
         if updated.rows_affected() == 0 {

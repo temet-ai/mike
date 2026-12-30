@@ -5,11 +5,11 @@ use serde_json::{Value, json};
 
 use super::status_rules;
 use crate::base_state::BaseState;
+use crate::llm::decisions::Question;
 use crate::llm::decisions::point::{Asked, Decider, noul};
 use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::decisions::text::tail_chars;
 use crate::llm::decisions::trace::{ItemEffect, LEARNING, Trace, passed_over};
-use crate::llm::decisions::{Answer, Question};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use crate::store::persistence::work_threads::{
@@ -305,28 +305,6 @@ pub async fn run(decider: &Decider, persist: &PersistHandle, project: i64, slug:
     decider
         .mark_items(&asked, asked.composed(verdict), applied, &effects)
         .await;
-}
-
-fn effective(answers: &BTreeMap<String, Answer>, ask: &Value, status: &str) -> Option<String> {
-    let asked = Asked::answered(answers.clone());
-    if questions_about(&ask["state"])
-        .keys()
-        .any(|key| asked.noul(key).is_none())
-    {
-        return None;
-    }
-    let suggested = compose(&asked)
-        .filter(|found| status_rules::held_back(found.status, &ask["state"]).is_none())
-        .is_some_and(|found| found.status == status);
-    Some(suggested.to_string())
-}
-
-pub fn effective_finished(answers: &BTreeMap<String, Answer>, ask: &Value) -> Option<String> {
-    effective(answers, ask, DONE)
-}
-
-pub fn effective_parked(answers: &BTreeMap<String, Answer>, ask: &Value) -> Option<String> {
-    effective(answers, ask, PARKED_STATUS)
 }
 
 fn held_back_by(

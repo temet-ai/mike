@@ -90,7 +90,7 @@ fn a_live_hold_that_only_a_session_read_only_trains() {
 fn an_old_hold_that_only_a_session_read_only_trains_and_is_in_no_record() {
     let old = |item: i64, lesson: &str| {
         let mut old = supply(item, LESSON, -item, 10);
-        (old.stayed_back, old.kept_back_are_read) = (true, true);
+        old.stayed_back = true;
         old.lesson = lesson.to_owned();
         old
     };
