@@ -74,7 +74,7 @@ describe('Now', () => {
 		expect(rowIds()).toHaveLength(41);
 		expect(screen.getAllByRole('rowheader').map((h) => h.textContent)).toHaveLength(6);
 		expect(document.body.textContent).not.toContain('verifier_precheck');
-		expect(document.body.textContent).toContain('qwen3-4b-decisions-2 answers unless');
+		expect(document.body.textContent).toContain('Last answered by qwen3-4b-decisions-2 unless');
 	});
 
 	it('keeps proof, clues and agreement in their own columns', async () => {

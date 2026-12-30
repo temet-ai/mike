@@ -25,7 +25,7 @@ const sum = (scores: readonly ModelScore[], of: keyof ModelScore) =>
 	scores.reduce((total, score) => total + score[of], 0);
 
 /**
- * Outcomes and labelled cases together, which is what decides whether a new model goes live. The model
+ * Outcomes and labelled cases together. The model
  * before counts only when it was asked the same cases.
  */
 export function totalsOf({ scores }: ModelRun): Totals | null {

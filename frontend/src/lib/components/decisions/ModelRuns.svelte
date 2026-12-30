@@ -32,13 +32,15 @@
 		runs: ModelRun[] | null;
 		/** The names of the points, by id. */
 		labels?: ReadonlyMap<string, string>;
+		/** The model named in the settings, shown while no training has put one in use. */
+		current?: string | null;
 	}
 
-	const { runs, labels }: Props = $props();
+	const { runs, labels, current = null }: Props = $props();
 	const uid = $props.id();
 
 	const HELP =
-		'One local model answers every question that a rule does not settle. It trains every night from 22:05 on what happened in your sessions. A new model goes live only if it is right on more cases than the one in use.';
+		'One local model answers every question that a rule does not settle. It trains every night from 22:05 on what happened in your sessions. Each new model is put in use, then scored beside the one before it.';
 	const NEWEST = 5;
 
 	const COLUMNS: DataTableColumn[] = [
@@ -102,11 +104,18 @@
 	}
 	function reason(run: ModelRun): string | null {
 		// A failure is copied from the log of the training, whose lines start with the time.
-		if (run.why) return capital(run.why.replace(/^\d{2}:\d{2}:\d{2} /, ''));
-		if (run.went === 'failed') return 'No reason was recorded.';
-		return run.went === 'kept' ? 'It was not right more often than the model in use.' : null;
+		const why = (run.why ?? '').replace(/^\d{2}:\d{2}:\d{2} /, '');
+		// "Training failed" says no more than the word above it.
+		// A model's name keeps its small letter.
+		if (why !== '' && why !== 'training failed')
+			return why.startsWith('mike-') ? why : capital(why);
+		return run.went === 'failed' ? 'No reason was recorded.' : null;
 	}
 </script>
+
+{#snippet untrained()}
+	{#if current}<p class="model__name">{current}</p>{/if}
+{/snippet}
 
 {#snippet score(run: ModelRun, set: ScoredSet)}
 	{@const after = run.scores[`after_${set}`]}
@@ -144,10 +153,20 @@
 			<Skeleton style="width: 100%" />
 		</div>
 	{:else if runs.length === 0}
-		<p class="none">The model trains every night from 22:05. The first training will show here.</p>
+		<div class="none">
+			{@render untrained()}
+			<p>The model trains every night from 22:05. The first training will show here.</p>
+		</div>
 	{:else}
 		{#if live === null}
-			<p class="none">No training has put a new model in use yet.</p>
+			<div class="none">
+				{@render untrained()}
+				<p>
+					{current
+						? 'in use, and no training has replaced it yet'
+						: 'No training has put a new model in use yet.'}
+				</p>
+			</div>
 		{:else}
 			<div class="summary">
 				<div class="model">
@@ -180,6 +199,8 @@
 							</div>
 						{/each}
 					</dl>
+				{:else}
+					<p class="model__since">No scores were recorded.</p>
 				{/if}
 			</div>
 		{/if}
@@ -288,6 +309,7 @@
 		gap: var(--space-6);
 		padding: var(--space-2) var(--space-3) var(--space-5);
 	}
+	.none > p,
 	.model > p,
 	.model__since {
 		margin: 0;

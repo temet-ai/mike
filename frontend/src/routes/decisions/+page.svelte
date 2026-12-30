@@ -16,6 +16,7 @@
 		type RetiredPoint,
 		type WindowDays
 	} from '$lib/api/decisions';
+	import { getSettings } from '$lib/api/settings';
 	import { checksHref } from '$lib/components/blind-checks/links';
 	import DecisionPointsTable from '$lib/components/decisions/DecisionPointsTable.svelte';
 	import DecisionsOffStrip from '$lib/components/decisions/DecisionsOffStrip.svelte';
@@ -48,6 +49,7 @@
 	import { onDecisionsRefresh } from '$lib/decisions/refresh';
 	import { hasSplitLabels, type WeekLabels } from '$lib/decisions/weekly';
 	import { STATES } from '$lib/decisions/words';
+	import { DECISIONS_MODEL_KEY } from '$lib/settings/setupModels';
 	import { resolvedPathWithSearch } from '$lib/resolveHref';
 
 	type View = 'now' | 'weeks' | 'retired';
@@ -92,6 +94,8 @@
 	const report = new Loaded<PointsReport>();
 	const calibration = new Loaded<DecisionsCalibration>();
 	const runs = new Loaded<ModelRun[]>();
+	/** Only named until a training has put a model in use, so a failed read leaves the name out. */
+	const modelName = new Loaded<string | null>();
 	const retired = new Loaded<{ points: RetiredPoint[] }>();
 	let now = $state(Date.now());
 
@@ -117,7 +121,14 @@
 		shownDays = of;
 	}
 	const loadCalibration = () => calibration.load(getDecisionsCalibration);
-	const loadRuns = () => runs.load(getModelRuns);
+	const loadRuns = () => {
+		void modelName.load(async () => {
+			const { settings } = await getSettings();
+			const value = settings.find((s) => s.key === DECISIONS_MODEL_KEY)?.value;
+			return typeof value === 'string' ? value : null;
+		});
+		return runs.load(getModelRuns);
+	};
 	const loadRetired = () => retired.load(getRetiredPoints);
 
 	function loadView(): void {
@@ -247,7 +258,7 @@
 			/>
 		{/if}
 		{#if runs.failure === null || runs.data !== null}
-			<ModelRuns runs={runs.data} labels={pointLabels} />
+			<ModelRuns runs={runs.data} labels={pointLabels} current={modelName.data} />
 		{/if}
 	{/if}
 

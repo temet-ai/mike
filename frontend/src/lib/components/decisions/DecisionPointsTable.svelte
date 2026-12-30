@@ -165,7 +165,7 @@
 		{#if sort !== null}
 			<Button variant="ghost" size="sm" onclick={onAreaOrder}>Area order</Button>
 		{:else if usual !== null}
-			<p class="usual">{usual} answers unless a row names another</p>
+			<p class="usual">Last answered by {usual} unless a row names another</p>
 		{/if}
 	</div>
 	{#if points !== null && rows.length === 0}

@@ -12,7 +12,7 @@
 </script>
 
 {#if went === 'live'}
-	<StatusMark icon={CircleCheck} label="Went live" tone="success" />
+	<StatusMark icon={CircleCheck} label="Put in use" tone="success" />
 {:else if went === 'failed'}
 	<StatusMark icon={CircleX} label="Failed" tone="danger" />
 {:else}

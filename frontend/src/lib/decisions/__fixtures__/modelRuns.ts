@@ -88,16 +88,16 @@ export const failedRunFixture = (): ModelRun =>
 		'failed',
 		{ new: 118, outcomes: 903, labels: 697, questions: 81 },
 		null,
-		'23:42:10 training failed'
+		'mike-decisions-20261223 could not be put live'
 	);
 
-/** Six trainings, newest first: three went live, two did not beat the model in use, one failed. */
+/** Six trainings, newest first: five put a model in use, one failed. */
 export const modelRunsFixture = (): ModelRun[] => [
 	run(6, 25, 134, 'live', { new: 164, outcomes: 921, labels: 679, questions: 85 }, [
 		[1, 4, -2, 5, 3, 2, 0, 1],
 		[6, 5, 4, 7, 0, -1, 2, 1]
 	]),
-	run(5, 24, 129, 'kept', { new: 92, outcomes: 911, labels: 689, questions: 84 }, [
+	run(5, 24, 129, 'live', { new: 92, outcomes: 911, labels: 689, questions: 84 }, [
 		[0, -3, 1, 0, -2, 1, 0, 0],
 		[-2, 1, 0, 2, 0, -1, 0, 0]
 	]),
@@ -106,7 +106,7 @@ export const modelRunsFixture = (): ModelRun[] => [
 		[0, 2, 3, 1, 0, 1, 2, -1],
 		[3, 2, 0, 4, 1, 0, 0, 1]
 	]),
-	run(1, 21, 126, 'kept', { new: 71, outcomes: 880, labels: 720, questions: 80 }, [
+	run(1, 21, 126, 'live', { new: 71, outcomes: 880, labels: 720, questions: 80 }, [
 		[-1, 0, 0, 1, 0, 0, -1, 0],
 		[0, 1, -2, 0, 0, 0, 1, 0]
 	]),

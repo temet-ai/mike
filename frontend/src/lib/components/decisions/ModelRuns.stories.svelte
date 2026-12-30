@@ -16,9 +16,12 @@
 	});
 </script>
 
-{#snippet template(args: { runs: ReturnType<typeof modelRunsFixture> | null })}
+{#snippet template(args: {
+	runs: ReturnType<typeof modelRunsFixture> | null;
+	current?: string | null;
+})}
 	<div class="w-[1172px] bg-[var(--surface-bg)] p-4">
-		<ModelRuns runs={args.runs} {labels} />
+		<ModelRuns runs={args.runs} current={args.current} {labels} />
 	</div>
 {/snippet}
 
@@ -40,18 +43,18 @@
 
 <Story
 	name="One failed"
-	args={{ runs: [failedRunFixture()] }}
+	args={{ runs: [failedRunFixture()], current: 'qwen3-4b-decisions-2' }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText('Failed')).toBeVisible();
-		await expect(canvas.getByText('Training failed')).toBeVisible();
-		await expect(canvas.getByText(/No training has put a new model in use/)).toBeVisible();
+		await expect(canvas.getByText(/could not be put live/)).toBeVisible();
+		await expect(canvas.getByText(/no training has replaced it yet/)).toBeVisible();
 	}}
 />
 
 <Story
 	name="None yet"
-	args={{ runs: [] }}
+	args={{ runs: [], current: 'qwen3-4b-decisions-2' }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText(/trains every night from 22:05/)).toBeVisible();
