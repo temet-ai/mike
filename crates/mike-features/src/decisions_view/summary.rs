@@ -3,12 +3,11 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
 
-use super::learned::{self, Here, Standing};
 use super::state::{self, Policy, QUIET_DAYS, Seen, State};
 use crate::feature_toggles::FeatureToggles;
 use crate::llm::decisions::registry::{POINTS, Point};
 use crate::llm::decisions::view::{
-    Attempted, Due, FleetMode, InUse, KindShare, Learning, Newest, Traced, Volume,
+    Attempted, Due, FleetMode, KindShare, Learning, Newest, Traced, Volume,
 };
 use crate::settings::SettingsOverlay;
 use crate::settings::meta_decisions::{FLEET_POINTS, POINTS as SETTINGS, area};
@@ -53,7 +52,6 @@ pub struct VolumeShown {
     pub refused: i64,
     pub by_rule: i64,
     pub reused: i64,
-    pub by_fit: i64,
     pub lost: i64,
     pub bypassed: Vec<Bypass>,
 }
@@ -90,13 +88,6 @@ pub struct Effects {
 pub struct LearningShown {
     pub examples: i64,
     pub groups: i64,
-    pub last_fit_at: Option<DateTime<Utc>>,
-    pub last_fit_result: Option<String>,
-    pub selected: i64,
-    pub loaded_on: Option<i64>,
-    pub served: i64,
-    pub last_served_at: Option<DateTime<Utc>>,
-    pub active: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -121,7 +112,6 @@ pub struct PointSummary {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct States {
-    pub learned: usize,
     pub rule: usize,
     pub inactive: usize,
     pub unresolved: usize,
@@ -140,8 +130,6 @@ pub struct PointsReport {
 pub struct Conditions<'a> {
     pub toggles: &'a FeatureToggles,
     pub settings: &'a SettingsOverlay,
-    pub fitted_models: bool,
-    pub lesson_model_here: Option<i64>,
     pub now: DateTime<Utc>,
     pub days: i64,
 }
@@ -205,17 +193,6 @@ pub struct Read {
     pub traced: Traced,
     pub due_lately: Vec<Due>,
     pub fleets: Vec<FleetMode>,
-    pub uses: InUse,
-    pub here: Option<String>,
-}
-
-impl Read {
-    pub fn here(&self, conditions: &Conditions<'_>) -> Option<Here> {
-        Some(Here {
-            machine: self.here.clone(),
-            lesson_model: conditions.lesson_model_here,
-        })
-    }
 }
 
 pub fn label(point: &str) -> &'static str {
@@ -290,7 +267,6 @@ fn volume_shown(point: &str, volume: &Volume, tried: &Attempted, traced: &Traced
         refused: volume.refused,
         by_rule: times(&traced.due, point, "settled_by_rule"),
         reused: tried.reused,
-        by_fit: tried.by_fit,
         lost: gaps.map(|g| g.lost).sum(),
         bypassed,
     }
@@ -347,9 +323,7 @@ fn summary(def: Point, conditions: &Conditions<'_>, read: &Read) -> PointSummary
         by_rule: times(&read.due_lately, point, "settled_by_rule"),
         asked: times(&read.due_lately, point, "eligible"),
     };
-    let standing: Standing = learned::standing(point, &read.uses, conditions.fitted_models);
-    let fitted = (&standing, conditions.fitted_models);
-    let (state, why) = state::of(&def, &policy, seen, &learning, fitted);
+    let (state, why) = state::of(&def, &policy, seen, &learning);
     let mut answers = newest.map(answered_by);
     if let (State::Rule, Some(answers)) = (state, answers.as_mut()) {
         answers.kind = "rule";
@@ -363,7 +337,7 @@ fn summary(def: Point, conditions: &Conditions<'_>, read: &Read) -> PointSummary
         why_code: why.code,
         policy,
         answered_by: answers,
-        last_asked_at: newest.map(|n| n.asked_at).max(standing.last_served_at),
+        last_asked_at: newest.map(|n| n.asked_at),
         last_applied_at: newest.and_then(|n| n.applied_at),
         time: Time {
             calls: volume.timed,
@@ -378,13 +352,6 @@ fn summary(def: Point, conditions: &Conditions<'_>, read: &Read) -> PointSummary
         learning: LearningShown {
             examples: learning.examples,
             groups: learning.groups,
-            last_fit_at: learning.last_fit_at,
-            last_fit_result: learning.last_fit_decision,
-            selected: standing.selected,
-            loaded_on: standing.loaded_on,
-            served: standing.served,
-            last_served_at: standing.last_served_at,
-            active: standing.active,
         },
     }
 }
@@ -400,7 +367,6 @@ pub fn report(conditions: &Conditions<'_>, read: &Read) -> PointsReport {
         window_days: conditions.days,
         layer: conditions.layer(),
         states: States {
-            learned: count(State::Learned),
             rule: count(State::Rule),
             inactive: count(State::Inactive),
             unresolved: count(State::Unresolved),
@@ -422,15 +388,13 @@ async fn read(
         let volume = store.volume_by_point(since, &newest).await?;
         Ok((newest, volume))
     };
-    let ((newest, volume), labels, learning, traced, due_lately, fleets, uses, here) = tokio::try_join!(
+    let ((newest, volume), labels, learning, traced, due_lately, fleets) = tokio::try_join!(
         asked,
         store.label_shares(since, points),
         store.learning_by_point(since, points),
         store.traced_by_point(since, points),
         store.due_by_point(lately, points),
         store.fleet_modes(),
-        store.fits_in_use((since, lately), points),
-        store.own_machine(),
     )?;
     Ok(Read {
         newest,
@@ -440,8 +404,6 @@ async fn read(
         traced,
         due_lately,
         fleets,
-        uses,
-        here,
     })
 }
 

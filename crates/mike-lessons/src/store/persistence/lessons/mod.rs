@@ -20,9 +20,9 @@ pub mod proposals;
 #[cfg(test)]
 pub mod proposals_tests;
 pub mod reads;
+mod receipt_records;
 pub mod repeats;
 pub mod retention;
-pub mod selection;
 mod selection_evidence;
 pub mod shape;
 pub mod shape_apply;

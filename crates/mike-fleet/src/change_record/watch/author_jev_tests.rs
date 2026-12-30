@@ -90,15 +90,6 @@ fn compose_a_key_that_was_never_offered_is_no_answer() {
 }
 
 #[test]
-fn effective_leaves_a_weak_pick_unknown_and_a_missing_answer_open() {
-    let ask = json!({"state": {"candidate_sessions": [{"id": "s3"}, {"id": "s7"}]}});
-    let said = |p: f64| effective(&picked("s7", p).answers, &ask);
-    assert_eq!(said(0.9).as_deref(), Some("s7"));
-    assert_eq!(said(0.4).as_deref(), Some(UNKNOWN));
-    assert_eq!(effective(&BTreeMap::new(), &ask), None);
-}
-
-#[test]
 fn compose_a_refused_question_is_no_answer() {
     let mut asked = picked("s7", 0.9);
     asked.answers.insert(WHO.to_owned(), Answer::Refusal);

@@ -1,11 +1,8 @@
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
-use super::cycle::{Step, Terms, learn_from_new_evidence};
-use super::evidence_store::{Today, evidence};
-use super::run_store::Asked;
+use super::example_store::Asked;
 use super::{NewExample, made_from};
-use crate::settings::SettingsOverlay;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::seed::seed_project;
 use crate::store::persistence::test_support::{TestDb, TestDbHandle};
@@ -24,7 +21,6 @@ pub fn asked() -> Asked {
         point: POINT.to_owned(),
         variant: "v1".to_owned(),
         axis: AXIS.to_owned(),
-        newest_example: 0,
     }
 }
 
@@ -77,9 +73,6 @@ impl World {
                 INSERT INTO decisions.learning_sources
                        (point, source, version, writer, role, observes, reason, whole_point)
                 VALUES ('a_point', 'receipt', 1, 'session', 'fit', 'a test event', 'a test', true)
-            ), judged_by AS (
-                INSERT INTO decisions.learning_policies (point, cutoffs)
-                VALUES ('a_point', '{\"*\": 0}')
             ), asked_live AS (
                 INSERT INTO decisions.opportunities
                        (id, point, variant, subject_key, group_key, eligibility, first_asked_at,
@@ -131,18 +124,11 @@ impl World {
     }
 
     pub async fn ids(&self) -> anyhow::Result<Vec<i64>> {
-        let rows = evidence(&self.persist, &asked(), &Today::default(), false).await?;
-        Ok(rows.iter().map(|row| row.id).collect())
-    }
-
-    pub async fn learn(&self) -> anyhow::Result<(Step, String)> {
-        let overlay = SettingsOverlay::default();
-        let terms = Terms {
-            overlay: &overlay,
-            missing_evidence: None,
-            now: Utc::now(),
-        };
-        Ok(learn_from_new_evidence(&self.persist, &asked(), &terms).await?)
+        Ok(
+            sqlx::query_scalar("SELECT id FROM decisions.learning_evidence ORDER BY id")
+                .fetch_all(self.persist.pool())
+                .await?,
+        )
     }
 
     pub async fn close(self) -> anyhow::Result<()> {
@@ -157,4 +143,9 @@ pub fn kept(words: &str) -> (Option<String>, Option<String>) {
 
 pub fn erased(why: &str) -> (Option<String>, Option<String>) {
     (None, Some(why.to_owned()))
+}
+
+pub async fn text_of(world: &World, example: i64) -> anyhow::Result<Option<Value>> {
+    let mut texts = super::hydrate::texts_of(&world.persist, &[example]).await?;
+    Ok(texts.remove(&example))
 }

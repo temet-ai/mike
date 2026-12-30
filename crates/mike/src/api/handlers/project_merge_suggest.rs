@@ -189,11 +189,6 @@ pub(crate) fn compose(asked: &Asked) -> Option<f64> {
     asked.noul(SAME)
 }
 
-pub(crate) fn effective(answers: &BTreeMap<String, Answer>, _ask: &Value) -> Option<String> {
-    let probability = compose(&Asked::answered(answers.clone()))?;
-    Some((probability >= SUGGEST_AT).to_string())
-}
-
 type PairKey = (Uuid, Uuid);
 
 struct Remembered {
@@ -261,7 +256,7 @@ async fn by_rule(decider: &Decider, pair: &Pair<'_>, rule: &'static str) {
 
 async fn known(decider: &Decider, pair: &Pair<'_>) -> Option<Option<f64>> {
     let pair_key = (pair.source.project_uuid, pair.target.project_uuid);
-    let asker = decider.answerer_revision(QUESTION_SET);
+    let asker = decider.answerer_revision();
     if let Some(known) = remembered().get(&pair_key)
         && known.asker == asker
         && known.was_held == pair.is_held
@@ -302,7 +297,7 @@ async fn ask(
     let probability = compose(&asked);
     mark(&decider, &asked, &pair, probability).await;
     if !asked.failed() {
-        let asker = decider.answerer_revision(QUESTION_SET);
+        let asker = decider.answerer_revision();
         remembered().insert(
             (source.project_uuid, target.project_uuid),
             Remembered::now(probability, asker, &asked, is_held),
@@ -361,12 +356,6 @@ fn offer(pair: &Pair<'_>, probability: f64, because: Option<String>) -> Option<O
     })
 }
 
-fn one_answerer(decider: &Decider, open: &[Pair<'_>]) -> Decider {
-    let questions = questions();
-    let states: Vec<Value> = open.iter().map(state).collect();
-    decider.one_answerer(QUESTION_SET, states.iter().map(|state| (state, &questions)))
-}
-
 pub(crate) async fn suggest(
     decider: &Decider,
     candidates: &[MergeCandidate],
@@ -390,7 +379,6 @@ pub(crate) async fn suggest(
     for (pair, key) in open.iter_mut().zip(&keys) {
         pair.is_held = held.contains(key);
     }
-    let decider = &one_answerer(decider, &open);
     for pair in open {
         match known(decider, &pair).await {
             Some(probability) => answered.extend(probability.map(|p| (pair, p))),

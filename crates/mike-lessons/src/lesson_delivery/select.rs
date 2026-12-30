@@ -161,7 +161,6 @@ pub fn select_counted(request: PromptLessons<'_>) -> PromptSelection {
             limit: request.limit,
             program: of_a_program(request.session_id, &request.audience),
             audience: request.audience,
-            topic_only: None,
         },
     );
     let mut tally = offers.tally;
@@ -267,7 +266,6 @@ pub fn topics_for_prompt(request: PromptTopics<'_>) -> Vec<TopicLine> {
             limit,
             program: of_a_program(session, &audience),
             audience,
-            topic_only: Some(&snapshot.topic_withheld),
         },
         &snapshot.repeats,
     );

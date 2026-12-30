@@ -88,7 +88,7 @@ pub async fn lines(
     let mut left = Left::default();
     for batch in examples.chunks(TEXTS_AT_ONCE) {
         let ids: Vec<i64> = batch.iter().map(|example| example.id).collect();
-        let mut texts = texts_of(persist, &ids, false).await?;
+        let mut texts = texts_of(persist, &ids).await?;
         for example in batch {
             let Some(ask) = texts.remove(&example.id) else {
                 left.without_text += 1;

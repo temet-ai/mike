@@ -13,7 +13,8 @@ use crate::state_store::{MemoKind, MemoView, Read};
 pub enum Decided {
     Held,
     Sent,
-    KeptByFit,
+    #[serde(alias = "kept_by_fit")]
+    Drawn,
     NotYet,
     NoAnswer,
 }
@@ -41,7 +42,7 @@ impl LessonDecision {
 
     fn answers(&self, asked: Option<&str>) -> bool {
         match (self.decision, asked) {
-            (Decided::KeptByFit, _) => false,
+            (Decided::Drawn, _) => false,
             (Decided::Held, _) | (Decided::Sent, None) => true,
             (Decided::NotYet | Decided::NoAnswer, None) => false,
             (_, Some(asked)) => self.asked.as_deref() == Some(asked),
@@ -96,11 +97,6 @@ pub fn found_in(
     };
     let counts = found.answers(asked) && !used_up(&found, session, lesson_id);
     counts.then(|| (*found).clone())
-}
-
-pub fn is_kept_by_a_fit(session: &str, context: i64, lesson_id: i64) -> bool {
-    let found = DECIDED.get(session, &subkey(context, lesson_id));
-    matches!(found, Read::Known(Some(found)) if found.decision == Decided::KeptByFit)
 }
 
 pub fn hold(session: &str, lesson_id: i64) -> Option<LessonDecision> {

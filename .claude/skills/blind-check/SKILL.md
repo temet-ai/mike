@@ -1,6 +1,6 @@
 ---
 name: blind-check
-description: Draw one of mike's own decisions for the operator to judge without seeing what mike answered, and give them the address of its local page. Their typed answer becomes a label that mike's fitted models can learn from. Use when they type /blind-check, or say they have time to label, check or judge decisions of mike.
+description: Draw one of mike's own decisions for the operator to judge without seeing what mike answered, and give them the address of its local page. Their typed answer becomes a label that mike's decision model can learn from. Use when they type /blind-check, or say they have time to label, check or judge decisions of mike.
 argument-hint: "[point]"
 ---
 

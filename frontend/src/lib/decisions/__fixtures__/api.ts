@@ -3,6 +3,7 @@ import { splitCalibrationFixture } from './calibration';
 import { heldFixture } from './held';
 import { detailFixture, pointsFixture, retiredFixture } from './points';
 import {
+	learnedFixture,
 	recordFixture,
 	recordsFixture,
 	severalQuestionsFixture,
@@ -48,9 +49,12 @@ export function decisionsAnswer(path: string, reviews: Review[] = []): Answer | 
 		return { body: { records, next_before: 9005 } };
 	}
 	if (kind === 'records') {
-		const record = [recordFixture(), severalQuestionsFixture(), unansweredFixture()].find(
-			(r) => String(r.id) === name
-		);
+		const record = [
+			recordFixture(),
+			learnedFixture(),
+			severalQuestionsFixture(),
+			unansweredFixture()
+		].find((r) => String(r.id) === name);
 		return record === undefined
 			? refusal(404, `no decision ${name}`)
 			: { body: { ...record, reviews: [...record.reviews, ...reviews] } };

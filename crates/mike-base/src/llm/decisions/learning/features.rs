@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value};
 
 use super::example::{MOST_FEATURES, axis_of};
-use super::model::rounded;
 
 pub const OWN_NUMBERS: &str = "_learning";
 
@@ -15,12 +14,16 @@ const MOST_TEXTS: usize = 40;
 const MOST_BEFORE_WORDS: usize = MOST_FEATURES / 2;
 const LONGEST_CATEGORY: usize = 24;
 const ITEM: &str = "item";
+const SIGNIFICANT_DIGITS: usize = 9;
+const NOTHING: f64 = 1e-12;
 
-pub fn stripped(mut state: Value) -> Value {
-    if let Some(fields) = state.as_object_mut() {
-        fields.remove(OWN_NUMBERS);
+fn rounded(value: f64) -> f64 {
+    if value.abs() < NOTHING {
+        return 0.0;
     }
-    state
+    format!("{value:.SIGNIFICANT_DIGITS$e}")
+        .parse()
+        .unwrap_or(value)
 }
 
 pub fn features_of(question_key: &str, state: &Value) -> Value {

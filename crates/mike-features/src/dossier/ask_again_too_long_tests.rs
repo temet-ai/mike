@@ -69,16 +69,11 @@ async fn outcomes(f: &Fixture, request: i64) -> anyhow::Result<Vec<String>> {
     .await?)
 }
 
-async fn is_refused_by(
-    f: &Fixture,
-    request: i64,
-    (answerer, reads_embeddings): (&str, bool),
-) -> anyhow::Result<bool> {
+async fn is_refused_by(f: &Fixture, request: i64, answerer: &str) -> anyhow::Result<bool> {
     let asked = AskedOf {
         point: POINT,
         question_set: INTERJECTION_SET,
         answerer,
-        reads_embeddings,
     };
     let refused = f
         .persist
@@ -86,24 +81,6 @@ async fn is_refused_by(
         .last_refusals(asked, Utc::now() - Duration::hours(1), &[request])
         .await?;
     Ok(refused.contains_key(&request))
-}
-
-async fn embed_the_message(f: &Fixture, request: i64) -> anyhow::Result<()> {
-    sqlx::query(
-        "INSERT INTO memory.operator_turn_chunks
-                (turn_id, chunk_idx, chunk_role_id, chunk_text, chunk_embedding, embedding_model,
-                 embedded_at)
-         SELECT t.id, 0, k.id, $2, array_fill(0.1::real, ARRAY[768])::vector, 'embeddinggemma',
-                now() + interval '1 minute'
-           FROM memory.operator_turns t
-           JOIN memory.chunk_roles k ON k.code = 'prompt'
-          WHERE t.start_request_id = $1",
-    )
-    .bind(request)
-    .bind(SAID)
-    .execute(f.persist.pool())
-    .await?;
-    Ok(())
 }
 
 #[tokio::test]
@@ -156,13 +133,10 @@ async fn a_message_too_long_to_read_is_asked_about_again_once_its_facts_change()
 
     let ours = local
         .decider(POINT)
-        .map(|decider| decider.answerer_revision(INTERJECTION_SET))
+        .map(|decider| decider.answerer_revision())
         .unwrap_or_default();
-    assert!(is_refused_by(&f, long.request, (ours.as_str(), true)).await?);
-    assert!(!is_refused_by(&f, long.request, ("another/model", true)).await?);
-    embed_the_message(&f, long.request).await?;
-    assert!(!is_refused_by(&f, long.request, (ours.as_str(), true)).await?);
-    assert!(is_refused_by(&f, long.request, (ours.as_str(), false)).await?);
+    assert!(is_refused_by(&f, long.request, &ours).await?);
+    assert!(!is_refused_by(&f, long.request, "another/model").await?);
 
     the_answer_becomes(&f, long.answered_by, &"a".repeat(9_500)).await?;
     assert_eq!(found_filled_held(&f, &local).await?, (1, 0, 0));

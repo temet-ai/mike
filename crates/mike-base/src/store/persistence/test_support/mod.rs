@@ -1,5 +1,4 @@
 pub mod corrections;
-pub mod fitted;
 pub mod handle;
 pub mod narrated;
 pub mod places;
@@ -11,7 +10,6 @@ pub mod stall;
 pub mod url;
 
 pub use corrections::{seed_blind_reply, seed_corrections};
-pub use fitted::seed_fitted_model;
 pub use handle::{
     TEST_HOST_MACHINE, TestDb, TestDbHandle, acquire_ephemeral_db, join_test_machine,
 };

@@ -98,6 +98,22 @@ describe('a decision', () => {
 		).toBe('/decisions/mail_reply_link?tab=decisions&show=wrong');
 	});
 
+	it('opens an old decision that a learned model answered', async () => {
+		await open('9012');
+		const said = Object.fromEntries(
+			[...document.querySelectorAll('dl.terms dt')].map((dt) => [
+				dt.textContent,
+				dt.nextElementSibling?.textContent?.replace(/\s+/g, ' ').trim()
+			])
+		);
+		expect(said).toMatchObject({
+			'Model answered': 'm3, 35%',
+			'mike used': 'm3',
+			'Decided by': 'learned model',
+			'Compared with': "mike's model: m2, 44%"
+		});
+	});
+
 	it('shows several questions, and one that got no answer', async () => {
 		await open('9007');
 		expect(fact('Model answered')).toBe('3 questions');

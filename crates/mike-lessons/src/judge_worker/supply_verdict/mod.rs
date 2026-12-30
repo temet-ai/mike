@@ -17,6 +17,7 @@ mod held_tests;
 pub mod jev;
 #[cfg(test)]
 mod launcher_turn_tests;
+mod lesson_records;
 mod memory_words;
 pub mod numbers;
 pub mod prompt;
@@ -29,7 +30,6 @@ mod rejudge_tests;
 mod result;
 #[cfg(test)]
 mod retry_tests;
-mod selection_fit;
 pub mod span_text;
 #[cfg(test)]
 mod span_text_tests;
@@ -53,13 +53,11 @@ use serde_json::Value;
 use tokio::time::{MissedTickBehavior, interval};
 use uuid::Uuid;
 
-use crate::decision_labels::LabelSettings;
 use crate::lesson_proposer::ProposerSettings;
 use crate::lessons_settings::meta_memory_loop::SUPPLY_VERDICT_PROMPT_KEY;
 use crate::llm::decisions::point::Decider;
 use crate::llm::{LlmCallContext, LlmError, LlmRole, OpenRouterClient};
 use crate::memory_workers::{SUPPLY_VERDICT, Skip};
-use crate::parts::PartSettings as _;
 use crate::session_state::actors::{self, Inputs, PEOPLE_AND_SEATS, Policy};
 use crate::settings::memory_prompts::text_from_rows;
 use crate::state::AppState;
@@ -232,17 +230,15 @@ pub fn spawn_supply_verdict(state: &AppState) {
 
 pub async fn run_tick(state: &AppState, persist: &PersistHandle, now: DateTime<Utc>) -> Tick {
     let tick = gated_tick(state, persist, now).await;
-    finish(state, persist, tick, (now, DueReason::Scheduled)).await
+    finish(persist, tick, (now, DueReason::Scheduled)).await
 }
 
 async fn finish(
-    state: &AppState,
     persist: &PersistHandle,
     mut tick: Tick,
     (now, due): (DateTime<Utc>, DueReason),
 ) -> Tick {
-    let fits = LabelSettings::in_force(&state.in_force).fitted_models;
-    selection_fit::refresh(persist, &mut tick, (now, fits)).await;
+    lesson_records::refresh(persist, &mut tick, now).await;
     record(persist, &tick, due).await;
     tick
 }
@@ -282,7 +278,7 @@ pub async fn run_now(state: &AppState, persist: &PersistHandle, now: DateTime<Ut
     } else {
         Tick::Off
     };
-    finish(state, persist, tick, (now, DueReason::Manual)).await
+    finish(persist, tick, (now, DueReason::Manual)).await
 }
 
 pub fn skip_of(tick: Tick) -> Result<Pass, Skip> {

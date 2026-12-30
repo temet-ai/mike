@@ -22,7 +22,7 @@ impl Decider {
         Answerer(format!(
             "{question_set}/{}/{}",
             self.mode.as_str(),
-            self.answerer_revision(question_set)
+            self.answerer_revision()
         ))
     }
 }
@@ -73,14 +73,14 @@ mod tests {
     #[test]
     fn an_answer_counts_only_for_the_answerer_that_gave_it() {
         let kept: Remembered<i64, Option<bool>> = Remembered::new(4);
-        let (before, after) = (Answerer::for_tests("m"), Answerer::for_tests("m+fit"));
+        let (before, after) = (Answerer::for_tests("m"), Answerer::for_tests("m2"));
         kept.put(&before, 1, Some(true));
         assert_eq!(kept.get(&before, &1), Some(Some(true)));
-        assert_eq!(kept.get(&after, &1), None, "a fitted model came into force");
+        assert_eq!(kept.get(&after, &1), None, "another model came into use");
         assert_eq!(kept.last_given(&1), Some(Some(true)));
 
         kept.put(&after, 1, None);
         assert!(kept.holds(&after, &1), "being unsure is an answer too");
-        assert_eq!(kept.get(&before, &1), None, "it was taken back");
+        assert_eq!(kept.get(&before, &1), None, "the first model is back");
     }
 }

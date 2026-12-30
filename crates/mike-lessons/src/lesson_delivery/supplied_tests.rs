@@ -9,8 +9,7 @@ use crate::lesson_cache::assignment::SentBy;
 use crate::lesson_cache::situation::WantedState;
 use crate::lesson_cache::supply_hold::{LessonNews, note_lessons};
 use crate::lesson_cache::{
-    Ask, Choice, InjectableLesson, LessonRelevance, LessonRoute, LessonSituation, SelectionCall,
-    SelectionEstimate, SessionAudience,
+    Ask, Choice, InjectableLesson, LessonRelevance, LessonRoute, LessonSituation, SessionAudience,
 };
 use crate::lesson_worker::LessonSnapshot;
 use crate::state_store::{prime_session, session_memos};
@@ -69,7 +68,6 @@ fn ranker_scores_reach_the_supply_record_of_the_session_that_was_ranked() {
             query: "cache invalidation rule",
             limit: 1,
             audience: crate::lesson_cache::SessionAudience::Operator,
-            topic_only: None,
             program: false,
         },
     );
@@ -121,7 +119,6 @@ async fn chosen_in_state(session: &str, lessons: &[InjectableLesson]) -> bool {
             query: "cache one two",
             limit: 2,
             audience: SessionAudience::Operator,
-            topic_only: None,
             program: false,
         },
     );
@@ -173,7 +170,7 @@ async fn record_evidence_writes_chosen_by_and_situation_score() -> anyhow::Resul
     Ok(())
 }
 
-type EstimateRow = (Option<f64>, Option<i32>, Option<i64>, Option<bool>);
+type SeenRow = (Option<i32>, Option<bool>);
 
 #[tokio::test]
 async fn record_supplied_lessons_writes_the_chance_of_use_and_how_it_was_matched()
@@ -195,12 +192,6 @@ async fn record_supplied_lessons_writes_the_chance_of_use_and_how_it_was_matched
     let judged = Choice {
         fan: Some(4),
         by_words: Some(true),
-        selection: Some(SelectionEstimate {
-            useful: Some(0.31),
-            applicable: 0.62,
-            call: SelectionCall::Ask,
-            fit: 7,
-        }),
         ..Choice::TEXT
     };
     let supplied = [lesson(chosen, judged), lesson(carried, Choice::TEXT)];
@@ -208,19 +199,13 @@ async fn record_supplied_lessons_writes_the_chance_of_use_and_how_it_was_matched
         .lessons()
         .record_supplied_lessons(f.requests[1], f.session, &supplied, Placement::default())
         .await?;
-    let rows: Vec<EstimateRow> = sqlx::query_as(
-        "SELECT use_probability, fan, calibration_id, matched_by_words FROM memory.supplied_items
+    let rows: Vec<SeenRow> = sqlx::query_as(
+        "SELECT fan, matched_by_words FROM memory.supplied_items
           WHERE request_id = $1 ORDER BY lesson_id",
     )
     .bind(f.requests[1])
     .fetch_all(f.handle.pool())
     .await?;
-    assert_eq!(
-        rows,
-        [
-            (Some(0.31), Some(4), None, Some(true)),
-            (None, None, None, None)
-        ]
-    );
+    assert_eq!(rows, [(Some(4), Some(true)), (None, None)]);
     Ok(())
 }

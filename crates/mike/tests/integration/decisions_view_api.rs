@@ -20,7 +20,6 @@ const FACT: &str = "snippet-of-a-session";
 const QUESTION: &str = "snippet-of-a-question";
 const FAILURE: &str = "snippet-in-a-model-error";
 const REMEDY: &str = "snippet-in-a-remedy";
-const NOTE: &str = "7 words that only the operator wrote";
 const TOPIC: &str = "a_private_topic";
 const COMPUTER: &str = "a-private-laptop.local";
 
@@ -180,7 +179,7 @@ impl Env {
         Ok(())
     }
 
-    async fn model_taken_back_with_a_note(&self) -> anyhow::Result<()> {
+    async fn asked_on_a_named_computer(&self) -> anyhow::Result<()> {
         let asked = self.decision("ok").await?;
         sqlx::query(
             "WITH computer AS (
@@ -192,16 +191,6 @@ impl Env {
         )
         .bind(asked)
         .bind(COMPUTER)
-        .execute(&self.pool)
-        .await?;
-        sqlx::query(
-            "INSERT INTO memory.lesson_selection_fits
-                 (known_at, feature_version, manifest, decision, reason, model, report,
-                  taken_back_at, taken_back_why, taken_back_by)
-             VALUES (now(), 1, repeat('a', 64), 'activated', $1, '{}', '{}',
-                     now() + interval '1 second', $1, 'operator')",
-        )
-        .bind(NOTE)
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -365,6 +354,36 @@ async fn a_decision_is_shown_whole_and_an_export_holds_no_captured_text() -> any
 }
 
 #[tokio::test]
+async fn an_answer_a_model_no_longer_kept_once_gave_still_opens() -> anyhow::Result<()> {
+    let Some(env) = Env::boot().await? else {
+        return Ok(());
+    };
+    let id = env.decision("ok").await?;
+    sqlx::query(
+        "WITH asked AS (
+             SELECT id AS attempt_id, opportunity_id FROM decisions.attempts WHERE record_id = $1),
+         item AS (
+             INSERT INTO decisions.items
+                    (opportunity_id, question_key, axis, item_key, position, target_type)
+             SELECT opportunity_id, 'which', 'which', 'message:1', 0, 'choice' FROM asked
+             RETURNING id, opportunity_id)
+         INSERT INTO decisions.attempt_answers
+                (attempt_id, item_id, opportunity_id, method, decides, artifact_id, digest, answer,
+                 probability)
+         SELECT asked.attempt_id, item.id, item.opportunity_id, 'learned', true, 7, 'd', 'm1', 0.9
+           FROM asked JOIN item USING (opportunity_id)",
+    )
+    .bind(id)
+    .execute(&env.pool)
+    .await?;
+    let record = env.get(&format!("/api/decisions/records/{id}")).await?;
+    let item = &record["items"][0];
+    assert_eq!(item["method"], "learned");
+    assert_eq!(item["model_answer"], "m1");
+    env.cleanup().await
+}
+
+#[tokio::test]
 async fn an_old_decision_that_names_no_sources_shows_its_answer_and_none_of_its_text()
 -> anyhow::Result<()> {
     let Some(env) = Env::boot().await? else {
@@ -393,35 +412,23 @@ async fn an_old_decision_that_names_no_sources_shows_its_answer_and_none_of_its_
 }
 
 #[tokio::test]
-async fn a_private_note_is_shown_on_the_page_and_never_exported() -> anyhow::Result<()> {
+async fn a_computers_name_and_a_free_answer_never_go_into_an_export() -> anyhow::Result<()> {
     let Some(env) = Env::boot().await? else {
         return Ok(());
     };
-    env.model_taken_back_with_a_note().await?;
+    env.asked_on_a_named_computer().await?;
     env.example("fit", TOPIC).await?;
-
-    let lessons = |report: &Value| {
-        let points = report["points"].as_array().cloned().unwrap_or_default();
-        points.into_iter().find(|p| p["point"] == "lesson_supply")
-    };
-    let page = env.get("/api/decisions/points").await?;
-    let shown = lessons(&page).ok_or_else(|| anyhow::anyhow!("no lesson_supply"))?;
-    assert!(shown["why"].as_str().is_some_and(|why| why.contains(NOTE)));
     let detail = env.get("/api/decisions/points/lesson_supply").await?;
-    assert_eq!(detail["activations"][0]["reason"], NOTE);
     assert_eq!(detail["machines"][0]["machine"], COMPUTER);
 
     let export = env.get("/api/decisions/export").await?;
     let text = export.to_string();
-    for private in [NOTE, TOPIC, COMPUTER, FACT, QUESTION] {
+    for private in [TOPIC, COMPUTER, FACT, QUESTION] {
         assert!(!text.contains(private), "the export holds {private}");
     }
     let mut sentences = Vec::new();
     sentences_in(&export, &mut sentences);
     assert!(sentences.is_empty(), "free text goes out: {sentences:?}");
-
-    let sent = lessons(&export).ok_or_else(|| anyhow::anyhow!("no lesson_supply"))?;
-    assert_eq!(sent["why"], "taken_out_of_use");
     let details = export["details"].as_array().map_or(0, Vec::len);
     assert_eq!(details, 41);
     let of = |point: &str| {
@@ -430,8 +437,6 @@ async fn a_private_note_is_shown_on_the_page_and_never_exported() -> anyhow::Res
     };
     let lesson = of("lesson_supply").ok_or_else(|| anyhow::anyhow!("no detail"))?;
     assert_eq!(lesson["computers"][0]["computer"], 1);
-    assert_eq!(lesson["changes"].as_array().map(Vec::len), Some(2));
-    assert_eq!(lesson["changes"][0]["cause"], "by_hand");
     let mail = of("mail_reply_link").ok_or_else(|| anyhow::anyhow!("no detail"))?;
     assert_eq!(mail["training"][0]["answer"], "other");
     env.cleanup().await

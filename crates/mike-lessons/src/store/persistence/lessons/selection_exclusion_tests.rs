@@ -1,7 +1,5 @@
 use std::collections::BTreeSet;
 
-use super::FitRow;
-use super::selection_tests::row;
 use crate::analysis::embeddings::{EmbeddingConfig, EmbeddingService};
 use crate::lesson_cache::{Ask, LessonRelevance, LessonSnapshot, SessionAudience};
 use crate::lesson_use::evidence::Evidence;
@@ -56,11 +54,7 @@ async fn an_excluded_turn_or_session_is_left_out_until_the_exclusion_is_withdraw
     let (again, withdrawn) = counted_and_mark(&f).await?;
     assert_eq!(again, all);
     let marks = BTreeSet::from([untouched, one_turn_out, session_out, withdrawn]);
-    assert_eq!(
-        marks.len(),
-        4,
-        "each change has the running fits checked again"
-    );
+    assert_eq!(marks.len(), 4, "each change has the records built again");
     f.db.cleanup().await
 }
 
@@ -202,28 +196,6 @@ async fn a_reworded_lesson_takes_the_cases_of_its_old_words_out() -> anyhow::Res
     f.db.cleanup().await
 }
 
-async fn row_made_from(f: &SituationFixture, evidence: &Evidence) -> anyhow::Result<FitRow> {
-    let mut fit = row("activated", None)?;
-    fit.known_at = f.database_now().await?;
-    fit.exclusions_known = evidence.basis.exclusions.clone();
-    Ok(fit)
-}
-
-async fn fit_made_from(f: &SituationFixture, evidence: &Evidence) -> anyhow::Result<i64> {
-    f.put_in_force(&row_made_from(f, evidence).await?).await
-}
-
-async fn loaded(f: &SituationFixture) -> anyhow::Result<Option<i64>> {
-    let fit = f.handle.lessons().selection_in_force().await?;
-    Ok(fit.map(|fit| fit.fit_id))
-}
-
-async fn why_taken_back(f: &SituationFixture, fit: i64) -> anyhow::Result<Option<String>> {
-    let fits = f.handle.lessons().selection_fits(10).await?;
-    let found = fits.into_iter().find(|kept| kept.id == fit);
-    Ok(found.and_then(|kept| kept.taken_back_why))
-}
-
 async fn another_session(f: &SituationFixture) -> anyhow::Result<i64> {
     Ok(sqlx::query_scalar(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
@@ -249,48 +221,7 @@ async fn exclude_session(f: &SituationFixture, session: i64) -> anyhow::Result<(
 }
 
 #[tokio::test]
-async fn a_fit_is_not_loaded_while_an_exclusion_it_did_not_know_reaches_it() -> anyhow::Result<()> {
-    let f = SituationFixture::isolated().await?;
-    let lesson = f.lesson("Run `scripts/cx` for every build").await?;
-    f.received(lesson, 3, "used").await?;
-    let fit = fit_made_from(&f, &f.rebuilt().await?).await?;
-    let elsewhere = another_session(&f).await?;
-    exclude_session(&f, elsewhere).await?;
-    assert_eq!(loaded(&f).await?, Some(fit), "it learnt nothing there");
-
-    exclude(&f, None).await?;
-    assert_eq!(loaded(&f).await?, None, "before any pass took it back");
-    assert_eq!(why_taken_back(&f, fit).await?, None);
-
-    withdraw_exclusions(&f).await?;
-    assert_eq!(loaded(&f).await?, Some(fit));
-    f.db.cleanup().await
-}
-
-#[tokio::test]
-async fn a_fit_whose_evidence_was_read_before_an_exclusion_never_comes_in_force()
--> anyhow::Result<()> {
-    let f = SituationFixture::isolated().await?;
-    let lesson = f.lesson("Run `scripts/cx` for every build").await?;
-    f.received(lesson, 3, "used").await?;
-    let read_before = f.rebuilt().await?;
-    exclude(&f, None).await?;
-    let late = row_made_from(&f, &read_before).await?;
-    let late = f.handle.lessons().store_selection_fit(&late).await?;
-    assert_eq!(loaded(&f).await?, None);
-    let why = why_taken_back(&f, late).await?;
-    assert!(why.is_some_and(|why| why.contains("left out since")));
-
-    let read_after = f.rebuilt().await?;
-    assert!(read_after.supplies.is_empty());
-    let clean = fit_made_from(&f, &read_after).await?;
-    assert_eq!(loaded(&f).await?, Some(clean));
-    f.db.cleanup().await
-}
-
-#[tokio::test]
-async fn an_exclusion_of_where_a_lesson_came_from_takes_its_cases_and_fits_out()
--> anyhow::Result<()> {
+async fn an_exclusion_of_where_a_lesson_came_from_takes_its_cases_out() -> anyhow::Result<()> {
     let f = SituationFixture::isolated().await?;
     let lesson = f.lesson("Run `scripts/cx` for every build").await?;
     let source = another_session(&f).await?;
@@ -300,21 +231,12 @@ async fn an_exclusion_of_where_a_lesson_came_from_takes_its_cases_and_fits_out()
         .execute(f.handle.pool())
         .await?;
     f.received(lesson, 3, "used").await?;
-    let evidence = f.rebuilt().await?;
-    assert_eq!(evidence.supplies.len(), 1);
-    let fit = fit_made_from(&f, &evidence).await?;
-    assert_eq!(loaded(&f).await?, Some(fit));
+    assert_eq!(f.rebuilt().await?.supplies.len(), 1);
 
     exclude_session(&f, source).await?;
-    assert_eq!(loaded(&f).await?, None);
     let after = f.rebuilt().await?;
     assert!(after.supplies.is_empty());
     assert_eq!(after.left_out.len(), 1);
-    let reached = f.handle.lessons().fits_that_cannot_run().await?;
-    assert_eq!(
-        reached.iter().map(|one| one.fit_id).collect::<Vec<_>>(),
-        [fit]
-    );
     f.db.cleanup().await
 }
 
@@ -341,7 +263,6 @@ async fn counted_judgements(
         query: "run scripts/cx for every build",
         limit: 5,
         audience: SessionAudience::Operator,
-        topic_only: None,
         program: false,
     };
     let found = relevance.select_counted(&candidates, ask);
@@ -409,7 +330,7 @@ async fn counts_that_cannot_be_checked_are_dropped_and_those_of_a_reworded_lesso
 }
 
 #[tokio::test]
-async fn a_worked_example_teaches_no_fit_and_keeps_its_receipt() -> anyhow::Result<()> {
+async fn a_worked_example_is_no_case_and_keeps_its_receipt() -> anyhow::Result<()> {
     let f = SituationFixture::isolated().await?;
     let rule = f.lesson("Run `scripts/cx` for every build").await?;
     let example = f.lesson("Run `fuser build.lock` on a lock").await?;

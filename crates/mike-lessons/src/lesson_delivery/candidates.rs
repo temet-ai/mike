@@ -12,7 +12,7 @@ use crate::lesson_cache::relevance::{MOST_BYTES, Selection};
 use crate::lesson_cache::scores::remember_choice;
 use crate::lesson_cache::situation::Placed;
 use crate::lesson_cache::supply_hold::{self, Standing, Supplies};
-use crate::lesson_cache::{Ask, Choice, Considered, LeftAt};
+use crate::lesson_cache::{Ask, Considered, LeftAt};
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
 use crate::reminders::supply_floor::decided;
 
@@ -153,19 +153,7 @@ fn placed_beside<'a>(
 }
 
 fn offer_last<'a>(session: &str, selection: &mut Selection<'a>, placed: Placed<'a>) {
-    let asked_like_any_other = Choice {
-        selection: None,
-        ..placed.choice
-    };
-    let placed = Placed {
-        choice: asked_like_any_other,
-        ..placed
-    };
-    remember_choice(
-        session,
-        placed.lesson.id,
-        (placed.relevance, asked_like_any_other),
-    );
+    remember_choice(session, placed.lesson.id, (placed.relevance, placed.choice));
     selection.chosen.push(placed.lesson);
     selection.considered.push(Considered {
         placed,

@@ -5,11 +5,10 @@ use std::time::Instant;
 use crate::decision_labels::sources;
 use crate::store::persistence::{PersistError, PersistHandle};
 
-use mike_base::llm::decisions::learning::replay::{self, Composer, Rebuilder};
+use mike_base::llm::decisions::learning::hydrate::{Rebuilder, install_rebuilders};
 
 pub(crate) fn install() {
-    replay::install(composers());
-    replay::install_rebuilders(rebuilders());
+    install_rebuilders(rebuilders());
     sources::install(|persist| Box::pin(collect(persist)));
 }
 
@@ -19,68 +18,6 @@ fn rebuilders() -> Vec<Rebuilder> {
     rebuilders.extend(mike_lessons::memory_keeper::pick_examples::rebuilders());
     rebuilders.extend(mike_lessons::rerank_nightly::used_results::rebuilders());
     rebuilders
-}
-
-fn composers() -> Vec<Composer> {
-    let mut composers = mike_fleet::launch::fleet::learned::composers();
-    composers.extend(mike_lessons::memory_keeper::pick::composers());
-    composers.extend(mike_lessons::lesson_proposer::purpose_pick::composers());
-    composers.extend(mike_base::llm::decisions::proposal_queue::composers());
-    composers.extend(mike_lessons::lesson_proposer::skill_eval::pick::composers());
-    composers.extend(mike_features::repeated_asks::composers());
-    composers.extend(mike_lessons::semantic::tag_decide::composers());
-    composers.extend(mike_lessons::rerank_nightly::search_decide::composers());
-    composers.extend(mike_features::turn_examples::composers::composers());
-    composers.extend(mike_features::point_evidence::composers::composers());
-    composers.extend(mike_lessons::lesson_receipts::examples::composers());
-    composers.extend(mike_lessons::lesson_step_learning::composers());
-    composers.extend(mike_lessons::lesson_evidence::replayed::composers());
-    composers.extend([
-        Composer {
-            point: "mail_reply_link",
-            axis: "which",
-            version: 1,
-            effective: mike_fleet::api::mail_reply_link::effective,
-        },
-        Composer {
-            point: "change_author",
-            axis: "who",
-            version: 1,
-            effective: mike_fleet::change_record::watch::author_jev::effective,
-        },
-        Composer {
-            point: "thread_status",
-            axis: "finished",
-            version: 1,
-            effective: mike_fleet::work_threads::status_suggest::effective_finished,
-        },
-        Composer {
-            point: "thread_status",
-            axis: "parked",
-            version: 1,
-            effective: mike_fleet::work_threads::status_suggest::effective_parked,
-        },
-        Composer {
-            point: "project_merge",
-            axis: "same",
-            version: 1,
-            effective: crate::api::handlers::project_merge_suggest::effective,
-        },
-        Composer {
-            point: "blocked_dialog",
-            axis: "which",
-            version: 1,
-            effective: mike_fleet::launch::herdr::prompt::blocked_jev::effective,
-        },
-        Composer {
-            point: "log_group",
-            axis: "same",
-            version: 1,
-            effective: crate::wright::watch::logs_pairs::effective,
-        },
-    ]);
-    composers.extend(mike_features::api::decisions_ask::composers());
-    composers
 }
 
 type Collection<'a> = Pin<Box<dyn Future<Output = Result<(), PersistError>> + Send + 'a>>;
@@ -257,12 +194,12 @@ const REVIEWED: &[&str] = &[
     "docs_agent",
 ];
 
-fn report_failure(name: &str, elapsed_ms: u128, error: &PersistError) {
-    tracing::warn!(source = name, elapsed_ms, %error, "decision evidence collection failed");
+fn report_failure(source: &Source, elapsed_ms: u128, error: &PersistError) {
+    tracing::warn!(source = source.name, points = ?source.points, elapsed_ms, %error, "decision evidence collection failed");
 }
 
-async fn collect(persist: &PersistHandle) -> sources::Collected {
-    let mut collected = sources::Collected::default();
+async fn collect(persist: &PersistHandle) -> sources::Failures {
+    let mut failures = Vec::new();
     for source in SOURCES {
         let started = Instant::now();
         let name = source.name;
@@ -270,16 +207,16 @@ async fn collect(persist: &PersistHandle) -> sources::Collected {
         let elapsed_ms = started.elapsed().as_millis();
         match &result {
             Ok(()) => tracing::debug!(source = name, elapsed_ms, "collected decision evidence"),
-            Err(error) => report_failure(name, elapsed_ms, error),
+            Err(error) => report_failure(source, elapsed_ms, error),
         }
-        collected.source(name, source.points, result);
+        failures.extend(
+            result
+                .err()
+                .map(|error| format!("evidence from {name}: {error}")),
+        );
     }
-    collected
+    failures
 }
-
-#[cfg(test)]
-#[path = "decision_cutoffs_tests.rs"]
-mod cutoffs_tests;
 
 #[cfg(test)]
 mod tests {
@@ -289,19 +226,7 @@ mod tests {
     use mike_base::store::persistence::test_support::TestDb;
 
     #[test]
-    fn replay_has_one_composer_for_each_registered_operation() {
-        let mut seen = BTreeSet::new();
-        for item in super::composers() {
-            assert!(item.version > 0);
-            assert!(registry::get(item.point).is_some(), "{item:?}");
-            assert!(seen.insert((item.point, item.axis)), "{item:?}");
-        }
-        for (point, axis) in &seen {
-            assert!(
-                *axis == "*" || !seen.contains(&(point, "*")),
-                "{point} {axis}"
-            );
-        }
+    fn every_registered_point_has_a_source_of_evidence() {
         let collectors: BTreeSet<_> = super::SOURCES.iter().map(|s| s.name).collect();
         assert_eq!(collectors.len(), super::SOURCES.len());
         let supported = super::SOURCES
@@ -324,14 +249,10 @@ mod tests {
         let persist = db.persist().await?;
         super::install();
         let collected = super::collect(&persist).await;
-        assert!(collected.errors().is_empty(), "{:?}", collected.errors());
+        assert!(collected.is_empty(), "{collected:?}");
         let rows = sqlx::query_scalar::<_, String>(
             "SELECT DISTINCT s.point FROM decisions.learning_sources s
-              WHERE s.role = 'fit' AND s.whole_point
-                AND EXISTS (
-                    SELECT 1 FROM decisions.learning_policies p
-                     WHERE p.point = s.point AND (p.cutoffs IS NOT NULL OR p.whole_call)
-                       AND (s.axis = '*' OR p.axis IN (s.axis, '*')))",
+              WHERE s.role = 'fit' AND s.whole_point",
         )
         .fetch_all(persist.pool())
         .await?;
@@ -355,11 +276,7 @@ mod tests {
         let automatic = sqlx::query_scalar::<_, String>(
             "SELECT DISTINCT s.point FROM decisions.learning_sources s
               WHERE s.role = 'fit' AND s.source NOT LIKE 'blind_check%'
-                AND s.source <> 'session_observation_v1'
-                AND EXISTS (
-                    SELECT 1 FROM decisions.learning_policies p
-                     WHERE p.point = s.point AND (p.cutoffs IS NOT NULL OR p.whole_call)
-                       AND (s.axis = '*' OR p.axis IN (s.axis, '*')))",
+                AND s.source <> 'session_observation_v1'",
         )
         .fetch_all(persist.pool())
         .await?;

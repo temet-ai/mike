@@ -9,10 +9,8 @@ use crate::analysis::embeddings::EmbedError;
 use crate::decision_labels::LabelSettings;
 use crate::lesson_cache::relevance::{VectorsKey, eligible_ids};
 use crate::lesson_cache::situation::WantedState;
-use crate::lesson_cache::{ActiveSelection, LessonRelevance, LessonSnapshot};
-use crate::llm::decisions::ambient;
+use crate::lesson_cache::{LessonRelevance, LessonSnapshot};
 use crate::parts::PartSettings as _;
-use crate::reminders::supply_floor;
 use crate::semantic::facets::prompt_head;
 use crate::store::persistence::{PersistError, PersistHandle};
 
@@ -20,8 +18,6 @@ pub use crate::lesson_cache::outcome;
 
 const EMBED_NOW_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
 const EARLIER_TURNS: i64 = 3;
-
-static ONE_READS_THE_FIT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub struct PromptNow<'a> {
     pub session: &'a str,
@@ -116,7 +112,7 @@ async fn refresh_outcomes(
     if !relevance.outcomes_due().await {
         return;
     }
-    refresh_selection(relevance, persist).await;
+    refresh_shares(relevance, persist).await;
     refresh_records(relevance, persist, eligible).await;
 }
 
@@ -133,38 +129,16 @@ async fn refresh_records(
     }
 }
 
-async fn refresh_selection(relevance: &LessonRelevance, persist: &PersistHandle) {
-    let _turn = ONE_READS_THE_FIT.lock().await;
-    let fit = fit_to_use(relevance, persist).await;
-    relevance.replace_model(fit.inspect_err(warn_fit_unread).unwrap_or_default());
-}
-
-async fn fit_to_use(
-    relevance: &LessonRelevance,
-    persist: &PersistHandle,
-) -> Result<Option<ActiveSelection>, PersistError> {
-    let rows = persist.fetch_settings().await?;
-    let settings = LabelSettings::of_rows(&rows.into_iter().collect());
-    relevance.replace_shares(settings.draw_shares());
-    let decides = ambient::decider(supply_floor::POINT).is_some_and(|decider| decider.applies());
-    if !settings.fitted_models || (ambient::installed() && !decides) {
-        return Ok(None);
+pub async fn refresh_shares(relevance: &LessonRelevance, persist: &PersistHandle) {
+    match persist.fetch_settings().await {
+        Ok(rows) => {
+            let settings = LabelSettings::of_rows(&rows.into_iter().collect());
+            relevance.replace_shares(settings.draw_shares());
+        }
+        Err(error) => {
+            tracing::warn!(%error, "lesson draws: settings not read; the shares stay as they are");
+        }
     }
-    persist.lessons().selection_in_force().await
-}
-
-fn warn_fit_unread(error: &PersistError) {
-    tracing::warn!(%error, "lesson selection: settings or fit not read; no fit decides until they are");
-}
-
-pub async fn reload_selection(relevance: &LessonRelevance, persist: &PersistHandle, fits: bool) {
-    if fits {
-        refresh_selection(relevance, persist).await;
-        return;
-    }
-    relevance.replace_model(None);
-    let _turn = ONE_READS_THE_FIT.lock().await;
-    relevance.replace_model(None);
 }
 
 fn warn_vectors_unavailable(error: &PersistError) {

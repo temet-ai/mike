@@ -13,7 +13,7 @@ use super::pick_numbers::{Tie, Ties, of_any, of_the_choice};
 use super::pick_outcome::confirm_sent_cards;
 use crate::llm::decisions::Answer;
 use crate::llm::decisions::ask_of_record::{RecordKey, ask_of_record};
-use crate::llm::decisions::learning::replay::{Rebuilder, Rebuilding};
+use crate::llm::decisions::learning::hydrate::{Rebuilder, Rebuilding};
 use crate::llm::decisions::learning::text::{DIGEST, digest_of, made_from, origin_there};
 use crate::llm::decisions::learning::{NewExample, SyncScope, Synced};
 use crate::llm::decisions::likeness::{short_hash, without_mentions};

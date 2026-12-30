@@ -33,7 +33,6 @@ fn chosen(session: &str, snapshot: &LessonSnapshot) -> Vec<(i64, f32)> {
         query: QUERY,
         limit: 5,
         audience: SessionAudience::Operator,
-        topic_only: None,
         program: false,
     };
     let selection: Selection<'_> = snapshot.relevance.select_counted(&candidates, ask);

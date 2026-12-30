@@ -1,12 +1,8 @@
 use chrono::{Duration, Utc};
 use serde_json::json;
 
-use super::cycle::{Step, put_in_force_by_hand};
 use super::example_store::withdraw_what_no_longer_stands;
-use super::hydrate::text_of;
-use super::made_up_cases::yes_no;
-use super::run_store::in_force;
-use super::text_world::{POINT, World, asked, erased, example, kept, saying};
+use super::text_world::{POINT, World, asked, erased, example, kept, saying, text_of};
 use super::{
     NewExample, SyncScope, made_from, origin_read, origin_there, upsert_examples, withdraw_examples,
 };
@@ -253,13 +249,13 @@ async fn a_changed_or_excluded_source_takes_its_examples_with_it() -> anyhow::Re
     let both = [one, two];
     upsert_examples(&world.persist, &both).await?;
     let ids = world.ids().await?;
-    assert!(text_of(&world.persist, ids[0], false).await?.is_some());
+    assert!(text_of(&world, ids[0]).await?.is_some());
 
     sqlx::query("UPDATE mailbox.messages SET body = 'taken back' WHERE id = $1")
         .bind(first)
         .execute(world.persist.pool())
         .await?;
-    assert_eq!(text_of(&world.persist, ids[0], false).await?, None);
+    assert_eq!(text_of(&world, ids[0]).await?, None);
     assert_eq!(
         withdraw_what_no_longer_stands(&world.persist, &asked()).await?,
         1
@@ -268,7 +264,7 @@ async fn a_changed_or_excluded_source_takes_its_examples_with_it() -> anyhow::Re
     assert_eq!(world.ids().await?, ids[1..]);
 
     world.exclude(world.sessions[1]).await?;
-    assert_eq!(text_of(&world.persist, ids[1], false).await?, None);
+    assert_eq!(text_of(&world, ids[1]).await?, None);
     assert_eq!(
         withdraw_what_no_longer_stands(&world.persist, &asked()).await?,
         1
@@ -287,49 +283,6 @@ async fn a_changed_or_excluded_source_takes_its_examples_with_it() -> anyhow::Re
     let again = upsert_examples(&world.persist, &both).await?;
     assert_eq!((again.revised, again.refused), (1, 1));
     assert_eq!(world.ids().await?.len(), 1, "the changed text stays out");
-    world.close().await
-}
-
-#[tokio::test]
-async fn a_model_goes_when_a_session_it_learned_from_is_excluded() -> anyhow::Result<()> {
-    let Some(world) = World::new().await? else {
-        return Ok(());
-    };
-    let examples: Vec<NewExample> = yes_no(600, 0.6)
-        .into_iter()
-        .map(|row| NewExample {
-            session_id: (row.id < 100 && row.id % 5 == 0).then_some(world.sessions[1]),
-            features: row.features,
-            target: row.target,
-            incumbent: row.incumbent,
-            available_at: row.known_at,
-            ..example(&row.item_key, world.sessions[1], row.decided_at)
-        })
-        .collect();
-    upsert_examples(&world.persist, &examples).await?;
-    let (step, reason) = world.learn().await?;
-    assert_eq!(step, Step::Activated, "{reason}");
-    let fitted: Option<i64> =
-        sqlx::query_scalar("SELECT max(artifact_id) FROM decisions.learning_runs")
-            .fetch_one(world.persist.pool())
-            .await?;
-    let before = in_force(&world.persist, &asked()).await?;
-    let before = before.ok_or_else(|| anyhow::anyhow!("nothing in force"))?;
-
-    world.exclude(world.sessions[1]).await?;
-    world.learn().await?;
-
-    let excluded: Vec<i64> =
-        sqlx::query_scalar("SELECT id FROM decisions.learning_examples WHERE session_id = $1")
-            .bind(world.sessions[1])
-            .fetch_all(world.persist.pool())
-            .await?;
-    assert!(before.learned_from.iter().any(|id| excluded.contains(id)));
-    let after = in_force(&world.persist, &asked()).await?;
-    let after = after.ok_or_else(|| anyhow::anyhow!("no new fit took its place"))?;
-    assert_ne!(after.artifact_id, before.artifact_id);
-    assert!(!after.learned_from.iter().any(|id| excluded.contains(id)));
-    assert!(!put_in_force_by_hand(&world.persist, &asked(), fitted, "again").await?);
     world.close().await
 }
 

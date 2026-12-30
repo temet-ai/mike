@@ -153,7 +153,6 @@ impl World {
             left_at: LeftAt::Chosen,
             score: 0.4,
             inputs: None,
-            selection: None,
             draw: None,
         };
         commit_with(None, &self.session, &[chosen]);

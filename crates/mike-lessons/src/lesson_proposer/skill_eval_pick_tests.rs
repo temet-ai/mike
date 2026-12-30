@@ -1,7 +1,6 @@
 use super::*;
 use crate::llm::decisions::Answer;
 use crate::llm::decisions::learning::example::options_in;
-use crate::llm::decisions::learning::reading::THIS_QUESTION;
 
 fn entries() -> Vec<(String, String)> {
     vec![
@@ -70,13 +69,13 @@ fn many(count: usize) -> Vec<(String, String)> {
 #[test]
 fn what_mike_would_load_has_the_cut_off_of_a_live_round() {
     let said = |answer: Answer| {
-        effective_skill(&BTreeMap::from([(question_key(1), answer)]), &Value::Null)
+        let asked = Asked::answered(BTreeMap::from([(question_key(1), answer)]));
+        effective(&asked, &question_key(1))
     };
     assert_eq!(said(pick("skill-60", 0.8)).as_deref(), Some("skill-60"));
     assert_eq!(said(pick("skill-60", 0.4)).as_deref(), Some(NONE_KEY));
     assert_eq!(said(pick(NONE_KEY, 0.9)).as_deref(), Some(NONE_KEY));
     assert_eq!(said(Answer::Refusal), None);
-    assert_eq!(effective_skill(&BTreeMap::new(), &Value::Null), None);
 }
 
 #[test]
@@ -90,17 +89,6 @@ fn every_skill_on_offer_has_its_numbers_so_a_fitted_model_and_a_blind_answer_fit
         let named = numbers.as_object().cloned().unwrap_or_default();
         assert!(options_in(named.keys()).into_iter().eq(criteria.keys()));
     }
-}
-
-#[test]
-fn a_round_about_several_messages_is_read_for_the_message_it_was_kept_for() {
-    let round = BTreeMap::from([
-        (question_key(1), pick("skill-01", 0.9)),
-        (question_key(4), pick("skill-07", 0.9)),
-    ]);
-    let ask = json!({ THIS_QUESTION: question_key(4) });
-    assert_eq!(effective_skill(&round, &ask).as_deref(), Some("skill-07"));
-    assert_eq!(effective_skill(&round, &json!({})), None);
 }
 
 type Marked = (String, Option<Value>, Option<String>);

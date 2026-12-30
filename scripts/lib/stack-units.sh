@@ -94,11 +94,12 @@ install_dev_timers() {
     fi
 }
 
-RETIRED_JOB_TIMERS=(mike-learning-promote mike-learning-audit mike-compressor-loop mike-cargo-sweep mike-lessons-commit mike-usage-audit)
+RETIRED_JOB_TIMERS=(mike-learning-promote mike-learning-audit mike-compressor-loop mike-cargo-sweep mike-lessons-commit mike-usage-audit mike-language-replay)
 
 # Timers from before the proxy ran these jobs itself (crates/mike/src/scheduled_jobs).
 # A copy left installed would run a job a second time, so it is disabled and its
 # files removed. mike-cargo-sweep is the old name of mike-dev-cargo-sweep.
+# mike-language-replay compared small models for each question; there are none now.
 retire_job_timers() {
     command -v systemctl >/dev/null 2>&1 || return 0
     systemctl --user show-environment >/dev/null 2>&1 || return 0
@@ -112,7 +113,7 @@ retire_job_timers() {
             rm -f "${dst}/${name}.${kind}"
         done
         removed=true
-        echo "==> Removed ${name}.timer: the proxy now runs that job itself"
+        echo "==> Removed ${name}.timer: nothing needs that timer any more"
     done
     if ${removed}; then
         systemctl --user daemon-reload

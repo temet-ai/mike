@@ -275,17 +275,6 @@ async fn a_message_that_arrived_since_the_last_answer_is_linked_without_a_model(
 }
 
 #[test]
-fn effective_is_what_would_have_been_applied_and_not_the_raw_choice() {
-    let ask = asked_again("Yes.", &candidates());
-    let said = |given: &[(&str, f64)]| effective(&shares(given).answers, &ask);
-    let raw_older = said(&[("m1", 0.7), ("m2", 0.2), ("none", 0.1)]);
-    assert_eq!(raw_older.as_deref(), Some("m2"));
-    let nothing = said(&[("m2", 0.4), ("none", 0.6)]);
-    assert_eq!(nothing.as_deref(), Some("none"));
-    assert_eq!(effective(&BTreeMap::new(), &ask), None);
-}
-
-#[test]
 fn shortened_names_each_text_the_model_does_not_see_whole() {
     let mut candidates = candidates();
     candidates[0].body = "x".repeat(BODY_CHARS);

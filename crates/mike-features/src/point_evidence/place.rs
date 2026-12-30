@@ -23,14 +23,6 @@ impl Place {
         !(self.code || self.quoted || self.copied)
     }
 
-    pub fn from_code_name(name: &str) -> Self {
-        Self {
-            code: name == "code",
-            quoted: name == "quoted",
-            copied: name == "copied",
-        }
-    }
-
     pub fn code_name(self) -> &'static str {
         if self.copied {
             "copied"

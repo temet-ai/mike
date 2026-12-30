@@ -92,10 +92,15 @@ describe('Now', () => {
 		expect(cell('weasel_after', 1)).toBe('0 last 15 Nov');
 		expect(cell('weasel_after', 2)).toBe('none');
 		expect(cell('lesson_shape', 1)).toBe('0 310 by rule');
-		expect(cell('turn_judge', 1)).toBe('84 of 1,602 61 skipped 310 by a learned model');
+		expect(cell('turn_judge', 1)).toBe('84 of 1,602 61 skipped');
 		expect(cell('supply_verdict', 1)).toBe('15,435 of 16,020 585 skipped');
 		expect(cell('supply_verdict', 2)).toBe('14,542 881 not sent 12 timed out');
 		expect(cell('skill_trigger', 0)).toContain('off');
+	});
+
+	it('names the learned model that gave the last answer of a point', async () => {
+		await open();
+		expect(cell('session_judge', 0)).toContain('v2, learned model');
 	});
 
 	it('sorts on a head three ways and keeps the choice in the URL', async () => {
@@ -124,7 +129,7 @@ describe('Now', () => {
 							...report,
 							points: report.points.map((p, i) => ({
 								...p,
-								state: 'learned',
+								state: 'rule',
 								volume: { ...p.volume, asked: i }
 							}))
 						}
@@ -167,10 +172,10 @@ describe('Now', () => {
 		answer = (path) => {
 			const found = decisionsAnswer(path);
 			const report = found?.body as PointsReport;
-			return { body: { ...report, points: report.points.filter((p) => p.state !== 'learned') } };
+			return { body: { ...report, points: report.points.filter((p) => p.state !== 'rule') } };
 		};
-		await open('/decisions?state=learned');
-		expect(screen.getByText('No learned points yet')).toBeTruthy();
+		await open('/decisions?state=rule');
+		expect(screen.getByText('No point is settled by a rule')).toBeTruthy();
 	});
 });
 

@@ -150,7 +150,7 @@ Click a point for its own page:
 |---|---|
 | **Overview** | What the point decides, its mode, what would prove an answer, where questions were lost, and times by version and machine |
 | **Evidence** | Where the proof, the clues and the matching answers came from, and how many answers have no known outcome |
-| **Learning** | How far each question is: the proven cases it has and needs, how each attempt to fit a model on them did, and which model is chosen |
+| **Learning** | The proven cases of each question that the decision model is trained on, where they come from, and which model answered before |
 | **Questions** | The exact questions and the answers on offer |
 | **Decisions** | The decisions themselves, newest first, each with a page of its own |
 
@@ -162,13 +162,12 @@ shares, times and dates, and no text that you, a session or a model wrote: no qu
 error messages. Your machines are numbered, not named. A name that mike does not know to be harmless,
 such as a topic, is written as `other`.
 
-### The four states
+### The three states
 
 | State | What it means |
 |---|---|
-| **Learned** | A model fitted on proven cases has answered at least one of the point's questions in the last 28 days |
 | **Rule** | In the last 28 days, a fixed rule settled more cases than the model was asked about |
-| **Unresolved** | The usual model answers, and no learned model has answered yet. The line under the name says what is missing |
+| **Unresolved** | The decision model answers. The line under the name says how many proven cases there are, or what is missing |
 | **Inactive** | mike is not asking: the point or the feature that uses it is off, no work has reached it, or it was not asked in the last 28 days |
 
 **Unresolved** is not a fault. While the point's mode is **On**, mike acts on its answers.
@@ -201,44 +200,11 @@ answers shows which message it belongs to. Some points need events that are rare
 0 cases for a long time. **Proof needed** on a point's **Overview** tab says what that point waits for.
 You can add cases yourself: see [Give an answer of your own](#give-an-answer-of-your-own).
 
-Proven cases are also the only ones that can train and test a learned model. Once a point has enough of
-them, mike fits a model, and chooses it only when it passes a test on newer cases. Each machine then
-loads it before it answers. To go back to mike's usual answer, take the model out of use on the
-**Learning** tab.
+Proven cases are also what the decision model is trained on. One model learns from the cases of every
+point.
 
-### See whether a point is learning
-
-Open the point, then its **Learning** tab. **Progress** has a row for each question:
-
-- **No fit yet**: how many cases the question has and what a first fit needs. If it has none, the page
-  says where cases can come from.
-- **Too few cases**: how much it has of each thing a fit needs. If there are enough cases for a try-out,
-  **Preview** shows how that went. A preview makes no model and answers nothing.
-- **Tested**: its newest fits, up to 20, oldest on the left. The two bars of a fit are **Before**, how
-  often mike was right without the model, and **After**, how often it is right with it, on the same newer
-  cases. A bright bar is the model that is chosen now, a dim one a model that was chosen before, and an
-  outlined one a model that was not chosen. **On trial** means that a model did well on past cases and is now tried beside real prompts. Its
-  answers are not used yet.
-
-**Learning curve** shows what the model gets right by itself after learning from a quarter, half and all of
-its sessions. A model can look good only because one answer is right most of the time. So the grey area shows
-the most that anyone would get right by always giving one same answer. The sentence below the curve says
-which of these holds:
-
-- **Nothing is learned yet**: the model is not above the grey area.
-- **Too close to tell**: it is above, but on fewer than 10 test cases, or by so little that luck alone gives
-  such a lead 5 times in 100 or more.
-- **This does not show whether anything was learned**: the most that one answer gets is not known. That is
-  usual for questions where every case has its own options.
-- Only the two counts: the lead is clear.
-
-The line is cyan only for a model with a clear lead. In every other case, and in a preview, it is grey.
-
-A percentage stands only where there are enough cases and all of them settle the whole question. Tests on
-hard or partial cases show counts, and don't tell you how good the point is.
-
-Click a fit to see its figures and its curve. Click its date to open it under **Fits**, where every number
-is.
+A decision from before January 2027 can say that a **learned model** gave the answer. Until then mike made a
+small model for some questions. It makes and uses none now, and old decisions still open.
 
 ## Give an answer of your own
 

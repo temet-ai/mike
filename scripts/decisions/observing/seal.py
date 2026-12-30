@@ -11,6 +11,8 @@ import struct
 FACT = "sample_draw"
 # A seal keeps places in this list, so a new reason goes at the end.
 REASONS = ("answers_differ", "close_call", "call_failed", "answer_mix", "few_examples", "candidate_differs")
+# Nothing is drawn for candidate_differs any more. Its place stays, so that older draws still open.
+DRAWN_FOR = tuple(name for name in REASONS if name != "candidate_differs")
 PARTS = ("random", "focus")
 NAMES = ("sample", "part", "reason", "chance", *REASONS)
 SHAPE = struct.Struct(">B5sBBHd")

@@ -4,7 +4,6 @@
   observe points                         registered points and recent live questions, with session and input counts
   observe queue lesson_supply            decisions to look at: item, targets, turns to cite (never mike's answer)
   observe sample [POINT...]              cases worth reviewing over all questions, and a random part; logs the draw
-  observe candidates [POINT...]          where the newest saved model would act differently from mike; counts only
   observe audit [POINT...]               how much of each question is open, unsure or reviewed; --sample for a draw
   observe context ITEM... [--text]       one decision and the turns around it; private text only with --text
   observe turns SESSION                  turns to cite when no decision matches
@@ -24,7 +23,7 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
-from observing import analysis, candidates, capture, contract, notebook, sampling, seal, verdict  # noqa: E402
+from observing import analysis, capture, contract, notebook, sampling, seal, verdict  # noqa: E402
 
 TEXT_READ = 200_000
 
@@ -150,22 +149,6 @@ def frame_of(arguments, seed, axis=None, unlinked=False):
     return entries, unread, wanted, sampling.examples_of(capture.ask("examples"))
 
 
-def compared(arguments, author=None):
-    """(what the newest saved models would change, why some could not be compared) for the questions asked about"""
-    return candidates.compare(arguments.points, arguments.axis, min(arguments.days, candidates.DAYS), author=author)
-
-
-def candidate_counts(arguments):
-    known = {row["point"] for row in capture.ask("points", days=arguments.days)}
-    unknown = sorted(set(arguments.points) - known)
-    if unknown:
-        raise analysis.Unknown(f"no decision point {', '.join(unknown)}; `observe points` lists them")
-    found, left_out = compared(arguments, notebook.reader(arguments.author, "--author"))
-    say_each(candidates.line(one) for one in found)
-    say({"compared": len(found), "not_compared": left_out})
-    return 0 if found else 1
-
-
 def sample(arguments):
     random = max(1, arguments.limit // 4) if arguments.random is None else arguments.random
     if random > arguments.limit:
@@ -173,15 +156,10 @@ def sample(arguments):
     # A session that cannot log the draw is told before it has read any case.
     session = notebook.writer(arguments.author) if arguments.log else None
     entries, unread, _, examples = frame_of(arguments, arguments.seed, arguments.axis, arguments.unlinked)
-    found, not_compared = compared(arguments) if candidates.REASON in arguments.focus else ([], {})
-    if arguments.focus == [candidates.REASON] and not found:
-        raise notebook.Failed("no saved model could be compared: " + ("; ".join(
-            f"{name}: {fault}" for name, fault in sorted(not_compared.items())) or "these questions have none"))
-    entries = sampling.marked(entries, candidates.differing(found))
     options = {"points": sorted(set(arguments.points)), "axis": arguments.axis, "days": arguments.days,
                "all_projects": arguments.all_projects, "unlinked": arguments.unlinked, "limit": arguments.limit, "random": random,
                "per_session": arguments.per_session, "focus": arguments.focus, "again": sorted(set(arguments.again)),
-               "not_read": sorted(unread), "candidate_runs": sorted(one["head"]["run"] for one in found)}
+               "not_read": sorted(unread)}
     drawn, seen, frame = sampling.draw(entries, examples, arguments.seed, arguments.limit, random,
                                        arguments.per_session, arguments.focus, arguments.again)
     name = sampling.named(arguments.seed, options, entries, drawn)
@@ -189,7 +167,7 @@ def sample(arguments):
         if session and drawn else None
     say_each(sampling.shown(entry, name) for entry in drawn)
     say({"sample": name, "seed": arguments.seed, "drawn": len(drawn), "logged_in": logged, "not_read": sorted(unread),
-         "not_compared": not_compared, "frame": frame})
+         "frame": frame})
 
 
 def audit(arguments):
@@ -243,10 +221,10 @@ def stats(arguments):
 
 def reasons(text):
     found = [name.strip() for name in text.split(",") if name.strip()]
-    wrong = sorted(set(found) - set(seal.REASONS))
+    wrong = sorted(set(found) - set(seal.DRAWN_FOR))
     if wrong or not found:
-        raise argparse.ArgumentTypeError(f"{', '.join(wrong) or 'nothing'}: use {', '.join(seal.REASONS)}")
-    return [name for name in seal.REASONS if name in found]
+        raise argparse.ArgumentTypeError(f"{', '.join(wrong) or 'nothing'}: use {', '.join(seal.DRAWN_FOR)}")
+    return [name for name in seal.DRAWN_FOR if name in found]
 
 
 def between(least, most):
@@ -291,8 +269,8 @@ def parser():
     one.add_argument("--axis", help="one question of the points, such as reaction")
     one.add_argument("--limit", type=between(1, 1000), default=20)
     one.add_argument("--random", type=between(0, 1000), help="how many of --limit are drawn at random; a quarter by default")
-    one.add_argument("--focus", type=reasons, default=list(seal.REASONS), metavar="REASON,...",
-                     help="what the others are picked for: " + ", ".join(seal.REASONS))
+    one.add_argument("--focus", type=reasons, default=list(seal.DRAWN_FOR), metavar="REASON,...",
+                     help="what the others are picked for: " + ", ".join(seal.DRAWN_FOR))
     one.add_argument("--again", action="append", default=[], choices=sampling.AGAIN,
                      help="also decisions a session looked at without an answer, or that sessions answered differently")
     one.add_argument("--per-session", type=between(1, 1000), default=3, help="the most of one session in the focus part")
@@ -301,13 +279,6 @@ def parser():
                      help="also decisions with no recorded turn, citing the first turn within two minutes after them")
     one.add_argument("--no-log", dest="log", action="store_false", help="write no note of what was drawn")
     draws = [one]
-
-    one = command("candidates", candidate_counts,
-                  "how often the newest saved model would act differently from mike where no outcome is known; counts only")
-    one.add_argument("points", nargs="*", metavar="POINT")
-    one.add_argument("--axis", help="one question of the points, such as check_happened")
-    one.add_argument("--author", help="the session that will record, if it is not this one")
-    one.add_argument("--days", type=between(1, candidates.DAYS), default=candidates.DAYS)
 
     one = command("audit", audit, "how much of each question is open, unsure or reviewed; writes nothing")
     one.add_argument("points", nargs="*", metavar="POINT")

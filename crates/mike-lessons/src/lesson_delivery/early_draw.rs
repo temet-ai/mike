@@ -5,7 +5,6 @@ use crate::reminders::supply_floor::decided::context_of;
 use crate::reminders::supply_floor::let_through::draw;
 
 const LONGEST: usize = 1_500;
-const COMES_UP_AT: f64 = 0.5;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Enrolled<'a> {
@@ -13,34 +12,20 @@ pub struct Enrolled<'a> {
     pub draw: Draw,
 }
 
-fn stage_and_share(left_at: LeftAt, program: bool, shares: DrawShares) -> Option<(DrawStage, f64)> {
-    match left_at {
-        LeftAt::Unlikely if program => Some((DrawStage::Learned, shares.held_from_a_program)),
-        LeftAt::Unlikely => Some((DrawStage::Learned, shares.held_from_a_person)),
-        LeftAt::SituationHeld | LeftAt::BelowFloor => {
-            Some((DrawStage::Match, shares.below_the_match))
-        }
-        LeftAt::Chosen | LeftAt::OverBudget => None,
-    }
-}
-
 fn may_go_out(one: &Considered<'_>) -> bool {
-    let choice = one.placed.choice;
-    let program = choice.inputs.is_some_and(|inputs| inputs.program);
-    let came_up = choice
-        .selection
-        .is_some_and(|selection| selection.applicable >= COMES_UP_AT);
+    let matched_too_weakly = matches!(one.left_at, LeftAt::SituationHeld | LeftAt::BelowFloor);
     let lesson = one.placed.lesson;
-    lesson.text.len() <= LONGEST && (program || !lesson.situational || came_up)
+    let program = one
+        .placed
+        .choice
+        .inputs
+        .is_some_and(|inputs| inputs.program);
+    matched_too_weakly && lesson.text.len() <= LONGEST && (program || !lesson.situational)
 }
 
-fn drawn_or_control(stage: DrawStage, share: f64, dice: f64) -> Option<Draw> {
-    let enrolled = match stage {
-        DrawStage::Match => dice < 2.0 * share,
-        DrawStage::Learned | DrawStage::Model | DrawStage::Step => share > 0.0,
-    };
-    enrolled.then_some(Draw {
-        stage,
+fn drawn_or_control(share: f64, dice: f64) -> Option<Draw> {
+    (dice < 2.0 * share).then_some(Draw {
+        stage: DrawStage::Match,
         chance: share,
         drawn: dice < share,
     })
@@ -54,16 +39,11 @@ pub fn enrol<'a>(
     let context = context_of(session);
     let enrolled: Vec<(Considered<'a>, Draw)> = considered
         .iter()
-        .filter(|one| may_go_out(one))
-        .filter_map(|one| {
-            let inputs = one.placed.choice.inputs?;
-            let (stage, share) = stage_and_share(one.left_at, inputs.program, shares)?;
-            Some((*one, stage, share))
-        })
+        .filter(|one| one.placed.choice.inputs.is_some() && may_go_out(one))
         .take(room)
-        .filter_map(|(one, stage, share)| {
+        .filter_map(|one| {
             let dice = draw(session, context, one.placed.lesson.id);
-            Some((one, drawn_or_control(stage, share, dice)?))
+            Some((*one, drawn_or_control(shares.below_the_match, dice)?))
         })
         .collect();
     let going_out: Vec<_> = enrolled

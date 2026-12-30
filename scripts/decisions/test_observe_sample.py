@@ -26,7 +26,7 @@ def entry(item, review=None, group="a", session=None, family=FAMILIES[0], **told
             "told": {**QUIET, "item_id": item, "same_as": item, "answer_group": group, **told}}
 
 
-def drawn(entries, examples=None, seed=1, limit=10, random=0, per_session=100, focus=seal.REASONS, again=()):
+def drawn(entries, examples=None, seed=1, limit=10, random=0, per_session=100, focus=seal.DRAWN_FOR, again=()):
     return sampling.draw(entries, examples or {}, seed, limit, random, per_session, focus, again)
 
 
@@ -57,6 +57,7 @@ class Seal(unittest.TestCase):
         self.assertEqual(seal.REASONS[:5], ("answers_differ", "close_call", "call_failed", "answer_mix", "few_examples"))
         told = seal.opened(seal.close(7, "26b0d04dc9", "focus", "few_examples", None, ["few_examples"]), 7)
         self.assertEqual((told["reason"], told["candidate_differs"]), ("few_examples", False))
+        self.assertNotIn("candidate_differs", seal.DRAWN_FOR)
 
     def test_an_older_reader_can_skip_a_draw_for_a_new_reason(self):
         text = seal.close(7, "26b0d04dc9", "focus", "candidate_differs")
@@ -82,16 +83,6 @@ class Seal(unittest.TestCase):
 
 
 class Draw(unittest.TestCase):
-    def test_a_changed_candidate_draw_gets_its_own_notebook_entry(self):
-        def sample(item):
-            entries = sampling.marked([entry(1), entry(2)], {item})
-            picked = drawn(entries, limit=1, focus=["candidate_differs"])[0]
-            self.assertEqual(items(picked), [item])
-            return sampling.named(1, {}, entries, picked)
-
-        self.assertEqual(sample(1), sample(1))
-        self.assertNotEqual(sample(1), sample(2))
-
     def test_the_same_seed_gives_the_same_draw_and_another_seed_another(self):
         entries = [entry(item, family=FAMILIES[item % 3]) for item in range(1, 60)]
         first, again, other = (items(drawn(order, seed=seed, random=4)[0]) for order, seed in (
@@ -131,16 +122,10 @@ class Draw(unittest.TestCase):
     def test_each_reason_picks_what_it_says(self):
         entries = [entry(1, answers_differ=True), entry(2, margin=0.05), entry(3, call_failed=True, margin=None),
                    *(entry(item) for item in range(4, 30))]
-        entries = sampling.marked(entries, {4, 99})
-        for reason, item in (("answers_differ", 1), ("close_call", 2), ("call_failed", 3), ("candidate_differs", 4)):
+        for reason, item in (("answers_differ", 1), ("close_call", 2), ("call_failed", 3)):
             with self.subTest(reason):
                 found, _, frame = drawn(entries, focus=[reason])
                 self.assertEqual((items(found), found[0]["reason"], frame["candidates"]), ([item], reason, {reason: 1}))
-
-    def test_where_a_candidate_differs_comes_before_every_other_reason(self):
-        entries = sampling.marked([entry(item, margin=0.01) for item in range(1, 40)], {30})
-        found = drawn(entries, limit=1)[0]
-        self.assertEqual((items(found), found[0]["reason"]), ([30], "candidate_differs"))
 
     def test_an_uncaptured_confidence_is_no_close_call(self):
         self.assertEqual(drawn([entry(1, margin=None)], focus=["close_call"])[0], [])
@@ -238,8 +223,7 @@ import json, os, pathlib, sys
 sql = sys.stdin.read()
 folder = pathlib.Path(os.environ["FAKE_FOLDER"])
 known = json.loads((folder / "known").read_text())
-marks = {"candidate_cohort": "Duplicate examples in saved manifest", "pick": "context_reader", "candidate_items": "surely",
-         "candidate": "'in_use'", "signals": "answer_group",
+marks = {"signals": "answer_group",
          "reviewed": "said.item_id", "examples": "from_sessions", "samples": "decision-sample",
          "queue": "paired_question", "points": "with_a_session"}
 if known.get("refuses") in marks and marks[known["refuses"]] in sql:

@@ -30,7 +30,6 @@ const MAX_PAGE: i64 = 200;
 const ONLY_LOCAL: &str = "mike runs on its local fallback database, because the shared one could not be reached when it started. What mike decided before is in the shared one, and cannot be shown now. Restart mike when that one can be reached again.";
 const OUT_OF_REACH: &str = "mike cannot reach its database right now. Try again in a moment.";
 const NO_DATABASE: &str = "persistence is disabled; decisions are not recorded";
-const FITTED_MODELS: &str = "decision_labels.fitted_models";
 const PAGE_ONLY: &str = "reviews are written on the Decisions page only";
 
 #[derive(Debug)]
@@ -138,20 +137,11 @@ fn database_that_keeps_labels(state: &AppState) -> Result<&PersistHandle, Refusa
     Ok(persist)
 }
 
-fn fitted_models(state: &AppState) -> bool {
-    let rows = &state.in_force.load().rows;
-    rows.get(FITTED_MODELS)
-        .and_then(Value::as_bool)
-        .unwrap_or(true)
-}
-
 async fn points_report(state: &AppState, days: i64) -> Result<PointsReport, Refusal> {
     let (toggles, settings) = (state.in_force.toggles(), state.in_force.settings());
     let conditions = Conditions {
         toggles: &toggles,
         settings: &settings,
-        fitted_models: fitted_models(state),
-        lesson_model_here: state.lesson_cache.load().relevance.fit_in_force(),
         now: Utc::now(),
         days,
     };
@@ -163,8 +153,6 @@ async fn point_detail(state: &AppState, def: Point, days: i64) -> Result<PointDe
     let conditions = Conditions {
         toggles: &toggles,
         settings: &settings,
-        fitted_models: fitted_models(state),
-        lesson_model_here: state.lesson_cache.load().relevance.fit_in_force(),
         now: Utc::now(),
         days,
     };

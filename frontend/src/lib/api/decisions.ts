@@ -104,7 +104,7 @@ export interface DecisionsCalibration {
 }
 
 export type WindowDays = 1 | 7 | 28;
-export type PointState = 'learned' | 'rule' | 'inactive' | 'unresolved';
+export type PointState = 'rule' | 'inactive' | 'unresolved';
 export type EvidenceGroup = 'proven' | 'partial' | 'agreement' | 'unknown';
 
 export interface PointVolume {
@@ -120,8 +120,6 @@ export interface PointVolume {
 	by_rule: number;
 	/** Answered from an earlier equal question. */
 	reused: number;
-	/** Decided by a learned model without a call, so not part of `asked`. */
-	by_fit?: number;
 	/** Rows that did not reach the database: the counts are short by up to this. */
 	lost: number;
 	bypassed: { reason: string; count: number }[];
@@ -149,6 +147,7 @@ export interface PointSummary {
 		exceptions?: { fleet: string; worker: string | null; mode: 'off' | 'shadow' }[];
 	};
 	answered_by: {
+		/** `learned`: a model fitted to this point, which mike no longer uses. Old answers keep it. */
 		kind: 'learned' | 'rule' | 'model';
 		name: string;
 		question_set: string;
@@ -181,17 +180,6 @@ export interface PointSummary {
 	learning: {
 		examples: number;
 		groups: number;
-		last_fit_at: string | null;
-		last_fit_result: string | null;
-		/** Questions with a learned model chosen for them. */
-		selected?: number;
-		/** Machines that hold it. Null where this is not reported. */
-		loaded_on?: number | null;
-		/** Answers a learned model gave in the window. */
-		served?: number;
-		last_served_at?: string | null;
-		/** Questions whose chosen model answered in the last 28 days, with the switch on. */
-		active: number;
 	};
 }
 
@@ -286,142 +274,6 @@ export interface TrainingSource {
 	window_answered_right?: number;
 	first_at: string;
 	last_at: string;
-}
-
-export type FitPhase = 'train' | 'calibration' | 'test';
-
-/** One thing a fit is measured by: how much there is of it, and how much it takes. */
-export interface Requirement {
-	variant: string;
-	axis: string;
-	phase: FitPhase;
-	what: string;
-	/** Null before a first fit has counted it. */
-	have: number | null;
-	/** Null where the fit does not say, because this part was met. */
-	want: number | null;
-	proof: string | null;
-}
-
-/** What a fit got right after learning from a part of its sessions or tasks. Every step has the same test. */
-export interface CurveStep {
-	/** Share of the training groups, not of the cases. */
-	percent: number;
-	cases: number;
-	groups: number;
-	/** The model by itself. Null when nothing could be learned from so few cases; `why` says so. */
-	right: number | null;
-	tested: number | null;
-	/** Separate sessions or tasks in the test. Null from an older fit. */
-	tested_groups: number | null;
-	/** Test cases that stand for the point. The others are hard or partial. */
-	tested_whole: number | null;
-	/** Right on the same test if the answer were always the more common one of this step's cases. */
-	right_if_same: number | null;
-	/** The most any one fixed answer gets on the same test: the bar a model has to beat. */
-	best_fixed?: number | null;
-	log_loss: number | null;
-	why: string | null;
-}
-
-/** Test cases that stand for the point, and those that are hard or settle only a part of it. */
-export interface TestedOn {
-	whole: number;
-	part: number;
-}
-
-export interface Fit {
-	/** Tells fits apart where `id` can repeat, because lessons keep fits of their own. */
-	key: string;
-	id: number;
-	variant: string;
-	axis: string;
-	at: string;
-	manifest: string;
-	/** `candidate`: tried beside real prompts, and its answers are not used yet. */
-	decision: 'activated' | 'candidate' | 'kept' | 'insufficient';
-	/** Why mike does not use this stored model, whatever the decision was. Null when it can. Missing from an older mike. */
-	unusable?: string | null;
-	reason: string;
-	before: Share | null;
-	after: Share | null;
-	/** Shares: 0.02 is two points. They weigh mistakes by their cost, so they need not match the two shares. */
-	gain_low: number | null;
-	gain_high: number | null;
-	gain?: number | null;
-	/** How certain the interval is: 0.95 at the first look at a test, more at later ones. */
-	certainty?: number | null;
-	train: number | null;
-	calibration: number | null;
-	test: number | null;
-	reserved: number | null;
-	/** Smallest part first. Empty for a fit that ran none and for lesson models. Missing from an older mike. */
-	curve?: CurveStep[];
-	tested_on?: TestedOn | null;
-	/** What this fit was measured by. */
-	requirements?: Requirement[];
-	windows: { from?: string; calibration_from?: string; test_from?: string; to?: string } | null;
-	counts: unknown;
-	metrics: unknown;
-	policy: unknown;
-	artifact_id: number | null;
-	compared_with: number | null;
-	code_version: string | null;
-}
-
-export type ActivationCause =
-	'better' | 'worse_in_use' | 'unreadable' | 'evidence_withdrawn' | 'by_hand';
-
-export type LoadStatus = 'loaded' | 'corrupt' | 'too_new' | 'stopped';
-
-export interface Activation {
-	key: string;
-	id: number;
-	variant: string;
-	axis: string;
-	artifact_id: number | null;
-	previous_id: number | null;
-	cause: ActivationCause;
-	reason: string;
-	run_id: number | null;
-	at: string;
-	digest: string | null;
-	in_force: boolean;
-}
-
-/** A learned model chosen for a question. That says nothing of whether a machine holds it or it answers. */
-export interface SelectedModel {
-	variant: string;
-	axis: string;
-	model: number;
-	digest: string | null;
-	since: string;
-	reason: string;
-	kind: 'shared' | 'lessons';
-}
-
-/** What one machine holds for a question, and what a learned model answered on it. */
-export interface MachineUse {
-	machine: string;
-	variant: string;
-	axis: string;
-	/** Null for a kind of model that machines do not report. */
-	loaded: LoadStatus | null;
-	loaded_model: number | null;
-	loaded_at: string | null;
-	error: string | null;
-	served: number;
-	served_model: number | null;
-	last_served_at: string | null;
-}
-
-export interface LearnedModels {
-	/** The setting "Models fitted on what happened". */
-	switched_on: boolean;
-	selected: SelectedModel[];
-	machines: MachineUse[];
-	/** The mike that answers this page, and the lesson model it holds. */
-	here: { machine: string | null; lesson_model: number | null } | null;
 }
 
 export type ReviewCause =
@@ -520,11 +372,6 @@ export interface PointDetail extends PointSummary {
 		observes: string;
 		reason: string;
 	}[];
-	/** Of the newest fit of each question, or the terms of a first one. */
-	needs: Requirement[];
-	fits: Fit[];
-	activations: Activation[];
-	learned: LearnedModels;
 	moves: DecisionMove[];
 	reviews: Review[];
 }
@@ -561,6 +408,7 @@ export interface RecordPage {
 	next_before: number | null;
 }
 
+/** `learned` stands only in old decisions, which a model fitted to their point answered. */
 export type AnswerMethod = 'local_model' | 'learned' | 'rule' | 'outside_model';
 
 export interface RecordUse {
@@ -583,7 +431,6 @@ export interface RecordItem {
 	changed_because: string | null;
 	compared: { method: string; answer: string | null; probability: number | null }[];
 	uses: RecordUse[];
-	artifact_id: number | null;
 }
 
 export interface LaterEvidence {
@@ -810,25 +657,6 @@ export async function removeDecisionReview(id: number, questionKey: string): Pro
 		const path = `${ROOT}/records/${id}/review?${params}`;
 		return (await send<{ reviews: Review[] }>('DELETE', path)).reviews;
 	});
-}
-
-/**
- * Takes a chosen model out of use, so that mike goes back to its usual answer. Lessons keep models of
- * their own, behind a route of their own.
- */
-export async function takeBackModel(
-	point: string,
-	model: SelectedModel,
-	reason: string
-): Promise<void> {
-	const [path, body] =
-		model.kind === 'lessons'
-			? [`/api/lessons/selection/${model.model}/take-back`, { why: reason }]
-			: [
-					`${ROOT}/fitted/in-force`,
-					{ point, variant: model.variant, axis: model.axis, artifact_id: null, reason }
-				];
-	await changing(() => send('POST', path, body));
 }
 
 export function decisionsExportHref(days: WindowDays, point?: string): `/api/${string}` {

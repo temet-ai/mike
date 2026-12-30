@@ -43,9 +43,8 @@ use uuid::Uuid;
 
 pub use application::ItemEffect;
 pub use backfill::{BackfillPass, CatchUp, catch_up, fill_from_records};
-pub use by_default::AnsweredHere;
 pub(super) use draft::Draft;
-pub(super) use entry::{AnswerRow, Asking, Decided, Maker, answer_row};
+pub(super) use entry::{Asking, Decided};
 pub use receipts::{
     Delivery, Observation, Seen, confirm, confirm_sent_lessons, observe, observe_lessons,
 };
@@ -72,7 +71,6 @@ pub struct Trace {
     pub missing: Vec<String>,
     pub cut: Vec<String>,
     pub feature_version: Option<String>,
-    pub encoder: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -114,13 +112,6 @@ pub struct SourceRef {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ByRule {
     pub rule: &'static str,
-    pub answers: BTreeMap<String, Answer>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct ByFit {
-    pub artifact_id: Option<i64>,
-    pub digest: String,
     pub answers: BTreeMap<String, Answer>,
 }
 

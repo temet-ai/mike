@@ -11,7 +11,6 @@ WITH now_at AS (
 )
 SELECT o.point,
        count(*) FILTER (WHERE a.origin IN ('reused', 'kept')) AS reused,
-       count(*) FILTER (WHERE a.record_id IS NULL AND a.answerer LIKE 'local/learned%') AS by_fit,
        count(*) FILTER (WHERE a.outcome = 'breaker_open') AS breaker_open,
        count(*) FILTER (WHERE a.outcome = 'cancelled') AS cancelled,
        percentile_cont(0.5) WITHIN GROUP (ORDER BY a.took_ms)

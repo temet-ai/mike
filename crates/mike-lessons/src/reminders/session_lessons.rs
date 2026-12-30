@@ -164,7 +164,6 @@ pub async fn apply_session_lessons_counted(
             limit: cfg.max_lessons_to_inject,
             program: crate::lesson_delivery::audience::of_a_program(session_id, &audience),
             audience,
-            topic_only: recall_injector_enabled.then(|| snapshot.topic_withheld.as_ref()),
         },
     );
     let mut tally = offers.tally;

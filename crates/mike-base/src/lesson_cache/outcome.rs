@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use super::lent::Lent;
 use super::marks::LessonOutcome;
-use super::selection_model::UseRecord;
+use super::selection_inputs::UseRecord;
 
 #[derive(Debug, Default)]
 pub struct Outcomes(Lent<LessonOutcome>);

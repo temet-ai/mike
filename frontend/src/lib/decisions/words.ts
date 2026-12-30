@@ -1,10 +1,7 @@
 import type {
-	ActivationCause,
 	AnswerMethod,
 	DecisionMode,
 	EvidenceGroup,
-	FitPhase,
-	LoadStatus,
 	PointState,
 	Question,
 	ReviewCause,
@@ -13,7 +10,6 @@ import type {
 import { capital, formatProbability } from './format';
 
 export const STATES: readonly { value: PointState; word: string; empty: string }[] = [
-	{ value: 'learned', word: 'Learned', empty: 'No learned points yet' },
 	{ value: 'rule', word: 'Rule', empty: 'No point is settled by a rule' },
 	{ value: 'unresolved', word: 'Unresolved', empty: 'No unresolved points' },
 	{ value: 'inactive', word: 'Inactive', empty: 'No inactive points' }
@@ -141,18 +137,6 @@ export function causeWord(cause: string): string {
 	return CAUSES.find((c) => c.value === cause)?.label ?? cause;
 }
 
-const ACTIVATION_CAUSES: Record<ActivationCause, string> = {
-	better: 'A newer model took over',
-	worse_in_use: 'Did worse in use',
-	unreadable: 'Could not be read',
-	evidence_withdrawn: 'Its evidence was withdrawn',
-	by_hand: 'By hand'
-};
-
-export function activationCause(cause: string): string {
-	return ACTIVATION_CAUSES[cause as ActivationCause] ?? cause;
-}
-
 const ROLES: Record<string, string> = {
 	fit: 'training and testing',
 	test_only: 'only for testing',
@@ -164,32 +148,6 @@ export function roleWord(role: string): string {
 	return ROLES[role] ?? role;
 }
 
-const PHASES: Record<FitPhase, string> = {
-	train: 'To train',
-	calibration: 'To calibrate',
-	test: 'To test'
-};
-
-export function phaseWord(phase: string): string {
-	return PHASES[phase as FitPhase] ?? phase;
-}
-
-const PROOFS: Record<string, string> = {
-	proven: 'Proven',
-	no_cut: 'No limit could be chosen',
-	too_few_applied_families: 'Too few sessions where a lesson applied',
-	too_few_drawn_families: 'Too few sessions that got a lesson by the draw',
-	loses_too_much: 'It would hold back too many lessons that apply',
-	loses_used_lessons: 'It would hold back lessons that sessions used',
-	spares_too_little: 'It would hold back too few lessons that do not apply',
-	no_better_than_today: 'No better than what mike sends today'
-};
-
-/** What the test of a model for lessons found. */
-export function proofWords(proof: string): string {
-	return PROOFS[proof] ?? proof;
-}
-
 const HELD_FINDINGS: Record<string, string> = {
 	no_difference_shown: 'No difference shown',
 	more_when_sent: 'More often when sent',
@@ -198,18 +156,6 @@ const HELD_FINDINGS: Record<string, string> = {
 
 export function heldFindingWords(finding: string): string {
 	return HELD_FINDINGS[finding] ?? finding;
-}
-
-const LOADS: Record<LoadStatus, string> = {
-	loaded: 'Loaded',
-	corrupt: 'Could not read the model',
-	too_new: 'Needs a newer mike',
-	stopped: 'Not in use'
-};
-
-/** What a machine did with a learned model. */
-export function loadWord(status: string): string {
-	return LOADS[status as LoadStatus] ?? status;
 }
 
 const TYPES: Record<Question['type'], string> = {

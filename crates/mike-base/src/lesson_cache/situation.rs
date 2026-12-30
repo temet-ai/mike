@@ -1,11 +1,11 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
 use super::lent::Lent;
 use super::relevance::{cosine, fingerprint};
-use super::selection_model::{ActiveSelection, SelectionCall, SelectionEstimate, SelectionInputs};
+use super::selection_inputs::SelectionInputs;
 use super::snapshot::InjectableLesson;
 
 pub const MIN_JUDGED: i32 = 6;
@@ -195,7 +195,6 @@ impl ChosenBy {
 #[serde(rename_all = "snake_case")]
 pub enum DrawStage {
     Model,
-    Learned,
     Match,
     Step,
 }
@@ -204,7 +203,6 @@ impl DrawStage {
     pub fn code(self) -> &'static str {
         match self {
             Self::Model => "model",
-            Self::Learned => "learned",
             Self::Match => "match",
             Self::Step => "step",
         }
@@ -231,8 +229,6 @@ pub struct Choice {
     #[serde(default)]
     pub inputs: Option<SelectionInputs>,
     #[serde(default)]
-    pub selection: Option<SelectionEstimate>,
-    #[serde(default)]
     pub draw: Option<Draw>,
 }
 
@@ -244,7 +240,6 @@ impl Choice {
         fan: None,
         by_words: None,
         inputs: None,
-        selection: None,
         draw: None,
     };
 
@@ -264,14 +259,6 @@ pub struct Placed<'a> {
     pub choice: Choice,
 }
 
-impl Placed<'_> {
-    pub fn call(&self) -> SelectionCall {
-        self.choice
-            .selection
-            .map_or(SelectionCall::Ask, |selection| selection.call)
-    }
-}
-
 #[derive(Debug, Clone, Copy)]
 pub struct Judged<'a> {
     pub placed: Placed<'a>,
@@ -286,7 +273,6 @@ pub struct Known {
 }
 
 pub fn judged<'a>(
-    model: Option<&ActiveSelection>,
     above: &[(&'a InjectableLesson, f32)],
     known: impl Fn(&InjectableLesson) -> Known,
 ) -> Vec<Judged<'a>> {
@@ -310,7 +296,6 @@ pub fn judged<'a>(
                 fan: Some(fan),
                 by_words: Some(by_words),
                 inputs: Some(inputs),
-                selection: model.map(|model| model.estimate(&inputs)),
                 ..rule
             };
             Judged {
@@ -329,24 +314,17 @@ pub fn judged<'a>(
 pub struct Sorted<'a> {
     pub likely: Vec<Placed<'a>>,
     pub situation_held: Vec<Placed<'a>>,
-    pub unlikely: Vec<Placed<'a>>,
 }
 
-pub fn sorted<'a>(judged: Vec<Judged<'a>>, topic_only: Option<&HashSet<i64>>) -> Sorted<'a> {
+pub fn sorted(judged: Vec<Judged<'_>>) -> Sorted<'_> {
     let mut ranked = Vec::new();
     let mut by_text = Vec::new();
     let mut held = Sorted::default();
     for Judged { placed, call } in judged {
-        let by_the_fit = if is_topic_line(&placed, topic_only) {
-            SelectionCall::Ask
-        } else {
-            placed.call()
-        };
-        match (by_the_fit, call) {
-            (SelectionCall::Hold, _) => held.unlikely.push(placed),
-            (SelectionCall::Ask, SituationCall::Hold(_)) => held.situation_held.push(placed),
-            (_, SituationCall::Rank(score)) => ranked.push((score, placed)),
-            (_, SituationCall::Hold(_) | SituationCall::Text) => by_text.push(placed),
+        match call {
+            SituationCall::Hold(_) => held.situation_held.push(placed),
+            SituationCall::Rank(score) => ranked.push((score, placed)),
+            SituationCall::Text => by_text.push(placed),
         }
     }
     ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -356,20 +334,6 @@ pub fn sorted<'a>(judged: Vec<Judged<'a>>, topic_only: Option<&HashSet<i64>>) ->
         .chain(by_text)
         .collect();
     held
-}
-
-fn is_topic_line(placed: &Placed<'_>, topic_only: Option<&HashSet<i64>>) -> bool {
-    let lesson = placed.lesson;
-    lesson.topic.is_some() && topic_only.is_some_and(|ids| ids.contains(&lesson.id))
-}
-
-pub fn best_probability(placed: &[Placed<'_>], topic_only: Option<&HashSet<i64>>) -> Option<f32> {
-    placed
-        .iter()
-        .filter(|placed| !is_topic_line(placed, topic_only))
-        .filter_map(|placed| placed.choice.selection?.useful)
-        .map(|useful| useful as f32)
-        .max_by(f32::total_cmp)
 }
 
 #[cfg(test)]

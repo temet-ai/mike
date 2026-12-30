@@ -55,11 +55,6 @@ fn an_event_after_a_supply_changes_none_of_its_inputs() {
         rows
     };
     assert_eq!(first_two(&before), first_two(&after));
-    assert_eq!(
-        manifest(&first_two(&before)),
-        manifest(&first_two(&after)),
-        "the same inputs have the same hash"
-    );
 }
 
 #[test]
@@ -93,16 +88,15 @@ fn a_session_counts_once_for_a_lesson_however_often_it_got_it() {
 }
 
 #[test]
-fn the_sixth_judged_session_makes_a_lesson_warm_and_only_once_its_verdict_is_served() {
+fn a_judged_session_counts_only_once_its_verdict_is_served() {
     let mut rows: Vec<_> = (1..=6)
         .map(|n| (supply(n, LESSON, n, n), receipt(n, "used", 10 * n)))
         .collect();
     rows.push((supply(7, LESSON, 7, 60), receipt(7, "used", 70)));
     rows.push((supply(8, LESSON, 8, 61), receipt(8, "used", 71)));
     let evidence = evidence(&rows);
-    let warm = |item| record_of(&evidence, item).map(UseRecord::is_warm);
-    assert_eq!((warm(7), warm(8)), (Some(false), Some(true)));
-    assert_eq!(record_of(&evidence, 7).map(|known| known.judged), Some(5));
+    let judged = |item| record_of(&evidence, item).map(|known| known.judged);
+    assert_eq!((judged(7), judged(8)), (Some(5), Some(6)));
 }
 
 #[test]
@@ -301,30 +295,6 @@ fn a_lesson_that_can_only_show_one_answer_teaches_its_use_and_not_whether_it_app
 }
 
 #[test]
-fn the_manifest_changes_with_the_revision_the_family_and_the_source_of_a_case() {
-    let rows = examples(
-        &evidence(&[(supply(1, LESSON, 1, 0), receipt(1, "used", 1))]),
-        at(LONG_AFTER),
-    );
-    let with = |change: fn(&mut Example)| {
-        let mut changed = rows.clone();
-        change(&mut changed[0]);
-        manifest(&changed)
-    };
-    let before = manifest(&rows);
-    assert_eq!(with(|_| ()), before);
-    let changed = [
-        with(|row| row.revision += 1),
-        with(|row| row.family_id += 1),
-        with(|row| row.lesson_id += 1),
-        with(|row| row.source_key.push('x')),
-        with(|row| row.said.used = None),
-        manifest(&[]),
-    ];
-    assert!(changed.iter().all(|digest| *digest != before));
-}
-
-#[test]
 fn a_kept_record_that_counted_a_case_now_left_out_is_worked_out_again() {
     let kept = SelectionInputs {
         words_match: 0.7,
@@ -392,8 +362,7 @@ fn a_lesson_that_stayed_back_is_a_case_of_whether_it_applied_and_never_of_its_us
         ],
         "in order of time, and a supply and an item can have the same number"
     );
-    let stayed = &found[0];
-    assert!(!stayed.reached_the_session() && !stayed.was_chosen() && !stayed.was_drawn());
+    assert!(found[0].kept_back && !found[1].kept_back);
 }
 
 #[test]
@@ -426,26 +395,9 @@ fn a_lesson_that_stayed_back_is_no_case_without_its_numbers_its_time_or_a_clean_
 }
 
 #[test]
-fn a_drawn_lesson_stands_for_the_held_ones_only_while_they_are_not_read() {
-    let mut old = supply(1, LESSON, 1, 0);
-    old.chance = 0.05;
-    let mut live = supply(2, LESSON, 2, 10);
-    (live.chance, live.kept_back_are_read) = (0.05, true);
-    let found = examples(
-        &evidence(&[(old, receipt(1, "used", 1)), (live, receipt(2, "used", 11))]),
-        at(LONG_AFTER),
-    );
-    let weights: Vec<_> = found
-        .iter()
-        .map(|row| (row.weight().round(), row.weight_of_use().round()))
-        .collect();
-    assert_eq!(weights, [(20.0, 20.0), (1.0, 20.0)]);
-}
-
-#[test]
 fn a_lesson_an_old_decision_kept_back_only_trains_and_adds_nothing_to_any_record() {
     let mut old = supply(-3, LESSON, 2, 10);
-    (old.stayed_back, old.kept_back_are_read) = (true, true);
+    old.stayed_back = true;
     let mut of_it = receipt(-3, "not_applicable", 11);
     of_it.verdict = None;
     let given = evidence(&[
@@ -459,8 +411,8 @@ fn a_lesson_an_old_decision_kept_back_only_trains_and_adds_nothing_to_any_record
         (past.item_id, past.said.applied, past.said.used),
         (-3, Some(false), None)
     );
-    assert!(past.only_trains && past.rebuilt && !past.reached_the_session());
-    assert!(!found[1].only_trains && found[1].reached_the_session());
+    assert!(past.only_trains && past.rebuilt && past.kept_back);
+    assert!(!found[1].only_trains && !found[1].kept_back);
     assert_eq!(record_of(&given, 1), Some(record(0, 0, 0)));
     assert_eq!(
         records_at(&given, at(LONG_AFTER))[0].record,

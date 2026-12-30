@@ -169,7 +169,7 @@
 
 <Part
 	title="Proven"
-	help="Checked against something other than a model, over the whole question. Only these cases can train and test a learned model."
+	help="Checked against something other than a model, over the whole question. Only these cases train mike's decision model."
 >
 	{#snippet actions()}
 		<Button variant="outline" size="sm" href={checksHref({ point: point.point })}>

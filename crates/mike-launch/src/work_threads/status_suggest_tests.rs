@@ -4,6 +4,7 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
+use crate::llm::decisions::Answer;
 use crate::llm::decisions::record::DecisionMode;
 use crate::llm::decisions::typed_stub;
 use crate::store::persistence::test_support::{acquire_ephemeral_db, seed_project};
@@ -209,20 +210,6 @@ fn compose_a_confident_finished_answer_suggests_done() {
 }
 
 #[test]
-fn effective_counts_the_rules_that_hold_a_suggestion_back() {
-    let sure = answered(0.95, 0.1).answers;
-    let finished = |next_up: &str| {
-        let ask = json!({"state": {"next_up": next_up}});
-        effective_finished(&sure, &ask)
-    };
-    assert_eq!(finished("").as_deref(), Some("true"));
-    assert_eq!(finished("Merge it").as_deref(), Some("false"));
-    let none = json!({"state": {}});
-    assert_eq!(effective_parked(&sure, &none).as_deref(), Some("false"));
-    assert_eq!(effective_parked(&BTreeMap::new(), &none), None);
-}
-
-#[test]
 fn questions_about_a_thread_ask_for_parked_only_where_the_thread_says_so() {
     let asked = |tldr: &str| -> Vec<String> {
         questions_about(&json!({ "tldr": tldr }))
@@ -231,27 +218,6 @@ fn questions_about_a_thread_ask_for_parked_only_where_the_thread_says_so() {
     };
     assert_eq!(asked("Everything shipped."), [FINISHED]);
     assert_eq!(asked("Parked until the audit."), [FINISHED, PARKED]);
-}
-
-#[test]
-fn effective_reads_finished_alone_and_needs_both_where_both_were_asked() {
-    let finished = answered(0.95, 0.1).answers;
-    let alone: BTreeMap<String, Answer> = finished
-        .iter()
-        .filter(|(key, _)| *key == FINISHED)
-        .map(|(key, answer)| (key.clone(), answer.clone()))
-        .collect();
-    let shipped = json!({"state": {"tldr": "Everything shipped."}});
-    assert_eq!(
-        effective_finished(&alone, &shipped).as_deref(),
-        Some("true")
-    );
-    let parked = json!({"state": {"tldr": "Parked until the audit."}});
-    assert_eq!(effective_finished(&alone, &parked), None);
-    assert_eq!(
-        effective_finished(&finished, &parked).as_deref(),
-        Some("true")
-    );
 }
 
 #[test]

@@ -1,9 +1,8 @@
 <script lang="ts" module>
-	import { CircleCheck, CircleDashed, CircleOff, Ruler } from '@lucide/svelte';
+	import { CircleDashed, CircleOff, Ruler } from '@lucide/svelte';
 	import type { PointState } from '$lib/api/decisions';
 
 	export const STATE_LOOK: Record<PointState, { icon: typeof Ruler; color: string }> = {
-		learned: { icon: CircleCheck, color: 'var(--status-success-fg)' },
 		rule: { icon: Ruler, color: 'var(--text-1)' },
 		unresolved: { icon: CircleDashed, color: 'var(--text-3)' },
 		inactive: { icon: CircleOff, color: 'var(--text-3)' }

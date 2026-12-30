@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-use sha2::{Digest, Sha256};
 
 use super::evidence::{
     Evidence, KeptBack, LeftOutCase, READ_BY_A_SESSION, ReceiptRow, Said, Supply,
@@ -23,10 +22,8 @@ pub struct Example {
     pub turns: Vec<i64>,
     pub lesson_row: Option<serde_json::Value>,
     pub said: Said,
-    pub chance: f64,
     pub kept_back: bool,
     pub only_trains: bool,
-    pub kept_back_are_read: bool,
     pub revision: i32,
     pub writer: String,
     pub source: String,
@@ -36,37 +33,9 @@ pub struct Example {
 }
 
 impl Example {
-    pub fn weight(&self) -> f64 {
-        if self.kept_back_are_read {
-            1.0
-        } else {
-            self.weight_of_use()
-        }
-    }
-
-    pub fn weight_of_use(&self) -> f64 {
-        1.0 / self.chance.clamp(LEAST_CHANCE, 1.0)
-    }
-
-    pub fn reached_the_session(&self) -> bool {
-        !self.kept_back
-    }
-
-    pub fn was_drawn(&self) -> bool {
-        self.reached_the_session() && self.chance < 1.0
-    }
-
-    pub fn was_chosen(&self) -> bool {
-        self.reached_the_session() && self.chance >= 1.0
-    }
-
     pub fn asked_our_model(&self) -> Option<f64> {
         let model = self.asked_model.as_deref()?;
         self.asked_chance.filter(|_| model.starts_with(OUR_MODELS))
-    }
-
-    pub fn applied(&self) -> bool {
-        self.said.applied == Some(true)
     }
 
     pub fn is_a_reading(&self) -> bool {
@@ -74,7 +43,6 @@ impl Example {
     }
 }
 
-pub const LEAST_CHANCE: f64 = 0.02;
 const OUR_MODELS: &str = "local/";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -193,10 +161,8 @@ fn kept_back(one: &KeptBack) -> Option<Example> {
             applied: Some(applied?),
             used: None,
         },
-        chance: 1.0,
         kept_back: true,
         only_trains: is_a_reading,
-        kept_back_are_read: true,
         revision: one.revision,
         writer: one.writer.clone(),
         source: one.source.clone(),
@@ -247,10 +213,8 @@ fn example(
         turns: supply.turns.clone(),
         lesson_row: supply.lesson_row.clone(),
         said,
-        chance: supply.chance,
         kept_back: supply.stayed_back,
         only_trains: supply.stayed_back,
-        kept_back_are_read: supply.kept_back_are_read,
         revision: receipt.revision,
         writer: receipt.writer.clone(),
         source: receipt.source.clone(),
@@ -273,24 +237,6 @@ pub fn records_at(evidence: &Evidence, at: DateTime<Utc>) -> Vec<LessonRecord> {
         }
     }
     ledger.records(at)
-}
-
-pub fn manifest(examples: &[Example]) -> String {
-    let mut digest = Sha256::new();
-    digest.update(crate::lesson_cache::selection_model::FEATURE_VERSION.to_le_bytes());
-    for row in examples {
-        digest.update(row.item_id.to_le_bytes());
-        digest.update(row.revision.to_le_bytes());
-        digest.update(row.lesson_id.to_le_bytes());
-        digest.update(row.family_id.to_le_bytes());
-        digest.update(row.supplied_at.timestamp_micros().to_le_bytes());
-        digest.update(row.available_at.timestamp_micros().to_le_bytes());
-        digest.update(row.chance.to_le_bytes());
-        digest.update([u8::from(row.kept_back_are_read)]);
-        digest.update(format!("{}|{}|", row.source, row.source_key));
-        digest.update(format!("{:?}{:?}", row.said, row.inputs));
-    }
-    hex::encode(digest.finalize())
 }
 
 #[cfg(test)]

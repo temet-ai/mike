@@ -1,7 +1,7 @@
 use super::*;
 use crate::lesson_cache::scores::chosen_choice;
 use crate::lesson_cache::situation::Placed;
-use crate::lesson_cache::{LessonRoute, SelectionCall, SelectionEstimate, SelectionInputs};
+use crate::lesson_cache::{LessonRoute, SelectionInputs};
 
 const SHARES: DrawShares = DrawShares {
     held_from_a_person: 0.05,
@@ -24,11 +24,7 @@ fn lesson(id: i64, situational: bool) -> InjectableLesson {
     }
 }
 
-fn left<'a>(
-    lesson: &'a InjectableLesson,
-    left_at: LeftAt,
-    applicable: Option<f64>,
-) -> Considered<'a> {
+fn left(lesson: &InjectableLesson, left_at: LeftAt) -> Considered<'_> {
     Considered {
         left_at,
         placed: Placed {
@@ -36,12 +32,6 @@ fn left<'a>(
             relevance: 0.1,
             choice: Choice {
                 inputs: Some(SelectionInputs::default()),
-                selection: applicable.map(|applicable| SelectionEstimate {
-                    useful: Some(0.01),
-                    applicable,
-                    call: SelectionCall::Hold,
-                    fit: 1,
-                }),
                 ..Choice::TEXT
             },
         },
@@ -52,7 +42,7 @@ fn enrolled(left_at: LeftAt, lessons: i64) -> (usize, usize) {
     let (mut drawn, mut kept_back) = (0, 0);
     for id in 0..lessons {
         let lesson = lesson(id, false);
-        for one in enrol(("early-draw", 5), SHARES, &[left(&lesson, left_at, None)]) {
+        for one in enrol(("early-draw", 5), SHARES, &[left(&lesson, left_at)]) {
             if one.draw.drawn {
                 drawn += 1;
             } else {
@@ -61,13 +51,6 @@ fn enrolled(left_at: LeftAt, lessons: i64) -> (usize, usize) {
         }
     }
     (drawn, kept_back)
-}
-
-#[test]
-fn every_lesson_the_fit_holds_is_in_one_of_the_two_groups_and_one_in_twenty_goes_out() {
-    let (drawn, kept_back) = enrolled(LeftAt::Unlikely, 10_000);
-    assert_eq!(drawn + kept_back, 10_000);
-    assert!((400..600).contains(&drawn), "{drawn}");
 }
 
 #[test]
@@ -81,12 +64,12 @@ fn below_the_match_as_many_are_kept_back_for_comparison_as_go_out() {
 fn a_lesson_that_goes_out_is_remembered_with_its_draw() {
     let lessons: Vec<_> = (0..400).map(|id| lesson(id, false)).collect();
     let session = "early-draw-remembered";
+    let often = DrawShares {
+        below_the_match: 0.05,
+        ..SHARES
+    };
     for lesson in &lessons {
-        let draws = enrol(
-            (session, 5),
-            SHARES,
-            &[left(lesson, LeftAt::Unlikely, None)],
-        );
+        let draws = enrol((session, 5), often, &[left(lesson, LeftAt::BelowFloor)]);
         let drawn = draws.iter().any(|one| one.draw.drawn);
         let remembered = chosen_choice(session, lesson.id).and_then(|choice| choice.draw);
         assert_eq!(remembered.is_some(), drawn);
@@ -108,22 +91,20 @@ fn chosen_lessons_a_full_prompt_and_unmet_situations_are_never_drawn() {
             .map(|one| one.lesson.id)
             .collect()
     };
-    assert!(ids(5, &[left(&plain, LeftAt::Chosen, None)]).is_empty());
-    assert!(ids(5, &[left(&plain, LeftAt::OverBudget, None)]).is_empty());
-    assert!(ids(0, &[left(&plain, LeftAt::Unlikely, None)]).is_empty());
-    assert!(ids(5, &[left(&tied, LeftAt::Unlikely, Some(0.2))]).is_empty());
-    assert_eq!(ids(5, &[left(&tied, LeftAt::Unlikely, Some(0.7))]), [2]);
-    assert!(ids(5, &[left(&tied, LeftAt::BelowFloor, None)]).is_empty());
+    assert!(ids(5, &[left(&plain, LeftAt::Chosen)]).is_empty());
+    assert!(ids(5, &[left(&plain, LeftAt::OverBudget)]).is_empty());
+    assert!(ids(0, &[left(&plain, LeftAt::BelowFloor)]).is_empty());
+    assert!(ids(5, &[left(&tied, LeftAt::BelowFloor)]).is_empty());
 }
 
 #[test]
 fn a_share_of_nothing_enrols_nobody() {
     let lesson = lesson(1, false);
-    for left_at in [LeftAt::Unlikely, LeftAt::BelowFloor, LeftAt::SituationHeld] {
+    for left_at in [LeftAt::BelowFloor, LeftAt::SituationHeld] {
         let none = enrol(
             ("early-draw-off", 5),
             DrawShares::default(),
-            &[left(&lesson, left_at, None)],
+            &[left(&lesson, left_at)],
         );
         assert!(none.is_empty());
     }
