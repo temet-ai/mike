@@ -9,7 +9,7 @@ use super::calibration::Calibration;
 use super::case::{Case, Cases, Inputs, groups_in};
 use super::compare::{Comparison, Pair, compare, doubt_after};
 use super::draw::wanted;
-use super::figures::{against_rule, alone, curve, forbidden, pairs};
+use super::figures::{Forbidden, against_rule, alone, curve, forbidden, pairs};
 use super::fit::Fitted;
 use super::floor::decides_from;
 use super::model::{FORMAT, Kind, Model};
@@ -183,7 +183,7 @@ pub(super) fn missing_to_train(
 
 struct Figures {
     compared: Comparison,
-    forbidden: (usize, usize),
+    forbidden: Forbidden,
 }
 
 #[path = "judgement.rs"]
@@ -335,7 +335,7 @@ pub fn study(cases: &Cases, setting: &Setting<'_>) -> Option<Study> {
     };
     let seed = seed_of(&study.manifest_digest);
     let (figures, mut metrics) = evaluated(&split, &calibration, &fitted, setting, seed);
-    (study.decision, study.reason) = judged(&figures);
+    (study.decision, study.reason) = judged(&figures, setting.in_force.is_some());
     metrics["ngram_fit"] = ngrams;
     if let Some(report) = dialogue {
         metrics["context_reader"] = report;
