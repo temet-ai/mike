@@ -29,6 +29,8 @@ FILES = (
     "scripts/leftover-sweep",
     "scripts/lib/target-dir-guard.sh",
     "scripts/lib/cargo-profile-sweep.py",
+    "scripts/lib/preflight-toolchain.sh",
+    "scripts/lib/rust-toolchain.sh",
 )
 
 
@@ -75,7 +77,8 @@ def configuration(old, home, launcher, state):
     env.setdefault("CARGO_SWEEP_FLOOR_GB", "30")
     env.setdefault("CARGO_SWEEP_ROOTS", f"{home}/projects:{home}/.cache")
     env["GUARD_SWEEP_WAIT_SECS"] = "0"
-    env["PATH"] = f"{home}/.cargo/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    # mbx, whose store the sweep clears of checkouts that are gone, is in ~/.local/bin.
+    env["PATH"] = f"{home}/.cargo/bin:{home}/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
     config.update(
         Label=LABEL,
         ProgramArguments=[str(launcher)],

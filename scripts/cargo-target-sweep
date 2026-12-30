@@ -6,13 +6,18 @@
 # past 150GB and a machine with a few projects and fleet clones fills its disk
 # (2026-10-07: 925 of 930GB used on omit, the test Postgres crashed mid-write).
 #
-# Usage: cargo-target-sweep [--cap GB] [--age DAYS] [--remove-idle DAYS] [--empty | --floor] [--dry-run] [DIR ...]
+# Usage: cargo-target-sweep [--cap GB] [--small GB] [--age DAYS] [--remove-idle DAYS] [--empty | --floor] [--dry-run] [DIR ...]
 #
 #   DIR        Build directories to sweep. Default: $CARGO_TARGET_DIR, else this
 #              checkout's target/. A DIR may be a target dir or a cargo build-dir.
 #   --cap GB   Size each DIR should end under (default $CARGO_SWEEP_MAXSIZE_GB or 40:
 #              this machine has about ten build folders, and at 80 each they may
 #              hold more than either of its disks; 2026-10-22).
+#   --small GB A DIR under this size keeps everything (default $CARGO_SWEEP_SMALL_GB or 10). A
+#              library built two ways, such as with and without a feature, has two entries that
+#              are both in use, and nothing on disk says so: cargo writes to neither when it
+#              uses them. After three days the older one went, and in a folder of 6 GB that
+#              freed 2.7 and cost a full compile of a game engine each time (2026-12-29).
 #   --age DAYS Superseded builds older than this are removed (default 3).
 #   --remove-idle DAYS
 #              Legacy idle hint: sweep an idle DIR, retaining its Cargo lock
@@ -26,7 +31,7 @@
 #              it (target/mbx-deploy, target/fleet) is a DIR of its own and stays.
 #   --dry-run  Report sizes and what would go, delete nothing.
 #
-# Otherwise, for each DIR:
+# Otherwise, for each DIR that is not small:
 #   1. always, unreferenced rcgu.o objects and superseded builds: in deps/, .fingerprint/, build/ and incremental/, an
 #      entry named <crate>-<hash> (cargo's 16 hex characters; in incremental/,
 #      rustc's base-36 crate id) that is older than --age days while a newer
@@ -64,6 +69,7 @@ repo_root="$(cd "$script_dir/.." && pwd)"
 source "$script_dir/lib/target-dir-guard.sh"
 
 cap_gb="${CARGO_SWEEP_MAXSIZE_GB:-40}"
+small_gb="${CARGO_SWEEP_SMALL_GB:-10}"
 age_days="${CARGO_SWEEP_AGE_DAYS:-3}"
 dry_run=0
 empty=0
@@ -74,19 +80,20 @@ dirs=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --cap)     cap_gb="${2:?--cap needs a value}"; shift 2 ;;
+    --small)   small_gb="${2:?--small needs a value}"; shift 2 ;;
     --age)     age_days="${2:?--age needs a value}"; shift 2 ;;
     --dry-run) dry_run=1; shift ;;
     --empty)   empty=1; shift ;;
     --floor)   empty=1; floor=1; shift ;;
     --remove-idle) idle_days="${2:?--remove-idle needs a number of days}"; shift 2 ;;
-    -h|--help) sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*)        echo "cargo-target-sweep: unknown option $1" >&2; exit 2 ;;
     *)         dirs+=("$1"); shift ;;
   esac
 done
-for numeric in "$cap_gb" "$age_days" "${idle_days:-0}"; do
+for numeric in "$cap_gb" "$small_gb" "$age_days" "${idle_days:-0}"; do
   if [[ ! "$numeric" =~ ^[0-9]+$ ]]; then
-    echo "cargo-target-sweep: cap and ages must be non-negative integers" >&2
+    echo "cargo-target-sweep: cap, small and ages must be non-negative integers" >&2
     exit 2
   fi
 done
@@ -179,6 +186,10 @@ sweep_dir() {
   local before after removed objects wiped recent=0 more_objects unused busy=0
   sweep_failed=0
   before="$(size_kb "$dir")" || { echo "cargo-sweep: cannot measure $dir" >&2; return 1; }
+  if (( before < small_gb * 1048576 && before <= cap_kb )); then
+    echo "$(ts) [cargo-sweep] $dir: nothing to remove, $(human "$before") is under ${small_gb}G"
+    return 0
+  fi
   if (( dry_run && before > cap_kb )); then
     age_days=0 remove_profiles "$dir" stale > "$count_file"
   else

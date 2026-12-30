@@ -5,6 +5,7 @@ import contextlib
 import importlib.machinery
 import importlib.util
 import io
+import os
 from pathlib import Path
 import plistlib
 import subprocess
@@ -74,6 +75,17 @@ class Installation(unittest.TestCase):
             self.assertEqual((runtime / name).read_bytes(), (SOURCE.parent.parent / name).read_bytes())
         subprocess.run(["/bin/sh", "-n", str(self.launcher)], check=True)
         self.assertTrue(any(c[:2] == ("launchctl", "bootstrap") for c in self.commands))
+
+    def test_installed_sweep_has_every_file_it_loads(self):
+        self.install()
+        empty = self.home / "empty"
+        empty.mkdir()
+        env = {"HOME": str(self.home), "PATH": os.environ["PATH"], "CARGO_SWEEP_ROOTS": str(empty),
+               "LEFTOVER_SWEEP_SCRATCH": str(empty), "CARGO_SWEEP_FLOOR_GB": "0",
+               "MBX_BIN": "/nonexistent/mbx"}
+        script = self.home / ".local/share/mike/cargo-sweep/current/scripts/cargo-sweep-all"
+        ran = subprocess.run([str(script), "--dry-run"], env=env, text=True, capture_output=True)
+        self.assertEqual((ran.returncode, ran.stderr), (0, ""))
 
     def test_bootstrap_failure_restores_original_job_and_launcher(self):
         self.fail_next_bootstrap = True

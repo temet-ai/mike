@@ -6,6 +6,8 @@ set -u
 export CARGO_SWEEP_LEFTOVERS=0
 # No check here may reach the machine's own mbx store.
 export MBX_BIN=/nonexistent/mbx
+# The folders here are far smaller than the size below which a real one is left alone.
+export CARGO_SWEEP_SMALL_GB=0
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SWEEP="$script_dir/cargo-target-sweep"
@@ -36,6 +38,15 @@ rm -f "$t/debug/deps/libserde-0123456789abcdef.rlib"
 rm -rf "$t/debug/incremental/mike-1cegpncsm30c6" "$t/debug/build/serde-0123456789abcdef"
 CARGO_SWEEP_MAXSIZE_GB=1 "$SWEEP" "$t" | grep -q 'nothing to remove' && chk pass "reports nothing to remove" || chk fail "reports nothing to remove"
 [[ -f "$t/debug/deps/libtokio-00112233aabbccdd.rlib" ]] && chk pass "a crate's only build is kept" || chk fail "a crate's only build is kept"
+rm -rf "$t"
+
+echo "cargo-target-sweep — a small folder keeps the older of two builds, and one over its cap does not"
+t="$(new_target)"
+out="$("$SWEEP" --small 1 "$t")"
+[[ -f "$t/debug/deps/libserde-0123456789abcdef.rlib" ]] && grep -q 'nothing to remove, .* is under 1G' <<< "$out" \
+  && chk pass "an old build stays in a folder under the size" || chk fail "an old build stays in a folder under the size ($out)"
+"$SWEEP" --small 1 --cap 0 "$t" >/dev/null
+[[ ! -f "$t/debug/deps/libserde-0123456789abcdef.rlib" ]] && chk pass "over its cap it goes" || chk fail "over its cap it goes"
 rm -rf "$t"
 
 echo "cargo-target-sweep — over cap, stale items go and recent ones stay"
@@ -210,6 +221,9 @@ for tree in proj proj-merged proj-open proj-detached proj-fresh; do
 done
 mkdir -p "$roots/cache/gate-622-target/debug" "$roots/cache/fresh-target/debug"
 touch "$roots/cache/gate-622-target/.rustc_info.json" "$roots/cache/fresh-target/.rustc_info.json"
+mkdir -p "$roots/engine/shared/debug" "$roots/marked-target/debug"
+touch "$roots/engine/shared/.rustc_info.json" "$roots/engine/.sweep-keep" "$roots/marked-target/.rustc_info.json" "$roots/marked-target/.sweep-keep"
+find "$roots/engine" "$roots/marked-target" -exec touch -t 202001010000 {} +
 find "$roots"/proj*/target "$roots/cache/gate-622-target" -exec touch -t 202001010000 {} +
 touch "$roots/proj-fresh/target/debug/new"
 home="$roots/home"
@@ -231,6 +245,7 @@ for kept in proj proj-open proj-fresh; do
   grep -qx "$(real "$roots/$kept/target")" <<< "$emptied" && chk fail "$kept keeps its builds" || chk pass "$kept keeps its builds"
 done
 grep -qx "$(real "$roots/cache/fresh-target")" <<< "$emptied" && chk fail "a recently built target no project owns keeps its builds" || chk pass "a recently built target no project owns keeps its builds"
+grep -qE "/(engine/shared|marked-target)$" <<< "$args" && chk fail "a folder marked .sweep-keep, or whose parent is, is left alone" || chk pass "a folder marked .sweep-keep, or whose parent is, is left alone"
 [[ -d "$roots/proj-merged/target" ]] && grep -qx "$(cd "$roots/proj-merged/target" && pwd -P)" <<< "$args" && chk pass "an idle merged worktree target is retained and swept" || chk fail "an idle merged worktree target is retained and swept"
 [[ -d "$roots/proj-merged" ]] && chk pass "the worktree itself stays" || chk fail "the worktree itself stays"
 [[ -d "$roots/proj-open/target" ]] && chk pass "a worktree on an unmerged branch keeps its target" || chk fail "a worktree on an unmerged branch keeps its target"
@@ -266,11 +281,19 @@ grep -qx "$(real "$roots/proj-cx/target")/mbx-1234abcd-5ef" <<< "$emptied" && ch
 rm -rf "$roots"
 
 echo "cargo-sweep-all — with no roots given, every project beside this checkout is searched, and --dry-run deletes nothing"
-projects="$(cd "$script_dir/../../.." && pwd -P)"
-listed="$(CARGO_SWEEP_SCRIPT=/bin/echo CARGO_SWEEP_FLOOR_GB=0 "$script_dir/cargo-sweep-all" --dry-run | tr ' ' '\n' | grep -E '(^|/)[^/]*target(/[^/]+)?$')"
-outside="$(grep -v -e "^$(dirname "$projects")/" -e "^$HOME/" -e "^$(cd "$HOME/projects" 2>/dev/null && pwd -P)/" <<< "$listed")"
-[[ -z "$outside" ]] && chk pass "every swept folder is on the projects' volume or under home" || chk fail "every swept folder is on the projects' volume or under home (outside: $outside)"
-grep -q "^$projects/" <<< "$listed" && chk pass "the projects folder that holds this checkout is searched" || chk fail "the projects folder that holds this checkout is searched"
+# A machine of its own: searching the real one took minutes, and what it found changed with the machine.
+machine="$(cd "$(mktemp -d)" && pwd -P)"
+mkdir -p "$machine/projects/temet/mike/scripts" "$machine/home/projects" "$machine/home/.cache"
+cp -R "$script_dir/cargo-sweep-all" "$script_dir/lib" "$machine/projects/temet/mike/scripts/"
+for dir in projects/other/target projects/temet/tether/target home/projects/mine/target home/.cache/gate-target elsewhere/target; do
+  mkdir -p "$machine/$dir/debug" && touch "$machine/$dir/.rustc_info.json"
+done
+listed="$(HOME="$machine/home" CARGO_SWEEP_SCRIPT=/bin/echo CARGO_SWEEP_FLOOR_GB=0 "$machine/projects/temet/mike/scripts/cargo-sweep-all" --dry-run | tr ' ' '\n' | grep -E '(^|/)[^/]*target(/[^/]+)?$')"
+grep -q "^$machine/elsewhere/" <<< "$listed" && chk fail "a folder outside the projects and home is not searched" || chk pass "a folder outside the projects and home is not searched"
+for dir in projects/other/target projects/temet/tether/target home/projects/mine/target home/.cache/gate-target; do
+  grep -qx "$machine/$dir" <<< "$listed" && chk pass "$dir is found" || chk fail "$dir is found ($listed)"
+done
+rm -rf "$machine"
 roots="$(mktemp -d)"
 mkdir -p "$roots/old/target/debug" && touch "$roots/old/target/.rustc_info.json" && find "$roots/old" -exec touch -t 202001010000 {} +
 out="$(HOME="$roots/nohome" CARGO_SWEEP_ROOTS="$roots" CARGO_SWEEP_SCRIPT=true CARGO_SWEEP_FLOOR_GB=0 "$script_dir/cargo-sweep-all" --dry-run)"
