@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Instant;
 
-use arc_swap::{ArcSwap, ArcSwapOption};
+use arc_swap::ArcSwapOption;
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
@@ -47,9 +47,7 @@ pub struct LessonRelevance {
     pub(super) state: Mutex<State>,
     holdings: SessionHoldings,
     model: FitInUse,
-    on_trial: FitInUse,
     shares: ArcSwapOption<DrawShares>,
-    pub(super) provable: ArcSwap<HashSet<i64>>,
 }
 
 #[derive(Debug, Default)]
@@ -155,9 +153,7 @@ impl LessonRelevance {
         if let Some(state) = state.as_mut() {
             queue_query(state, ask.session, &key, ask.query);
         }
-        let provable = self.provable.load();
         let facts = Facts {
-            provable: &provable,
             state: state.as_deref(),
             key: &key,
             wording: Wording::of(ask.query),
@@ -195,7 +191,7 @@ impl LessonRelevance {
             considered: considered(&found, &chosen, judge(nearest)),
             chosen: chosen.into_iter().map(|placed| placed.lesson).collect(),
         };
-        if let Some(fit) = self.on_trial.at(now).or(model) {
+        if let Some(fit) = model {
             fit_cost::time(&fit, &selection.considered, ask.topic_only);
         }
         selection
@@ -269,19 +265,6 @@ impl LessonRelevance {
 
     pub fn replace_model(&self, model: Option<ActiveSelection>) {
         self.model.confirm(model, Instant::now());
-    }
-
-    pub fn replace_candidate(&self, candidate: Option<ActiveSelection>) {
-        self.on_trial.confirm(candidate, Instant::now());
-    }
-
-    #[cfg(test)]
-    fn fit_on_trial(&self) -> Option<i64> {
-        self.on_trial.at(Instant::now()).map(|fit| fit.fit_id)
-    }
-
-    pub fn replace_provable(&self, lessons: HashSet<i64>) {
-        self.provable.store(Arc::new(lessons));
     }
 
     pub fn replace_shares(&self, shares: DrawShares) {

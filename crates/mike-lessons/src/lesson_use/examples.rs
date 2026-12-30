@@ -9,12 +9,6 @@ use super::evidence::{
 use super::ledger::{Ledger, LessonRecord};
 use crate::lesson_cache::SelectionInputs;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Place {
-    pub by_situation: Option<f64>,
-    pub by_match: Option<f64>,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct Example {
     pub item_id: i64,
@@ -22,7 +16,6 @@ pub struct Example {
     pub session_id: i64,
     pub family_id: i64,
     pub request_id: i64,
-    pub place: Place,
     pub supplied_at: DateTime<Utc>,
     pub available_at: DateTime<Utc>,
     pub inputs: SelectionInputs,
@@ -70,14 +63,6 @@ impl Example {
     pub fn asked_our_model(&self) -> Option<f64> {
         let model = self.asked_model.as_deref()?;
         self.asked_chance.filter(|_| model.starts_with(OUR_MODELS))
-    }
-
-    pub fn chars(&self) -> u64 {
-        u64::from(self.inputs.chars.max(1))
-    }
-
-    pub fn prompt(&self) -> (i64, i64) {
-        (self.session_id, self.request_id)
     }
 
     pub fn applied(&self) -> bool {
@@ -198,7 +183,6 @@ fn kept_back(one: &KeptBack) -> Option<Example> {
         session_id: one.session_id,
         family_id: one.family_id,
         request_id: one.request_id,
-        place: Place::default(),
         supplied_at: one.decided_at,
         available_at: one.available_at,
         inputs,
@@ -256,10 +240,6 @@ fn example(
         session_id: supply.session_id,
         family_id: supply.family_id,
         request_id: supply.request_id,
-        place: Place {
-            by_situation: supply.place_score,
-            by_match: supply.match_score,
-        },
         supplied_at: supply.supplied_at,
         available_at: receipt.available_at,
         rebuilt,

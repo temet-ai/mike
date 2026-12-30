@@ -56,23 +56,17 @@ async fn the_fit_that_chooses_lessons_is_chosen_until_it_is_taken_back_or_damage
 }
 
 async fn lesson_fit(env: &Env) -> anyhow::Result<i64> {
-    lesson_fit_that(env, "activated").await
-}
-
-async fn lesson_fit_that(env: &Env, decision: &str) -> anyhow::Result<i64> {
     let model = SelectionModel::new(vec![0.1; INPUTS], None, Priors::EVEN, Cuts::default());
     Ok(sqlx::query_scalar(
         "INSERT INTO memory.lesson_selection_fits
              (known_at, feature_version, manifest, decision, reason, model, report, gates,
               fitted_at, confirmed_at)
-         VALUES (now(), $1, repeat('a', 64), $3, 'loses 2% of useful lessons', $2,
-                 '{\"train\": {\"rows\": 900}}', $4, now() - interval '9 days',
-                 CASE WHEN $3 = 'activated' THEN now() END)
+         VALUES (now(), $1, repeat('a', 64), 'activated', 'loses 2% of useful lessons', $2,
+                 '{\"train\": {\"rows\": 900}}', $3, now() - interval '9 days', now())
          RETURNING id",
     )
     .bind(FEATURE_VERSION)
     .bind(serde_json::to_value(model)?)
-    .bind(decision)
     .bind(GATES)
     .fetch_one(env.handle.pool())
     .await?)
@@ -168,6 +162,7 @@ async fn a_comparison_is_shown_apart_and_can_only_be_taken_out(env: &Env) -> any
         shown,
         [
             ("lesson_selection_v1_comparison", false),
+            (TRAINS_SEPARATELY, true),
             (TRAINS_SEPARATELY, true)
         ]
     );
@@ -193,49 +188,45 @@ async fn a_comparison_is_shown_apart_and_can_only_be_taken_out(env: &Env) -> any
 }
 
 #[tokio::test]
-async fn a_lesson_fit_on_trial_is_not_chosen_and_is_told_apart_from_one_that_lost()
--> anyhow::Result<()> {
+async fn a_lesson_fit_that_made_way_for_a_newer_one_is_not_shown_as_taken_out() -> anyhow::Result<()>
+{
     let Some(env) = Env::boot(0).await? else {
         return Ok(());
     };
-    let since = Utc::now() - Duration::days(1);
-    let fit = lesson_fit_that(&env, "candidate").await?;
-    a_comparison_is_shown_apart_and_can_only_be_taken_out(&env).await?;
-    let shown = || async {
-        let db = store(&env.handle);
-        let learning = db.learning_by_point(since, &["lesson_supply"]).await?;
-        let (chosen, in_force, _, _) = lesson_fits_shown(&env).await?;
-        assert!(chosen.is_empty() && in_force.is_empty());
-        let last = learning.into_iter().next();
-        anyhow::Ok(last.and_then(|l| l.last_fit_decision.zip(l.last_fit_reason)))
-    };
-    let on_trial = shown().await?;
-    assert!(
-        on_trial.as_ref().is_some_and(
-            |(decision, why)| decision == "candidate" && why.ends_with("not reviewed yet")
-        ),
-        "{on_trial:?}"
-    );
+    let (older, newer) = (lesson_fit(&env).await?, lesson_fit(&env).await?);
+    sqlx::query("UPDATE memory.lesson_selection_fits SET compared_with_id = $1 WHERE id = $2")
+        .bind(older)
+        .bind(newer)
+        .execute(env.handle.pool())
+        .await?;
     sqlx::query(
         "UPDATE memory.lesson_selection_fits SET taken_back_at = now(), taken_back_by = 'mike',
-                taken_back_why = 'it was too slow' WHERE id = $1",
+                taken_back_why = 'a newer fit took its place' WHERE id = $1",
     )
-    .bind(fit)
+    .bind(older)
     .execute(env.handle.pool())
     .await?;
-    let failed = shown().await?;
-    let failed = failed
-        .as_ref()
-        .map(|(decision, why)| (decision.as_str(), why.as_str()));
+    let (db, since) = (store(&env.handle), Utc::now() - Duration::days(1));
+    let learning = db.learning_by_point(since, &["lesson_supply"]).await?;
     assert_eq!(
-        failed,
-        Some(("kept", "It failed on trial: it was too slow"))
+        learning.first().and_then(|l| l.taken_out_why.as_deref()),
+        None
     );
+    let changes = db.learned_at("lesson_supply", since).await?.activations;
+    let shown: Vec<_> = changes
+        .iter()
+        .map(|c| (c.artifact_id, c.previous_id, c.in_force))
+        .collect();
+    assert_eq!(
+        shown,
+        [(Some(newer), Some(older), true), (Some(older), None, false)]
+    );
+    a_comparison_is_shown_apart_and_can_only_be_taken_out(&env).await?;
     env.finish().await
 }
 
 #[tokio::test]
-async fn a_lesson_fit_is_in_use_from_when_it_was_confirmed_and_only_with_todays_proofs()
+async fn a_lesson_fit_is_in_use_from_when_it_came_in_force_and_only_under_todays_rules()
 -> anyhow::Result<()> {
     let Some(env) = Env::boot(0).await? else {
         return Ok(());

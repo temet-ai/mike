@@ -184,38 +184,15 @@ fn a_fit_that_kept_no_counts_shows_how_many_cases_it_used() {
 }
 
 #[test]
-fn lesson_fits_show_their_own_thresholds_per_phase_and_the_proof() {
+fn lesson_fits_show_their_own_thresholds() {
     let thin = json!({
-        "train": {"applied": 31, "beside": 12, "families": 20},
-        "of_each_wanted": 50, "families_wanted": 50
+        "train": {"applied": 31, "beside": 2, "families": 20}, "of_each_wanted": 5
     });
     let rows = requirements_of(&fit("lessons:1", Value::Null, thin, Value::Null), &[]);
     assert_eq!(
         counted(&rows),
-        vec![
-            ("train", Some(31), Some(50)),
-            ("train", Some(12), Some(50)),
-            ("train", Some(20), Some(50)),
-        ]
+        vec![("train", Some(31), Some(5)), ("train", Some(2), Some(5))]
     );
-    let hold = json!({"applied_families": 60, "applied_families_wanted": 75, "proof": "too_few_applied_families"});
-    let keep = json!({"drawn_families": 4, "drawn_families_wanted": 30, "sent_families": 41, "sent_families_wanted": 30, "proof": "too_few_drawn_families"});
-    let whole = json!({
-        "train": {"applied": 80, "beside": 90, "families": 70},
-        "warm": {"hold": hold, "keep": keep, "chosen_on": {"families": 16, "wanted": 15}}
-    });
-    let rows = requirements_of(&fit("lessons:2", Value::Null, whole, Value::Null), &[]);
-    assert_eq!(
-        counted(&rows)[3..],
-        [
-            ("calibration", Some(16), Some(15)),
-            ("test", Some(60), Some(75)),
-            ("test", Some(4), Some(30)),
-            ("test", Some(41), Some(30)),
-        ]
-    );
-    assert_eq!(rows[4].proof.as_deref(), Some("too_few_applied_families"));
-    assert_eq!(rows[0].want, None);
 }
 
 #[test]

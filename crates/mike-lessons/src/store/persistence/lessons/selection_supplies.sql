@@ -13,8 +13,6 @@
 -- One given after a tool step ('step') answered another question than what a prompt needs, and one that
 -- matched its prompt too weakly and went out by a draw ('match') is never put to a fit. One that was chosen and
 -- that a draw could keep back ('model_need') has a chance below 1 too, which a fit would read as a held lesson.
--- place_score and match_score are what the caller ranked the lessons of a prompt by: the first where a
--- lesson had been useful in such a situation before, then the match with the prompt.
 -- A supply counts when one decision is known to have sent exactly these words with a prompt. Rows from before
 -- supplies said so (decision_known IS NULL) count by the older rule.
 -- kept_back_are_read: the decision that sent it is a live one, so the lessons it kept back are read as well
@@ -59,8 +57,7 @@ told AS MATERIALIZED (
 ),
 given AS MATERIALIZED (
     SELECT i.id AS item_id, i.lesson_id, i.session_id, i.request_id, i.supplied_at, i.item_text,
-           coalesce(i.chance, 1) AS chance, i.decision_attempt, i.score::float8 AS match_score,
-           CASE WHEN i.chosen_by = 'situation' THEN i.situation_score::float8 END AS place_score,
+           coalesce(i.chance, 1) AS chance, i.decision_attempt,
            coalesce(i.decision_known, false) AS kept_back_are_read, false AS stayed_back
       FROM settled
       JOIN memory.supplied_items i ON i.id = settled.item_id
@@ -86,7 +83,7 @@ given AS MATERIALIZED (
                 AND (coalesce(i.chance, 1) >= 1 OR i.decision_attempt IS NOT NULL)))
      UNION ALL
     SELECT -k.item_id, k.lesson_id, k.session_id, k.request_id, k.asked_at, rule.text,
-           1, k.attempt_id, NULL, NULL, true, true
+           1, k.attempt_id, true, true
       FROM told k
       JOIN memory.lessons rule ON rule.id = k.lesson_id
       JOIN memory.lesson_sources src ON src.id = rule.source_id
@@ -200,7 +197,7 @@ reworded AS MATERIALIZED (
      GROUP BY r.from_lesson_id
 )
 SELECT s.item_id, s.lesson_id, s.session_id, s.family_id, s.request_id, s.supplied_at, s.chance,
-       s.place_score, s.match_score, s.kept_back_are_read, s.stayed_back,
+       s.kept_back_are_read, s.stayed_back,
        k.code AS kind, s.item_text AS lesson, coalesce(p.project_path, '') AS project,
        coalesce(reworded.at <= s.supplied_at, false) AS reworded,
        coalesce(sess.kind = 'fleet_seat'

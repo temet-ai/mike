@@ -62,7 +62,7 @@ fn six_judged_sessions_make_a_lesson_warm_and_five_do_not() {
     let hold_warm = Cuts {
         warm: Cut {
             hold_below: Some(0.99),
-            keep: None,
+            keep_from: None,
         },
         cold: Cut::default(),
     };
@@ -106,10 +106,7 @@ fn a_lesson_that_sessions_ignored_sinks_the_more_often_they_did() {
 fn a_cut_holds_below_keeps_from_and_asks_between() {
     let cut = Cut {
         hold_below: Some(0.1),
-        keep: Some(Keep {
-            from: 0.6,
-            ..Keep::default()
-        }),
+        keep_from: Some(0.6),
     };
     let calls = [0.05, 0.1, 0.59, 0.6].map(|applicable| cut.call(applicable));
     assert_eq!(
@@ -195,7 +192,7 @@ fn the_share_of_a_lesson_is_its_own_record_pulled_towards_what_is_usual_for_the_
 fn the_share_decides_nothing_about_a_lesson_without_a_settled_case() {
     let hold_all = Cut {
         hold_below: Some(1.0),
-        keep: None,
+        keep_from: None,
     };
     let cuts = Cuts {
         warm: hold_all,
@@ -231,7 +228,7 @@ fn a_model_stored_without_a_kind_reads_every_input() {
 fn without_evidence_of_use_the_chance_of_use_is_unknown_and_the_call_rests_on_applying() {
     let hold_all = Cut {
         hold_below: Some(1.0),
-        keep: None,
+        keep_from: None,
     };
     let cuts = Cuts {
         warm: hold_all,

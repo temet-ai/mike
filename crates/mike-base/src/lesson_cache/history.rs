@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-use std::sync::Arc;
 use std::time::Instant;
 
 use super::marks::LessonOutcome;
@@ -47,13 +45,5 @@ impl LessonRelevance {
         let mut state = self.state.lock().await;
         state.outcomes.forget(lessons);
         state.situations.forget(lessons);
-        let provable: HashSet<i64> = self
-            .provable
-            .load()
-            .iter()
-            .copied()
-            .filter(|lesson| !lessons.contains(lesson))
-            .collect();
-        self.provable.store(Arc::new(provable));
     }
 }

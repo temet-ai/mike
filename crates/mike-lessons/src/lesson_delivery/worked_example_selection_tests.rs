@@ -14,8 +14,7 @@ use crate::lesson_cache::relevance::VectorsKey;
 use crate::lesson_cache::scores::chosen_choice;
 use crate::lesson_cache::selection_model::{Cut, Cuts, INPUTS, Priors};
 use crate::lesson_cache::{
-    ActiveSelection, ChangeMark, DrawShares, Keep, KeepBar, LeftAt, LessonRoute, SelectionModel,
-    SessionAudience,
+    ActiveSelection, ChangeMark, DrawShares, LeftAt, LessonRoute, SelectionModel, SessionAudience,
 };
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
 use crate::reminders::session_lessons::{SessionLessonsRequest, apply_session_lessons_counted};
@@ -113,10 +112,7 @@ fn example_never_takes_the_place_of_a_lesson() {
 fn keeps_every_lesson() -> ActiveSelection {
     let keep = Cut {
         hold_below: None,
-        keep: Some(Keep {
-            from: 0.0,
-            bar: KeepBar::default(),
-        }),
+        keep_from: Some(0.0),
     };
     let cuts = Cuts {
         warm: keep,
@@ -134,7 +130,6 @@ fn example_that_goes_out_is_still_asked_about_when_a_fit_keeps_lessons() {
     let snapshot = snapshot(RULE_TEXT);
     let relevance = &snapshot.relevance;
     relevance.replace_model(Some(keeps_every_lesson()));
-    relevance.replace_provable(HashSet::from([EXAMPLE, RULE]));
     let session = Uuid::new_v4().to_string();
     let selection = select_in(&snapshot, &session, now(STALLED), 5);
     assert_eq!(ids(&selection), [EXAMPLE, RULE]);

@@ -12,7 +12,6 @@ mod deferred;
 mod evaluation;
 #[cfg(test)]
 mod fallback_tests;
-mod fit_trial;
 #[cfg(test)]
 mod held_tests;
 pub mod jev;

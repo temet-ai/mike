@@ -14,8 +14,6 @@ pub fn supply(item: i64, lesson: i64, session: i64, hours: i64) -> Supply {
         session_id: session,
         family_id: session,
         request_id: item,
-        place_score: None,
-        match_score: None,
         supplied_at: at(hours),
         chance: 1.0,
         kind: "correction".to_owned(),

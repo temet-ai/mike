@@ -40,7 +40,9 @@ last_change AS (
                    taken_back_at IS NOT NULL, coalesce(taken_back_why, reason)
               FROM memory.lesson_selection_fits f
               JOIN memory.lesson_fit_results came ON came.fit_id = f.id
-             WHERE 'lesson_supply' = ANY($2) AND decision = 'activated') changes
+             WHERE 'lesson_supply' = ANY($2) AND decision = 'activated'
+               AND NOT EXISTS (SELECT 1 FROM memory.lesson_selection_fits newer
+                                WHERE newer.compared_with_id = f.id AND newer.decision = 'activated')) changes
      ORDER BY point, at DESC
 )
 SELECT p.point, coalesce(c.examples, 0) AS examples, coalesce(c.groups, 0) AS groups,

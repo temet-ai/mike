@@ -194,9 +194,8 @@ async fn lesson_supply_calls_unlikely_records_best_probability() -> anyhow::Resu
     let relevance = state.lesson_cache.load().relevance.clone();
     let hold_all = Cut {
         hold_below: Some(0.99),
-        keep: None,
+        keep_from: None,
     };
-    relevance.replace_provable(f.lessons.iter().copied().collect());
     relevance.replace_model(Some(ActiveSelection {
         fit_id: 7,
         learnt_until: chrono::DateTime::UNIX_EPOCH,

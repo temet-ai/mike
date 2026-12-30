@@ -4,7 +4,6 @@ pub mod changes;
 pub mod consolidation;
 pub mod detail;
 pub mod filing;
-mod fit_trials;
 pub mod harvest_runs;
 pub mod injectable;
 pub mod kept_proposals;

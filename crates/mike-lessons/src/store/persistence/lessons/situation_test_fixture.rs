@@ -47,11 +47,7 @@ impl SituationFixture {
     }
 
     pub async fn put_in_force(&self, fit: &FitRow) -> anyhow::Result<i64> {
-        let id = self.handle.lessons().store_selection_fit(fit).await?;
-        let trial = ("a test", &serde_json::json!({}));
-        let done = self.handle.lessons().put_in_force(id, trial).await?;
-        anyhow::ensure!(done, "fit {id} did not come in force");
-        Ok(id)
+        Ok(self.handle.lessons().store_selection_fit(fit).await?)
     }
 
     async fn server() -> anyhow::Result<TestDb> {

@@ -1,143 +1,120 @@
-use super::super::cuts_tests_support::{Row, Verdict, many, scored};
+use super::super::examples::examples;
+use super::super::test_data::{at, evidence, receipt, supply};
 use super::*;
+use crate::lesson_cache::SelectionCall;
 
-fn told_apart(families: i64) -> Vec<Row> {
-    let mut rows = many(families, Verdict::Used, 1.0, |n| 0.5 + 0.001 * n as f64);
-    rows.extend(many(300, Verdict::NotApplicable, 1.0, |n| 0.002 * n as f64));
-    rows
+fn told_apart_by_the_names(sessions: i64) -> Vec<Example> {
+    let rows: Vec<_> = (0..sessions)
+        .map(|n| {
+            let applies = n % 3 == 0;
+            let mut given = supply(n + 1, n % 50, n, n);
+            if !applies {
+                given.prompt = Some("write the weekly letter".to_owned());
+            }
+            let verdict = if applies { "used" } else { "not_applicable" };
+            (given, receipt(n + 1, verdict, n + 1))
+        })
+        .collect();
+    examples(&evidence(&rows), at(100_000))
+}
+
+fn right(model: &SelectionModel, rows: &[Example]) -> (usize, usize) {
+    let calls = rows
+        .iter()
+        .map(|row| (model.judge(&row.inputs).1, row.applied()));
+    let sure: Vec<_> = calls
+        .filter(|(call, _)| *call != SelectionCall::Ask)
+        .collect();
+    let right = sure
+        .iter()
+        .filter(|(call, applied)| (*call == SelectionCall::Keep) == *applied);
+    (right.count(), sure.len())
 }
 
 #[test]
-fn a_cut_that_loses_nothing_that_applies_and_spares_the_rest_is_proven() {
-    let rows = told_apart(200);
-    let rows = scored(&rows);
-    let below = cheapest_hold(&rows);
-    assert!(
-        below.is_some_and(|below| (0.44..0.46).contains(&below)),
-        "nearly all it could spare, with room below the ones that apply: {below:?}"
-    );
-    let check = check_hold(&rows, below);
-    assert_eq!(check.proof, Proof::Proven, "{check:?}");
-    assert!(check.lost.is_some_and(|lost| lost.high <= LOSS_ALLOWED));
+fn a_model_of_forty_sessions_that_tell_apart_is_sure_and_right_on_others() {
+    let model = learn(&told_apart_by_the_names(40));
+    assert_eq!(model.kind, ModelKind::AllInputs);
+    assert!(model.cuts.cold.hold_below.is_some() && model.cuts.cold.keep_from.is_some());
+    let (right, sure) = right(&model, &told_apart_by_the_names(300));
+    assert!(sure >= 270, "sure of {sure} of 300");
+    assert!(right * 100 >= sure * 95, "right on {right} of {sure}");
 }
 
 #[test]
-fn a_cut_from_another_week_that_now_loses_applying_lessons_is_not_proven() {
-    let rows = told_apart(200);
-    assert_eq!(
-        check_hold(&scored(&rows), Some(0.6)).proof,
-        Proof::LosesTooMuch
-    );
-    assert_eq!(
-        check_hold(&scored(&rows), Some(0.02)).proof,
-        Proof::SparesTooLittle
-    );
+fn a_model_is_sure_of_nothing_it_would_hold_where_nothing_tells_the_cases_apart() {
+    let mut rows = told_apart_by_the_names(300);
+    let inputs = rows[0].inputs;
+    for row in &mut rows {
+        row.inputs = inputs;
+    }
+    let cuts = learn(&rows).cuts;
+    assert_eq!((cuts.cold.hold_below, cuts.cold.keep_from), (None, None));
 }
 
-#[test]
-fn too_few_families_where_a_lesson_applied_prove_nothing() {
-    let few = told_apart(74);
-    assert_eq!(
-        check_hold(&scored(&few), Some(0.4)).proof,
-        Proof::TooFewAppliedFamilies
-    );
-    let too_few_to_choose = told_apart(14);
-    assert_eq!(cheapest_hold(&scored(&too_few_to_choose)), None);
-    assert_eq!(check_hold(&scored(&few), None).proof, Proof::NoCut);
-}
-
-#[test]
-fn an_applying_lesson_that_only_a_draw_sent_weighs_as_many_as_it_stands_for() {
-    let mut rows = told_apart(200);
-    rows.extend(
-        many(3, Verdict::Used, 0.05, |_| 0.1)
-            .into_iter()
-            .map(|mut row| {
-                row.example.family_id += 50_000;
-                row
-            }),
-    );
-    let check = check_hold(&scored(&rows), Some(0.4));
-    assert!(
-        check
-            .lost
-            .is_some_and(|lost| (lost.value - 60.0 / 260.0).abs() < 1e-9)
-    );
-    assert_eq!(check.proof, Proof::LosesTooMuch);
+fn seen<'a>(rows: &'a [Example], worth: impl Fn(usize, bool) -> f64) -> Vec<Seen<'a>> {
+    rows.iter()
+        .enumerate()
+        .map(|(n, row)| {
+            let worth = worth(n, row.applied());
+            Seen {
+                row,
+                applied: row.applied(),
+                worth,
+                applicable: worth,
+                decided: true,
+            }
+        })
+        .collect()
 }
 
 #[test]
 fn an_applying_lesson_is_not_given_up_to_spare_fewer_than_ten_others() {
-    let cut_with = |between: i64| {
-        let mut rows = many(200, Verdict::Used, 1.0, |n| if n == 0 { 0.1 } else { 0.9 });
-        rows.extend(many(8, Verdict::NotApplicable, 1.0, |_| 0.05));
-        rows.extend(many(between, Verdict::NotApplicable, 1.0, |_| 0.2));
-        cheapest_hold(&scored(&rows)).unwrap_or_default()
+    let rows = told_apart_by_the_names(600);
+    let cut_with = |between: usize| {
+        let mut spared = 0;
+        let mut worth = |n: usize, applied: bool| {
+            if applied {
+                return if n == 0 { 0.04 } else { 0.9 };
+            }
+            spared += 1;
+            match spared {
+                1..=8 => 0.02,
+                n if n <= 8 + between => 0.06,
+                _ => 0.95,
+            }
+        };
+        let each: Vec<f64> = rows
+            .iter()
+            .enumerate()
+            .map(|(n, row)| worth(n, row.applied()))
+            .collect();
+        cheapest_hold(&seen(&rows, |n, _| each[n])).unwrap_or_default()
     };
-    assert!((cut_with(9) - 0.075).abs() < 1e-9, "between 0.05 and 0.1");
-    assert!((cut_with(30) - 0.55).abs() < 1e-9, "between 0.2 and 0.9");
+    assert!((cut_with(9) - 0.03).abs() < 1e-9, "between 0.02 and 0.04");
+    assert!((cut_with(30) - WORTH_LESS_THAN_IT_COSTS).abs() < 1e-9);
 }
 
 #[test]
-fn a_cut_that_loses_lessons_known_to_be_used_is_not_proven_whatever_else_it_loses() {
-    let mut rows = many(400, Verdict::Applied, 1.0, |_| 0.9);
-    rows.extend(many(300, Verdict::NotApplicable, 1.0, |_| 0.1));
-    rows.extend(many(
-        120,
-        Verdict::Used,
-        1.0,
-        |n| if n < 8 { 0.1 } else { 0.9 },
-    ));
-    let check = check_hold(&scored(&rows), Some(0.5));
-    assert!(
-        check.lost.is_some_and(|lost| lost.high <= LOSS_ALLOWED),
-        "{check:?}"
+fn a_lesson_is_kept_from_where_as_many_apply_as_of_those_sent_today() {
+    let rows = told_apart_by_the_names(300);
+    let apart = seen(
+        &rows,
+        |n, applied| if applied || n < 30 { 0.8 } else { 0.1 },
     );
-    assert_eq!(check.proof, Proof::LosesUsedLessons);
-    assert_eq!(check.used_families, 120);
+    assert_eq!(lowest_keep(&apart), Some(0.8), "100 of 120 apply there");
+    let level = seen(&rows, |_, _| 0.8);
+    assert_eq!(lowest_keep(&level), None, "a third apply, fewer than half");
+    let unlikely = seen(&rows, |_, applied| if applied { 0.4 } else { 0.1 });
+    assert_eq!(lowest_keep(&unlikely), None, "none is more likely than not");
 }
 
 #[test]
-fn a_hold_is_not_proven_while_too_few_used_lessons_are_known() {
-    let with_used = |used: i64| {
-        let mut rows = many(200, Verdict::Applied, 1.0, |_| 0.9);
-        rows.extend(many(300, Verdict::NotApplicable, 1.0, |_| 0.1));
-        rows.extend(many(used, Verdict::Used, 1.0, |_| 0.9));
-        let check = check_hold(&scored(&rows), Some(0.5));
-        (check.proof, check.used_families, check.used_families_wanted)
-    };
-    assert_eq!(with_used(0), (Proof::TooFewUsedFamilies, 0, 75));
-    assert_eq!(with_used(74), (Proof::TooFewUsedFamilies, 74, 75));
-    assert_eq!(with_used(75), (Proof::Proven, 75, 75));
-}
-
-#[test]
-fn a_lesson_the_model_does_not_decide_about_is_neither_held_nor_kept() {
-    let rows = told_apart(120);
-    let mut scored = scored(&rows);
-    let below = cheapest_hold(&scored);
-    assert!(below.is_some());
-    assert_eq!(check_hold(&scored, below).proof, Proof::Proven);
-    for row in &mut scored {
-        row.decided = false;
+fn a_lesson_the_model_does_not_decide_about_moves_no_cut() {
+    let rows = told_apart_by_the_names(300);
+    let mut undecided = seen(&rows, |_, applied| if applied { 0.8 } else { 0.01 });
+    for one in &mut undecided {
+        one.decided = false;
     }
-    let left_alone = check_hold(&scored, below);
-    assert_eq!(left_alone.lost.map(|lost| lost.value), Some(0.0));
-    assert_eq!(left_alone.spared.map(|spared| spared.value), Some(0.0));
-    assert_eq!(left_alone.proof, Proof::SparesTooLittle);
-    assert_eq!(cheapest_hold(&scored), None);
-}
-
-#[test]
-fn a_cut_answers_for_the_applying_lessons_that_stayed_back_too() {
-    let mut rows = told_apart(200);
-    let stayed_back = many(30, Verdict::Applied, 1.0, |_| 0.1);
-    rows.extend(stayed_back.into_iter().map(|mut row| {
-        row.example.family_id += 50_000;
-        row.example.kept_back = true;
-        row
-    }));
-    let check = check_hold(&scored(&rows), Some(0.4));
-    assert_eq!(check.proof, Proof::LosesTooMuch, "{check:?}");
-    assert_eq!((check.applied_families, check.used_families), (230, 200));
+    assert!(!cut(&undecided).decides());
 }

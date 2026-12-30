@@ -213,53 +213,10 @@ fn shared(asking: &Asking<'_>, ranked: bool, fit: Option<&Fit>, each: i64) -> [R
     ]
 }
 
-const PROOFS: [(&str, &str, &str); 4] = [
-    (
-        "/warm/hold",
-        "applied_families",
-        "sessions where a known lesson applied, to hold it back",
-    ),
-    (
-        "/cold/hold",
-        "applied_families",
-        "sessions where a new lesson applied, to hold it back",
-    ),
-    (
-        "/warm/keep",
-        "drawn_families",
-        "sessions sent a known lesson by the draw, to send it unasked",
-    ),
-    (
-        "/cold/keep",
-        "drawn_families",
-        "sessions sent a new lesson by the draw, to send it unasked",
-    ),
-];
-const COMPARED: [(&str, &str); 2] = [
-    (
-        "/warm/keep",
-        "sessions sent a known lesson by choice, to compare with",
-    ),
-    (
-        "/cold/keep",
-        "sessions sent a new lesson by choice, to compare with",
-    ),
-];
-const CHOICES: [(&str, &str); 2] = [
-    (
-        "/warm/chosen_on",
-        "sessions where a known lesson applied, to choose the limit",
-    ),
-    (
-        "/cold/chosen_on",
-        "sessions where a new lesson applied, to choose the limit",
-    ),
-];
-
 fn lessons(asking: &Asking<'_>, report: &Value) -> Vec<Requirement> {
     let have = |path: &str| at(report, path);
     let each = have("/of_each_wanted");
-    let mut rows = vec![
+    vec![
         asking.needs(
             ("train", "lessons that applied"),
             have("/train/applied"),
@@ -270,38 +227,7 @@ fn lessons(asking: &Asking<'_>, report: &Value) -> Vec<Requirement> {
             have("/train/beside"),
             each,
         ),
-        asking.needs(
-            ("train", "separate sessions"),
-            have("/train/families"),
-            have("/families_wanted"),
-        ),
-    ];
-    for (path, what) in CHOICES {
-        if let Some(part) = report.pointer(path) {
-            let (families, wanted) = (at(part, "/families"), at(part, "/wanted"));
-            rows.push(asking.needs(("calibration", what), families, wanted));
-        }
-    }
-    for (path, count, what) in PROOFS {
-        let Some(check) = report.pointer(path) else {
-            continue;
-        };
-        let wanted = at(check, &format!("/{count}_wanted"));
-        rows.push(Requirement {
-            proof: check["proof"].as_str().map(str::to_owned),
-            ..asking.needs(("test", what), at(check, &format!("/{count}")), wanted)
-        });
-    }
-    for (path, what) in COMPARED {
-        let sent = report.pointer(path).map(|check| {
-            let count = |key: &str| at(check, key);
-            (count("/sent_families"), count("/sent_families_wanted"))
-        });
-        if let Some((have @ Some(_), want)) = sent {
-            rows.push(asking.needs(("test", what), have, want));
-        }
-    }
-    rows
+    ]
 }
 
 fn is_ranked(terms: &[Terms], variant: &str, axis: &str) -> bool {

@@ -11,18 +11,14 @@ use crate::lesson_use::ledger::LessonRecord;
 use crate::lesson_use::standing::{Learnt, Retired, Standing};
 use crate::store::persistence::PersistError;
 use crate::store::persistence::lesson_fits::{
-    ACTIVATED, CANDIDATE, GATES, InForce, LEFT_OUT_SINCE, UnusableFit, in_force, on_trial, standing,
+    ACTIVATED, GATES, InForce, LEFT_OUT_SINCE, UnusableFit, in_force, standing,
 };
 
 const REACHED_BY_AN_EXCLUSION: &str = "SELECT f.id FROM memory.lesson_selection_fits f
-                                        WHERE f.decision IN ('activated', 'candidate')
+                                        WHERE f.decision = 'activated'
                                           AND f.taken_back_at IS NULL
                                           AND memory.lesson_fit_sees_excluded(f.id)
                                         ORDER BY f.id";
-const HELD_TO_OLDER_PROOFS: &str = "SELECT f.id FROM memory.lesson_selection_fits f
-                                     WHERE f.decision IN ('activated', 'candidate')
-                                       AND f.taken_back_at IS NULL AND f.gates < $1
-                                     ORDER BY f.id";
 const REPLACE_RECORDS: &str = include_str!("replace_receipt_records.sql");
 const HISTORY_STANDS: &str = "SELECT coalesce((
            SELECT NOT memory.lesson_receipts_see_excluded(b.known_at, b.exclusions_known)
@@ -35,25 +31,25 @@ const KEEP_LEARNT_FROM: &str = "INSERT INTO memory.lesson_selection_evidence
                                   FROM unnest($2::bigint[], $3::bigint[], $4::integer[],
                                               $5::boolean[], $6::boolean[]) AS u";
 const FIT_CHANGED: &str = "SELECT pg_notify('mike.config_changed', 'lesson_selection_fits')";
-const NEWEST_FIT: &str = "SELECT fitted_at, known_at, manifest,
-                                 decision = 'candidate' AND taken_back_at IS NULL
-                                 AND gates = $2 AS on_trial
+const NEWEST_FIT: &str = "SELECT fitted_at, known_at, manifest
                             FROM memory.lesson_selection_fits
-                           WHERE feature_version = $1 ORDER BY id DESC LIMIT 1";
+                           WHERE feature_version = $1 AND gates = $2 ORDER BY id DESC LIMIT 1";
 const FITS: &str = "SELECT id, fitted_at, known_at, feature_version, manifest, decision, reason,
                            compared_with_id, model, report, taken_back_at, taken_back_why,
-                           taken_back_by, waits_for, confirmed_at
+                           taken_back_by
                       FROM memory.lesson_selection_fits ORDER BY id DESC LIMIT $1";
 const STORE_FIT: &str = "INSERT INTO memory.lesson_selection_fits
                                 (known_at, feature_version, manifest, decision, reason,
-                                 compared_with_id, model, report, exclusions_known, gates)
-                         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                                 compared_with_id, model, report, exclusions_known, gates,
+                                 confirmed_at)
+                         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+                                 CASE WHEN $4 = 'activated' THEN now() END)
                          RETURNING id";
 const TAKE_BACK: &str = "UPDATE memory.lesson_selection_fits f
                             SET taken_back_at = now(), taken_back_why = gone.why,
                                 taken_back_by = $3
                            FROM unnest($1::bigint[], $2::text[]) AS gone(id, why)
-                          WHERE f.id = gone.id AND f.decision IN ('activated', 'candidate')
+                          WHERE f.id = gone.id AND f.decision = 'activated'
                             AND f.taken_back_at IS NULL";
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
@@ -61,7 +57,6 @@ pub struct NewestFit {
     pub fitted_at: DateTime<Utc>,
     pub known_at: DateTime<Utc>,
     pub manifest: String,
-    pub on_trial: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow)]
@@ -79,8 +74,6 @@ pub struct KeptFit {
     pub taken_back_at: Option<DateTime<Utc>>,
     pub taken_back_why: Option<String>,
     pub taken_back_by: Option<String>,
-    pub waits_for: Option<String>,
-    pub confirmed_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,8 +107,6 @@ pub struct FitRow {
 
 const FIRST_WORDS: i32 = 1;
 const KEPT_WHAT_RUNS: &str = "kept_what_runs";
-const NOT_PROVEN_AS_ASKED_NOW: &str =
-    "it came in force without the proofs on new sessions and real prompts that are asked for now";
 
 fn record_row(lesson: &LessonRecord, reworded: &HashMap<i64, i32>) -> Value {
     let revision = reworded.get(&lesson.lesson_id).copied();
@@ -136,7 +127,7 @@ fn record_row(lesson: &LessonRecord, reworded: &HashMap<i64, i32>) -> Value {
 
 type LearntRow = (i64, i64, i64, i32, Option<bool>, Option<bool>);
 
-pub(super) async fn take_back(
+async fn take_back(
     db: &mut sqlx::PgConnection,
     retired: &[Retired],
     by: TakenBackBy,
@@ -169,8 +160,7 @@ async fn reached_by_an_exclusion(
 }
 
 async fn damaged(db: &mut sqlx::PgConnection) -> Result<Vec<Retired>, PersistError> {
-    let mut stored = standing(&mut *db, ACTIVATED).await?;
-    stored.extend(standing(&mut *db, CANDIDATE).await?);
+    let stored = standing(&mut *db).await?;
     let out = |UnusableFit { fit_id, fault }| Retired {
         fit_id,
         why: format!("its stored model cannot be used: {fault}"),
@@ -182,37 +172,24 @@ async fn damaged(db: &mut sqlx::PgConnection) -> Result<Vec<Retired>, PersistErr
         .collect())
 }
 
-async fn held_to_older_proofs(db: &mut sqlx::PgConnection) -> Result<Vec<Retired>, PersistError> {
-    let fits: Vec<i64> = sqlx::query_scalar(HELD_TO_OLDER_PROOFS)
-        .bind(GATES)
-        .fetch_all(db)
-        .await?;
-    let out = |fit_id| Retired {
-        fit_id,
-        why: NOT_PROVEN_AS_ASKED_NOW.to_owned(),
-    };
-    Ok(fits.into_iter().map(out).collect())
-}
-
-pub(super) async fn cannot_run(db: &mut sqlx::PgConnection) -> Result<Vec<Retired>, PersistError> {
+async fn cannot_run(db: &mut sqlx::PgConnection) -> Result<Vec<Retired>, PersistError> {
     let mut out = reached_by_an_exclusion(db).await?;
-    out.extend(held_to_older_proofs(db).await?);
     out.extend(damaged(db).await?);
     let mut known = HashSet::new();
     out.retain(|one| known.insert(one.fit_id));
     Ok(out)
 }
 
-pub(super) async fn tell_every_machine(db: &mut sqlx::PgConnection) -> Result<(), PersistError> {
+async fn tell_every_machine(db: &mut sqlx::PgConnection) -> Result<(), PersistError> {
     sqlx::query(FIT_CHANGED).execute(db).await?;
     Ok(())
 }
 
 fn as_it_may_be_stored(fit: &FitRow) -> (&'static str, String) {
-    let model = fit.model.clone().filter(|_| fit.decision == CANDIDATE);
+    let model = fit.model.clone().filter(|_| fit.decision == ACTIVATED);
     match model.map(usable) {
         Some(Err(fault)) => {
-            tracing::error!(%fault, "lesson selection: a new model cannot be used and is not tried");
+            tracing::error!(%fault, "lesson selection: a new model cannot be used and is not put in force");
             (
                 KEPT_WHAT_RUNS,
                 format!("the new model cannot be used: {fault}"),
@@ -339,24 +316,13 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         Ok(told(found))
     }
 
-    pub async fn selection_on_trial(self) -> Result<Option<ActiveSelection>, PersistError> {
-        let found = crate::metrics::time_db("selection_on_trial", on_trial(self.pool())).await?;
-        Ok(told(found))
-    }
-
     pub async fn standing_selections(self) -> Result<Vec<Standing>, PersistError> {
         crate::metrics::time_db("standing_selections", async move {
-            let stored = standing(self.pool(), ACTIVATED).await?;
+            let stored = standing(self.pool()).await?;
             let fits = stored.into_iter().filter_map(|fit| fit.read().ok());
             with_what_it_learnt_from(self.pool(), fits.collect()).await
         })
         .await
-    }
-
-    pub async fn candidate_on_trial(self) -> Result<Option<Standing>, PersistError> {
-        let candidate = self.selection_on_trial().await?;
-        let found = with_what_it_learnt_from(self.pool(), candidate.into_iter().collect()).await?;
-        Ok(found.into_iter().next())
     }
 
     pub async fn store_selection_fit(self, fit: &FitRow) -> Result<i64, PersistError> {
@@ -376,13 +342,13 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             .fetch_one(&mut *tx)
             .await?;
         take_back(&mut tx, &fit.retired, TakenBackBy::Mike).await?;
-        let is_candidate = decision == CANDIDATE;
-        if is_candidate {
+        let is_in_force = decision == ACTIVATED;
+        if is_in_force {
             keep_learnt_from(&mut tx, id, &fit.learnt_from).await?;
         }
         let out = cannot_run(&mut tx).await?;
         take_back(&mut tx, &out, TakenBackBy::Mike).await?;
-        if is_candidate || !fit.retired.is_empty() || !out.is_empty() {
+        if is_in_force || !fit.retired.is_empty() || !out.is_empty() {
             tell_every_machine(&mut tx).await?;
         }
         tx.commit().await?;

@@ -1,3 +1,4 @@
+use super::LEAST_OF_EACH;
 use super::examples::Example;
 use crate::lesson_cache::selection_model::{INPUTS, Priors, Rates};
 
@@ -8,7 +9,6 @@ const SETTLED: f64 = 1e-8;
 const SURE: f64 = 1e-9;
 const STILL: f64 = 1e-9;
 const PRIOR_ROWS: f64 = 10.0;
-const OF_EACH_ANSWER: usize = 20;
 
 type Vector = [f64; INPUTS];
 type Matrix = [Vector; INPUTS];
@@ -41,7 +41,7 @@ pub fn heads(train: &[Example]) -> Heads {
 
 fn has_both_answers(rows: &[Row]) -> bool {
     let used = rows.iter().filter(|(_, used)| *used).count();
-    used.min(rows.len() - used) >= OF_EACH_ANSWER
+    used.min(rows.len() - used) >= LEAST_OF_EACH
 }
 
 fn priors(train: &[Example]) -> Priors {
