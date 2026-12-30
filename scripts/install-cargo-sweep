@@ -74,7 +74,10 @@ def configuration(old, home, launcher, state):
     env.pop("CARGO_SWEEP_SCRIPT", None)
     match = re.fullmatch(r"(\d+)(?:GB|G)", legacy_cap, re.IGNORECASE)
     env.setdefault("CARGO_SWEEP_MAXSIZE_GB", match.group(1) if match else "25")
-    env.setdefault("CARGO_SWEEP_FLOOR_GB", "30")
+    # temet-workd starts no agent on a Mac with under 50 GB free. A floor below that left the
+    # disk at 37 GB all night: too full for the queue, not full enough for the sweep.
+    if int(env.get("CARGO_SWEEP_FLOOR_GB", "30")) < 55:
+        env["CARGO_SWEEP_FLOOR_GB"] = "55"
     env.setdefault("CARGO_SWEEP_ROOTS", f"{home}/projects:{home}/.cache")
     env["GUARD_SWEEP_WAIT_SECS"] = "0"
     # mbx, whose store the sweep clears of checkouts that are gone, is in ~/.local/bin.
