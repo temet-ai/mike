@@ -19,6 +19,8 @@ pub enum DecisionsCommand {
     Loop(DecisionsLoopArgs),
     Export(DecisionsExportArgs),
     ImportReplay(super::decisions_import::DecisionsImportArgs),
+    #[command(about = "Write what happened as training examples for the decision model")]
+    TrainingSet(DecisionsTrainingSetArgs),
     Replay(super::decisions_replay::DecisionsReplayArgs),
 }
 
@@ -44,6 +46,41 @@ pub struct DecisionsExportArgs {
         help = "Also write the text the model was given and what it said. Needs --out."
     )]
     pub with_text: bool,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct DecisionsTrainingSetArgs {
+    #[arg(long)]
+    pub point: Option<String>,
+    #[arg(
+        long,
+        help = "One JSON line per example, with the text the model is asked. Outside a git repository."
+    )]
+    pub out: PathBuf,
+}
+
+async fn training_set(args: DecisionsTrainingSetArgs, cli: CliOverrides) -> Result<()> {
+    let out = Output::at(&args.out, true)?;
+    let persist = super::eval::connect(cli, false).await?;
+    crate::decision_sources::install();
+    let mut written = Vec::new();
+    let left = crate::llm::decisions::learning::training_set::lines(
+        &persist,
+        args.point.as_deref(),
+        |line| {
+            written.push(serde_json::to_value(line)?);
+            Ok(())
+        },
+    )
+    .await?;
+    out.write(&written)?;
+    eprintln!(
+        "wrote {} examples; {} have no text left, {} have an answer that was not offered",
+        written.len(),
+        left.without_text,
+        left.without_an_answer
+    );
+    Ok(())
 }
 
 async fn decisions_loop(args: DecisionsLoopArgs, cli: CliOverrides) -> Result<()> {
@@ -146,6 +183,7 @@ pub async fn run(command: DecisionsCommand, cli: CliOverrides) -> Result<()> {
         DecisionsCommand::Loop(args) => decisions_loop(args, cli).await,
         DecisionsCommand::Export(args) => export(args, cli).await,
         DecisionsCommand::ImportReplay(args) => super::decisions_import::run(args, cli).await,
+        DecisionsCommand::TrainingSet(args) => training_set(args, cli).await,
         DecisionsCommand::Replay(args) => super::decisions_replay::run(args, cli).await,
     }
 }
