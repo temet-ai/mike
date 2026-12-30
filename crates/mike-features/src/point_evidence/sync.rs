@@ -94,40 +94,53 @@ pub(super) async fn stored(
         .await
 }
 
-async fn probes(persist: &PersistHandle, since: DateTime<Utc>) -> Result<Synced, PersistError> {
+pub(super) async fn found_probes(
+    persist: &PersistHandle,
+    since: DateTime<Utc>,
+) -> Result<Vec<NewExample>, PersistError> {
     let opened_since = since - LONGEST_BEFORE_IT_IS_ASKED;
     let rows: Vec<ProbeRow> = rows(persist, include_str!("sql/probe.sql"), opened_since).await?;
-    let found: Vec<NewExample> = rows.iter().flat_map(examples::of_probe).collect();
+    Ok(rows.iter().flat_map(examples::of_probe).collect())
+}
+
+async fn probes(persist: &PersistHandle, since: DateTime<Utc>) -> Result<Synced, PersistError> {
+    let found = found_probes(persist, since).await?;
     let mut synced = stored(persist, COMMITTED, &found, since).await?;
     synced = synced.and(stored(persist, FOLLOWED_UP, &found, since).await?);
     Ok(synced.and(stored(persist, DECLARED_TEST, &found, since).await?))
 }
 
-async fn directives(persist: &PersistHandle, since: DateTime<Utc>) -> Result<Synced, PersistError> {
+pub(super) async fn found_directives(
+    persist: &PersistHandle,
+    since: DateTime<Utc>,
+) -> Result<Vec<NewExample>, PersistError> {
     let rows: Vec<RestatedRow> = rows(persist, include_str!("sql/restated.sql"), since).await?;
     let mut sessions: Vec<i64> = rows.iter().map(|row| row.session_id).collect();
     sessions.sort_unstable();
     sessions.dedup();
     let sources = persist.dossier().load_directive_sources(&sessions).await?;
     let said = units(&sources);
-    let found: Vec<NewExample> = rows
+    Ok(rows
         .iter()
         .flat_map(|row| examples::of_restated(row, &said))
-        .collect();
-    stored(persist, RESTATED, &found, since).await
+        .collect())
 }
 
-async fn phrases(persist: &PersistHandle, since: DateTime<Utc>) -> Result<Synced, PersistError> {
+pub(super) async fn found_excuses(
+    persist: &PersistHandle,
+    since: DateTime<Utc>,
+) -> Result<Vec<NewExample>, PersistError> {
     let rows: Vec<ExcuseRow> = rows(persist, include_str!("sql/excuse.sql"), since).await?;
-    let found: Vec<NewExample> = rows.iter().filter_map(of_excuse).collect();
-    stored(persist, CALLED_AN_EXCUSE, &found, since).await
+    Ok(rows.iter().filter_map(of_excuse).collect())
 }
 
-async fn reviews(persist: &PersistHandle, since: DateTime<Utc>) -> Result<Synced, PersistError> {
+pub(super) async fn found_reviews(
+    persist: &PersistHandle,
+    since: DateTime<Utc>,
+) -> Result<Vec<NewExample>, PersistError> {
     let rows: Vec<ReviewedRow> =
         rows(persist, include_str!("sql/reviewed_turns.sql"), since).await?;
-    let found: Vec<NewExample> = rows.iter().filter_map(examples::of_review).collect();
-    stored(persist, BLIND_REVIEW, &found, since).await
+    Ok(rows.iter().filter_map(examples::of_review).collect())
 }
 
 async fn sessions(persist: &PersistHandle, since: DateTime<Utc>) -> Result<Synced, PersistError> {
@@ -201,9 +214,13 @@ pub async fn sync_behavior_examples(persist: &PersistHandle) -> Result<Synced, P
         .await?;
     confirm_effects(persist, now - RECONCILE_BACK).await?;
     let mut synced = probes(persist, since).await?;
-    synced = synced.and(directives(persist, since).await?);
-    synced = synced.and(phrases(persist, since).await?);
-    synced = synced.and(reviews(persist, since).await?);
+    for (source, found) in [
+        (RESTATED, found_directives(persist, since).await?),
+        (CALLED_AN_EXCUSE, found_excuses(persist, since).await?),
+        (BLIND_REVIEW, found_reviews(persist, since).await?),
+    ] {
+        synced = synced.and(stored(persist, source, &found, since).await?);
+    }
     synced = synced.and(sessions(persist, since).await?);
     Ok(synced.and(later::sync(persist, now).await?))
 }

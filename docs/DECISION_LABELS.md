@@ -500,7 +500,7 @@ In that comparison the remaining points used only labels written by Claude. Thos
 
 The hourly worker looks for evidence in ordinary sessions. When a sender names the earlier message they are answering, that link can teach `mail_reply_link` without anyone opening a review. A follow-up in the same conversation alone leaves the parent unknown. Training on this evidence requires no manual review.
 
-One local language model is trained on all of it, for every question. `mike decisions training-set --out <file>` writes the training file. Until 30 December 2026 mike fitted a small model for each question by itself; those models are gone, and their evidence stays.
+One local language model is trained on all of it, for every question. `mike decisions training-set --out <file>` writes the training file. It prints for each question how many examples it wrote, how many it left out and why. A receipt of a lesson trains `situation_*` when the lesson is for one situation and `lesson_*` otherwise, and only when it shows that very answer. Until 30 December 2026 mike fitted a small model for each question by itself; those models are gone, and their evidence stays.
 
 - The database refuses any writer but `operator`, `git`, `session` and `code`. Mike never copies the answer it is evaluating into the target. Silence leaves the outcome unknown.
 - The turns that were labelled by hand before 27 December 2026 are kept for testing. Their sessions, with everything forked from them, never train a model at any point.

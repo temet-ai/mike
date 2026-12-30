@@ -6,6 +6,8 @@ use serde_json::{Value, json};
 
 use super::things::{name_other_things, things_named};
 use super::{CONSUMER, POINT, QUESTION_SET, item_key, question_key, questions, state_of_texts};
+use crate::llm::decisions::learning::gather::earliest;
+use crate::llm::decisions::learning::training_set::Example;
 use crate::llm::decisions::learning::{NewExample, SyncScope, Synced, axis_of, made_from};
 use crate::llm::decisions::likeness::{Numbers, Words, flag};
 use crate::llm::decisions::store;
@@ -202,14 +204,32 @@ async fn restated_since(
     persist: &PersistHandle,
     since: DateTime<Utc>,
 ) -> Result<Vec<TwoAsks>, PersistError> {
-    Ok(crate::metrics::time_db("asks_restated", async move {
+    let mut asks = crate::metrics::time_db("asks_restated", async move {
         sqlx::query_as::<_, TwoAsks>(RESTATED_SQL)
             .bind(since)
             .bind(ADDS)
             .fetch_all(persist.pool())
             .await
     })
-    .await?)
+    .await?;
+    asks.retain(|asks| !name_other_things(&asks.text_a, &asks.text_b));
+    Ok(asks)
+}
+
+pub async fn asked_again(
+    persist: &PersistHandle,
+    wanted: &[Example],
+) -> Result<Vec<NewExample>, PersistError> {
+    let Some(first) = earliest(wanted, POINT) else {
+        return Ok(Vec::new());
+    };
+    Ok(
+        restated_since(persist, first - Duration::hours(FURTHEST_APART_HOURS))
+            .await?
+            .iter()
+            .map(example)
+            .collect(),
+    )
 }
 
 pub async fn sync_repeats_group_examples(persist: &PersistHandle) -> Result<Synced, PersistError> {
@@ -219,8 +239,7 @@ pub async fn sync_repeats_group_examples(persist: &PersistHandle) -> Result<Sync
         at - Duration::days(LOOK_BACK_AGAIN_DAYS)
     });
     confirm_shown_answers(persist, now).await?;
-    let mut asks = restated_since(persist, since).await?;
-    asks.retain(|asks| !name_other_things(&asks.text_a, &asks.text_b));
+    let asks = restated_since(persist, since).await?;
     let observed: Vec<Observation> = asks.iter().flat_map(observations).collect();
     observe(persist, &observed).await?;
     let examples: Vec<NewExample> = asks.iter().map(example).collect();

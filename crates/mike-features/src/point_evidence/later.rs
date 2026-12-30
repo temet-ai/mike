@@ -90,31 +90,53 @@ pub(super) async fn pauses(
     all_stored(persist, &sources, &found, since).await
 }
 
+pub(super) async fn found_meanings(
+    persist: &PersistHandle,
+    since: DateTime<Utc>,
+) -> Result<Vec<NewExample>, PersistError> {
+    let said: Vec<MeantRow> = rows(persist, include_str!("sql/meant.sql"), since).await?;
+    Ok(of_meant(&said))
+}
+
 pub(super) async fn meanings(
     persist: &PersistHandle,
     since: DateTime<Utc>,
 ) -> Result<Synced, PersistError> {
-    let said: Vec<MeantRow> = rows(persist, include_str!("sql/meant.sql"), since).await?;
-    stored(persist, MEANT, &of_meant(&said), since).await
+    let found = found_meanings(persist, since).await?;
+    stored(persist, MEANT, &found, since).await
+}
+
+pub(super) async fn found_replies(
+    persist: &PersistHandle,
+    since: DateTime<Utc>,
+) -> Result<Vec<NewExample>, PersistError> {
+    let replied: Vec<CarriedOutRow> =
+        rows(persist, include_str!("sql/carried_out.sql"), since).await?;
+    Ok(replied.iter().filter_map(of_carried_out).collect())
 }
 
 pub(super) async fn replies(
     persist: &PersistHandle,
     since: DateTime<Utc>,
 ) -> Result<Synced, PersistError> {
-    let replied: Vec<CarriedOutRow> =
-        rows(persist, include_str!("sql/carried_out.sql"), since).await?;
-    let found: Vec<NewExample> = replied.iter().filter_map(of_carried_out).collect();
+    let found = found_replies(persist, since).await?;
     stored(persist, CARRIED_OUT, &found, since).await
+}
+
+pub(super) async fn found_phrases(
+    persist: &PersistHandle,
+    since: DateTime<Utc>,
+) -> Result<Vec<NewExample>, PersistError> {
+    let settled: Vec<PhraseRow> =
+        rows(persist, include_str!("sql/settled_phrases.sql"), since).await?;
+    Ok(settled.iter().filter_map(of_phrase).collect())
 }
 
 pub(super) async fn phrases(
     persist: &PersistHandle,
     since: DateTime<Utc>,
 ) -> Result<Synced, PersistError> {
-    let settled: Vec<PhraseRow> =
-        rows(persist, include_str!("sql/settled_phrases.sql"), since).await?;
-    let found: Vec<NewExample> = settled.iter().filter_map(of_phrase).collect();
+    let found = found_phrases(persist, since).await?;
     let sources = [
         SCOPE_OF_A_PHRASE,
         TASK_OF_A_PHRASE,

@@ -32,13 +32,21 @@ fn of_edits(edits: &[GuidanceEdit], filed: &[Filed]) -> Vec<NewExample> {
         .collect()
 }
 
-pub async fn sync(persist: &PersistHandle, since: DateTime<Utc>) -> Result<Synced, PersistError> {
+pub(super) async fn found_since(
+    persist: &PersistHandle,
+    since: DateTime<Utc>,
+) -> Result<Vec<NewExample>, PersistError> {
     let edits = filings::edits(persist, since).await?;
     let filed = filings::still_filed(&edits);
     let mut found = of_edits(&edits, &filed);
     found.extend(filed_later::examples(persist, &filed, since).await?);
     found.extend(filed_examples::progress(persist, since).await?);
     found.extend(topic_use::examples(persist, since).await?);
+    Ok(found)
+}
+
+pub async fn sync(persist: &PersistHandle, since: DateTime<Utc>) -> Result<Synced, PersistError> {
+    let found = found_since(persist, since).await?;
     let mut synced = Synced::default();
     for source in SOURCES {
         synced = synced.and(stored(persist, source, &found, since).await?);

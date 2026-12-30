@@ -3,7 +3,7 @@ WITH wanted AS MATERIALIZED (
       FROM decisions.learning_examples
      WHERE id = ANY($1)
 )
-SELECT e.id, e.source, e.source_version, e.source_key, e.ask_digest, coalesce(e.ask, call.ask) AS ask
+SELECT e.id, e.source, e.source_version, e.source_key, coalesce(e.ask, call.ask) AS ask
   FROM decisions.learning_evidence e
   -- OFFSET 0: without it learning_call runs for every example, also where its answer is not used.
   LEFT JOIN LATERAL (

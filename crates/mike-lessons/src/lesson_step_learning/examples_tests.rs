@@ -82,7 +82,7 @@ fn an_effect_in_other_words_is_not_taken_for_an_answer() {
 #[test]
 fn an_example_names_the_lesson_and_the_turn_and_holds_none_of_their_text() {
     let ask = example(&given())
-        .and_then(|row| row.ask)
+        .and_then(|row| row.without_its_text().ask)
         .unwrap_or_default();
     assert_eq!(
         ask["origins"],

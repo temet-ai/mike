@@ -12,6 +12,8 @@ use super::pick::{
     state,
 };
 use super::rounds::{self, Skill};
+use crate::llm::decisions::learning::gather::earliest;
+use crate::llm::decisions::learning::training_set::Example;
 use crate::llm::decisions::learning::{
     NewExample, Synced, axis_of, made_from, origin_read, upsert_examples,
 };
@@ -277,27 +279,36 @@ pub fn never_loaded(asked: Due) -> Option<Due> {
     Some(Due { skill, ..asked })
 }
 
-async fn learn_from_unanswered_requests(
+async fn unanswered_requests(
     persist: &PersistHandle,
-    since: DateTime<Utc>,
-    now: DateTime<Utc>,
-) -> Result<Synced, PersistError> {
+    (since, now): (DateTime<Utc>, DateTime<Utc>),
+    only: Option<&[i64]>,
+) -> Result<Vec<NewExample>, PersistError> {
     let asked: Vec<Due> = crate::metrics::time_db("skill_trigger_asked_for", async move {
         sqlx::query_as(ASKED_SQL)
             .bind(since)
             .bind(QUESTION_SET)
             .bind(MOST_ASKED)
             .bind(LISTING_MARKER)
+            .bind(only)
             .fetch_all(persist.background_pool())
             .await
     })
     .await?;
     let asked: Vec<Due> = asked.into_iter().filter_map(never_loaded).collect();
     let Some(first) = asked.iter().map(|due| due.asked_at).min() else {
-        return Ok(Synced::default());
+        return Ok(Vec::new());
     };
     let loads = loads_between(persist, first - Duration::days(COUNTED_DAYS), now).await?;
-    let examples: Vec<NewExample> = asked.iter().flat_map(|due| examples(due, &loads)).collect();
+    Ok(asked.iter().flat_map(|due| examples(due, &loads)).collect())
+}
+
+async fn learn_from_unanswered_requests(
+    persist: &PersistHandle,
+    since: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> Result<Synced, PersistError> {
+    let examples = unanswered_requests(persist, (since, now), None).await?;
     observe_examples(persist, examples.iter().map(|row| (row, json!({})))).await?;
     upsert_examples(persist, &examples).await
 }
@@ -323,7 +334,7 @@ async fn confirm_decided_drafts(
 async fn due_before(
     persist: &PersistHandle,
     since: DateTime<Utc>,
-    turn: i64,
+    (turn, only): (i64, Option<&[i64]>),
 ) -> Result<Vec<Due>, PersistError> {
     Ok(crate::metrics::time_db("skill_trigger_due", async move {
         sqlx::query_as::<_, Due>(DUE_SQL)
@@ -332,6 +343,7 @@ async fn due_before(
             .bind(TURNS_PER_PAGE)
             .bind(LISTING_MARKER)
             .bind(turn)
+            .bind(only)
             .fetch_all(persist.pool())
             .await
     })
@@ -360,7 +372,7 @@ pub async fn sync_since(
     let mut before = i64::MAX;
     let mut loads = None;
     loop {
-        let due = due_before(persist, since, before).await?;
+        let due = due_before(persist, since, (before, None)).await?;
         let Some(oldest) = due.iter().map(|due| due.turn_id).min() else {
             return Ok(synced);
         };
@@ -377,6 +389,37 @@ pub async fn sync_since(
         );
         observe_examples(persist, examples.iter().map(|row| (row, json!({})))).await?;
         synced = synced.and(upsert_examples(persist, &examples).await?);
+    }
+}
+
+fn turn_of(item_key: &str) -> Option<i64> {
+    let (turn, _) = item_key.strip_prefix("turn:")?.split_once('/')?;
+    turn.parse().ok()
+}
+
+pub async fn read_again(
+    persist: &PersistHandle,
+    wanted: &[Example],
+) -> Result<Vec<NewExample>, PersistError> {
+    let Some(since) = earliest(wanted, POINT) else {
+        return Ok(Vec::new());
+    };
+    let now = Utc::now();
+    let turns: BTreeSet<i64> = wanted
+        .iter()
+        .filter_map(|one| turn_of(&one.item_key))
+        .collect();
+    let turns: Vec<i64> = turns.into_iter().collect();
+    let mut found = unanswered_requests(persist, (since, now), Some(&turns)).await?;
+    let loads = loads_between(persist, since - Duration::days(COUNTED_DAYS), now).await?;
+    let mut before = i64::MAX;
+    loop {
+        let due = due_before(persist, since, (before, Some(&turns))).await?;
+        let Some(oldest) = due.iter().map(|due| due.turn_id).min() else {
+            return Ok(found);
+        };
+        before = oldest;
+        found.extend(of_turns(&due, &loads));
     }
 }
 

@@ -6,12 +6,17 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::search_decide::{
-    CONSUMER, POINT, QUESTION_SET, destination, is_relevant, question_key, result_key,
+    CONSUMER, POINT, QUESTION_SET, Shown, destination, is_relevant, question_key, questions,
+    result_key, state,
 };
-use crate::llm::decisions::ask_of_record::{RecordKey, ask_of_record};
+use crate::llm::decisions::ask_of_record::{RecordKey, about, ask_of_record};
+use crate::llm::decisions::learning::gather::earliest;
 use crate::llm::decisions::learning::hydrate::{Rebuilder, Rebuilding};
-use crate::llm::decisions::learning::text::{DIGEST, digest_of, made_from, origin_there};
-use crate::llm::decisions::learning::{NewExample, SyncScope, Synced, axis_of};
+use crate::llm::decisions::learning::reading::THIS_QUESTION;
+use crate::llm::decisions::learning::training_set::Example;
+use crate::llm::decisions::learning::{
+    NewExample, SyncScope, Synced, axis_of, made_from, origin_there,
+};
 use crate::llm::decisions::seen::observe_examples;
 use crate::llm::decisions::store;
 use crate::llm::decisions::trace::{Delivery, confirm};
@@ -87,7 +92,7 @@ impl UsedSearch {
 
     fn came_from<'a>(
         &'a self,
-        digest: String,
+        asked: Value,
         references: impl IntoIterator<Item = &'a str>,
     ) -> Option<Value> {
         let mut rows = vec![origin_there("session", self.session_id)];
@@ -95,22 +100,32 @@ impl UsedSearch {
         for named in references.into_iter().filter_map(|one| self.named.get(one)) {
             rows.push(named.clone()?);
         }
-        Some(made_from(json!({ DIGEST: digest }), rows))
+        Some(made_from(asked, rows))
     }
 
     fn event(&self) -> String {
         format!("search_event:{}", self.event_id)
     }
 
-    fn as_asked(&self, question: &str) -> Option<(String, String)> {
-        let (state, questions) = (self.asked_state.as_ref()?, self.asked_questions.as_ref()?);
-        questions.get(question)?;
+    fn as_asked(&self, question: &str) -> Option<(Value, String)> {
+        let (state, questions) = (self.asked_state.clone()?, self.asked_questions.clone()?);
+        let asked = about(state, questions, question)?;
         let key = RecordKey {
             event: &self.event(),
             record: self.record_id?,
             question,
         };
-        Some((digest_of(state, questions), key.written()))
+        Some((asked, key.written()))
+    }
+
+    fn as_asked_today(&self, shown: Shown<'_>) -> Value {
+        let (turn, key) = (self.turn_prompt.as_deref(), question_key(shown.position));
+        let shown = [shown];
+        json!({
+            "state": state(&self.query, turn, &shown),
+            "questions": questions(&shown, turn.is_some()),
+            THIS_QUESTION: key,
+        })
     }
 
     fn example(&self, about: About, features: Value, answers: Answers) -> NewExample {
@@ -143,17 +158,19 @@ impl UsedSearch {
             None => self.event(),
         };
         let first_used = placed.iter().position(|p| self.was_used(&p.reference))?;
-        let facts = json!({
-            "query": self.query,
-            "results": placed.iter().map(Placed::as_logged).collect::<Vec<_>>(),
-        });
         let shown = self.placed();
         let references = shown.iter().map(|p| p.reference.as_str());
+        let was_kept = placed.iter().any(|p| p.text.is_some());
+        let asked = if was_kept {
+            used_order::asked(&self.query, &placed)
+        } else {
+            json!({})
+        };
         let about = About {
             axis: AXIS.to_owned(),
             item_key: item_key(&of_search),
             source_key: self.event(),
-            came_from: self.came_from(digest_of_facts(AXIS, &facts), references)?,
+            came_from: self.came_from(asked, references)?,
         };
         (placed.len() > 1).then(|| {
             self.example(
@@ -201,30 +218,26 @@ impl UsedSearch {
                     right: true.to_string(),
                     given,
                 };
-                let axis = axis_of(&key);
-                let facts = json!({
-                    "query": self.query, "turn_prompt": self.turn_prompt, "result": text,
+                let (asked, source_key) = self.as_asked(&key).unwrap_or_else(|| {
+                    let shown = Shown {
+                        position,
+                        reference,
+                        text,
+                        query_score: result["query_score"].as_f64(),
+                        turn_score: result["turn_score"].as_f64(),
+                    };
+                    (self.as_asked_today(shown), self.event())
                 });
-                let (digest, source_key) = self
-                    .as_asked(&key)
-                    .unwrap_or_else(|| (digest_of_facts(&axis, &facts), self.event()));
                 let about = About {
-                    came_from: self.came_from(digest, [reference])?,
+                    came_from: self.came_from(asked, [reference])?,
                     source_key,
                     item_key: result_key(self.event_id, reference),
-                    axis,
+                    axis: axis_of(&key),
                 };
                 Some(self.example(about, features, answers))
             })
             .collect()
     }
-}
-
-fn digest_of_facts(axis: &str, facts: &Value) -> String {
-    digest_of(
-        facts,
-        &json!({ "question_set": QUESTION_SET, "axis": axis }),
-    )
 }
 
 async fn asked_then(
@@ -260,8 +273,10 @@ pub fn examples(search: &UsedSearch) -> Vec<NewExample> {
     rows
 }
 
-pub async fn sync_search_grade_examples(persist: &PersistHandle) -> Result<Synced, PersistError> {
-    let since = Utc::now() - Duration::days(HISTORY_DAYS);
+async fn found_since(
+    persist: &PersistHandle,
+    since: DateTime<Utc>,
+) -> Result<Vec<NewExample>, PersistError> {
     let used = crate::metrics::time_db("search_used_results", async move {
         sqlx::query_as::<_, UsedSearch>(USED_SQL)
             .bind(since)
@@ -270,7 +285,26 @@ pub async fn sync_search_grade_examples(persist: &PersistHandle) -> Result<Synce
             .await
     })
     .await?;
-    let found: Vec<NewExample> = used.iter().flat_map(examples).collect();
+    Ok(used.iter().flat_map(examples).collect())
+}
+
+pub async fn read_again(
+    persist: &PersistHandle,
+    wanted: &[Example],
+) -> Result<Vec<NewExample>, PersistError> {
+    match earliest(wanted, POINT) {
+        Some(since) => found_since(persist, since).await,
+        None => Ok(Vec::new()),
+    }
+}
+
+pub async fn sync_search_grade_examples(persist: &PersistHandle) -> Result<Synced, PersistError> {
+    let since = Utc::now() - Duration::days(HISTORY_DAYS);
+    let found: Vec<NewExample> = found_since(persist, since)
+        .await?
+        .into_iter()
+        .map(NewExample::without_its_text)
+        .collect();
     let scope = SyncScope {
         point: POINT.to_owned(),
         source: SOURCE.to_owned(),

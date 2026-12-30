@@ -5,10 +5,12 @@ use std::time::Instant;
 use crate::decision_labels::sources;
 use crate::store::persistence::{PersistError, PersistHandle};
 
+use mike_base::llm::decisions::learning::gather::{Gatherer, install_gatherers};
 use mike_base::llm::decisions::learning::hydrate::{Rebuilder, install_rebuilders};
 
 pub(crate) fn install() {
     install_rebuilders(rebuilders());
+    install_gatherers(gatherers());
     sources::install(|persist| Box::pin(collect(persist)));
 }
 
@@ -18,6 +20,66 @@ fn rebuilders() -> Vec<Rebuilder> {
     rebuilders.extend(mike_lessons::memory_keeper::pick_examples::rebuilders());
     rebuilders.extend(mike_lessons::rerank_nightly::used_results::rebuilders());
     rebuilders
+}
+
+macro_rules! gatherer {
+    ($points:expr, $read_again:path) => {
+        Gatherer {
+            points: $points,
+            gather: |persist, wanted| Box::pin($read_again(persist, wanted)),
+        }
+    };
+}
+
+fn gatherers() -> Vec<Gatherer> {
+    vec![
+        mike_features::point_evidence::again::gatherer(),
+        gatherer!(
+            &["repeats_group"],
+            mike_features::repeated_asks::examples::asked_again
+        ),
+        gatherer!(
+            &["lesson_supply"],
+            mike_lessons::lesson_use::today::read_again
+        ),
+        gatherer!(
+            &["lesson_supply"],
+            mike_lessons::lesson_step_learning::examples::read_again
+        ),
+        gatherer!(
+            &["supply_verdict"],
+            mike_lessons::lesson_receipts::examples::read_again
+        ),
+        gatherer!(
+            &mike_lessons::lesson_evidence::sync::POINTS,
+            mike_lessons::lesson_evidence::found::read_again
+        ),
+        gatherer!(
+            &["skill_trigger"],
+            mike_lessons::lesson_proposer::skill_eval::live::read_again
+        ),
+        gatherer!(
+            &["search_grade"],
+            mike_lessons::rerank_nightly::used_results::read_again
+        ),
+        gatherer!(
+            &["semantic_tag"],
+            mike_lessons::semantic::stated_examples::read_again
+        ),
+        gatherer!(
+            &["mail_reply_link"],
+            mike_fleet::api::mail_reply_link::evidence::read_again
+        ),
+        gatherer!(
+            &["thread_status"],
+            mike_fleet::work_threads::status_evidence::read_again
+        ),
+        gatherer!(
+            &["change_author"],
+            mike_fleet::change_record::watch::author_again::read_again
+        ),
+        gatherer!(FLEET, mike_fleet::launch::fleet::learned::read_again),
+    ]
 }
 
 type Collection<'a> = Pin<Box<dyn Future<Output = Result<(), PersistError>> + Send + 'a>>;
@@ -61,23 +123,7 @@ const SOURCES: &[Source] = &[
         mike_lessons::lesson_step_learning::sync_lesson_step_examples,
         &["lesson_supply"]
     ),
-    source!(
-        "fleet",
-        mike_fleet::launch::fleet::learned::sync,
-        &[
-            "fleet_stop_check",
-            "fleet_wake_check",
-            "fleet_triage",
-            "fleet_commit_message",
-            "fleet_effort",
-            "gate_blame",
-            "leaf_judge",
-            "problem_solver",
-            "needs_operator",
-            "code_finding_keep",
-            "docs_agent"
-        ]
-    ),
+    source!("fleet", mike_fleet::launch::fleet::learned::sync, FLEET),
     source!(
         "behavior",
         mike_features::point_evidence::sync::sync_behavior_examples,
@@ -148,6 +194,20 @@ const SOURCES: &[Source] = &[
         mike_base::llm::decisions::learning::observations::sync,
         REVIEWED
     ),
+];
+
+const FLEET: &[&str] = &[
+    "fleet_stop_check",
+    "fleet_wake_check",
+    "fleet_triage",
+    "fleet_commit_message",
+    "fleet_effort",
+    "gate_blame",
+    "leaf_judge",
+    "problem_solver",
+    "needs_operator",
+    "code_finding_keep",
+    "docs_agent",
 ];
 
 const REVIEWED: &[&str] = &[

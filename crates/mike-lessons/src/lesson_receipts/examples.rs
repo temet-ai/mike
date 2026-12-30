@@ -10,7 +10,9 @@ use crate::judge_worker::supply_verdict::jev::{
 };
 use crate::judge_worker::supply_verdict::numbers;
 use crate::judge_worker::supply_verdict::traced::effective;
+use crate::llm::decisions::learning::gather::earliest;
 use crate::llm::decisions::learning::reading::THIS_QUESTION;
+use crate::llm::decisions::learning::training_set::Example;
 use crate::llm::decisions::learning::{NewExample, SyncScope, Synced, made_from};
 use crate::llm::decisions::{self, Answer};
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -60,8 +62,10 @@ pub(super) struct Shown {
     pub answered_variant: Option<String>,
 }
 
-pub async fn sync_supply_verdict_examples(persist: &PersistHandle) -> Result<Synced, PersistError> {
-    let since = Utc::now() - Duration::days(LOOKBACK_DAYS);
+async fn examples_since(
+    persist: &PersistHandle,
+    since: DateTime<Utc>,
+) -> Result<Vec<NewExample>, PersistError> {
     let next = next_said(persist, since).await?;
     let answered: Vec<i64> = next.keys().copied().collect();
     let rows: Vec<Shown> = crate::metrics::time_db("supply_verdict_examples", async move {
@@ -72,10 +76,25 @@ pub async fn sync_supply_verdict_examples(persist: &PersistHandle) -> Result<Syn
             .await
     })
     .await?;
-    let examples: Vec<NewExample> = rows
+    Ok(rows
         .iter()
         .flat_map(|shown| examples(shown, &next))
-        .collect();
+        .collect())
+}
+
+pub async fn read_again(
+    persist: &PersistHandle,
+    wanted: &[Example],
+) -> Result<Vec<NewExample>, PersistError> {
+    match earliest(wanted, POINT) {
+        Some(since) => examples_since(persist, since).await,
+        None => Ok(Vec::new()),
+    }
+}
+
+pub async fn sync_supply_verdict_examples(persist: &PersistHandle) -> Result<Synced, PersistError> {
+    let since = Utc::now() - Duration::days(LOOKBACK_DAYS);
+    let examples = examples_since(persist, since).await?;
     let mut total = Synced::default();
     for source in SOURCES {
         let scope = SyncScope {

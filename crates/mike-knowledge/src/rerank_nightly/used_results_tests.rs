@@ -75,10 +75,9 @@ fn a_graded_result_leads_back_to_the_whole_page_that_was_asked() {
     let asked = search(&["lesson:a"]);
     let row = &asked.of_results()[0];
     assert_eq!(row.source_key, "search_event:7/record:55/result_2");
-    let whole = (&asked.asked_state, &asked.asked_questions);
-    let digest = digest_of(&json!(whole.0), whole.1);
     let ask = row.ask.clone().unwrap_or_default();
-    assert_eq!(ask["digest"], digest);
+    assert_eq!(Some(&ask["state"]), asked.asked_state.as_ref());
+    assert_eq!(Some(&ask["questions"]), asked.asked_questions.as_ref());
 
     let never_asked = UsedSearch {
         record_id: None,
@@ -88,7 +87,11 @@ fn a_graded_result_leads_back_to_the_whole_page_that_was_asked() {
     };
     let row = &never_asked.of_results()[0];
     assert_eq!(row.source_key, "search_event:7");
-    assert_ne!(row.ask.clone().unwrap_or_default()["digest"], digest);
+    let ask = row.ask.clone().unwrap_or_default();
+    assert_eq!(ask[THIS_QUESTION], "result_2");
+    assert_eq!(ask["state"]["query"], "cache rules");
+    assert_eq!(ask["state"]["results"].as_array().map(Vec::len), Some(1));
+    assert_eq!(ask["state"]["results"][0]["text"], "the cache rules");
 }
 
 #[test]
@@ -101,6 +104,23 @@ fn the_highest_placed_used_result_is_the_one_the_order_should_have_led_with() {
     assert_eq!(row.target, "result_2");
     assert_eq!(row.incumbent.as_deref(), Some("result_1"));
     assert!(row.features["opt/result_3/place"].is_number());
+    let ask = row.ask.unwrap_or_default();
+    let offered = &ask["questions"][AXIS]["criteria"];
+    assert_eq!(offered["result_2"], "lesson:a");
+    assert_eq!(ask["state"]["results"][1]["shown"], "the cache rules");
+}
+
+#[test]
+fn a_page_whose_texts_were_not_kept_has_no_question_to_train_on() {
+    let bare = UsedSearch {
+        returned: json!([{ "reference": "turn:1" }, { "reference": "note:b" }]),
+        ..search(&["note:b"])
+    };
+    let row = bare.of_order().unwrap_or_else(|| {
+        panic!("expected an example of the order");
+    });
+    assert_eq!(row.target, "result_2");
+    assert!(row.ask.is_some_and(|ask| ask.get("questions").is_none()));
 }
 
 #[test]
@@ -148,7 +168,7 @@ fn an_example_names_every_row_whose_text_it_was_made_from_and_holds_none_of_it()
     let found: Vec<_> = rows.iter().map(origins).collect();
     assert_eq!(found, [named(&one), named(&all)]);
     for row in rows {
-        let ask = row.ask.unwrap_or_default().to_string();
+        let ask = row.without_its_text().ask.unwrap_or_default().to_string();
         assert!(!ask.contains("cache"), "{ask}");
     }
 }

@@ -4,6 +4,7 @@ use super::{Turn, facts, links, natural, outcomes, read};
 use crate::analysis::judge::cues::Fact;
 use crate::dossier::turn_receipts::EXTRACTOR;
 use crate::llm::decisions::learning::hydrate::{Rebuilder, Rebuilding};
+use crate::llm::decisions::learning::observations;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 pub fn key_of(turn: i64, question: &str) -> String {
@@ -46,6 +47,10 @@ fn a_message<'a>(persist: &'a PersistHandle, source_key: &'a str) -> Rebuilding<
     Box::pin(links::asked_again(persist, source_key))
 }
 
+fn a_noted_message<'a>(persist: &'a PersistHandle, source_key: &'a str) -> Rebuilding<'a> {
+    Box::pin(links::asked_of_item(persist, source_key))
+}
+
 pub fn rebuilders() -> Vec<Rebuilder> {
     let live = [
         outcomes::DIRECT,
@@ -69,7 +74,12 @@ pub fn rebuilders() -> Vec<Rebuilder> {
         source_version: natural::SOURCE_VERSION,
         rebuild: a_message,
     };
-    [settled, pointed].into_iter().chain(live).collect()
+    let noted = Rebuilder {
+        source: observations::SOURCE,
+        source_version: observations::SOURCE_VERSION,
+        rebuild: a_noted_message,
+    };
+    [settled, pointed, noted].into_iter().chain(live).collect()
 }
 
 #[cfg(test)]

@@ -22,6 +22,9 @@ use pointer::{By, Pointer, Shown, points_at};
 
 pub const SOURCE: &str = "message_points_at_one_v1";
 const SENT_AROUND_FROM: i64 = 3;
+const MESSAGE_OF_ITEM: &str = "SELECT i.item_key FROM decisions.items i
+  JOIN decisions.opportunities o ON o.id = i.opportunity_id
+ WHERE i.id = $1 AND o.point = $2 AND i.axis = $3";
 
 #[derive(Debug, sqlx::FromRow)]
 struct Message {
@@ -225,17 +228,46 @@ pub async fn pointed(
     Ok(pointed)
 }
 
+async fn asked_about(persist: &PersistHandle, id: i64) -> Result<Option<Value>, PersistError> {
+    let messages = messages(persist, &[id]).await?;
+    let exchanges = exchanges_of(persist, &messages).await?;
+    Ok(messages.first().map(|one| one.question(&exchanges)))
+}
+
+fn number(key: &str, kind: &str) -> Option<i64> {
+    key.strip_prefix(kind)?.parse().ok()
+}
+
 pub async fn asked_again(
     persist: &PersistHandle,
     source_key: &str,
 ) -> Result<Option<Value>, PersistError> {
-    let id = source_key.strip_prefix("message:").map(str::parse::<i64>);
-    let Some(Ok(id)) = id else {
+    match number(source_key, "message:") {
+        Some(id) => asked_about(persist, id).await,
+        None => Ok(None),
+    }
+}
+
+pub async fn asked_of_item(
+    persist: &PersistHandle,
+    source_key: &str,
+) -> Result<Option<Value>, PersistError> {
+    let Some(item) = number(source_key, "item:") else {
         return Ok(None);
     };
-    let messages = messages(persist, &[id]).await?;
-    let exchanges = exchanges_of(persist, &messages).await?;
-    Ok(messages.first().map(|one| one.question(&exchanges)))
+    let about: Option<String> = crate::metrics::time_db("message_of_item", async {
+        sqlx::query_scalar(MESSAGE_OF_ITEM)
+            .bind(item)
+            .bind(POINT)
+            .bind(ANSWERS_TURN)
+            .fetch_optional(persist.pool())
+            .await
+    })
+    .await?;
+    match about.and_then(|key| number(&key, "request:")) {
+        Some(id) => asked_about(persist, id).await,
+        None => Ok(None),
+    }
 }
 
 #[cfg(test)]

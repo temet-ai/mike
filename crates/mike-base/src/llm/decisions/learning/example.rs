@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::text::Given;
+use super::text::{Given, by_digest};
 use crate::store::persistence::PersistError;
 
 pub const WRITERS: [&str; 4] = ["operator", "git", "session", "code"];
@@ -89,6 +89,13 @@ impl Synced {
 }
 
 impl NewExample {
+    pub fn without_its_text(self) -> Self {
+        Self {
+            ask: self.ask.map(by_digest),
+            ..self
+        }
+    }
+
     pub fn key(&self) -> ExampleKey {
         ExampleKey {
             point: self.point.clone(),

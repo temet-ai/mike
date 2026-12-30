@@ -1,3 +1,4 @@
+-- $5: only these turns, also when they are examples already. NULL: every turn that is not one yet.
 WITH due AS MATERIALIZED (
     SELECT t.id AS turn_id, t.session_id, t.created_at AS asked_at, t.user_prompt, t.opened_by,
            t.project_id, last.id AS request_id
@@ -19,7 +20,9 @@ WITH due AS MATERIALIZED (
                          JOIN decisions.learning_sources s
                            ON s.point = e.point AND s.source = e.source AND s.version = e.source_version
                         WHERE e.point = 'skill_trigger' AND e.variant = $2
-                          AND e.item_key = 'turn:' || t.id || '/skill/round:1')
+                          AND e.item_key = 'turn:' || t.id || '/skill/round:1'
+                          AND t.id <> ALL(coalesce($5::bigint[], '{}')))
+       AND ($5::bigint[] IS NULL OR t.id = ANY($5))
      ORDER BY t.id DESC
      LIMIT $3
 )

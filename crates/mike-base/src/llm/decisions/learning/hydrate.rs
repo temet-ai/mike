@@ -7,7 +7,6 @@ use serde_json::Value;
 
 use super::example::axis_of;
 use super::reading::THIS_QUESTION;
-use super::text::digest_of_text;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const EVERY_AXIS: &str = "*";
@@ -35,7 +34,6 @@ struct Stored {
     source: String,
     source_version: i32,
     source_key: String,
-    ask_digest: Option<String>,
     ask: Option<Value>,
 }
 
@@ -59,32 +57,21 @@ async fn rebuilt(persist: &PersistHandle, stored: &Stored) -> Result<Option<Valu
     }
 }
 
-async fn exact_text(
-    persist: &PersistHandle,
-    mut stored: Stored,
-) -> Result<Option<Value>, PersistError> {
-    let text = match stored.ask.take() {
-        Some(ask) => Some(ask),
-        None => rebuilt(persist, &stored).await?,
-    };
-    let is_exact = |text: &Value| {
-        let wanted = stored.ask_digest.as_ref();
-        wanted.is_none_or(|digest| digest_of_text(text).as_ref() == Some(digest))
-    };
-    Ok(text.filter(is_exact))
+async fn text(persist: &PersistHandle, mut stored: Stored) -> Result<Option<Value>, PersistError> {
+    match stored.ask.take() {
+        Some(ask) => Ok(Some(ask)),
+        None => rebuilt(persist, &stored).await,
+    }
 }
 
 pub async fn texts_of(
     persist: &PersistHandle,
     examples: &[i64],
-) -> Result<HashMap<i64, Value>, PersistError> {
+) -> Result<HashMap<i64, Option<Value>>, PersistError> {
     let mut texts = HashMap::new();
     for batch in examples.chunks(TEXTS_AT_ONCE) {
         for one in stored(persist, batch).await? {
-            let example = one.id;
-            if let Some(text) = exact_text(persist, one).await? {
-                texts.insert(example, text);
-            }
+            texts.insert(one.id, text(persist, one).await?);
         }
     }
     Ok(texts)

@@ -12,6 +12,8 @@ use super::{
     woken,
 };
 use crate::llm::decisions;
+use crate::llm::decisions::learning::gather::earliest;
+use crate::llm::decisions::learning::training_set::Example;
 use crate::llm::decisions::learning::{
     NewExample, SyncScope, Synced, made_from, origin_there, upsert_examples,
 };
@@ -241,6 +243,42 @@ async fn store_examples(
         withdrawn,
         ..written
     })
+}
+
+async fn examples_again(
+    persist: &PersistHandle,
+    origin: &Origin,
+    since: DateTime<Utc>,
+) -> Result<Vec<NewExample>, PersistError> {
+    let mut found = find(persist, origin, since).await?.distinct();
+    let seats = seats_behind(persist, &mut found).await?;
+    let unanswered = found.cases.into_iter().map(|case| Case {
+        incumbent: None,
+        ..case
+    });
+    Ok(unanswered
+        .map(|case| example(origin, case, &seats))
+        .collect())
+}
+
+pub async fn read_again(
+    persist: &PersistHandle,
+    wanted: &[Example],
+) -> Result<Vec<NewExample>, PersistError> {
+    let mut found = Vec::new();
+    for origin in ORIGINS.iter().filter(|origin| origin.teaches) {
+        let of_origin: Vec<Example> = wanted
+            .iter()
+            .filter(|one| {
+                (one.source.as_str(), one.source_version) == (origin.source, origin.version)
+            })
+            .cloned()
+            .collect();
+        if let Some(since) = earliest(&of_origin, origin.point) {
+            found.extend(examples_again(persist, origin, since).await?);
+        }
+    }
+    Ok(found)
 }
 
 async fn keep(persist: &PersistHandle, origin: &Origin) -> Result<Synced, PersistError> {

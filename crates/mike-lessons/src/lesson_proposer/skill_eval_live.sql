@@ -1,3 +1,4 @@
+-- $6: only these turns, also when they are examples already. NULL: every turn that is not one yet.
 WITH loads AS MATERIALIZED (
     SELECT DISTINCT ON (q.operator_turn_id, u.input ->> 'skill')
            q.operator_turn_id AS turn_id, u.session_id, u.request_id, u.created_at AS loaded_at,
@@ -20,7 +21,9 @@ WITH loads AS MATERIALIZED (
                          JOIN decisions.learning_sources s
                            ON s.point = e.point AND s.source = e.source AND s.version = e.source_version
                         WHERE e.point = 'skill_trigger' AND e.variant = $2
-                          AND e.item_key = 'turn:' || t.id || '/skill/round:1')
+                          AND e.item_key = 'turn:' || t.id || '/skill/round:1'
+                          AND t.id <> ALL(coalesce($6::bigint[], '{}')))
+       AND ($6::bigint[] IS NULL OR t.id = ANY($6))
      ORDER BY t.id DESC
      LIMIT $3
 ), due AS MATERIALIZED (

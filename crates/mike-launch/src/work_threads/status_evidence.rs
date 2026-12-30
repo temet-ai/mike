@@ -8,7 +8,9 @@ use super::status_rules;
 use super::status_suggest::{CONSUMER, DONE, PARKED_STATUS, questions_about, with_numbers};
 use super::status_suggest::{FINISHED, PARKED, POINT, QUESTION_SET, facts, group_key, item_key};
 use crate::llm::decisions::Question;
+use crate::llm::decisions::learning::gather::earliest;
 use crate::llm::decisions::learning::reading::THIS_QUESTION;
+use crate::llm::decisions::learning::training_set::Example;
 use crate::llm::decisions::learning::{NewExample, SyncScope, Synced, made_from};
 use crate::store::persistence::work_threads::{ThreadIdentity, ThreadState};
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -151,9 +153,10 @@ async fn confirm_written(persist: &PersistHandle) -> Result<(), PersistError> {
     Ok(())
 }
 
-pub async fn sync(persist: &PersistHandle) -> Result<Synced, PersistError> {
-    confirm_written(persist).await?;
-    let since = Utc::now() - Duration::days(LOOK_BACK_DAYS);
+async fn examples_since(
+    persist: &PersistHandle,
+    since: DateTime<Utc>,
+) -> Result<Vec<NewExample>, PersistError> {
     let kept: Vec<KeptState> = crate::metrics::time_db("thread_status_evidence", async {
         sqlx::query_as(include_str!("status_evidence.sql"))
             .bind(since)
@@ -161,7 +164,23 @@ pub async fn sync(persist: &PersistHandle) -> Result<Synced, PersistError> {
             .await
     })
     .await?;
-    let examples: Vec<NewExample> = kept.iter().flat_map(examples_of).collect();
+    Ok(kept.iter().flat_map(examples_of).collect())
+}
+
+pub async fn read_again(
+    persist: &PersistHandle,
+    wanted: &[Example],
+) -> Result<Vec<NewExample>, PersistError> {
+    match earliest(wanted, POINT) {
+        Some(since) => examples_since(persist, since).await,
+        None => Ok(Vec::new()),
+    }
+}
+
+pub async fn sync(persist: &PersistHandle) -> Result<Synced, PersistError> {
+    confirm_written(persist).await?;
+    let since = Utc::now() - Duration::days(LOOK_BACK_DAYS);
+    let examples = examples_since(persist, since).await?;
     let store = crate::llm::decisions::store(persist);
     let mut synced = Synced::default();
     for source in [STATUS_WITH_STATE, STATUS_SET_LATER, WORK_CONTINUED] {
