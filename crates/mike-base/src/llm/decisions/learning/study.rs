@@ -219,7 +219,7 @@ fn evaluated(
     let of_rule = rule
         .as_ref()
         .map(|rule| versus(against_rule(&split.test, model, rule)));
-    let alone = alone(&split.test, reader, model);
+    let alone = alone(&split.test, reader.by_itself(), model);
     let of_today = pairs(&split.test, reader, model, setting.in_force);
     let commonest = against_always(&split.test);
     let figures = Figures {
@@ -335,7 +335,7 @@ pub fn study(cases: &Cases, setting: &Setting<'_>) -> Option<Study> {
     };
     let seed = seed_of(&study.manifest_digest);
     let (figures, mut metrics) = evaluated(&split, &calibration, &fitted, setting, seed);
-    (study.decision, study.reason) = judged(&figures, setting);
+    (study.decision, study.reason) = judged(&figures);
     metrics["ngram_fit"] = ngrams;
     if let Some(report) = dialogue {
         metrics["context_reader"] = report;

@@ -95,3 +95,12 @@ fn a_session_observation_cannot_trigger_rollback() {
     }
     assert_eq!(harm(&wrong, &cases, Some(&before(90)), &policy), None);
 }
+
+#[test]
+fn harm_without_a_comparison_is_being_wrong_more_than_half_the_time() {
+    let cases = twenty_cases("false");
+    let policy = Policy::default();
+    let after = |wrong| harm(&applied(wrong, "false", "true"), &cases, None, &policy);
+    assert_eq!(after(8), None);
+    assert!(after(18).is_some_and(|why| why.contains("it may cost 0.50")));
+}

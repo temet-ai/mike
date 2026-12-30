@@ -1,5 +1,5 @@
 use super::super::compare::Comparison;
-use super::{Decision, Figures, Setting};
+use super::{Decision, Figures};
 
 fn measured(compared: &Comparison) -> String {
     format!(
@@ -15,16 +15,11 @@ fn measured(compared: &Comparison) -> String {
     )
 }
 
-fn is_worse(compared: &Comparison, replaces_a_fit: bool) -> bool {
-    compared.pairs > 0
-        && if replaces_a_fit {
-            compared.gain < 0.0
-        } else {
-            compared.gain_high < 0.0
-        }
+fn is_clearly_worse(compared: &Comparison) -> bool {
+    compared.pairs > 0 && compared.gain_high < 0.0
 }
 
-pub(super) fn judged(figures: &Figures, setting: &Setting<'_>) -> (Decision, String) {
+pub(super) fn judged(figures: &Figures) -> (Decision, String) {
     let compared = &figures.compared;
     let (before, after) = figures.forbidden;
     if after > before {
@@ -33,7 +28,7 @@ pub(super) fn judged(figures: &Figures, setting: &Setting<'_>) -> (Decision, Str
             format!("it gave an answer that may never be wrong {after} times, today's {before}"),
         );
     }
-    if is_worse(compared, setting.in_force.is_some()) {
+    if is_clearly_worse(compared) {
         let reason = format!("it is worse than today's answers: {}", measured(compared));
         return (Decision::Kept, reason);
     }

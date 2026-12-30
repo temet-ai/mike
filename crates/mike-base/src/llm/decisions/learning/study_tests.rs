@@ -450,3 +450,20 @@ fn an_early_curve_uses_only_observed_outcomes_and_cannot_release_weights() -> an
     );
     Ok(())
 }
+
+#[test]
+fn study_a_model_decides_only_where_it_is_sure() -> anyhow::Result<()> {
+    let rows = yes_no(600, 0.1);
+    let usual = studied(&rows, &Policy::default())?;
+    let asked = studied(
+        &rows,
+        &Policy {
+            min_confidence: Some(0.6),
+            ..Policy::default()
+        },
+    )?;
+    let from = |found: &Study| found.metrics["decides_from"].as_f64();
+    assert!(from(&usual) >= Some(0.8), "{:?}", from(&usual));
+    assert!(from(&asked) < Some(0.8), "{:?}", from(&asked));
+    Ok(())
+}
