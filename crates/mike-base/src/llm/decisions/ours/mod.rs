@@ -11,6 +11,8 @@ pub mod together;
 #[cfg(test)]
 mod local_tests;
 #[cfg(test)]
+mod pieces_tests;
+#[cfg(test)]
 mod plan_share_tests;
 
 use std::time::Duration;
@@ -73,6 +75,13 @@ impl Ours {
     pub fn inline(mut self, limit: Duration) -> Self {
         self.lane = Lane::Waited;
         self.within = limit;
+        self
+    }
+
+    #[must_use]
+    pub fn soon(mut self) -> Self {
+        self.lane = Lane::Soon;
+        self.within = Lane::Soon.within();
         self
     }
 

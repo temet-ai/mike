@@ -160,6 +160,28 @@ fn state_lists_the_messages_oldest_first_with_the_reply_tail() {
 }
 
 #[test]
+fn state_shows_the_two_newest_messages_long_and_the_older_ones_short() {
+    let mut candidates = candidates();
+    candidates.push(candidates[1].clone());
+    for candidate in &mut candidates {
+        candidate.body = "x".repeat(2 * BODY_CHARS);
+    }
+    let shown = state("Yes.", &candidates);
+    let lengths: Vec<usize> = (0..3)
+        .filter_map(|at| shown[MESSAGES][at]["body"].as_str().map(str::len))
+        .collect();
+    assert_eq!(lengths, [OLDER_BODY_CHARS, BODY_CHARS, BODY_CHARS]);
+    assert_eq!(shown[MESSAGES][1]["queued_at"], "00:05");
+    assert_eq!(
+        shortened("Yes.", &candidates)[..2],
+        [
+            "message m1 after 150 characters",
+            "message m2 after 600 characters"
+        ]
+    );
+}
+
+#[test]
 fn answer_of_an_inactive_decision_tells_the_mod_to_use_its_own_rule() {
     let linked = Linked::Message {
         id: Uuid::from_u128(1),

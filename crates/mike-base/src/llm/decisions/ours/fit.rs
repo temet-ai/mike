@@ -7,6 +7,8 @@ use crate::llm::decisions::schema_error;
 pub const CHARS: [usize; 3] = [11_000, 7_500, 5_000];
 const ENOUGH: &[usize] = &[8_000, 5_000];
 const ENOUGH_FOR_A_REPORT: &[usize] = &[5_000, 3_500];
+const ENOUGH_FOR_A_COMMIT: &[usize] = &[3_000];
+const ENOUGH_FOR_A_LESSON: &[usize] = &[2_200];
 const WHOLE: &[usize] = &[28_000];
 const LEAVES_ROOM_FOR_ALL: usize = 16_000;
 
@@ -25,6 +27,8 @@ pub fn sheet_chars(point: &str) -> &'static [usize] {
     match point {
         "session_judge" | "turn_judge" => WHOLE,
         "leaf_judge" => ENOUGH_FOR_A_REPORT,
+        "fleet_commit_message" => ENOUGH_FOR_A_COMMIT,
+        "lesson_supply" => ENOUGH_FOR_A_LESSON,
         _ => ENOUGH,
     }
 }

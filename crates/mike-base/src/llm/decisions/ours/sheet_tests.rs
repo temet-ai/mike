@@ -57,6 +57,27 @@ fn a_sheet_holds_the_stored_text_and_every_question_with_its_options_in_stored_o
 }
 
 #[test]
+fn pieces_start_as_the_whole_text_does_and_a_short_rest_is_left_to_the_question()
+-> anyhow::Result<()> {
+    let of = |letters: usize| {
+        let mut asked = request(vec![("done", done())]);
+        asked.state = json!("é".repeat(letters));
+        Sheet::of(&asked, 1_000)
+    };
+    let sheet = of(250)?;
+    let pieces: Vec<Sheet> = sheet.pieces(100).collect();
+    let lengths: Vec<usize> = pieces.iter().map(|p| p.state.chars().count()).collect();
+    assert_eq!(lengths, [100, 200]);
+    assert!(
+        pieces
+            .iter()
+            .all(|piece| sheet.state.starts_with(&piece.state))
+    );
+    assert_eq!(of(98)?.pieces(100).count(), 0);
+    Ok(())
+}
+
+#[test]
 fn a_reply_becomes_answers_with_the_corrections_of_the_model_applied() -> anyhow::Result<()> {
     let level = Question::Score {
         instructions: "How much?".to_owned(),

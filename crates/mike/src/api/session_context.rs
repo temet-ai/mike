@@ -2,12 +2,12 @@ use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use crate::api::client_serves::by_deadline;
+use crate::api::client_serves::{by_deadline, time_left};
 use crate::launch::seat_fact::{SeatRole, seat_role};
 use crate::memory_keeper::deliver::{CardAsk, card_for, serves_cards};
 use crate::memory_keeper::supply::Carrier;
@@ -18,6 +18,7 @@ use crate::reminders::git_read_hint;
 use crate::state::AppState;
 
 const CARD_BUDGET: Duration = Duration::from_millis(200);
+const MOST_FOR_A_CARD: Duration = Duration::from_millis(2_400);
 pub(crate) const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Debug, Deserialize)]
@@ -44,11 +45,13 @@ pub(crate) struct ContextResponse {
 pub(crate) async fn post_session_context(
     State(state): State<AppState>,
     Path(id): Path<String>,
+    headers: HeaderMap,
     Json(request): Json<ContextRequest>,
 ) -> Result<Json<ContextResponse>, StatusCode> {
     let Ok(session) = Uuid::parse_str(&id) else {
         return Err(StatusCode::BAD_REQUEST);
     };
+    let card_by = Instant::now() + card_budget(&headers);
     let _selector = &request.project;
     let (_, place) = crate::extract::signals::prime_request(&state, &id).await;
     let unknown_stages =
@@ -66,7 +69,14 @@ pub(crate) async fn post_session_context(
     }
     if request.serves.iter().any(|s| s == "memory_keeper") {
         blocks.extend(
-            memory_keeper_block(&state, session, &id, &request, place.map(|p| p.project_id)).await,
+            memory_keeper_block(
+                &state,
+                (session, &id),
+                &request,
+                place.map(|p| p.project_id),
+                card_by,
+            )
+            .await,
         );
     }
     Ok(Json(ContextResponse {
@@ -85,12 +95,17 @@ pub(crate) fn session_root(
         .unwrap_or_default()
 }
 
+fn card_budget(headers: &HeaderMap) -> Duration {
+    time_left(headers, chrono::Utc::now().timestamp_millis())
+        .map_or(CARD_BUDGET, |left| left.min(MOST_FOR_A_CARD))
+}
+
 async fn memory_keeper_block(
     state: &AppState,
-    session: Uuid,
-    id: &str,
+    (session, id): (Uuid, &str),
     request: &ContextRequest,
     project_id: Option<i64>,
+    card_by: Instant,
 ) -> Option<ContextBlock> {
     if !serves_cards(state) {
         return None;
@@ -99,7 +114,7 @@ async fn memory_keeper_block(
         return None;
     }
     let (state, prompt, cwd) = (state.clone(), request.prompt.clone(), request.cwd.clone());
-    let block = by_deadline(Instant::now() + CARD_BUDGET, async move {
+    let block = by_deadline(card_by, async move {
         card_for(
             &state,
             &CardAsk {

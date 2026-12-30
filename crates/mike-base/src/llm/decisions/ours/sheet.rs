@@ -78,6 +78,18 @@ fn asked(question: &Question) -> Result<Asked, LlmError> {
     })
 }
 
+fn read_on() -> Asked {
+    let said = |key: &str, means: &str| (key.to_owned(), means.to_owned());
+    Asked {
+        kind: "noul",
+        instructions: "Is there more to read?".to_owned(),
+        criteria: Some(Criteria::Named(InOrder(vec![
+            said("true", "yes"),
+            said("false", "no"),
+        ]))),
+    }
+}
+
 impl Sheet {
     pub fn of(request: &DecisionRequest, chars: usize) -> Result<Self, LlmError> {
         let questions = request
@@ -89,6 +101,17 @@ impl Sheet {
             state: fit::within(&request.state, chars, stored_text),
             questions: InOrder(questions),
         })
+    }
+
+    pub fn pieces(&self, chars: usize) -> impl Iterator<Item = Self> {
+        let ends = self.state.char_indices().map(|(at, _)| at);
+        ends.step_by(chars)
+            .skip(1)
+            .filter(move |end| self.state.len() - end > chars / 2)
+            .map(|end| Self {
+                state: self.state[..end].to_owned(),
+                questions: InOrder(vec![("read".to_owned(), read_on())]),
+            })
     }
 }
 

@@ -179,7 +179,7 @@ pub(super) fn schedule(
     }
     let later = Later {
         pending: Pending(key),
-        decider: decider.clone(),
+        decider: decider.clone().soon(),
         text: context.text.to_owned(),
         earlier: context.earlier.clone(),
         let_through: context.let_through,

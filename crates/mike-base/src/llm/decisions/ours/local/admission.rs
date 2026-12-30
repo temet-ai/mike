@@ -1,13 +1,64 @@
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
-use tokio::sync::{OnceCell, Semaphore, SemaphorePermit};
+use tokio::sync::{Notify, OnceCell, Semaphore, SemaphorePermit};
 use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::{DecisionRequest, Lane, LlmError, LocalModel, PROVIDER, Parts, Read, fit};
 
 type Readings = BTreeMap<String, Read>;
+
+struct Way {
+    waited: AtomicUsize,
+    cleared: Notify,
+}
+
+struct InFront<'a>(&'a Way);
+
+impl Drop for InFront<'_> {
+    fn drop(&mut self) {
+        if self.0.waited.fetch_sub(1, Ordering::SeqCst) == 1 {
+            self.0.cleared.notify_waiters();
+        }
+    }
+}
+
+impl Way {
+    const fn new() -> Self {
+        Self {
+            waited: AtomicUsize::new(0),
+            cleared: Notify::const_new(),
+        }
+    }
+
+    fn goes_first(&self) -> InFront<'_> {
+        self.waited.fetch_add(1, Ordering::SeqCst);
+        InFront(self)
+    }
+
+    async fn is_clear(&self) {
+        loop {
+            let cleared = self.cleared.notified();
+            tokio::pin!(cleared);
+            cleared.as_mut().enable();
+            if self.waited.load(Ordering::SeqCst) == 0 {
+                return;
+            }
+            cleared.await;
+        }
+    }
+}
+
+pub(super) async fn stand_aside(parts: &Parts) {
+    if parts.lane == Lane::Waited {
+        return;
+    }
+    let since = Instant::now();
+    WAY.is_clear().await;
+    parts.stood_aside(since.elapsed());
+}
 
 struct Pending {
     model: LocalModel,
@@ -67,6 +118,7 @@ impl Queue {
         parts: &Parts,
     ) -> Result<Readings, LlmError> {
         let _caller = self.callers.try_acquire().map_err(|_| busy(model, lane))?;
+        let _in_front = (lane == Lane::Waited).then(|| WAY.goes_first());
         let job = self.same_call(model, point, request);
         let mut joined = true;
         let start = Instant::now();
@@ -97,6 +149,7 @@ fn busy(model: &LocalModel, lane: Lane) -> LlmError {
     }
 }
 
+static WAY: Way = Way::new();
 static INTERACTIVE: Queue = Queue::new(2, 8);
 static SOON: Queue = Queue::new(1, 16);
 static BACKGROUND: Queue = Queue::new(1, 32);
@@ -151,6 +204,20 @@ mod tests {
         assert_eq!(free(), [0, 2]);
         drop(long);
         assert_eq!(free(), [1, 2]);
+    }
+
+    #[tokio::test]
+    async fn other_calls_go_on_when_the_last_waited_call_has_left() {
+        let background = Parts::new(Uuid::new_v4(), Lane::Background);
+        let first = WAY.goes_first();
+        let second = WAY.goes_first();
+        let mut aside = std::pin::pin!(stand_aside(&background));
+        assert!(futures::poll!(&mut aside).is_pending());
+        stand_aside(&Parts::new(Uuid::new_v4(), Lane::Waited)).await;
+        drop(first);
+        assert!(futures::poll!(&mut aside).is_pending());
+        drop(second);
+        assert!(futures::poll!(&mut aside).is_ready());
     }
 
     #[tokio::test]
