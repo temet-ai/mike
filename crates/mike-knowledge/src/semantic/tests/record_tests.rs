@@ -5,10 +5,12 @@ use crate::semantic::check::{
     read_adopted,
 };
 use crate::semantic::embedder::{CanaryVectors, canary_texts};
-use crate::semantic::record::RecordWorker;
+use crate::semantic::record::{RecordReport, RecordWorker, SWEEP, sample_every};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
+use crate::store::persistence::semantic::VectorModelRow;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
+use std::time::Duration;
 use wiremock::matchers::method;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -255,4 +257,88 @@ async fn check_record_verified_fills_knowledge_model_keys() -> anyhow::Result<()
     assert!(!keys.is_empty());
     pool.close().await;
     db.cleanup().await
+}
+
+const CHUNKS_OF_TWO_MODELS: &str = "
+BEGIN;
+SET LOCAL session_replication_role = replica;
+INSERT INTO memory.operator_turns
+       (id, session_id, project_id, start_request_id, end_request_id, opened_by, closed_at)
+OVERRIDING SYSTEM VALUE
+VALUES (1, 1, 1, 1, 1, 'operator', now()), (2, 1, 1, 2, 2, NULL, now()),
+       (3, 1, 1, 3, 3, 'agent', now()), (4, 1, 1, 4, 4, 'operator', NULL);
+INSERT INTO memory.operator_turn_chunks
+       (turn_id, chunk_idx, chunk_role_id, chunk_text, chunk_embedding, embedding_model)
+SELECT t.id, n, 1, 'words', array_fill(1::real, ARRAY[768])::vector,
+       CASE n WHEN 0 THEN 'model-a' ELSE 'an older model' END
+  FROM memory.operator_turns t, generate_series(0, 2) n;
+INSERT INTO memory.knowledge_embedding_state
+       (id, item_id, source_kind, source_id, model_key, completed_at)
+OVERRIDING SYSTEM VALUE
+SELECT s.id, s.id, 'note', s.id, coalesce(s.key, e.knowledge_model_keys[1]), s.completed_at
+  FROM (VALUES (1, NULL, now()), (2, 'an older key', now()), (3, 'an older key', NULL))
+       AS s (id, key, completed_at)
+ CROSS JOIN memory.semantic_embedders e
+ WHERE e.status = 'current';
+INSERT INTO memory.knowledge_embedding_chunks (state_id, ordinal, body, embedding)
+SELECT s.id, n, 'words', array_fill(1::real, ARRAY[768])::vector
+  FROM memory.knowledge_embedding_state s, generate_series(1, s.id) n;
+COMMIT;";
+
+async fn counted(persist: &PersistHandle, table: &str) -> anyhow::Result<[i64; 3]> {
+    let rows = persist.knowledge().vector_model_rows().await?;
+    let row = rows.iter().find(|row| row.table_name == table);
+    let row = row.ok_or_else(|| anyhow::anyhow!("no row for {table}"))?;
+    Ok([row.rows_total, row.rows_other_model, row.rows_owed])
+}
+
+#[tokio::test]
+async fn chunks_are_counted_by_model_and_owed_only_where_they_are_still_read() -> anyhow::Result<()>
+{
+    let Some(db) = acquire_ephemeral_db().await? else {
+        eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
+        return Ok(());
+    };
+    let persist = db.persist().await?;
+    let [turns, knowledge] = [
+        "memory.operator_turn_chunks",
+        "memory.knowledge_embedding_chunks",
+    ];
+    assert!(persist.knowledge().vector_model_rows().await?.is_empty());
+    seed_record(&persist, "model-a").await?;
+    assert_eq!(counted(&persist, turns).await?, [0, 0, 0]);
+    assert_eq!(counted(&persist, knowledge).await?, [0, 0, 0]);
+
+    sqlx::raw_sql(CHUNKS_OF_TWO_MODELS)
+        .execute(persist.pool())
+        .await?;
+    assert_eq!(counted(&persist, turns).await?, [12, 8, 4]);
+    assert_eq!(counted(&persist, knowledge).await?, [3, 2, 2]);
+    db.cleanup().await
+}
+
+fn last_count(rows_owed: &[i64], sample_error: Option<&str>) -> RecordReport {
+    let row = |rows_owed: &i64| VectorModelRow {
+        table_name: "a table".to_owned(),
+        record_model: "model-a".to_owned(),
+        record_since: chrono::DateTime::UNIX_EPOCH,
+        rows_total: 9,
+        rows_other_model: 5,
+        rows_owed: *rows_owed,
+    };
+    RecordReport {
+        vector_models: rows_owed.iter().map(row).collect(),
+        sample_error: sample_error.map(str::to_owned),
+        ..RecordReport::default()
+    }
+}
+
+#[test]
+fn vectors_are_counted_hourly_unless_rows_are_owed_or_the_last_count_failed() {
+    let hourly = Duration::from_secs(3_600);
+    assert_eq!(sample_every(&last_count(&[0, 0], None)), hourly);
+    assert_eq!(sample_every(&last_count(&[], None)), hourly);
+    assert_eq!(sample_every(&last_count(&[0, 1], None)), SWEEP);
+    assert_eq!(sample_every(&last_count(&[0, 0], Some("timeout"))), SWEEP);
+    assert_eq!(SWEEP, Duration::from_secs(900));
 }

@@ -3,6 +3,7 @@ use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
 use super::evidence_store::Today;
+use super::hydrate::{TEXTS_AT_ONCE, about_its_question, texts_of};
 use super::run_store::Asked;
 use crate::llm::decisions::by_default;
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -64,18 +65,16 @@ pub(super) async fn restored_questions(
     ids: &[i64],
 ) -> Result<Value, PersistError> {
     let mut headers = serde_json::Map::new();
-    for &id in ids {
-        if let Some(text) = super::hydrate::text_of(persist, id, false).await?
-            && let Some(ask) = super::hydrate::about_its_question(text, axis)
-        {
-            headers.insert(
-                id.to_string(),
-                json!({
-                    "question_key": ask["question_key"],
-                    "questions": ask["questions"],
-                }),
-            );
-        }
+    for batch in ids.chunks(TEXTS_AT_ONCE) {
+        let texts = texts_of(persist, batch, false).await?;
+        headers.extend(texts.into_iter().filter_map(|(id, text)| {
+            let ask = about_its_question(text, axis)?;
+            let header = json!({
+                "question_key": ask["question_key"],
+                "questions": ask["questions"],
+            });
+            Some((id.to_string(), header))
+        }));
     }
     Ok(headers.into())
 }

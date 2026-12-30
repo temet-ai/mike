@@ -11,6 +11,7 @@ use super::{
     NewExample, SyncScope, made_from, origin_read, origin_there, upsert_examples, withdraw_examples,
 };
 use crate::llm::decisions::store;
+use crate::store::persistence::test_support::TestDb;
 
 #[tokio::test]
 async fn a_key_names_a_row_only_with_an_id_of_the_right_shape() -> anyhow::Result<()> {
@@ -328,4 +329,32 @@ async fn a_model_goes_when_a_session_it_learned_from_is_excluded() -> anyhow::Re
     assert!(in_force(&world.persist, &asked()).await?.is_none());
     assert!(!put_in_force_by_hand(&world.persist, &asked(), fitted, "again").await?);
     world.close().await
+}
+
+#[tokio::test]
+async fn the_functions_called_for_each_row_keep_their_plans() -> anyhow::Result<()> {
+    let Some(factory) = TestDb::bootstrap().await? else {
+        return Ok(());
+    };
+    let db = factory.acquire().await?;
+    let persist = db.persist().await?;
+    let functions = [
+        "decisions.is_typed_by_the_operator(bigint)",
+        "decisions.learning_call(text, text, text, text, timestamptz, boolean)",
+        "decisions.learning_example_stands(bigint)",
+    ];
+    let without: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM unnest($1::text[]) AS name
+           JOIN pg_proc p ON p.oid = name::regprocedure
+          WHERE NOT coalesce('plan_cache_mode=auto' = ANY(p.proconfig), false)",
+    )
+    .bind(functions.map(str::to_owned).to_vec())
+    .fetch_all(persist.pool())
+    .await?;
+    assert!(
+        without.is_empty(),
+        "CREATE OR REPLACE FUNCTION dropped SET plan_cache_mode = 'auto' of {without:?}"
+    );
+    persist.pool().close().await;
+    db.cleanup().await
 }
