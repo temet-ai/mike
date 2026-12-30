@@ -21,6 +21,8 @@ pub enum DecisionsCommand {
     ImportReplay(super::decisions_import::DecisionsImportArgs),
     #[command(about = "Write what happened as training examples for the decision model")]
     TrainingSet(DecisionsTrainingSetArgs),
+    #[command(about = "Record a training of the decision model and its scores")]
+    ModelRun(super::decisions_model_run::DecisionsModelRunArgs),
     Replay(super::decisions_replay::DecisionsReplayArgs),
 }
 
@@ -184,6 +186,7 @@ pub async fn run(command: DecisionsCommand, cli: CliOverrides) -> Result<()> {
         DecisionsCommand::Export(args) => export(args, cli).await,
         DecisionsCommand::ImportReplay(args) => super::decisions_import::run(args, cli).await,
         DecisionsCommand::TrainingSet(args) => training_set(args, cli).await,
+        DecisionsCommand::ModelRun(args) => super::decisions_model_run::run(args, cli).await,
         DecisionsCommand::Replay(args) => super::decisions_replay::run(args, cli).await,
     }
 }

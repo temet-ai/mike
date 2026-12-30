@@ -6,9 +6,9 @@ use super::alarm::{Alarm, AlarmText};
 use super::schedule::{Cadence, Period};
 use crate::lessons_settings::meta_memory_loop::MEMORY_REVIEW_ENABLED_KEY;
 use crate::settings::meta_scheduled_jobs::{
-    DECISIONS_LOOP_ENABLED_KEY, KIT_REVIEWS_ENABLED_KEY, LEARNING_AUDIT_ENABLED_KEY,
-    LEARNING_PROMOTE_ENABLED_KEY, LESSON_RELATIONS_ENABLED_KEY, LESSONS_COMMIT_ENABLED_KEY,
-    USAGE_AUDIT_ENABLED_KEY,
+    DECISION_MODEL_ENABLED_KEY, DECISIONS_LOOP_ENABLED_KEY, KIT_REVIEWS_ENABLED_KEY,
+    LEARNING_AUDIT_ENABLED_KEY, LEARNING_PROMOTE_ENABLED_KEY, LESSON_RELATIONS_ENABLED_KEY,
+    LESSONS_COMMIT_ENABLED_KEY, USAGE_AUDIT_ENABLED_KEY,
 };
 
 pub(crate) struct Job {
@@ -233,6 +233,30 @@ pub(super) const DECISIONS_LOOP: Job = Job {
     failure_hint: "It runs `mike decisions loop` (MIKE_BIN, else mike on PATH, else ~/.local/bin/mike) against the capture database; run it by hand with --force to see the error.",
 };
 
+pub(super) const DECISION_MODEL: Job = Job {
+    name: "decision_model",
+    label: "Decision model training",
+    description: "Trains mike's own decision model on what happened since its last training, scores it beside the one in use on cases neither has seen, and puts it live when it is right more often.",
+    script: "scripts/decision-model",
+    checkout_only: true,
+    mike_command: None,
+    args: &[],
+    timeout: Duration::from_secs(12 * 60 * 60),
+    cadence: Cadence {
+        weekday: None,
+        hours: &[20, 21, 22, 23, 0, 1, 2, 3],
+        minute: 5,
+        period: Period::Hour,
+    },
+    nice: 10,
+    leased: false,
+    alarm: None,
+    enabled_key: DECISION_MODEL_ENABLED_KEY,
+    enabled_by_default: true,
+    schedule_text: "hourly at :05 from 20:05 to 03:05 UTC (22:05 to 05:05 in Johannesburg); it trains only on the machine that serves the model, and only when there are new outcomes",
+    failure_hint: "It works in ~/.local/share/mike/one-model: run.log says how far it came, run.err holds the error. Run scripts/decision-model again and it goes on from the last save.",
+};
+
 pub(super) const KIT_REVIEWS: Job = Job {
     name: "kit_reviews",
     label: "Daily kit reviews",
@@ -257,7 +281,7 @@ pub(super) const KIT_REVIEWS: Job = Job {
     failure_hint: "It runs `ask-kit` (ASK_KIT_BIN, else ask-kit on PATH, else ~/.local/bin/ask-kit, version 0.8.0 or newer) and `claude -p` (CLAUDE_BIN, else claude on PATH, else ~/.local/bin/claude) through the proxy on localhost:9988. The last lines say which step failed: a kit or machine that could not be updated, labelling that could not reach its model, a kit whose review session failed, timed out or left a fix unmerged, or a machine that did not get what was merged.",
 };
 
-pub(crate) static JOBS: [Job; 8] = [
+pub(crate) static JOBS: [Job; 9] = [
     PROMOTE,
     AUDIT,
     LESSONS_COMMIT,
@@ -265,6 +289,7 @@ pub(crate) static JOBS: [Job; 8] = [
     LESSON_RELATIONS,
     MEMORY_REVIEW,
     DECISIONS_LOOP,
+    DECISION_MODEL,
     KIT_REVIEWS,
 ];
 

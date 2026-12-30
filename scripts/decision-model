@@ -1,0 +1,5 @@
+#!/bin/sh
+# One night of mike's own decision model (scripts/decisions/one_model); the scheduled job decision_model calls it.
+set -eu
+command -v zsh >/dev/null 2>&1 || { echo "this machine does not serve the decision model"; exit 0; }
+exec zsh "$(cd -- "$(dirname -- "$0")" && pwd)/decisions/one_model/nightly.sh" "$@"
