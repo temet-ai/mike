@@ -23,10 +23,14 @@ pub const HISTORY_BASE: &str = "FROM memory.operator_turns t
    JOIN sessions.sessions ks ON ks.id = f.session_id
    JOIN requests.requests r ON r.id = t.start_request_id
   WHERE t.closed_at IS NOT NULL
-    AND f.prompt_kind = 'genuine'
     AND ks.kind IN ('interactive', 'stage', 'unknown')
     AND r.claude_code_agent_id IS NULL
     AND f.next_state IN ('resolved', 'none_session_settled')";
+
+pub const FROM_A_PERSON: &str = "AND f.prompt_kind = 'genuine'";
+
+pub const FROM_A_PERSON_OR_TO_A_STAGE: &str = "AND (f.prompt_kind = 'genuine'
+         OR (f.prompt_kind = 'launcher' AND ks.kind = 'stage'))";
 
 pub const MAY_HAVE_SOMETHING_TO_JUDGE: &str =
     "AND (f.next_state = 'resolved' OR COALESCE(t.final_assistant_text, '') <> '')";
@@ -56,7 +60,14 @@ pub fn eligible_without_verdict() -> String {
 }
 
 pub fn history_without_verdict() -> String {
-    format!("{HISTORY_BASE} {NOT_LEFT_OUT} {NOT_PERMANENT} {NO_LIVE_VERDICT}")
+    format!("{HISTORY_BASE} {FROM_A_PERSON} {NOT_LEFT_OUT} {NOT_PERMANENT} {NO_LIVE_VERDICT}")
+}
+
+pub fn missed_without_verdict() -> String {
+    format!(
+        "{HISTORY_BASE} {FROM_A_PERSON_OR_TO_A_STAGE} {MAY_HAVE_SOMETHING_TO_JUDGE} \
+         {NOT_LEFT_OUT} {NOT_PERMANENT} {NO_LIVE_VERDICT}"
+    )
 }
 
 pub fn queued_without_verdict() -> String {

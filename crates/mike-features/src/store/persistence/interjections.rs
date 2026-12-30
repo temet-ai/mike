@@ -1,5 +1,4 @@
 pub mod reads;
-pub mod refusals;
 
 use chrono::{DateTime, Utc};
 

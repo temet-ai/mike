@@ -10,7 +10,7 @@ use crate::store::persistence::eval_rejudge::{RejudgeFinish, RejudgeRunRow, Reju
 use crate::store::persistence::operator_turns::judge_claim::HistoryClaim;
 use crate::store::persistence::operator_turns::projection::ProjectionMode;
 
-use super::catch_up::our_model_answers;
+use super::catch_up::{had_its_day, our_model_answers};
 use super::live_judge::{LiveJudge, judge_and_promote};
 use super::reach::Reach;
 use super::turn_sweep::reserve_claim_batch;
@@ -80,7 +80,8 @@ async fn finish_if_done(judge: &LiveJudge<'_>, run: &RejudgeRunRow) -> Option<i6
     } else {
         progress.remaining
     };
-    if !is_done(remaining, judge.shared.left_alone()) {
+    let is_over = is_done(remaining, judge.shared.left_alone()) || had_its_day(run, Utc::now());
+    if !is_over {
         return Some(progress.cap_left_today(run.daily_call_cap));
     }
     ok_or_warn(

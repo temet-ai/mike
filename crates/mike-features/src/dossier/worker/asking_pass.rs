@@ -101,11 +101,10 @@ impl BuilderLoop {
 }
 
 fn log_kinds(tally: Tally) {
-    if tally.found > 0 || tally.held > 0 {
+    if tally.found > 0 {
         tracing::info!(
             asked = tally.found,
             filled = tally.classified,
-            too_long_and_unchanged = tally.held,
             "dossier builder: asked again for the kind of interjections"
         );
     }

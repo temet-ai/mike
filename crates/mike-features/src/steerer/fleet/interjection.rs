@@ -58,14 +58,6 @@ async fn exchange_of(persist: &PersistHandle, interjection: &Interjection) -> Ex
         .unwrap_or_default()
 }
 
-pub async fn refused_for_its_length(
-    persist: &PersistHandle,
-    interjection: &Interjection,
-) -> Option<String> {
-    let exchange = exchange_of(persist, interjection).await;
-    classifier::refused_for_its_length(&interjection.about(&exchange))
-}
-
 fn stage_line(launcher: Launcher, launched_for: &LaunchedFor) -> String {
     let work = launched_for
         .phrase()

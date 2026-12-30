@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -12,12 +11,11 @@ use crate::steerer::correction_classifier as classifier;
 use crate::steerer::gate::strip_harness_scaffold;
 use crate::store::persistence::dossier_repo::DossierPersist as _;
 use crate::store::persistence::interjections::PastInterjection;
-use crate::store::persistence::interjections::refusals::AskedOf;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const BATCH: i64 = 200;
 const READ: i64 = 1000;
-const PER_PASS: u64 = 50;
+const PER_PASS: usize = 50;
 const LOOKS_BACK: Duration = Duration::from_secs(3 * 24 * 3600);
 
 pub const POLICY: Policy = classifier::POLICY.within(LOOKS_BACK);
@@ -27,7 +25,6 @@ pub struct Tally {
     pub found: u64,
     pub recorded: u64,
     pub classified: u64,
-    pub held: u64,
     pub nobody_answers: bool,
 }
 
@@ -65,22 +62,13 @@ pub async fn fill_missing_kinds(
 ) -> Result<Tally, PersistError> {
     let decider = decider.with_policy(&POLICY);
     let persist = decider.persist();
-    let since = now - LOOKS_BACK;
     let waiting = persist
         .dossier()
-        .interjections_without_a_kind(since, READ)
+        .interjections_without_a_kind(now - LOOKS_BACK, READ)
         .await?;
     let askable = askable(persist, &waiting).await;
-    let refused = refused_before(&decider, since, &askable).await?;
     let mut tally = Tally::default();
-    for past in &askable {
-        if tally.found == PER_PASS {
-            break;
-        }
-        if would_be_refused_again(persist, past, &refused).await {
-            tally.held += 1;
-            continue;
-        }
+    for past in askable.iter().take(PER_PASS) {
         actors::views_for(persist, &[past.session_db_id]).await;
         let reading = interjection::record(persist, past, Some(&decider)).await?;
         tally.found += 1;
@@ -91,37 +79,6 @@ pub async fn fill_missing_kinds(
         }
     }
     Ok(tally)
-}
-
-async fn refused_before(
-    decider: &Decider,
-    since: DateTime<Utc>,
-    askable: &[Interjection],
-) -> Result<HashMap<i64, String>, PersistError> {
-    let requests: Vec<i64> = askable.iter().map(|past| past.request_id).collect();
-    let asked = AskedOf {
-        point: classifier::POINT,
-        question_set: classifier::INTERJECTION_SET,
-        answerer: &decider.answerer_revision(),
-    };
-    decider
-        .persist()
-        .dossier()
-        .last_refusals(asked, since, &requests)
-        .await
-}
-
-async fn would_be_refused_again(
-    persist: &PersistHandle,
-    past: &Interjection,
-    refused: &HashMap<i64, String>,
-) -> bool {
-    let Some(before) = refused.get(&past.request_id) else {
-        return false;
-    };
-    interjection::refused_for_its_length(persist, past)
-        .await
-        .is_some_and(|now| now == *before)
 }
 
 async fn askable(persist: &PersistHandle, waiting: &[PastInterjection]) -> Vec<Interjection> {

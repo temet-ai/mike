@@ -1,6 +1,6 @@
 use chrono::{DateTime, Duration, Utc};
 
-use super::{begin, due, waiting, window};
+use super::{begin, due, had_its_day, waiting, window};
 use crate::judge_worker::jev_turn::jev_turn_tests::{
     NEARLY_A_FAULT, REDIRECTED, answer_with_the_last_turn, jev_server,
 };
@@ -45,6 +45,16 @@ fn due_once_a_day_and_never_beside_another_run() {
     assert!(due(&[run("operator", "done", newer)], now));
     assert!(!due(&[run("operator", "running", day_old)], now));
     assert!(!due(&[run(CATCH_UP, "queued", day_old)], now));
+}
+
+#[test]
+fn a_catch_up_ends_after_a_day_so_that_the_next_one_sees_newer_turns() {
+    let now = Utc::now();
+    let day_old = now - Duration::days(1);
+    assert!(had_its_day(&run(CATCH_UP, "running", day_old), now));
+    let newer = day_old + Duration::minutes(1);
+    assert!(!had_its_day(&run(CATCH_UP, "running", newer), now));
+    assert!(!had_its_day(&run("operator", "running", day_old), now));
 }
 
 async fn closed_days_ago(f: &Fixture) -> anyhow::Result<()> {
@@ -167,6 +177,53 @@ async fn catch_up_waits_for_new_turns_and_asks_only_mikes_own_model() -> anyhow:
     assert_eq!(f.verdict_count().await?, 3);
     assert_eq!(f.model.calls(), 0);
     assert_eq!(proposals_queued(&f).await?, 0);
+    f.cleanup().await
+}
+
+#[tokio::test]
+async fn catch_up_judges_the_task_a_program_gave_a_stage_session() -> anyhow::Result<()> {
+    let Some(f) = Fixture::new(4).await? else {
+        return Ok(());
+    };
+    let [launched, ..] = answer_with_the_last_turn(&f).await?;
+    closed_days_ago(&f).await?;
+    sqlx::query(
+        "UPDATE memory.turn_facts SET prompt_kind = 'launcher' WHERE operator_turn_id = $1",
+    )
+    .bind(launched)
+    .execute(f.persist.pool())
+    .await?;
+    let window = window(f.bundle.id, Utc::now());
+    assert_eq!(waiting(&f.persist, &window).await?, 3);
+    sqlx::query(
+        "UPDATE sessions.sessions s SET kind = 'stage' FROM memory.operator_turns t
+          WHERE t.id = $1 AND s.id = t.session_id",
+    )
+    .bind(launched)
+    .execute(f.persist.pool())
+    .await?;
+    assert_eq!(waiting(&f.persist, &window).await?, 4);
+    let server = jev_server(&[(REDIRECTED, 0.55), NEARLY_A_FAULT]).await;
+    let overlay = typed_stub::overlay(&server.uri());
+    let shared = LiveJudgeShared::default();
+    let judge = LiveJudge {
+        jev: Some(Decider::with_mode(
+            &f.persist,
+            &overlay,
+            crate::analysis::judge::jev::POINT,
+            DecisionMode::On,
+        )),
+        ..f.judge(&f.persist, &shared)
+    };
+    assert!(begin(&judge, &overlay, Utc::now()).await?.is_some());
+    drain(&judge, &mut breaker(), true).await;
+    let is_judged: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM memory.turn_verdicts WHERE operator_turn_id = $1)",
+    )
+    .bind(launched)
+    .fetch_one(f.persist.pool())
+    .await?;
+    assert!(is_judged);
     f.cleanup().await
 }
 

@@ -2,9 +2,10 @@ use super::{LiveJudge, mark_unjudged};
 use crate::analysis::judge::JudgeOutcome;
 use crate::analysis::judge::evidence::NOT_READ;
 use crate::analysis::judge::input_v2::JudgeTurnContext;
-use crate::analysis::judge::jev::{Unjudged, askable};
+use crate::analysis::judge::jev::askable;
 use crate::judge_worker::held_to_receipts::judge_by_reading;
 use crate::judge_worker::jev_turn::{facts_of, judge_v2};
+use crate::judge_worker::reach::Reach;
 use crate::judge_worker::turn_sweep::attribute_turn_under;
 use crate::judge_worker::v2_judge::{V2Judged, context_from_row};
 use crate::llm::OpenRouterClient;
@@ -20,10 +21,10 @@ pub(super) async fn judge_fresh(
     turn_id: i64,
 ) -> Option<Result<V2Judged, JudgeOutcome>> {
     let (eval, bundle_id) = (judge.persist.eval(), judge.bundle.id);
-    let row = if judge.reach.is_live() {
-        eval.eligible_judge_turn_context(bundle_id, turn_id).await
-    } else {
-        eval.older_judge_turn_context(bundle_id, turn_id).await
+    let row = match judge.reach {
+        Reach::Live => eval.eligible_judge_turn_context(bundle_id, turn_id).await,
+        Reach::History => eval.older_judge_turn_context(bundle_id, turn_id).await,
+        Reach::CatchUp => eval.missed_judge_turn_context(bundle_id, turn_id).await,
     };
     let ctx = context_from_row(&ok_or_warn(row, "live_judge.refresh_context")??)?;
     if !has_something_to_judge(&ctx) {
@@ -34,11 +35,9 @@ pub(super) async fn judge_fresh(
     let turn_llm = attribute_turn_under(policy, persist, judge.llm, reservation, turn_id).await?;
     let second = judge.reach.may_ask_another_model().then_some(&turn_llm);
     match read_by_our_model(judge, second, &ctx).await {
-        Ok(judged) => Some(Ok(judged)),
-        Err(why) if waits_for_our_model(judge) => {
-            (!is_left_unread(turn_id, why)).then_some(Err(JudgeOutcome::Refused))
-        }
-        Err(_) => Some(judge_by_reading(persist, second?, &judge.bundle.cfg, &ctx).await),
+        Some(judged) => Some(Ok(judged)),
+        None if waits_for_our_model(judge) => Some(Err(JudgeOutcome::Refused)),
+        None => Some(judge_by_reading(persist, second?, &judge.bundle.cfg, &ctx).await),
     }
 }
 
@@ -46,8 +45,8 @@ pub(super) async fn read_by_our_model(
     judge: &LiveJudge<'_>,
     second: Option<&OpenRouterClient>,
     ctx: &JudgeTurnContext,
-) -> Result<V2Judged, Unjudged> {
-    let decider = judge.jev.as_ref().ok_or(Unjudged::NoAnswer)?;
+) -> Option<V2Judged> {
+    let decider = judge.jev.as_ref()?;
     judge_v2(
         decider,
         judge.local.as_ref(),
@@ -57,17 +56,6 @@ pub(super) async fn read_by_our_model(
         judge.threshold,
     )
     .await
-}
-
-pub(super) fn is_left_unread(turn_id: i64, why: Unjudged) -> bool {
-    let never_fits = why == Unjudged::NeverFits;
-    if never_fits {
-        tracing::warn!(
-            turn_id,
-            "live judge: the turn is longer than our model reads; it is asked again when its facts change"
-        );
-    }
-    never_fits
 }
 
 pub(super) fn has_something_to_judge(ctx: &JudgeTurnContext) -> bool {

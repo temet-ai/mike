@@ -122,8 +122,8 @@ async fn an_interjection_that_is_too_slow_does_not_stop_the_pass() -> anyhow::Re
     f.slow.store(false, Ordering::SeqCst);
     let again = interjection_kinds(&env, Utc::now()).await?;
     assert_eq!(
-        (again.found, again.held),
-        (2, 0),
+        (again.found, again.classified),
+        (2, 1),
         "a timeout and a refusal for another reason are both asked again"
     );
     assert_eq!(
@@ -170,5 +170,43 @@ async fn commands_and_sessions_nobody_judges_take_no_place_in_the_pass() -> anyh
     let kinds = f.kinds_of_interjections().await?;
     assert_eq!(kinds.last(), Some(&Some("stage_correction".to_owned())));
     assert_eq!(kinds.iter().flatten().count(), 1);
+    f.cleanup().await
+}
+
+#[tokio::test]
+async fn an_interjection_in_a_session_with_a_very_long_opening_gets_its_kind() -> anyhow::Result<()>
+{
+    let Some(f) = Fixture::with_the_decider_down().await? else {
+        return Ok(());
+    };
+    f.comes_back();
+    let session = f.session(Some("temet_work")).await?;
+    let opening = f.prompt(session, 0, "Review the pull request.").await?;
+    let turn: i64 = sqlx::query_scalar(
+        "UPDATE memory.operator_turns SET final_assistant_text = $2
+          WHERE start_request_id = $1 RETURNING id",
+    )
+    .bind(opening)
+    .bind("a".repeat(60_000))
+    .fetch_one(f.persist.pool())
+    .await?;
+    seed_final_answers(f.persist.pool(), &[turn]).await?;
+    let words = "that was the wrong branch";
+    let request = f.prompt(session, 1, words).await?;
+    f.persist
+        .dossier()
+        .record_interjection(request, words)
+        .await?;
+
+    let done = interjection_kinds(&f.env_of_the_local_model(), Utc::now()).await?;
+    assert_eq!((done.found, done.classified), (1, 1));
+    let sent = f.server.received_requests().await.unwrap_or_default();
+    let asked: Value = sent
+        .last()
+        .map(|request| request.body_json())
+        .transpose()?
+        .unwrap_or_default();
+    let state = asked["state"].as_str().unwrap_or_default();
+    assert!(state.contains(words) && state.chars().count() <= 8_000);
     f.cleanup().await
 }
