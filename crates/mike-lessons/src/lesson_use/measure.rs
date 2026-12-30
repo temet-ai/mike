@@ -32,26 +32,3 @@ impl Dice {
         (self.next() % limit.max(1) as u64) as usize
     }
 }
-
-pub fn ranks(scores: &[f64]) -> Vec<f64> {
-    let mut order: Vec<usize> = (0..scores.len()).collect();
-    order.sort_by(|a, b| scores[*a].total_cmp(&scores[*b]));
-    let mut ranks = vec![0.0; scores.len()];
-    let mut from = 0;
-    while from < order.len() {
-        let mut to = from;
-        while to + 1 < order.len() && scores[order[to + 1]] == scores[order[from]] {
-            to += 1;
-        }
-        let shared = (from + to) as f64 / 2.0 + 1.0;
-        for at in &order[from..=to] {
-            ranks[*at] = shared;
-        }
-        from = to + 1;
-    }
-    ranks
-}
-
-#[cfg(test)]
-#[path = "measure_tests.rs"]
-mod tests;

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
@@ -110,42 +110,43 @@ fn learned(served: &Served, key: &str, question: &Question, state: &Value) -> Op
     })
 }
 
+fn leave_a_part_of_an_axis_to_the_caller(
+    axis: &str,
+    questions: &BTreeMap<String, Question>,
+    answers: &mut BTreeMap<String, Learned>,
+) {
+    let of_axis = || questions.keys().filter(|key| axis_of(key) == axis);
+    if of_axis().all(|key| answers.get(key).is_some_and(|one| one.decides)) {
+        return;
+    }
+    for key in of_axis() {
+        if let Some(one) = answers.get_mut(key) {
+            one.decides = false;
+            one.set_aside_by = one.set_aside_by.or(Some(CALL_NOT_WHOLE));
+        }
+    }
+}
+
 pub fn answer(
     point: &str,
     variant: &str,
     state: &Value,
     questions: &BTreeMap<String, Question>,
 ) -> BTreeMap<String, Learned> {
-    with_candidate(point, variant, state, questions, None)
-}
-
-pub(crate) fn with_candidate(
-    point: &str,
-    variant: &str,
-    state: &Value,
-    questions: &BTreeMap<String, Question>,
-    candidate: Option<&std::sync::Arc<Served>>,
-) -> BTreeMap<String, Learned> {
-    let mut needs_the_whole_call = false;
+    let mut read_together = BTreeSet::new();
     let mut answers: BTreeMap<String, Learned> = questions
         .iter()
         .filter_map(|(key, question)| {
             let axis = axis_of(key);
-            let active = served(point, variant, &axis);
-            let served = candidate
-                .filter(|fit| fit.axis == axis && fit.point == point && fit.variant == variant)
-                .cloned()
-                .or(active)?;
-            needs_the_whole_call |= served.whole_call;
+            let served = served(point, variant, &axis)?;
+            if served.whole_call {
+                read_together.insert(axis);
+            }
             Some((key.clone(), learned(&served, key, question, state)?))
         })
         .collect();
-    let is_whole = answers.len() == questions.len() && answers.values().all(|one| one.decides);
-    if needs_the_whole_call && !is_whole {
-        for one in answers.values_mut() {
-            one.decides = false;
-            one.set_aside_by = one.set_aside_by.or(Some(CALL_NOT_WHOLE));
-        }
+    for axis in read_together {
+        leave_a_part_of_an_axis_to_the_caller(&axis, questions, &mut answers);
     }
     answers
 }

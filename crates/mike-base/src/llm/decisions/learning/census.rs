@@ -1,14 +1,12 @@
 use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Duration, Utc};
+use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::bound::{Bound, downside};
 use super::case::{Case, Evidence};
-use super::compare::{Pair, doubt_after};
 use super::evidence_store::Today;
-use super::figures::pairs;
 use super::model::Model;
 use super::population::{Opportunity, population};
 use super::reading::Reader;
@@ -86,14 +84,6 @@ impl Census {
     }
 }
 
-pub(super) struct Sample<'a> {
-    pub measured: Vec<&'a Case>,
-    pub remaining: Vec<&'a Case>,
-    pub observed: Vec<Pair>,
-    pub bound: Option<Bound>,
-    pub report: Value,
-}
-
 fn baseline(item: &Opportunity, reader: Reader) -> Option<&str> {
     if !matches!(
         item.status.as_deref(),
@@ -119,78 +109,43 @@ fn unique<'a>(test: &[&'a Case]) -> HashMap<i64, &'a Case> {
         .collect()
 }
 
-impl<'a> Sample<'a> {
-    pub fn of(split: &Split<'a>, setting: &Setting<'_>, fitted: &Model, seed: u64) -> Self {
-        let Some(live) = split.census else {
-            let (measured, remaining): (Vec<_>, Vec<_>) =
-                split.test.iter().copied().partition(|c| c.whole_point);
-            let observed = pairs(&measured, setting.reader, fitted, setting.in_force);
-            return Self {
-                measured,
-                remaining,
-                observed,
-                bound: None,
-                report: Value::Null,
-            };
+#[derive(Default, Serialize)]
+struct LiveTest {
+    eligible: usize,
+    paired: usize,
+    example_ids: Vec<i64>,
+    no_outcome: usize,
+    no_reference: usize,
+    no_context: usize,
+}
+
+pub(super) fn live_test(split: &Split<'_>, setting: &Setting<'_>, fitted: &Model) -> Value {
+    let Some(live) = split.census else {
+        return Value::Null;
+    };
+    let by_id = unique(&split.test);
+    let mut found = LiveTest::default();
+    let mut used = HashSet::new();
+    for (item, group) in live.since(split.windows.test_from) {
+        found.eligible += 1;
+        let Some(&case) = item
+            .example_id
+            .and_then(|id| by_id.get(&id))
+            .filter(|c| c.item_key == item.item_key && c.group == group && !used.contains(&c.id))
+        else {
+            found.no_outcome += 1;
+            continue;
         };
-        let by_id = unique(&split.test);
-        let mut measured = Vec::new();
-        let mut used = HashSet::new();
-        let mut unknown = Vec::new();
-        let mut no_reference = 0;
-        let mut no_context = 0;
-        let mut yes_no = true;
-        for (item, group) in live.since(split.windows.test_from) {
-            yes_no &= item.yes_no;
-            let Some(&case) = item.example_id.and_then(|id| by_id.get(&id)).filter(|c| {
-                c.item_key == item.item_key && c.group == group && !used.contains(&c.id)
-            }) else {
-                unknown.push(group);
-                continue;
-            };
-            let before = baseline(item, setting.reader);
-            if before.is_none() || before != case.incumbent.as_deref() {
-                no_reference += 1;
-                unknown.push(group);
-            } else if !can_read(case, setting, fitted) {
-                no_context += 1;
-                unknown.push(group);
-            } else {
-                used.insert(case.id);
-                measured.push(case);
-            }
-        }
-        let remaining = split
-            .test
-            .iter()
-            .copied()
-            .filter(|case| !used.contains(&case.id))
-            .collect();
-        let observed = pairs(&measured, setting.reader, fitted, setting.in_force);
-        let kinds = ["true", "false"];
-        let bound = downside(
-            &observed,
-            &unknown,
-            setting.policy,
-            doubt_after(setting.looks),
-            seed,
-            yes_no.then_some(kinds.as_slice()),
-        );
-        let report = json!({
-            "eligible": observed.len() + unknown.len(),
-            "paired": observed.len(),
-            "example_ids": measured.iter().map(|case| case.id).collect::<Vec<_>>(),
-            "no_outcome": unknown.len() - no_reference - no_context,
-            "no_reference": no_reference,
-            "no_context": no_context,
-            "worst_case": bound,
-        });
-        Self {
-            measured,
-            remaining,
-            observed,
-            bound: Some(bound),
-            report,
+        let before = baseline(item, setting.reader);
+        if before.is_none() || before != case.incumbent.as_deref() {
+            found.no_reference += 1;
+        } else if !can_read(case, setting, fitted) {
+            found.no_context += 1;
+        } else {
+            used.insert(case.id);
+            found.example_ids.push(case.id);
         }
     }
+    found.paired = found.example_ids.len();
+    json!(found)
 }

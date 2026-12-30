@@ -1,11 +1,10 @@
 SELECT f.artifact_id, f.activated_at,
-       CASE WHEN f.cause IN ('better', 'faster') THEN f.previous_id END AS fallback_id,
+       CASE WHEN f.cause = 'better' THEN f.previous_id END AS fallback_id,
        a.model,
        made.learned_from,
        made.metrics -> 'compared' AS test,
        (SELECT count(*) FROM decisions.learning_loads l
-         WHERE l.artifact_id = f.artifact_id AND l.status = 'corrupt') AS corrupt_on,
-       decisions.learning_proof_changed(f.artifact_id) AS proof_changed
+         WHERE l.artifact_id = f.artifact_id AND l.status = 'corrupt') AS corrupt_on
   FROM decisions.learning_in_force f
   JOIN decisions.learning_artifacts a ON a.id = f.artifact_id
   LEFT JOIN LATERAL (

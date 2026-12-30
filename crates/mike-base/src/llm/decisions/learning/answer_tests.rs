@@ -6,7 +6,7 @@ use super::cutoffs::Cutoffs;
 use super::fit::fit;
 use super::made_up_cases::{alone_with_the_models_in_force_now, ranked, yes_no};
 use super::model::Model;
-use super::served::{CALLER_CUT_OFF, NO_CUT_OFF_KNOWN, Served, put_in_force};
+use super::served::{CALLER_CUT_OFF, Served, put_in_force};
 use super::{answer, case, features_of, predict, stripped, version};
 use crate::llm::decisions::{Answer, NoulCriteria, Question};
 
@@ -191,7 +191,7 @@ fn answer_below_todays_cutoff_is_only_a_comparison_and_keeps_its_real_chance() -
     for (cutoffs_now, set_aside_by) in [
         (Some(Cutoffs::of(&[("true", 0.5)])), None),
         (Some(Cutoffs::of(&[("true", real)])), Some(CALLER_CUT_OFF)),
-        (None, Some(NO_CUT_OFF_KNOWN)),
+        (None, None),
     ] {
         served.cutoffs_now = cutoffs_now;
         put_in_force(vec![served.clone()]);

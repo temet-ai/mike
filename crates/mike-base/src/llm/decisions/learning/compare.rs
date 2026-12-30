@@ -2,8 +2,6 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::policy::Policy;
-
 pub const DRAWS: usize = 4000;
 pub const USUAL_DOUBT: f64 = 0.05;
 pub const MOST_LOOKS: usize = 10;
@@ -177,16 +175,5 @@ impl Comparison {
             (true, false) => self.losses += 1,
             _ => self.ties += 1,
         }
-    }
-
-    pub fn worse_answers(&self, policy: &Policy) -> Vec<String> {
-        self.by_answer
-            .iter()
-            .filter(|(answer, figures)| {
-                let lost = figures.before_right as f64 - figures.after_right as f64;
-                lost > policy.may_lose(answer, figures.cases)
-            })
-            .map(|(answer, _)| answer.clone())
-            .collect()
     }
 }

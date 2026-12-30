@@ -142,8 +142,7 @@ export function causeWord(cause: string): string {
 }
 
 const ACTIVATION_CAUSES: Record<ActivationCause, string> = {
-	better: 'Did better on newer cases',
-	faster: 'Same answers, faster',
+	better: 'A newer model took over',
 	worse_in_use: 'Did worse in use',
 	unreadable: 'Could not be read',
 	evidence_withdrawn: 'Its evidence was withdrawn',

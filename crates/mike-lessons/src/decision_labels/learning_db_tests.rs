@@ -204,7 +204,7 @@ async fn check_comparison_only(
     ];
     assert_eq!(runs_of_lessons(persist).await?, runs);
     let changed: (i64, i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM decisions.learning_activations),
+        "SELECT (SELECT count(*) FROM decisions.learning_activations WHERE point = 'lesson_supply'),
                 (SELECT count(*) FROM decisions.learning_replays),
                 (SELECT count(*) FROM memory.lesson_selection_fits)",
     )
@@ -287,7 +287,7 @@ async fn learning_pass_fits_only_on_whole_evidence_and_stops_when_the_setting_is
         1,
         "the other point's source still fails"
     );
-    assert_eq!(first.learning.count(Step::Kept), 1, "{first:?}");
+    assert_eq!(first.learning.count(Step::Activated), 1, "{first:?}");
     assert_eq!(fitted(&persist).await?, 1);
 
     let mut nothing_new = Pass::default();

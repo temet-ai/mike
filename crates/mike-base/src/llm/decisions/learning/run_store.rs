@@ -22,8 +22,6 @@ pub struct Asked {
 pub struct LastRun {
     pub manifest_digest: String,
     pub groups: i64,
-    pub held_back: bool,
-    pub timing_wait: Option<Value>,
     pub finished_at: DateTime<Utc>,
 }
 
@@ -36,7 +34,6 @@ pub struct InForce {
     pub learned_from: Vec<i64>,
     pub test: Option<Comparison>,
     pub corrupt_on: i64,
-    pub proof_changed: bool,
 }
 
 #[derive(sqlx::FromRow)]
@@ -48,13 +45,11 @@ struct InForceRow {
     learned_from: Option<Vec<i64>>,
     test: Option<Value>,
     corrupt_on: i64,
-    proof_changed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cause {
-    Better,
-    Faster,
+    NewFit,
     WorseInUse,
     Unreadable,
     EvidenceWithdrawn,
@@ -64,8 +59,7 @@ pub enum Cause {
 impl Cause {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Better => "better",
-            Self::Faster => "faster",
+            Self::NewFit => "better",
             Self::WorseInUse => "worse_in_use",
             Self::Unreadable => "unreadable",
             Self::EvidenceWithdrawn => "evidence_withdrawn",
@@ -94,8 +88,8 @@ pub async fn questions(persist: &PersistHandle) -> Result<Vec<Asked>, PersistErr
 pub async fn policy(persist: &PersistHandle, asked: &Asked) -> Result<Policy, PersistError> {
     crate::metrics::time_db("learning_policy", async {
         let found: Option<Policy> = sqlx::query_as(
-            "SELECT min_gain, protected, critical, never_wrongly, error_costs, cutoffs, whole_call, min_test_groups, min_class_examples,
-                    min_confidence, speed_margin
+            "SELECT protected, critical, never_wrongly, error_costs, cutoffs, whole_call, min_test_groups, min_class_examples,
+                    min_confidence
                FROM decisions.learning_policies
               WHERE point = $1 AND axis IN ($2, '*')
               ORDER BY axis = '*'
@@ -110,9 +104,7 @@ pub async fn policy(persist: &PersistHandle, asked: &Asked) -> Result<Policy, Pe
     .await
 }
 
-// A new split or admission rule gets an immediate pass over existing
-// evidence. Earlier looks still count when we test a proposed change.
-pub const LEARNER_VERSION: i32 = 3;
+pub const LEARNER_VERSION: i32 = 4;
 
 pub async fn last_run(
     persist: &PersistHandle,
@@ -120,8 +112,7 @@ pub async fn last_run(
 ) -> Result<Option<LastRun>, PersistError> {
     crate::metrics::time_db("learning_last_run", async {
         Ok(sqlx::query_as(
-            "SELECT manifest_digest, coalesce((counts ->> 'groups')::bigint, 0) AS groups,
-                    metrics ? 'held_back' AS held_back, metrics->'timing_wait' AS timing_wait, finished_at
+            "SELECT manifest_digest, coalesce((counts ->> 'groups')::bigint, 0) AS groups, finished_at
                FROM decisions.learning_runs
               WHERE point = $1 AND variant = $2 AND axis = $3
                 AND metrics -> 'learner_version' = to_jsonb($4::integer)
@@ -210,7 +201,6 @@ pub async fn in_force(
             learned_from: row.learned_from.unwrap_or_default(),
             test: row.test.and_then(|test| serde_json::from_value(test).ok()),
             corrupt_on: row.corrupt_on,
-            proof_changed: row.proof_changed,
         }))
     })
     .await
@@ -242,39 +232,11 @@ pub async fn applied(
     .await
 }
 
-pub async fn is_used_live(persist: &PersistHandle, asked: &Asked) -> Result<bool, PersistError> {
-    crate::metrics::time_db("learning_is_used_live", async {
-        Ok(sqlx::query_scalar(
-            "SELECT EXISTS (
-                SELECT 1
-                  FROM decisions.opportunities o
-                  JOIN decisions.items i ON i.opportunity_id = o.id
-                  JOIN decisions.effects e ON e.item_id = i.id
-                  JOIN decisions.attempts a ON a.id = e.attempt_id
-                 WHERE o.point = $1 AND o.variant = $2 AND i.axis = $3
-                   AND o.mode = 'on' AND o.origin = 'live' AND o.eligibility = 'eligible'
-                   AND i.left_out_by IS NULL
-                   AND a.role = 'active' AND a.outcome = 'answered'
-                   AND (e.overridden_by IS NULL OR e.overridden_by IN ('operator', 'review_label'))
-                   AND e.status IN ('delivered', 'no_action')
-                   AND o.first_asked_at > now() - interval '14 days')",
-        )
-        .bind(&asked.point)
-        .bind(&asked.variant)
-        .bind(&asked.axis)
-        .fetch_one(persist.pool())
-        .await?)
-    })
-    .await
-}
-
 #[derive(sqlx::FromRow)]
 pub struct Earlier {
     pub digest: String,
     pub model: Value,
-    pub learned_from: Option<Vec<i64>>,
     pub was_taken_out: bool,
-    pub proof_changed: bool,
 }
 
 pub async fn earlier(
@@ -348,8 +310,7 @@ async fn changed(
                 SELECT f.artifact_id FROM decisions.learning_in_force f
                  WHERE f.point = $1 AND f.variant = $2 AND f.axis = $3)
             AND $4 IS DISTINCT FROM $5
-            AND ($4 IS NULL OR (decisions.learning_artifact_stands($4)
-                                 AND ($6 = 'by_hand' OR NOT decisions.learning_proof_changed($4))))",
+            AND ($4 IS NULL OR decisions.learning_artifact_stands($4))",
     )
     .bind(&asked.point)
     .bind(&asked.variant)
@@ -413,14 +374,8 @@ pub async fn record(
     finished: &Finished<'_>,
 ) -> Result<(i64, bool), PersistError> {
     let study = finished.study;
-    if !super::speed::approved(asked, persist.host_machine(), study, finished.policy) {
-        return Err(PersistError::DataInvariant(
-            "automatic promotion needs a matched timing comparison".into(),
-        ));
-    }
     let cause = match study.decision {
-        Decision::Better => Some(Cause::Better),
-        Decision::Faster => Some(Cause::Faster),
+        Decision::Activated => Some(Cause::NewFit),
         Decision::Kept | Decision::Insufficient => None,
     };
     crate::metrics::time_db("learning_record_run", async {
@@ -444,7 +399,7 @@ pub async fn record(
             .bind(serde_json::to_value(finished.policy)?)
             .bind(&study.metrics)
             .bind(match study.decision {
-                Decision::Better | Decision::Faster => "activated",
+                Decision::Activated => "activated",
                 Decision::Kept => "kept",
                 Decision::Insufficient => "insufficient",
             })

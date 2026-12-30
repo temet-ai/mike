@@ -87,16 +87,6 @@ fn test_scope(metrics: &Value) -> Option<String> {
             " {missing} lacked a matching answer or the original context."
         ));
     }
-    if let Some(gain) = live["worst_case"]["gain_low"]
-        .as_f64()
-        .filter(|_| paired > 0)
-        && paired < eligible
-    {
-        summary.push_str(&format!(
-            " Counting every gap as a loss puts the lower bound at {:+.1} points.",
-            gain * 100.0
-        ));
-    }
     Some(summary)
 }
 
@@ -258,7 +248,7 @@ mod tests {
         let input = fit(json!({
             "compared": {"pairs": 8, "before_right": 4, "after_right": 6},
             "live_test": {"paired": 8, "eligible": 13, "no_outcome": 2, "no_reference": 1,
-                "no_context": 2, "worst_case": {"gain_low": -0.28}}
+                "no_context": 2}
         }));
         let shown = fit_shown(input, &[]);
         assert_eq!(shown.after, Some(Share { right: 6, total: 8 }));
@@ -266,7 +256,6 @@ mod tests {
         assert!(reason.contains("compared 8 of 13"));
         assert!(reason.contains("2 lacked an independent outcome"));
         assert!(reason.contains("3 lacked a matching answer"));
-        assert!(reason.contains("-28.0 points"));
         assert_eq!(test_scope(&json!({})), None);
     }
 

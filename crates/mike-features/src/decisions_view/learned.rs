@@ -188,13 +188,7 @@ fn second_answer(counts: &Value) -> Option<i64> {
     Some(counts.get(1).copied().unwrap_or(0))
 }
 
-fn shared(
-    asking: &Asking<'_>,
-    ranked: bool,
-    fit: Option<&Fit>,
-    terms: (i64, i64),
-) -> [Requirement; 3] {
-    let (each, groups) = terms;
+fn shared(asking: &Asking<'_>, ranked: bool, fit: Option<&Fit>, each: i64) -> [Requirement; 2] {
     let counts = fit.map(|f| &f.counts);
     let have = |path: &str| counts.and_then(|c| at(c, path));
     let used = |part: fn(&Fit) -> Option<i32>| fit.and_then(part).map(i64::from);
@@ -215,11 +209,6 @@ fn shared(
             ("calibration", "cases"),
             have("/calibration/cases").or_else(|| used(|f| f.calibration)),
             Some(each),
-        ),
-        asking.needs(
-            ("test", "separate sessions or tasks"),
-            have("/test/groups"),
-            Some(groups),
         ),
     ]
 }
@@ -257,16 +246,10 @@ pub fn requirements_of(fit: &Fit, terms: &[Terms]) -> Vec<Requirement> {
         return lessons(&asking, &fit.metrics);
     }
     let usual = Policy::default();
-    let term = |name: &str, usual: i32| {
-        fit.policy[name]
-            .as_i64()
-            .unwrap_or_else(|| i64::from(usual))
-    };
     let ranked = is_ranked(terms, &fit.variant, &fit.axis);
-    let wanted = (
-        term("min_class_examples", usual.min_class_examples),
-        term("min_test_groups", usual.min_test_groups),
-    );
+    let wanted = fit.policy["min_class_examples"]
+        .as_i64()
+        .unwrap_or_else(|| i64::from(usual.min_class_examples));
     shared(&asking, ranked, Some(fit), wanted).into()
 }
 
@@ -286,10 +269,7 @@ pub fn needs(fits: &[Fit], terms: &[Terms]) -> Vec<Requirement> {
             variant: &first.variant,
             axis: &first.axis,
         };
-        let wanted = (
-            i64::from(first.per_answer.unwrap_or(usual.min_class_examples)),
-            i64::from(first.groups.unwrap_or(usual.min_test_groups)),
-        );
+        let wanted = i64::from(first.per_answer.unwrap_or(usual.min_class_examples));
         rows.extend(shared(&asking, first.ranked, None, wanted));
     }
     rows
@@ -303,11 +283,7 @@ pub fn needs_without_a_case(sources: &[Source]) -> Vec<Requirement> {
         .collect();
     axes.sort_unstable();
     axes.dedup();
-    let usual = Policy::default();
-    let wanted = (
-        i64::from(usual.min_class_examples),
-        i64::from(usual.min_test_groups),
-    );
+    let wanted = i64::from(Policy::default().min_class_examples);
     axes.into_iter()
         .flat_map(|axis| shared(&Asking { variant: "", axis }, true, None, wanted))
         .map(|need| Requirement {

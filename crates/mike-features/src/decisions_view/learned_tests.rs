@@ -144,21 +144,19 @@ fn a_fit_is_measured_by_the_policy_it_was_judged_by() {
         "run:1",
         counts,
         Value::Null,
-        json!({"min_class_examples": 40, "min_test_groups": 25}),
+        json!({"min_class_examples": 40}),
     );
     assert_eq!(
         counted(&requirements_of(&judged, &[])),
         vec![
             ("train", Some(20), Some(40)),
             ("calibration", Some(18), Some(40)),
-            ("test", Some(12), Some(25)),
         ]
     );
     let among_options = Terms {
         variant: VARIANT.to_owned(),
         axis: "which".to_owned(),
         ranked: true,
-        groups: None,
         per_answer: None,
         has_run: true,
     };
@@ -177,13 +175,12 @@ fn a_fit_that_kept_no_counts_shows_how_many_cases_it_used() {
         variant: VARIANT.to_owned(),
         axis: "which".to_owned(),
         ranked: true,
-        groups: None,
         per_answer: None,
         has_run: true,
     };
     let rows = requirements_of(&used, &[among_options]);
     let have: Vec<Option<i64>> = rows.iter().map(|row| row.have).collect();
-    assert_eq!(have, vec![Some(300), Some(50), None]);
+    assert_eq!(have, vec![Some(300), Some(50)]);
 }
 
 #[test]
@@ -204,17 +201,12 @@ fn a_question_without_a_run_shows_the_terms_of_its_first_fit() {
         variant: VARIANT.to_owned(),
         axis: "which".to_owned(),
         ranked: false,
-        groups: Some(12),
         per_answer: None,
         has_run: false,
     };
     assert_eq!(
         counted(&needs(&[], &[first])),
-        vec![
-            ("train", None, Some(20)),
-            ("calibration", None, Some(20)),
-            ("test", None, Some(12)),
-        ]
+        vec![("train", None, Some(5)), ("calibration", None, Some(5)),]
     );
 }
 
@@ -244,7 +236,6 @@ fn a_question_without_a_case_shows_how_far_it_is_from_a_first_fit() {
         vec![
             ("which", "train", Some(0)),
             ("which", "calibration", Some(0)),
-            ("which", "test", Some(0)),
         ]
     );
     assert!(rows.iter().all(|r| r.want.is_some_and(|want| want > 0)));

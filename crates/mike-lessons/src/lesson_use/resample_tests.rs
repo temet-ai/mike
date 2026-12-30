@@ -1,8 +1,26 @@
 use std::collections::BTreeMap;
 
-use super::super::measure::ranks;
 use super::super::test_data::dice;
 use super::*;
+
+fn ranks(scores: &[f64]) -> Vec<f64> {
+    let mut order: Vec<usize> = (0..scores.len()).collect();
+    order.sort_by(|a, b| scores[*a].total_cmp(&scores[*b]));
+    let mut ranks = vec![0.0; scores.len()];
+    let mut from = 0;
+    while from < order.len() {
+        let mut to = from;
+        while to + 1 < order.len() && scores[order[to + 1]] == scores[order[from]] {
+            to += 1;
+        }
+        let shared = (from + to) as f64 / 2.0 + 1.0;
+        for at in &order[from..=to] {
+            ranks[*at] = shared;
+        }
+        from = to + 1;
+    }
+    ranks
+}
 
 #[test]
 fn auc_is_one_when_every_yes_is_above_every_no_and_a_half_for_ties() {

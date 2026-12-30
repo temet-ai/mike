@@ -308,12 +308,11 @@ async fn a_model_goes_when_a_session_it_learned_from_is_excluded() -> anyhow::Re
         .collect();
     upsert_examples(&world.persist, &examples).await?;
     let (step, reason) = world.learn().await?;
-    assert_eq!(step, Step::Kept, "{reason}");
+    assert_eq!(step, Step::Activated, "{reason}");
     let fitted: Option<i64> =
         sqlx::query_scalar("SELECT max(artifact_id) FROM decisions.learning_runs")
             .fetch_one(world.persist.pool())
             .await?;
-    assert!(put_in_force_by_hand(&world.persist, &asked(), fitted, "a test").await?);
     let before = in_force(&world.persist, &asked()).await?;
     let before = before.ok_or_else(|| anyhow::anyhow!("nothing in force"))?;
 
@@ -326,7 +325,10 @@ async fn a_model_goes_when_a_session_it_learned_from_is_excluded() -> anyhow::Re
             .fetch_all(world.persist.pool())
             .await?;
     assert!(before.learned_from.iter().any(|id| excluded.contains(id)));
-    assert!(in_force(&world.persist, &asked()).await?.is_none());
+    let after = in_force(&world.persist, &asked()).await?;
+    let after = after.ok_or_else(|| anyhow::anyhow!("no new fit took its place"))?;
+    assert_ne!(after.artifact_id, before.artifact_id);
+    assert!(!after.learned_from.iter().any(|id| excluded.contains(id)));
     assert!(!put_in_force_by_hand(&world.persist, &asked(), fitted, "again").await?);
     world.close().await
 }

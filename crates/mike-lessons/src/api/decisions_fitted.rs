@@ -54,7 +54,7 @@ fn why_unchanged(stands: bool) -> &'static str {
     if stands {
         "that model is in force already, or none is"
     } else {
-        "that model can't be used again: something it learned from was withdrawn, changed or excluded"
+        "that model can't be used again: a session it learned from was left out or deleted"
     }
 }
 
