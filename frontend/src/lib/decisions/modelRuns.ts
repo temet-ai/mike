@@ -1,0 +1,117 @@
+import type { ModelRun, ModelScore, QuestionScore, ScoredSet } from '$lib/api/decisions';
+
+export const SETS: readonly { value: ScoredSet; label: string }[] = [
+	{ value: 'test', label: 'outcomes' },
+	{ value: 'labelled', label: 'labelled cases' }
+];
+
+export function setWord(set: ScoredSet): string {
+	return SETS.find((s) => s.value === set)?.label ?? set;
+}
+
+/** The training that made the model in use. The runs come newest first. */
+export function inUse(runs: readonly ModelRun[]): ModelRun | null {
+	return runs.find((run) => run.went === 'live') ?? null;
+}
+
+export interface Totals {
+	cases: number;
+	after: number;
+	before: number | null;
+	always: number;
+}
+
+const sum = (scores: readonly ModelScore[], of: keyof ModelScore) =>
+	scores.reduce((total, score) => total + score[of], 0);
+
+/**
+ * Outcomes and labelled cases together. The model
+ * before counts only when it was asked the same cases.
+ */
+export function totalsOf({ scores }: ModelRun): Totals | null {
+	const pick = (who: 'before' | 'after') =>
+		SETS.flatMap(({ value }) => scores[`${who}_${value}`] ?? []);
+	const [before, after] = [pick('before'), pick('after')];
+	const cases = sum(after, 'cases');
+	if (cases === 0) return null;
+	return {
+		cases,
+		after: sum(after, 'right'),
+		before: sum(before, 'cases') === cases ? sum(before, 'right') : null,
+		always: sum(after, 'always_the_same')
+	};
+}
+
+/** How many more a question got right after the training. Null when either score is missing. */
+export function gainOf({ before, after }: Pick<QuestionScore, 'before' | 'after'>): number | null {
+	return before === undefined || after === undefined ? null : after - before;
+}
+
+export interface ScoreGroup {
+	key: 'worse' | 'better' | 'same' | 'unknown';
+	label: string;
+	rows: QuestionScore[];
+}
+
+const kindOf = (gain: number | null): ScoreGroup['key'] => {
+	if (gain === null) return 'unknown';
+	if (gain === 0) return 'same';
+	return gain < 0 ? 'worse' : 'better';
+};
+
+/** The questions that got worse first, and in each group the largest change first. */
+export function scoreGroups(questions: readonly QuestionScore[]): ScoreGroup[] {
+	const groups: ScoreGroup[] = [
+		{ key: 'worse', label: 'Got worse', rows: [] },
+		{ key: 'better', label: 'Got better', rows: [] },
+		{ key: 'same', label: 'No change', rows: [] },
+		{ key: 'unknown', label: 'Not compared', rows: [] }
+	];
+	for (const row of questions)
+		groups.find((group) => group.key === kindOf(gainOf(row)))?.rows.push(row);
+	const size = (row: QuestionScore) => Math.abs(gainOf(row) ?? 0);
+	for (const group of groups)
+		group.rows.sort(
+			(a, b) =>
+				size(b) - size(a) || a.question.localeCompare(b.question) || a.set.localeCompare(b.set)
+		);
+	return groups.filter((group) => group.rows.length > 0);
+}
+
+/** "turn_judge/reaction" as its point and the question inside it. */
+export function splitQuestion(question: string): { point: string; axis: string } {
+	const [point = '', ...rest] = question.split('/');
+	return { point, axis: rest.join('/') };
+}
+
+export interface PointQuestionRuns {
+	key: string;
+	axis: string;
+	set: ScoredSet;
+	runs: { run: ModelRun; score: QuestionScore }[];
+}
+
+/** The scores of one point: a group for each question and kind of case, with its trainings newest first. */
+export function pointRuns(runs: readonly ModelRun[], point: string): PointQuestionRuns[] {
+	const groups = new Map<string, PointQuestionRuns>();
+	for (const run of runs)
+		for (const score of run.questions) {
+			const { point: of, axis } = splitQuestion(score.question);
+			if (of !== point) continue;
+			const key = `${axis}/${score.set}`;
+			const group = groups.get(key) ?? { key, axis, set: score.set, runs: [] };
+			group.runs.push({ run, score });
+			groups.set(key, group);
+		}
+	const order = (set: ScoredSet) => SETS.findIndex((s) => s.value === set);
+	return [...groups.values()].sort(
+		(a, b) => a.axis.localeCompare(b.axis) || order(a.set) - order(b.set)
+	);
+}
+
+/** Seconds from start to finish, or null when the start is not known. */
+export function secondsOf(run: ModelRun): number | null {
+	if (run.started_at === null) return null;
+	const seconds = (Date.parse(run.finished_at) - Date.parse(run.started_at)) / 1000;
+	return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
+}

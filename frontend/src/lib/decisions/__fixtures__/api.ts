@@ -1,6 +1,7 @@
 import type { Review } from '$lib/api/decisions';
 import { splitCalibrationFixture } from './calibration';
 import { heldFixture } from './held';
+import { modelRunsFixture } from './modelRuns';
 import { detailFixture, pointsFixture, retiredFixture } from './points';
 import {
 	learnedFixture,
@@ -39,6 +40,7 @@ export function decisionsAnswer(path: string, reviews: Review[] = []): Answer | 
 	const [, api, area, kind, name, rest] = pathname.split('/');
 	if (api !== 'api' || area !== 'decisions') return null;
 	if (kind === 'calibration') return { body: splitCalibrationFixture() };
+	if (kind === 'model-runs') return { body: { runs: modelRunsFixture() } };
 	if (kind === 'retired') return { body: retiredFixture() };
 	if (kind === 'points' && name === undefined)
 		return { body: pointsFixture(windowOf(searchParams.get('days'))) };

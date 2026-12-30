@@ -72,7 +72,7 @@ describe('pointWeeks', () => {
 
 	it('gives each answerer its own line', () => {
 		const lines = linesFor('session_judge', 'mixed');
-		expect(lines.map((l) => l.answerer.name)).toEqual(['Jev', 'learned']);
+		expect(lines.map((l) => l.answerer.name)).toEqual(['Jev', 'learned model']);
 		expect(lines[1]?.cells[1]?.asked).toBe(false);
 	});
 
@@ -87,7 +87,7 @@ describe('pointWeeks', () => {
 			title: 'Week of 9 November: the same answer as Claude 50 of 50 times'
 		});
 		const clues = linesFor('session_judge', 'events', report).find(
-			(l) => l.answerer.name === 'learned'
+			(l) => l.answerer.name === 'learned model'
 		);
 		expect(clues?.cells[3]).toEqual({
 			kind: 'clues',
@@ -142,7 +142,7 @@ describe('detailLines', () => {
 		]);
 		expect(shown('session_judge', 'median')).toEqual([
 			['Jev', '', '502 ms', '504 ms', '487 ms', '497 ms', '', '', ''],
-			['learned', '', '', '', '<1 ms', '<1 ms', '', '', '']
+			['learned model', '', '', '', '<1 ms', '<1 ms', '', '', '']
 		]);
 		expect(shown('verifier_precheck', 'calls')?.map((r) => r[0])).toEqual(['Jev', 'code_rule']);
 	});

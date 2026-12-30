@@ -26,7 +26,7 @@ The page keeps three kinds of evidence apart, because they do not say the same t
 - **Clues**: something that happened later points to right or wrong and leaves room for doubt, or settles only the easy cases. Clues are counted **for** and **against**, and never turned into a percentage. A sign from you can be a clue too, when it does not settle the whole question.
 - **Same answer as**: Claude, or Jev, answered the same question, and this is how often the answers matched. Two models can make the same mistake, so a match proves nothing. Jev is an outside model that mike used until 26 December 2026.
 
-Only proven cases train mike's decision model. Clues and matching answers do not.
+Proven cases train mike's decision model. So do cases that several Claude models answered the same way, each on its own. Clues, and a match with a single model, do not.
 
 The **Evidence** tab of a point shows where each kind came from, and how many answers have no known outcome. It covers the window you choose.
 
@@ -35,6 +35,13 @@ The **Learning** tab covers all proven cases so far.
 - **Changes** lists when one model took over answers from another at this point, and why.
 - **Examples** counts the proven cases by question, by who proved them and by the right answer. **Sessions** counts separate sessions or tasks, so ten cases from one session count as one. Cases marked **only for testing** are not used for training.
 - **Sources** says where evidence about this point can come from, and what mike does with it.
+- **Trainings** shows how often the model was right on this point's questions before and after each training.
+
+## How the model is trained
+
+One local model answers every question that a rule does not settle. It trains every night from 22:05, on what happened in your sessions since the last training and on some older cases. The new model is then put in use, and the one before it comes back only when the new one cannot answer. Afterwards mike asks both the same cases, which neither saw in training, and records how many each got right.
+
+**Decision model** on the Decisions page shows the model in use and lists the trainings, newest first. **Outcomes** are cases where something that happened later showed the right answer. **Labelled cases** are ones that several Claude models answered the same way, each on its own. Click a training to see the score of each question. Questions that got worse come first.
 
 ## The three states
 
@@ -54,7 +61,7 @@ Where a point or an old decision says **learned model**, the answer came from a 
 - **Took effect** is how often a receipt shows that the result arrived where it was meant to go. A blank cell means that no receipt was recorded, so nothing is known about arrival.
 - **Time** shows the median: half of the calls took this long or less. The **95%** line under it is the time that 95 of 100 calls stayed within. Both cover only the model that answers now, and include calls that timed out or failed. **in all** runs from the moment the question came up until the answer was used.
 
-On a point's page, **From due to used** shows the same steps one under the other, with the reasons for each loss. **Time by version** and **Time by machine** show where slow calls come from.
+On a point's page, **From question to result** shows the same steps one under the other, with the reasons for each loss. **Time by version** and **Time by machine** show where slow calls come from.
 
 ## Modes
 

@@ -88,7 +88,7 @@ afterEach(async () => {
 });
 
 describe('overview', () => {
-	it('says what the point decides and follows its questions from due to used', async () => {
+	it('says what the point decides and follows its questions to their results', async () => {
 		await open('supply_verdict');
 		expect(screen.getByRole('heading', { level: 1 }).textContent?.trim()).toBe('Supply verdict');
 		expect(text()).toContain('Unresolved. No proven case yet.');
@@ -370,7 +370,7 @@ describe('evidence, learning and questions', () => {
 		await open('gate_blame', `?tab=${tab}`);
 		expect(text()).toMatch(
 			{
-				evidence: /No proven cases yet\. Proof needed/,
+				evidence: /No proven cases yet\.(?! Proof needed)/,
 				learning: /No change of model is recorded here/,
 				questions: /These versions have not been asked yet/
 			}[tab] as RegExp
