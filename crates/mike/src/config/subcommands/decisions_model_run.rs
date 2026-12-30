@@ -10,7 +10,6 @@ use crate::store::persistence::PersistHandle;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum Went {
     Live,
-    Kept,
     Failed,
 }
 
@@ -18,7 +17,6 @@ impl Went {
     fn as_str(self) -> &'static str {
         match self {
             Self::Live => "live",
-            Self::Kept => "kept",
             Self::Failed => "failed",
         }
     }

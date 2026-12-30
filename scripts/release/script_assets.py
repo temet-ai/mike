@@ -15,11 +15,12 @@ from mod_assets import MAX_ASSET_BYTES, SCRIPTS_PREFIX, blob, is_asset
 
 SCRIPTS = (
     # Scheduled jobs: learning-promote, learning-audit, lesson-relations,
-    # decisions-loop.
+    # decisions-loop, decision-model.
     "scripts/learning-promote",
     "scripts/learning-audit",
     "scripts/lesson-relations",
     "scripts/decisions-loop",
+    "scripts/decision-model",
     # Lesson sync, and the tool-reuse runner the generated skills name.
     "scripts/mike-knowledge",
     "scripts/tool-reuse",

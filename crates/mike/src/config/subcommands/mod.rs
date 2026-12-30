@@ -11,6 +11,7 @@ mod decisions;
 mod decisions_import;
 mod decisions_model_run;
 mod decisions_replay;
+mod decisions_train;
 mod directives;
 pub mod dossier_backfill;
 mod dossier_backfill_entries;
