@@ -1,7 +1,7 @@
 # One model for every decision
 
 mike asks one local model all its questions. These scripts train that model on what happened in real sessions (#718).
-mike's scheduled job `decision_model` runs them every night (`scripts/decision-model`). They run on the machine that serves it, one with Apple silicon, in `~/.local/share/mike/one-model`, next to the live model.
+mike's scheduled job `decision_model` runs them every night with `mike decisions train`. They are built into mike: a change here is in use once mike is deployed. They run on the machine that serves it, one with Apple silicon, in `~/.local/share/mike/one-model`, next to the live model.
 
 | File | What it does |
 |---|---|

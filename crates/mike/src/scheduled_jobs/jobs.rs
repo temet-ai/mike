@@ -238,8 +238,8 @@ pub(super) const DECISION_MODEL: Job = Job {
     label: "Decision model training",
     description: "Trains mike's own decision model on what happened since its last training and puts it live, then scores it beside the one before on cases neither has seen.",
     script: "scripts/decision-model",
-    checkout_only: true,
-    mike_command: None,
+    checkout_only: false,
+    mike_command: Some(&["decisions", "train"]),
     args: &[],
     timeout: Duration::from_secs(12 * 60 * 60),
     cadence: Cadence {
@@ -254,7 +254,7 @@ pub(super) const DECISION_MODEL: Job = Job {
     enabled_key: DECISION_MODEL_ENABLED_KEY,
     enabled_by_default: true,
     schedule_text: "hourly at :05 from 20:05 to 03:05 UTC (22:05 to 05:05 in Johannesburg); it trains only on the machine that serves the model, and only when there are new outcomes",
-    failure_hint: "It works in ~/.local/share/mike/one-model: run.log says how far it came, run.err holds the error. Run scripts/decision-model again and it goes on from the last save.",
+    failure_hint: "It works in ~/.local/share/mike/one-model: run.log says how far it came, run.err holds the error. Run `mike decisions train` and it goes on from the last save.",
 };
 
 pub(super) const KIT_REVIEWS: Job = Job {
