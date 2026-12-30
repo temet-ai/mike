@@ -14,6 +14,7 @@ use super::check::{RecordCheck, check_record, verified_record};
 use super::{SemanticError, SemanticHandle};
 
 pub const SWEEP: Duration = Duration::from_secs(900);
+const SWEEP_WHEN_NOTHING_IS_OWED: Duration = Duration::from_secs(3_600);
 const PASS: Duration = Duration::from_secs(60);
 const RECHECK_OPEN: Duration = Duration::from_secs(24 * 3_600);
 
@@ -44,6 +45,15 @@ fn elapsed(since: Option<Instant>, at_least: Duration) -> bool {
     since.is_none_or(|t| t.elapsed() >= at_least)
 }
 
+pub(super) fn sample_every(last: &RecordReport) -> Duration {
+    let is_owed = last.vector_models.iter().any(|row| row.rows_owed > 0);
+    if is_owed || last.sample_error.is_some() {
+        SWEEP
+    } else {
+        SWEEP_WHEN_NOTHING_IS_OWED
+    }
+}
+
 impl RecordWorker {
     pub async fn pass(&self, state: &mut RecordLoop) {
         let current = self.current_record_id().await;
@@ -52,7 +62,8 @@ impl RecordWorker {
             state.last_check = Some(Instant::now());
         }
         let current = self.current_record_id().await;
-        if elapsed(state.last_sample, SWEEP) || state.sampled_record != current {
+        let every = sample_every(&self.handle.load().record);
+        if elapsed(state.last_sample, every) || state.sampled_record != current {
             self.sample().await;
             state.last_sample = Some(Instant::now());
             state.sampled_record = current;

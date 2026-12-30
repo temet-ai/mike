@@ -11,6 +11,7 @@ use super::text::digest_of_text;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const EVERY_AXIS: &str = "*";
+pub(super) const TEXTS_AT_ONCE: usize = 100;
 
 pub type Rebuilding<'a> =
     Pin<Box<dyn Future<Output = Result<Option<Value>, PersistError>> + Send + 'a>>;
@@ -30,6 +31,7 @@ pub fn install_rebuilders(rebuilders: Vec<Rebuilder>) {
 
 #[derive(sqlx::FromRow)]
 struct Stored {
+    id: i64,
     source: String,
     source_version: i32,
     source_key: String,
@@ -39,14 +41,14 @@ struct Stored {
 
 async fn stored(
     persist: &PersistHandle,
-    example: i64,
+    examples: &[i64],
     whole_call: bool,
-) -> Result<Option<Stored>, PersistError> {
+) -> Result<Vec<Stored>, PersistError> {
     crate::metrics::time_db("learning_text_of_example", async {
-        Ok(sqlx::query_as(include_str!("sql/text_of_example.sql"))
-            .bind(example)
+        Ok(sqlx::query_as(include_str!("sql/texts_of_examples.sql"))
+            .bind(examples)
             .bind(whole_call)
-            .fetch_optional(persist.pool())
+            .fetch_all(persist.pool())
             .await?)
     })
     .await
@@ -62,14 +64,10 @@ async fn rebuilt(persist: &PersistHandle, stored: &Stored) -> Result<Option<Valu
     }
 }
 
-pub async fn text_of(
+async fn exact_text(
     persist: &PersistHandle,
-    example: i64,
-    whole_call: bool,
+    mut stored: Stored,
 ) -> Result<Option<Value>, PersistError> {
-    let Some(mut stored) = stored(persist, example, whole_call).await? else {
-        return Ok(None);
-    };
     let text = match stored.ask.take() {
         Some(ask) => Some(ask),
         None => rebuilt(persist, &stored).await?,
@@ -81,15 +79,27 @@ pub async fn text_of(
     Ok(text.filter(is_exact))
 }
 
+pub async fn text_of(
+    persist: &PersistHandle,
+    example: i64,
+    whole_call: bool,
+) -> Result<Option<Value>, PersistError> {
+    let mut texts = texts_of(persist, &[example], whole_call).await?;
+    Ok(texts.remove(&example))
+}
+
 pub async fn texts_of(
     persist: &PersistHandle,
     examples: &[i64],
     whole_call: bool,
 ) -> Result<HashMap<i64, Value>, PersistError> {
     let mut texts = HashMap::new();
-    for example in examples {
-        if let Some(text) = text_of(persist, *example, whole_call).await? {
-            texts.insert(*example, text);
+    for batch in examples.chunks(TEXTS_AT_ONCE) {
+        for one in stored(persist, batch, whole_call).await? {
+            let example = one.id;
+            if let Some(text) = exact_text(persist, one).await? {
+                texts.insert(example, text);
+            }
         }
     }
     Ok(texts)

@@ -208,6 +208,67 @@ async fn a_label_goes_only_where_its_commit_was_read_again_and_shows_it_no_more(
     fx.finish().await
 }
 
+async fn text_and_why(
+    fx: &DecisionsFixture,
+    example: i64,
+) -> anyhow::Result<(Option<String>, Option<String>)> {
+    Ok(sqlx::query_as(
+        "SELECT ask #>> '{state,text}', erased_why FROM decisions.learning_texts WHERE example_id = $1",
+    )
+    .bind(example)
+    .fetch_one(fx.handle.pool())
+    .await?)
+}
+
+#[tokio::test]
+async fn a_withdrawal_erases_the_text_at_once_and_leaves_the_others() -> anyhow::Result<()> {
+    let Some(fx) = DecisionsFixture::boot(json!({})).await? else {
+        return Ok(());
+    };
+    let session = fx
+        .handle
+        .resolve_session_db_id(&fx.worker.to_string())
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("the worker has no session"))?;
+    let origin = ORIGINS
+        .iter()
+        .find(|origin| origin.source == rewritten::REWORDED)
+        .ok_or_else(|| anyhow::anyhow!("no such origin"))?;
+    let given = ["gone", "stays", "later"].map(|item| {
+        let mut one = example(
+            origin,
+            reworded(&format!("{item}-{}", fx.run), session),
+            &[],
+        );
+        one.ask = Some(made_from(
+            json!({"state": {"text": item}, "questions": {}}),
+            [origin_there("session", session)],
+        ));
+        one
+    });
+    assert_eq!(upsert_examples(&fx.handle, &given[..2]).await?.added, 2);
+    let mut ids = Vec::new();
+    for one in &given[..2] {
+        let id: i64 =
+            sqlx::query_scalar("SELECT id FROM decisions.learning_examples WHERE item_key = $1")
+                .bind(&one.item_key)
+                .fetch_one(fx.handle.pool())
+                .await?;
+        ids.push(id);
+    }
+    let erased = (None, Some("withdrawn".to_owned()));
+    let kept = (Some("stays".to_owned()), None);
+
+    assert_eq!(fx.handle.fleet().withdraw_learned(&ids[..1]).await?, 1);
+    assert_eq!(text_and_why(&fx, ids[0]).await?, erased);
+    assert_eq!(text_and_why(&fx, ids[1]).await?, kept);
+
+    assert_eq!(upsert_examples(&fx.handle, &given[2..]).await?.added, 1);
+    assert_eq!(text_and_why(&fx, ids[0]).await?, erased);
+    assert_eq!(text_and_why(&fx, ids[1]).await?, kept);
+    fx.finish().await
+}
+
 fn given(source: &str, incumbent: Option<&str>) -> Option<Value> {
     let origin = ORIGINS.iter().find(|origin| origin.source == source)?;
     let at = DateTime::UNIX_EPOCH;
