@@ -68,7 +68,7 @@ async fn training_set(args: DecisionsTrainingSetArgs, cli: CliOverrides) -> Resu
     let persist = super::eval::connect(cli, false).await?;
     crate::decision_sources::install();
     let mut written = Vec::new();
-    let left = crate::llm::decisions::learning::training_set::lines(
+    let told = crate::llm::decisions::learning::training_set::lines(
         &persist,
         args.point.as_deref(),
         |line| {
@@ -78,12 +78,7 @@ async fn training_set(args: DecisionsTrainingSetArgs, cli: CliOverrides) -> Resu
     )
     .await?;
     out.write(&written)?;
-    eprintln!(
-        "wrote {} examples; {} have no text left, {} have an answer that was not offered",
-        written.len(),
-        left.without_text,
-        left.without_an_answer
-    );
+    eprintln!("{told}");
     Ok(())
 }
 

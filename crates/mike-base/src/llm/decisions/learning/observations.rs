@@ -7,7 +7,8 @@ use super::{NewExample, SyncScope, Synced, example};
 use crate::llm::decisions::store;
 use crate::store::persistence::{PersistError, PersistHandle};
 
-pub(super) const SOURCE: &str = "session_observation_v1";
+pub const SOURCE: &str = "session_observation_v1";
+pub const SOURCE_VERSION: i32 = 1;
 
 #[derive(sqlx::FromRow)]
 struct Reading {
@@ -57,7 +58,7 @@ pub async fn sync(persist: &PersistHandle) -> Result<Synced, PersistError> {
         let scope = SyncScope {
             point,
             source: SOURCE.to_owned(),
-            source_version: 1,
+            source_version: SOURCE_VERSION,
             since: DateTime::UNIX_EPOCH,
         };
         counts = counts.and(store(persist).sync_learning_examples(&scope, &rows).await?);

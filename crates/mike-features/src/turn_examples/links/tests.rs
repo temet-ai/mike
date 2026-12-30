@@ -1,7 +1,7 @@
 use chrono::{DateTime, Duration, SubsecRound as _, Utc};
 use sqlx::PgPool;
 
-use super::{SOURCE, asked_again, pointed};
+use super::{SOURCE, asked_again, asked_of_item, pointed};
 use crate::judge_worker::ownership_test_support::seed_turns;
 use crate::llm::decisions::learning::digest_of;
 use crate::store::persistence::test_support::TestDb;
@@ -101,6 +101,13 @@ async fn a_message_that_names_the_earlier_exchange_stands_beside_the_live_answer
         kept["digest"],
         digest_of(&again["state"], &again["questions"])
     );
+
+    let items: Vec<String> =
+        sqlx::query_scalar("SELECT 'item:' || id FROM decisions.items ORDER BY id")
+            .fetch_all(pool)
+            .await?;
+    assert_eq!(items.len(), 1);
+    assert_eq!(asked_of_item(&persist, &items[0]).await?, Some(again));
 
     say(pool, message, "is #300 merged").await?;
     assert!(pointed(&persist, since, now).await?.examples.is_empty());

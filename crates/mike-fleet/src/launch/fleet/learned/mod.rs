@@ -30,4 +30,4 @@ pub mod woken;
 
 pub use example::{Case, Found};
 pub use features::{Features, learning};
-pub use sync::sync;
+pub use sync::{read_again, sync};

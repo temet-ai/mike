@@ -1,6 +1,8 @@
 use chrono::{Duration, Utc};
 
-use super::{directives, phrases, probes, sessions};
+use super::{
+    CALLED_AN_EXCUSE, RESTATED, found_directives, found_excuses, probes, sessions, stored,
+};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
@@ -39,8 +41,12 @@ async fn an_example_falls_once_a_turn_it_was_made_from_changes_or_is_left_out() 
     tx.commit().await?;
     let since = Utc::now() - Duration::days(1);
     assert_eq!(probes(&persist, since).await?.added, 1);
-    assert_eq!(phrases(&persist, since).await?.added, 1);
-    assert_eq!(directives(&persist, since).await?.added, 1);
+    for (source, found) in [
+        (CALLED_AN_EXCUSE, found_excuses(&persist, since).await?),
+        (RESTATED, found_directives(&persist, since).await?),
+    ] {
+        assert_eq!(stored(&persist, source, &found, since).await?.added, 1);
+    }
     assert_eq!(sessions(&persist, since).await?.added, 1);
     let all = [
         "operator_called_excuse",

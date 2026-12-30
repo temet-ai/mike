@@ -8,13 +8,12 @@ from mlx_lm.tuner.trainer import grad_checkpoint
 from mlx_lm.tuner.utils import linear_to_lora_layers
 ap = argparse.ArgumentParser(); ap.add_argument("--steps", type=int, default=0); a = ap.parse_args()
 root = pathlib.Path.home()/".local/share/mike/one-model"; out = root/"adapter"; out.mkdir(exist_ok=True)
-TOGETHER, RATE, SAVE, LONGEST, CHECK, ASIDE = 8, 2e-5, 200, 3000, 800, 160
+TOGETHER, RATE, SAVE, LONGEST, CHECK = 8, 2e-5, 200, 3000, 800
 LORA = dict(rank=16, scale=2.0, dropout=0.0, keys=[f"self_attn.{k}_proj" for k in "qkvo"] + [f"mlp.{k}_proj" for k in ("gate", "up", "down")])
 mx.set_cache_limit(256 << 20); mx.random.seed(18)
 model, tok = load(str(root/"start-4bit")); model.freeze(); linear_to_lora_layers(model, len(model.layers), LORA); grad_checkpoint(model.layers[0]); model.train()
 json.dump(dict(fine_tune_type="lora", num_layers=len(model.layers), lora_parameters=LORA), open(out/"adapter_config.json", "w"))
 rows = [json.loads(l)["messages"] for l in open(root/"data"/"train.jsonl")]; unseen = [json.loads(l)["messages"] for l in open(root/"data"/"valid.jsonl")]
-if len(rows) > 10 * ASIDE: rows, unseen = rows[:-ASIDE], unseen + rows[-ASIDE:]
 total = len(rows)
 def rate(step): return RATE * min(1, (step + 1) / 400) * (0.05 + 0.95 * 0.5 * (1 + math.cos(math.pi * step / total)))
 opt = optim.AdamW(learning_rate=RATE, weight_decay=0.0); step, saved = 0, out/"state.json"
@@ -55,6 +54,7 @@ while step < total and not (a.steps and step - first >= a.steps):
     if step % 40 == 0: print(f"{time.strftime('%H:%M:%S')} {step} of {total}  loss {sum(run[-200:])/max(1,len(run[-200:])):.3f}  {(time.time()-t0)/(step-first):.2f} s each  most memory {mx.get_peak_memory()/2**30:.1f} GB  too long {skipped}", flush=True)
     if step % CHECK == 0: check()
     if step % SAVE == 0 and step % TOGETHER == 0: save()
+    if step % TOGETHER == 0 and step < total and (root/"pause").exists(): save(); print("a build needs the memory, saved at", step, flush=True); raise SystemExit(75)
 if step >= total: check()
 if held is None or step >= total: save()
 print("done at", step, flush=True)

@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use sqlx::postgres::PgRow;
 use sqlx::types::Json;
 
+use super::found::{declared_since, found_topics};
 use super::reviews::{
     AUTHORED_AUDIENCE, AUTHORED_TOPIC, DECLARED_REPLACEMENT, OPERATOR_AUDIENCE,
     OPERATOR_LESSON_REVIEW, OPERATOR_PLACEMENT, OPERATOR_RELATION, OPERATOR_RESTORED,
@@ -28,11 +29,11 @@ use crate::store::persistence::lessons::write_time::NeighbourLesson;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const BLIND_CHECK: &str = "blind_check";
-const LOOK_BACK: Duration = Duration::days(180);
+pub(super) const LOOK_BACK: Duration = Duration::days(180);
 const CONFIRM_BACK: Duration = Duration::days(3);
 const RECENT_TAGS: Duration = Duration::days(10);
 
-const POINTS: [&str; 8] = [
+pub const POINTS: [&str; 8] = [
     shape_gate::POINT,
     audience_pass::POINT,
     topic_pick::POINT,
@@ -415,28 +416,12 @@ pub async fn recover_evidence(
     Ok(authored + used)
 }
 
-async fn authored_rows(
-    persist: &PersistHandle,
-    source: &str,
-    since: DateTime<Utc>,
-) -> Result<Vec<AuthoredRow>, PersistError> {
-    crate::metrics::time_db("lesson_topics_of_authors", async {
-        Ok(sqlx::query_as(include_str!("sql/authored_topics.sql"))
-            .bind(since)
-            .bind(source)
-            .fetch_all(persist.pool())
-            .await?)
-    })
-    .await
-}
-
 async fn topics_of(
     persist: &PersistHandle,
     source: &'static str,
     since: DateTime<Utc>,
 ) -> Result<Synced, PersistError> {
-    let authored = authored_rows(persist, source, since).await?;
-    let found: Vec<NewExample> = authored.iter().filter_map(of_authored).collect();
+    let found = found_topics(persist, source, since).await?;
     stored(persist, (topic_pick::POINT, source), &found, since).await
 }
 
@@ -471,12 +456,7 @@ pub async fn sync_lesson_examples(persist: &PersistHandle) -> Result<Synced, Per
     let stated = authored_audience::examples(persist, since).await?;
     let source = (audience_pass::POINT, AUTHORED_AUDIENCE);
     synced = synced.and(stored(persist, source, &stated, since).await?);
-    let declared: Vec<DeclaredRow> = rows(
-        persist,
-        include_str!("sql/declared_replacements.sql"),
-        since,
-    )
-    .await?;
+    let declared = declared_since(persist, since).await?;
     let found: Vec<NewExample> = declared.iter().filter_map(of_declared).collect();
     let source = (relation::POINT, DECLARED_REPLACEMENT);
     synced = synced.and(stored(persist, source, &found, since).await?);

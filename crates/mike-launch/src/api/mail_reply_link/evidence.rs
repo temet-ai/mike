@@ -4,6 +4,8 @@ use uuid::Uuid;
 
 use super::candidates::{Mail, Reply, Sent};
 use super::{CONSUMER, Candidate, POINT, QUESTION_SET, WHICH, asked_again, features, key};
+use crate::llm::decisions::learning::gather::earliest;
+use crate::llm::decisions::learning::training_set::Example;
 use crate::llm::decisions::learning::{NewExample, SyncScope, Synced, made_from, origin_read};
 use crate::store::persistence::{PersistError, PersistHandle};
 
@@ -111,16 +113,35 @@ pub fn example(stated: &StatedReply) -> Option<NewExample> {
     })
 }
 
-pub async fn sync(persist: &PersistHandle) -> Result<Synced, PersistError> {
-    confirm_linked(persist).await?;
-    let since = Utc::now() - Duration::days(LOOK_BACK_DAYS);
-    let stated: Vec<StatedReply> = crate::metrics::time_db("mail_reply_evidence", async {
+async fn stated_since(
+    persist: &PersistHandle,
+    since: DateTime<Utc>,
+) -> Result<Vec<StatedReply>, PersistError> {
+    Ok(crate::metrics::time_db("mail_reply_evidence", async {
         sqlx::query_as(include_str!("evidence.sql"))
             .bind(since)
             .fetch_all(persist.background_pool())
             .await
     })
-    .await?;
+    .await?)
+}
+
+pub async fn read_again(
+    persist: &PersistHandle,
+    wanted: &[Example],
+) -> Result<Vec<NewExample>, PersistError> {
+    let Some(first) = earliest(wanted, POINT) else {
+        return Ok(Vec::new());
+    };
+    let since = first.min(Utc::now() - Duration::days(LOOK_BACK_DAYS));
+    let stated = stated_since(persist, since).await?;
+    Ok(stated.iter().filter_map(example).collect())
+}
+
+pub async fn sync(persist: &PersistHandle) -> Result<Synced, PersistError> {
+    confirm_linked(persist).await?;
+    let since = Utc::now() - Duration::days(LOOK_BACK_DAYS);
+    let stated = stated_since(persist, since).await?;
     let examples: Vec<NewExample> = stated.iter().filter_map(example).collect();
     tracing::debug!(
         stated = stated.len(),

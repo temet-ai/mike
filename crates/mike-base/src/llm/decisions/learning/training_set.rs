@@ -1,16 +1,19 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
+use super::gather::read_again;
 use super::hydrate::{TEXTS_AT_ONCE, about_its_question, texts_of};
 use super::reading::THIS_QUESTION;
+use super::told::{Told, Why};
+use super::{ExampleKey, NewExample, axis_of};
 use crate::llm::decisions::Question;
 use crate::llm::decisions::ours::fit::{sheet_chars, within};
 use crate::llm::decisions::ours::prompt::{Asks, letter, stored_text, user};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const EXAMPLES: &str = "SELECT id, point, variant, axis, item_key, group_key, decided_at, known_at,
-       source, writer, target
+       source, source_version, source_key, writer, target
   FROM decisions.learning_evidence
  WHERE role = 'fit' AND ($1::text IS NULL OR point = $1)
  ORDER BY id";
@@ -26,8 +29,47 @@ pub struct Example {
     pub decided_at: DateTime<Utc>,
     pub known_at: DateTime<Utc>,
     pub source: String,
+    #[serde(skip)]
+    pub source_version: i32,
+    #[serde(skip)]
+    pub source_key: String,
     pub writer: String,
     pub target: String,
+}
+
+impl Example {
+    pub fn with_text(&self, ask: Value) -> NewExample {
+        NewExample {
+            point: self.point.clone(),
+            variant: self.variant.clone(),
+            axis: self.axis.clone(),
+            item_key: self.item_key.clone(),
+            group_key: self.group_key.clone(),
+            session_id: None,
+            decided_at: self.decided_at,
+            available_at: self.known_at,
+            features: json!({}),
+            target: self.target.clone(),
+            incumbent: None,
+            ask: Some(ask),
+            writer: self.writer.clone(),
+            source: self.source.clone(),
+            source_version: self.source_version,
+            source_key: self.source_key.clone(),
+        }
+    }
+
+    pub fn key(&self) -> ExampleKey {
+        ExampleKey {
+            point: self.point.clone(),
+            variant: self.variant.clone(),
+            axis: self.axis.clone(),
+            item_key: self.item_key.clone(),
+            source: self.source.clone(),
+            source_version: self.source_version,
+            source_key: self.source_key.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -36,12 +78,6 @@ pub struct Line {
     pub example: Example,
     pub user: String,
     pub answer: String,
-}
-
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
-pub struct Left {
-    pub without_text: usize,
-    pub without_an_answer: usize,
 }
 
 fn answer(asks: &Asks, target: &str) -> Option<String> {
@@ -62,56 +98,110 @@ fn answer(asks: &Asks, target: &str) -> Option<String> {
     }
 }
 
-pub fn written(point: &str, axis: &str, ask: Value, target: &str) -> Option<(String, String)> {
-    let ask = about_its_question(ask, axis)?;
-    let key = ask.get(THIS_QUESTION)?.as_str()?;
-    let question = Question::deserialize(ask.get("questions")?.get(key)?).ok()?;
-    let state = within(ask.get("state")?, *sheet_chars(point).first()?, stored_text);
-    let (user, asks) = user(&state, &question).ok()?;
-    Some((user, answer(&asks, target)?))
+pub(super) fn written(
+    point: &str,
+    axis: &str,
+    ask: Value,
+    target: &str,
+) -> Result<(String, String), Why> {
+    let ask = about_its_question(ask, axis).ok_or(Why::NoQuestion)?;
+    let asked = || {
+        let key = ask.get(THIS_QUESTION)?.as_str()?;
+        let question = Question::deserialize(ask.get("questions")?.get(key)?).ok()?;
+        let state = within(ask.get("state")?, *sheet_chars(point).first()?, stored_text);
+        user(&state, &question).ok()
+    };
+    let (user, asks) = asked().ok_or(Why::NoQuestion)?;
+    let answer = answer(&asks, target).ok_or(Why::NotOffered)?;
+    Ok((user, answer))
+}
+
+fn under_the_question_it_answers(example: &Example, ask: &Value) -> Example {
+    let named = ask.get(THIS_QUESTION).and_then(Value::as_str);
+    Example {
+        axis: named.map_or_else(|| example.axis.clone(), axis_of),
+        ..example.clone()
+    }
+}
+
+struct Writing<Take> {
+    told: Told,
+    take: Take,
+}
+
+impl<Take: FnMut(Line) -> std::io::Result<()>> Writing<Take> {
+    fn left(&mut self, example: &Example, why: Why) {
+        self.told.left((&example.point, &example.axis), why);
+    }
+
+    fn write(&mut self, example: &Example, asked: Example, ask: Value) -> Result<(), PersistError> {
+        match written(&asked.point, &asked.axis, ask, &asked.target) {
+            Ok((user, answer)) => {
+                self.told.written((&example.point, &example.axis));
+                (self.take)(Line {
+                    example: asked,
+                    user,
+                    answer,
+                })
+                .map_err(|error| PersistError::DataInvariant(error.to_string()))
+            }
+            Err(why) => {
+                self.left(example, why);
+                Ok(())
+            }
+        }
+    }
+}
+
+async fn examples_of(
+    persist: &PersistHandle,
+    point: Option<&str>,
+) -> Result<Vec<Example>, PersistError> {
+    crate::metrics::time_db("training_set_examples", async {
+        Ok(sqlx::query_as(EXAMPLES)
+            .bind(point)
+            .fetch_all(persist.pool())
+            .await?)
+    })
+    .await
 }
 
 pub async fn lines(
     persist: &PersistHandle,
     point: Option<&str>,
-    mut take: impl FnMut(Line) -> std::io::Result<()>,
-) -> Result<Left, PersistError> {
-    let examples: Vec<Example> = crate::metrics::time_db("training_set_examples", async {
-        Ok::<_, PersistError>(
-            sqlx::query_as(EXAMPLES)
-                .bind(point)
-                .fetch_all(persist.pool())
-                .await?,
-        )
-    })
-    .await?;
-    let mut left = Left::default();
-    for batch in examples.chunks(TEXTS_AT_ONCE) {
+    take: impl FnMut(Line) -> std::io::Result<()>,
+) -> Result<Told, PersistError> {
+    let mut writing = Writing {
+        told: Told::default(),
+        take,
+    };
+    let mut textless = Vec::new();
+    for batch in examples_of(persist, point).await?.chunks(TEXTS_AT_ONCE) {
         let ids: Vec<i64> = batch.iter().map(|example| example.id).collect();
         let mut texts = texts_of(persist, &ids).await?;
         for example in batch {
-            let Some(ask) = texts.remove(&example.id) else {
-                left.without_text += 1;
-                continue;
-            };
-            match written(&example.point, &example.axis, ask, &example.target) {
-                Some((user, answer)) => take(Line {
-                    example: example.clone(),
-                    user,
-                    answer,
-                })
-                .map_err(|error| PersistError::DataInvariant(error.to_string()))?,
-                None => left.without_an_answer += 1,
+            match texts.remove(&example.id) {
+                Some(Some(ask)) => writing.write(example, example.clone(), ask)?,
+                Some(None) => textless.push(example.clone()),
+                None => writing.left(example, Why::Gone),
             }
         }
     }
-    Ok(left)
+    let mut again = read_again(persist, &textless).await?;
+    for example in &textless {
+        match again.remove(&example.id).unwrap_or(Err(Why::NoText)) {
+            Ok(ask) => {
+                let asked = under_the_question_it_answers(example, &ask);
+                writing.write(example, asked, ask)?;
+            }
+            Err(why) => writing.left(example, why),
+        }
+    }
+    Ok(writing.told)
 }
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     fn ask() -> Value {
@@ -140,17 +230,18 @@ mod tests {
     #[test]
     fn written_choice_answers_with_the_letter_of_its_option() {
         let of = |target| written("mail_reply_link", "which", ask(), target).map(|(_, a)| a);
-        assert_eq!(of("m1").as_deref(), Some("A"));
-        assert_eq!(of("new").as_deref(), Some("B"));
-        assert_eq!(of("never_offered"), None);
+        assert_eq!(of("m1").as_deref(), Ok("A"));
+        assert_eq!(of("new").as_deref(), Ok("B"));
+        assert_eq!(of("never_offered"), Err(Why::NotOffered));
     }
 
     #[test]
     fn written_example_without_its_question_is_left_out() {
-        assert_eq!(written("turn_judge", "delivery", ask(), "true"), None);
-        assert_eq!(
-            written("turn_judge", "check_happened", json!({}), "true"),
-            None
-        );
+        for (axis, ask) in [("delivery", ask()), ("check_happened", json!({}))] {
+            assert_eq!(
+                written("turn_judge", axis, ask, "true"),
+                Err(Why::NoQuestion)
+            );
+        }
     }
 }

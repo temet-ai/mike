@@ -1,10 +1,12 @@
 pub mod example;
 pub mod example_store;
 pub mod features;
+pub mod gather;
 pub mod hydrate;
 pub mod observations;
 pub mod reading;
 pub mod text;
+pub mod told;
 pub mod training_set;
 
 #[cfg(test)]

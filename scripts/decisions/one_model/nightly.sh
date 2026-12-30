@@ -8,14 +8,15 @@ for busy in night.pid run.pid; do [[ -f $busy ]] && kill -0 "$(<$busy)" 2>/dev/n
 echo $$ > night.pid; trap 'rm -f night.pid' EXIT
 if [[ ! -f going ]]; then
   (umask 077; $mike decisions training-set --out $home/examples.jsonl) || { say "no examples could be written"; exit 1 }
-  report=$(venv/bin/python $here/prepare.py . 80 50 1600) || { say "the examples could not be split"; exit 1 }
+  report=$(venv/bin/python $here/prepare.py . 80 50 2400) || { say "the examples could not be split"; exit 1 }
   new=$(print -r -- $report | venv/bin/python -c 'import json,sys; print(json.load(sys.stdin)["new"])'); say "examples: $report"
   (( new < ${ONE_MODEL_LEAST_NEW:-60} )) && { say "only $new new examples, nothing to train"; exit 0 }
-  rm -rf adapter best trained served train.log scores.json questions.json *-test.txt(N) *-labelled.txt(N); print -r -- $report > examples.json; date -u +%Y-%m-%dT%H:%M:%SZ > going
+  rm -rf adapter best trained served train.log run.err scores.json questions.json *-test.txt(N) *-labelled.txt(N); print -r -- $report > examples.json; date -u +%Y-%m-%dT%H:%M:%SZ > going
 fi
 failed() { say "$1"; $mike decisions model-run --folder $home --failed "$1"; exit 1 }
 [[ -d start-4bit ]] || venv/bin/python -m mlx_lm convert --hf-path start --mlx-path start-4bit -q --q-bits 4 > /dev/null 2>> run.err || failed "no 4-bit copy to train on"
-caffeinate -i zsh $here/run.sh train || failed "$(tail -1 run.log)"
+why() { local said="$(tail -1 run.log)" error="$(tail -1 run.err 2> /dev/null)"; print -r -- "$said${error:+: $error}" }
+caffeinate -i zsh $here/run.sh train || failed "$(why)"
 if [[ ! -s served ]]; then
   name=mike-decisions-$(date +%Y%m%d); rm -rf fused
   zsh $here/pack.sh $name && zsh $here/serve.sh $name || failed "$name could not be put live"

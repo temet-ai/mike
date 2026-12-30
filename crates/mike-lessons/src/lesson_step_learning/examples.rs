@@ -1,8 +1,12 @@
 use chrono::{DateTime, Duration, Utc};
 use serde_json::{Value, json};
 
-use crate::llm::decisions::learning::text::{DIGEST, digest_of, made_from, origin_there};
-use crate::llm::decisions::learning::{NewExample, SyncScope, Synced, axis_of};
+use crate::llm::decisions::learning::gather::earliest;
+use crate::llm::decisions::learning::reading::THIS_QUESTION;
+use crate::llm::decisions::learning::training_set::Example;
+use crate::llm::decisions::learning::{
+    NewExample, SyncScope, Synced, axis_of, made_from, origin_there,
+};
 use crate::llm::decisions::store;
 use crate::reminders::supply_floor::step::QUESTION_SET as AT_A_STEP;
 use crate::reminders::supply_floor::{POINT, QUESTION_SET as AT_A_PROMPT};
@@ -88,10 +92,12 @@ impl GivenAtStep {
     fn came_from(&self) -> Value {
         let turn = self.turn_id.map(|turn| origin_there("turn", turn));
         let rows = std::iter::once(self.lesson.clone()).chain(turn);
-        made_from(
-            json!({ DIGEST: digest_of(&self.state, &self.questions) }),
-            rows,
-        )
+        let asked = json!({
+            "state": self.state,
+            "questions": self.questions,
+            THIS_QUESTION: self.question_key,
+        });
+        made_from(asked, rows)
     }
 }
 
@@ -174,11 +180,11 @@ impl LiveQuestion {
         .await
     }
 
-    async fn sync(
+    async fn examples_since(
         &self,
         persist: &PersistHandle,
         since: DateTime<Utc>,
-    ) -> Result<Synced, PersistError> {
+    ) -> Result<Vec<NewExample>, PersistError> {
         let sent = self.sent_since(persist, since).await?;
         let kept_back = self.kept_back_since(persist, since).await?;
         let of = |given: &[GivenAtStep], was_sent| -> Vec<NewExample> {
@@ -187,13 +193,22 @@ impl LiveQuestion {
                 .filter_map(|one| example(one, (self, was_sent)))
                 .collect()
         };
-        let examples = [of(&sent, true), of(&kept_back, false)].concat();
+        Ok([of(&sent, true), of(&kept_back, false)].concat())
+    }
+
+    async fn sync(
+        &self,
+        persist: &PersistHandle,
+        since: DateTime<Utc>,
+    ) -> Result<Synced, PersistError> {
+        let examples = self.examples_since(persist, since).await?;
         let mut total = Synced::default();
         for source in self.sources() {
             let rows: Vec<NewExample> = examples
                 .iter()
                 .filter(|example| example.source == source)
                 .cloned()
+                .map(NewExample::without_its_text)
                 .collect();
             let scope = SyncScope {
                 point: POINT.to_owned(),
@@ -206,6 +221,24 @@ impl LiveQuestion {
         }
         Ok(total)
     }
+}
+
+pub async fn read_again(
+    persist: &PersistHandle,
+    wanted: &[Example],
+) -> Result<Vec<NewExample>, PersistError> {
+    let mut found = Vec::new();
+    for question in [&STEP, &SITUATION, &ABOUT_THE_WORK] {
+        let of_question: Vec<Example> = wanted
+            .iter()
+            .filter(|one| question.sources().any(|source| source == one.source))
+            .cloned()
+            .collect();
+        if let Some(since) = earliest(&of_question, POINT) {
+            found.extend(question.examples_since(persist, since).await?);
+        }
+    }
+    Ok(found)
 }
 
 pub async fn sync_lesson_step_examples(persist: &PersistHandle) -> Result<Synced, PersistError> {

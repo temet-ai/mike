@@ -136,7 +136,7 @@ async fn with_its_reads<T>(work: impl Future<Output = T>) -> (T, Option<u64>) {
 }
 
 #[tokio::test]
-async fn a_reference_is_built_again_and_must_be_the_same_text() -> anyhow::Result<()> {
+async fn a_reference_is_built_again_as_it_is_asked_today() -> anyhow::Result<()> {
     let Some(world) = World::new().await? else {
         return Ok(());
     };
@@ -159,9 +159,10 @@ async fn a_reference_is_built_again_and_must_be_the_same_text() -> anyhow::Resul
     assert!(world.texts().await?.is_empty());
 
     let ids = world.ids().await?;
-    let found = text_of(&world, ids[0]).await?;
-    assert_eq!(found.map(|text| text["state"].clone()), Some(state));
-    assert_eq!(text_of(&world, ids[1]).await?, None);
+    for id in &ids[..2] {
+        let found = text_of(&world, *id).await?;
+        assert_eq!(found.map(|text| text["state"].clone()), Some(state.clone()));
+    }
     assert_eq!(text_of(&world, ids[2]).await?, None);
     world.close().await
 }
@@ -243,10 +244,13 @@ async fn several_texts_are_read_at_once_and_each_is_the_one_it_gives_alone() -> 
 
     let (texts, reads) = with_its_reads(texts_of(&world.persist, &ids)).await;
     assert_eq!(reads, Some(1));
-    let texts: HashMap<i64, Value> = texts?;
+    let texts: HashMap<i64, Option<Value>> = texts?;
     let words: BTreeMap<&str, &Value> = known
         .iter()
-        .filter_map(|(name, id)| Some((name.as_str(), &texts.get(id)?["state"]["text"])))
+        .filter_map(|(name, id)| {
+            let text = texts.get(id)?.as_ref()?;
+            Some((name.as_str(), &text["state"]["text"]))
+        })
         .collect();
     assert_eq!(
         json!(words),
@@ -255,7 +259,7 @@ async fn several_texts_are_read_at_once_and_each_is_the_one_it_gives_alone() -> 
     );
     for id in &ids {
         let alone = text_of(&world, *id).await?;
-        assert_eq!(alone.as_ref(), texts.get(id), "{id}");
+        assert_eq!(alone, texts.get(id).cloned().flatten(), "{id}");
     }
 
     let many: Vec<NewExample> = (0..101)

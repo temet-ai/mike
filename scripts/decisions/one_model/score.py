@@ -9,6 +9,7 @@ by = collections.defaultdict(list)
 for r in rows: by[r["point"], r["axis"]].append(r)
 out, all_right, all_common, n, t0 = [], 0, 0, 0, time.time()
 for q, of in sorted(by.items()):
+    if (root/"pause").exists(): sys.exit(75)
     of = of[-most:]; offered = sorted({r["messages"][2]["content"] for r in by[q]}); right, sure = 0, []
     for r in of:
         text = r["messages"][1]["content"]; is_yes = text.endswith("Answer yes or no.")

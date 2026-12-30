@@ -3,8 +3,8 @@ use serde_json::{Value, json};
 use super::learning::reading::THIS_QUESTION;
 use crate::store::persistence::{PersistError, PersistHandle};
 
-const RECORD_SQL: &str =
-    "SELECT state, questions FROM decisions.records WHERE id = $1 AND point = $2";
+const RECORD_SQL: &str = "SELECT state, questions FROM decisions.records
+      WHERE id = $1 AND point = $2 AND text_withdrawn_at IS NULL AND state <> '{}'";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecordKey<'a> {

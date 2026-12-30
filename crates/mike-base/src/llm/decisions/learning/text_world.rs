@@ -147,5 +147,5 @@ pub fn erased(why: &str) -> (Option<String>, Option<String>) {
 
 pub async fn text_of(world: &World, example: i64) -> anyhow::Result<Option<Value>> {
     let mut texts = super::hydrate::texts_of(&world.persist, &[example]).await?;
-    Ok(texts.remove(&example))
+    Ok(texts.remove(&example).flatten())
 }

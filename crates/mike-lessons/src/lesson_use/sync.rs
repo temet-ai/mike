@@ -14,7 +14,7 @@ pub const SOURCE: &str = "lesson_receipt";
 pub const KEPT_BACK: &str = "lesson_kept_back";
 pub const PAST_HOLD: &str = "lesson_past_hold";
 const SOURCE_VERSION: i32 = 1;
-const APPLICABLE: &str = "applicable";
+pub(super) const APPLICABLE: &str = "applicable";
 
 fn reader_said(example: &Example) -> Option<bool> {
     let is_about_the_work = example.asked_our_model()? >= FLOOR;

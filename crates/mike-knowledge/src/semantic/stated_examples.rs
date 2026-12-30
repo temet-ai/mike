@@ -13,6 +13,8 @@ use super::tag_decide::{
     NONE_KEY, POINT, QUESTION_SET, Unit, item_key, patterns, question_key, questions, state,
 };
 use super::tagger::AnchorHit;
+use crate::llm::decisions::learning::gather::earliest;
+use crate::llm::decisions::learning::training_set::Example;
 use crate::llm::decisions::learning::{NewExample, SyncScope, Synced, axis_of, made_from};
 use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
 use crate::store::persistence::semantic::CorrectionForTagging;
@@ -204,14 +206,31 @@ async fn texts(persist: &PersistHandle, labelled: &[StatedRow]) -> Result<Texts,
     })
 }
 
-pub async fn sync(persist: &PersistHandle, since: DateTime<Utc>) -> Result<Synced, PersistError> {
+async fn found_since(
+    persist: &PersistHandle,
+    since: DateTime<Utc>,
+) -> Result<Vec<NewExample>, PersistError> {
     let mut labelled = rows(persist, since).await?;
     labelled.retain(|row| row.label().is_some());
     let texts = texts(persist, &labelled).await?;
-    let found: Vec<NewExample> = labelled
+    Ok(labelled
         .iter()
         .filter_map(|row| example(row, &texts))
-        .collect();
+        .collect())
+}
+
+pub async fn read_again(
+    persist: &PersistHandle,
+    wanted: &[Example],
+) -> Result<Vec<NewExample>, PersistError> {
+    match earliest(wanted, POINT) {
+        Some(since) => found_since(persist, since).await,
+        None => Ok(Vec::new()),
+    }
+}
+
+pub async fn sync(persist: &PersistHandle, since: DateTime<Utc>) -> Result<Synced, PersistError> {
+    let found = found_since(persist, since).await?;
     let mut synced = Synced::default();
     for source in [STATED_MISTAKE, RETRACTED] {
         let of_source: Vec<NewExample> = found

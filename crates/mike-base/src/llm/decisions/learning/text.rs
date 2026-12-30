@@ -38,6 +38,13 @@ pub fn made_from(mut ask: Value, origins: impl IntoIterator<Item = Value>) -> Va
     ask
 }
 
+pub fn by_digest(ask: Value) -> Value {
+    match digest_of_text(&ask) {
+        Some(digest) => json!({ DIGEST: digest, ORIGINS: ask.get(ORIGINS) }),
+        None => ask,
+    }
+}
+
 fn names_what_was_read(origin: &Value) -> bool {
     let names_a_row = ["kind", "id"].iter().all(|name| {
         let named = origin.get(*name).and_then(Value::as_str);

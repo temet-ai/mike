@@ -9,6 +9,7 @@ use super::numbers::{Placed, exposed, of_the_order, option_key};
 use super::sources::{Behind, behind};
 use crate::llm::decisions::deferred::Unrecorded;
 use crate::llm::decisions::env::DecisionEnv;
+use crate::llm::decisions::learning::reading::THIS_QUESTION;
 use crate::llm::decisions::likeness::with_numbers;
 use crate::llm::decisions::point::{Asked, Decider, choice};
 use crate::llm::decisions::record::DecisionSubject;
@@ -44,10 +45,22 @@ fn question(placed: &[Placed]) -> Question {
     choice("Which of the results will the session use first?", &refs)
 }
 
-fn facts(query: &str, placed: &[Placed]) -> Value {
+fn state(query: &str, placed: &[Placed]) -> Value {
     let results: Vec<Value> = placed.iter().map(Placed::as_logged).collect();
+    json!({ "query": query, "results": results })
+}
+
+pub fn asked(query: &str, placed: &[Placed]) -> Value {
+    json!({
+        "state": state(query, placed),
+        "questions": { AXIS: question(placed) },
+        THIS_QUESTION: AXIS,
+    })
+}
+
+fn facts(query: &str, placed: &[Placed]) -> Value {
     with_numbers(
-        json!({ "query": query, "results": results }),
+        state(query, placed),
         vec![(AXIS.to_owned(), of_the_order(query, placed))],
     )
 }

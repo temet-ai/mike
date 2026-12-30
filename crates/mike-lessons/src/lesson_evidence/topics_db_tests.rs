@@ -1,4 +1,5 @@
 use super::*;
+use crate::lesson_evidence::found::authored_rows;
 use crate::lesson_evidence::reviews;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::test_support::{TestDb, seed_project};

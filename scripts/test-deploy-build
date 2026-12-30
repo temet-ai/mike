@@ -74,6 +74,29 @@ eq "after a build that was cut off" ready "$(web)"
 eq "  the page is built again" two "$(cat "$page/frontend/build/index.html")"
 pkill -f "$scratch" 2>/dev/null
 
+# ── model_training_pause, with a stand-in for the training ───────────────────
+# shellcheck source=lib/model-training.sh
+source "$root/scripts/lib/model-training.sh"
+trains="$scratch/trains/.local/share/mike/one-model"
+at_home() { HOME="$scratch/trains" "$@"; }
+at_home model_training_pause 5 >/dev/null
+eq "no training on this machine: nothing is left there" absent "$([[ -e "$scratch/trains" ]] && echo present || echo absent)"
+mkdir -p "$trains"
+eq "nothing trains: the build goes on at once" "" "$(at_home model_training_pause 5)"
+eq "  and a training that starts meanwhile waits" "$$" "$(cat "$trains/pause")"
+sleep 60 & training=$!
+echo "$training" >"$trains/run.pid"; touch "$trains/held"
+( until [[ ! -e "$trains/held" ]]; do sleep 0.1; done; sleep 1; touch "$trains/held" ) &
+eq "a training makes room first" 1 "$(at_home model_training_pause 20 | grep -c "made room")"
+rm "$trains/held"
+eq "one that makes no room does not stop the deploy" 1 "$(at_home model_training_pause 1 2>&1 >/dev/null | grep -c "WARNING")"
+kill "$training"; wait "$training" 2>/dev/null
+eq "one that has ended is not waited for" "" "$(at_home model_training_pause 5)"
+echo 1 >"$trains/pause"; at_home model_training_go_on
+eq "another deploy's pause is left" 1 "$(cat "$trains/pause")"
+echo "$$" >"$trains/pause"; at_home model_training_go_on
+eq "the own one is taken away" absent "$([[ -e "$trains/pause" ]] && echo present || echo absent)"
+
 # ── deploy_ahead_commit, against a small origin with pull requests ───────────
 work="$scratch/ahead/work" origin="$scratch/ahead/origin.git"
 g() { git -C "$work" -c user.name=t -c user.email=t@example.com "$@"; }
@@ -143,6 +166,7 @@ DEPLOY_DIR="$1" PROJECT_ROOT="$2" SCRIPT_DIR="$ROOT/scripts" how="${4:-}" AHEAD_
 case "$3" in ahead) AHEAD_OF=7 BUILD_ONLY=true ;; build) BUILD_ONLY=true ;; esac
 RUN
     first_block '# shellcheck source=lib/deploy-runs.sh' esac
+    first_block '# shellcheck source=lib/model-training.sh' 'source "${SCRIPT_DIR}/lib/model-training.sh"'
     first_block 'SMOKE_PID=""' 'trap cleanup EXIT INT TERM'
     cat <<'RUN'
 echo "has the lock"

@@ -55,6 +55,12 @@ class Nightly(unittest.TestCase):
         self.stub("run.sh", 'echo "$1" >> "$HOME/calls"'); code, calls, said = self.night()
         self.assertEqual((code, calls.count("training-set")), (0, 1), said); self.assertIn("--went live", calls)
 
+    def test_failed_training_is_recorded_with_the_error_when_there_is_one(self):
+        self.stub("run.sh", 'echo "training failed" >> run.log; exit 1'); code, calls, said = self.night()
+        self.assertEqual(code, 1, said); self.assertIn("--failed training failed\n", calls)
+        self.stub("run.sh", 'echo "training failed" >> run.log; printf "a trace\\nout of memory\\n" >> run.err; exit 1'); code, calls, said = self.night()
+        self.assertEqual(code, 1, said); self.assertIn("--failed training failed: out of memory\n", calls)
+
     def test_model_that_cannot_answer_leaves_the_old_start(self):
         self.stub("serve.sh", "exit 1"); code, calls, said = self.night()
         self.assertEqual(code, 1, said); self.assertIn("could not be put live", calls); self.assertTrue((self.data / "start-4bit").exists()); self.assertFalse((self.data / "previous").exists())

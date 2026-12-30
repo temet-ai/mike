@@ -405,6 +405,12 @@ kind = "local"
 reason = "how a source builds the text of one of its examples again; set once at start"
 
 [[store]]
+file = "crates/mike-base/src/llm/decisions/learning/gather.rs"
+name = "GATHERERS"
+kind = "local"
+reason = "how the sources read their older examples again; set once at start"
+
+[[store]]
 file = "crates/mike-base/src/llm/decisions/asked_for.rs"
 name = "LEDGER"
 kind = "local"
