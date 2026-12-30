@@ -186,16 +186,11 @@ async fn cases_mike_never_answered_are_put_to_todays_model_before_the_comparison
     let asked = questions(&persist).await?.remove(0);
 
     answered_by_todays_model(&persist, &asked, &overlay).await?;
-    let terms = |decisions_are_on| Terms {
+    let terms = Terms {
         overlay: &overlay,
-        decisions_are_on,
         missing_evidence: None,
         now: chrono::Utc::now(),
     };
-    let (step, _) = learn_from_new_evidence(&persist, &asked, &terms(false)).await?;
-    assert_eq!(step, Step::Kept);
-    let while_off = server.received_requests().await.unwrap_or_default();
-    assert!(while_off.is_empty(), "a point that is off asks no model");
     let elsewhere = SettingsOverlay {
         decisions_local_url: "http://192.0.2.7:11437".to_owned(),
         semantic_allow_remote_embedding: true,
@@ -203,18 +198,28 @@ async fn cases_mike_never_answered_are_put_to_todays_model_before_the_comparison
     };
     let not_here = Terms {
         overlay: &elsewhere,
-        ..terms(true)
+        ..terms
     };
     let (step, reason) = learn_from_new_evidence(&persist, &asked, &not_here).await?;
-    assert_eq!(step, Step::Comparing);
-    assert!(reason.contains("only the machine it runs on"), "{reason}");
-    let (step, reason) = learn_from_new_evidence(&persist, &asked, &terms(true)).await?;
-
-    assert_eq!(step, Step::Kept);
-    assert!(
-        reason.contains("waiting for comparable timings"),
-        "it won the comparison: {reason}"
-    );
+    assert_eq!(step, Step::Activated, "it does not wait: {reason}");
+    let missing: String = sqlx::query_scalar(
+        "SELECT metrics ->> 'todays_answers_missing' FROM decisions.learning_runs",
+    )
+    .fetch_one(persist.pool())
+    .await?;
+    assert!(missing.contains("only the machine it runs on"), "{missing}");
+    sqlx::query("DELETE FROM decisions.learning_activations")
+        .execute(persist.pool())
+        .await?;
+    sqlx::query("DELETE FROM decisions.learning_runs")
+        .execute(persist.pool())
+        .await?;
+    let terms = Terms {
+        overlay: &overlay,
+        ..not_here
+    };
+    let (step, reason) = learn_from_new_evidence(&persist, &asked, &terms).await?;
+    assert_eq!(step, Step::Activated, "{reason}");
     let (replays, no): (i64, i64) = sqlx::query_as(
         "SELECT count(*), count(*) FILTER (WHERE answer = 'false') FROM decisions.learning_replays",
     )

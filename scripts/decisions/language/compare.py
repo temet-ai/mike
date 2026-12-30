@@ -221,7 +221,7 @@ def experiment(examples, model, seed, minimum, budget, policy=None, artifacts=No
         report["exploration"] = exploration(tests, predictions)
     if policy:
         report["planning_tuned_vs_frozen"] = planning_sample(
-            calibration, validation["frozen"], validation["tuned"], policy["min_gain"], policy["protected"])
+            calibration, validation["frozen"], validation["tuned"], policy.get("min_gain", 0.0), policy["protected"])
     return report
 
 

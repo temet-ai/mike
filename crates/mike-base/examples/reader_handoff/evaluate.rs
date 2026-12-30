@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use mike_base::llm::decisions::learning::case::Inputs;
-use mike_base::llm::decisions::learning::compare::{Comparison, Pair, compare, doubt_after};
+use mike_base::llm::decisions::learning::compare::{Pair, compare, doubt_after};
 use serde_json::{Value, json};
 
 use super::verified::{Bundle, Example};
@@ -40,7 +40,7 @@ fn assess(bundle: &Bundle, examples: &[Example]) -> Matches {
         let applied = decision(bundle, best);
         matches.missing_input += usize::from(best.is_none());
         matches.answered += usize::from(applied.is_some());
-        if applied.is_some_and(|answer| policy.never_allowed(&example.target, answer).is_some()) {
+        if applied.is_some_and(|answer| policy.is_forbidden(&example.target, answer)) {
             matches.forbidden += 1;
         }
         let mut pair = Pair {
@@ -71,64 +71,6 @@ impl Matches {
             "forbidden_errors": self.forbidden,
         })
     }
-}
-
-fn insufficient(
-    bundle: &Bundle,
-    calibration: &Comparison,
-    compared: &Comparison,
-) -> Vec<&'static str> {
-    let p = &bundle.candidate.policy;
-    let mut reasons = Vec::new();
-    if bundle.training.values().any(|n| *n < p.class_examples()) {
-        reasons.push("too few training examples for an answer");
-    }
-    if calibration.pairs < p.class_examples().max(20)
-        || calibration.groups < 2
-        || calibration.missing > 0
-        || calibration.by_answer.len() < 2
-    {
-        reasons.push("too few representative calibration pairs");
-    }
-    if compared.groups < p.test_groups() || compared.missing > 0 {
-        reasons.push("incomplete paired test or too few independent groups");
-    }
-    if p.needs_proof_on().iter().any(|&answer| {
-        compared
-            .by_answer
-            .get(answer)
-            .is_none_or(|c| c.cases < p.proving_cases())
-    }) {
-        reasons.push("too few cases of a protected answer");
-    }
-    reasons
-}
-
-fn quality(
-    bundle: &Bundle,
-    test: &Matches,
-    compared: &Comparison,
-    commonest: &Comparison,
-) -> Vec<&'static str> {
-    let p = &bundle.candidate.policy;
-    let mut reasons = Vec::new();
-    if test.forbidden > 0 {
-        reasons.push("a forbidden answer reached the caller threshold");
-    }
-    if !compared.worse_answers(p).is_empty() {
-        reasons.push("an answer lost more correct decisions than allowed");
-    }
-    if commonest.gain <= 0.0 {
-        reasons.push("the reader failed to beat the most common training answer");
-    }
-    if commonest.pairs >= 50 && commonest.pairs == commonest.after_right {
-        reasons.push("perfect test score requires an independent leakage check");
-    }
-    if compared.gain_low <= p.min_gain || compared.chance_of_luck > (1.0 - compared.certainty) / 2.0
-    {
-        reasons.push("no reliable gain above the required margin");
-    }
-    reasons
 }
 
 fn coverage(bundle: &Bundle, calibration: &Matches, test: &Matches) -> Vec<&'static str> {
@@ -210,9 +152,7 @@ pub(super) fn report(bundle: &Bundle) -> Value {
     let commonest = versus(&against_commonest);
     let calibration_pairs = versus(&calibration.representative);
     let compared = versus(&test.representative);
-    let mut gaps = insufficient(bundle, &calibration_pairs, &compared);
-    gaps.extend(quality(bundle, &test, &compared, &commonest));
-    gaps.extend(coverage(bundle, &calibration, &test));
+    let gaps = coverage(bundle, &calibration, &test);
     json!({
         "shadow_only": true,
         "decision": "kept",

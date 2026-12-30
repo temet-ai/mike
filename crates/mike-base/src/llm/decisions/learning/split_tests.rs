@@ -28,7 +28,10 @@ fn split_busy_weeks_wait_for_representative_families_in_both_windows() -> anyhow
     at(&mut rows, 90, 30, false);
     rows[2].known_at = day(63);
     rows[3].group_key = rows[53].group_key.clone();
-    let policy = Policy::default();
+    let policy = Policy {
+        min_class_examples: 20,
+        ..Policy::default()
+    };
     let cases = cases_of(&rows, &BTreeSet::new());
     let found = split(&cases.usable, &policy).ok_or_else(|| anyhow::anyhow!("no split"))?;
 

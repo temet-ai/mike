@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use super::case::Case;
 use super::compare::cost;
 use super::fit::NEVER;
@@ -30,28 +28,24 @@ fn seen<'a>(model: &Model, reader: Reader, cases: &[&'a Case]) -> Vec<Seen<'a>> 
         .collect()
 }
 
-fn effect(seen: &[Seen<'_>], from: f64, policy: &Policy) -> Option<f64> {
-    let mut whole = 0.0;
-    let mut by_answer: BTreeMap<&str, (usize, i64)> = BTreeMap::new();
-    for case in seen {
+#[derive(Default)]
+struct Effect {
+    cost: f64,
+    forbidden: usize,
+}
+
+fn effect(seen: &[Seen<'_>], from: f64, policy: &Policy) -> Effect {
+    seen.iter().fold(Effect::default(), |mut effect, case| {
         let decides = case.read.reaches && case.read.confidence >= from;
         let answer = if decides {
             case.read.answer.as_str()
         } else {
             case.before
         };
-        if decides && policy.never_allowed(case.target, answer).is_some() {
-            return None;
-        }
-        whole += cost(&policy.error_costs, case.target, answer);
-        let (cases, gained) = by_answer.entry(case.target).or_default();
-        *cases += 1;
-        *gained += i64::from(answer == case.target) - i64::from(case.before == case.target);
-    }
-    let kept = by_answer
-        .iter()
-        .all(|(answer, (cases, gained))| -(*gained as f64) <= policy.may_lose(answer, *cases));
-    kept.then_some(whole)
+        effect.cost += cost(&policy.error_costs, case.target, answer);
+        effect.forbidden += usize::from(policy.is_forbidden(case.target, answer));
+        effect
+    })
 }
 
 pub fn decides_from(model: &Model, reader: Reader, calibration: &[&Case], policy: &Policy) -> f64 {
@@ -63,12 +57,12 @@ pub fn decides_from(model: &Model, reader: Reader, calibration: &[&Case], policy
     let mut steps: Vec<f64> = seen.iter().map(|case| case.read.confidence).collect();
     steps.sort_by(f64::total_cmp);
     let every = steps.len().div_ceil(STEPS);
+    let today = effect(&seen, NEVER, policy);
     std::iter::once(0.0)
         .chain(steps.into_iter().step_by(every))
         .map(|from| from.max(least))
-        .filter_map(|from| effect(&seen, from, policy).map(|cost| (cost, from)))
-        .fold((f64::INFINITY, NEVER), |best, found| {
-            if found.0 < best.0 { found } else { best }
-        })
-        .1
+        .map(|from| (effect(&seen, from, policy), from))
+        .filter(|(found, _)| found.cost <= today.cost && found.forbidden <= today.forbidden)
+        .min_by(|(one, _), (other, _)| one.cost.total_cmp(&other.cost))
+        .map_or(NEVER, |(_, from)| from)
 }

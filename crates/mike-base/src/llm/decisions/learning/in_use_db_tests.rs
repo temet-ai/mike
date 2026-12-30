@@ -1,9 +1,9 @@
 use chrono::{Duration, Utc};
 use serde_json::json;
 
-use super::cycle::{Step, put_in_force_by_hand};
+use super::cycle::Step;
 use super::cycle_db_tests::{World, asked};
-use super::run_store::{applied, in_force};
+use super::run_store::{applied, in_force, stands};
 use super::{NewExample, upsert_examples, withdraw_examples};
 
 const ITEMS: usize = 40;
@@ -56,7 +56,7 @@ impl InUse {
     }
 
     async fn next_step(&self) -> anyhow::Result<(Step, String)> {
-        self.world.learn_on(true, false).await
+        self.world.learn_on(false).await
     }
 }
 
@@ -110,37 +110,35 @@ fn keys(examples: &[NewExample]) -> Vec<super::ExampleKey> {
 }
 
 #[tokio::test]
-async fn a_model_is_tested_again_when_a_right_answer_of_its_test_was_wrong() -> anyhow::Result<()> {
+async fn a_model_stays_in_use_until_the_fit_on_corrected_answers_replaces_it() -> anyhow::Result<()>
+{
     let Some(it) = InUse::new().await? else {
         return Ok(());
     };
     withdraw_examples(&it.world.persist, &keys(&it.wrong_with_yes)).await?;
-    let tested: String = sqlx::query_scalar(
+    let learned: String = sqlx::query_scalar(
         "SELECT e.item_key FROM decisions.learning_runs r
-           JOIN decisions.learning_examples e ON e.id = r.test_ids[1]
+           JOIN decisions.learning_examples e ON e.id = r.train_ids[1]
           WHERE r.artifact_id = $1 ORDER BY r.id LIMIT 1",
     )
     .bind(it.model)
     .fetch_one(it.world.persist.pool())
     .await?;
-    let was = it.world.examples.iter().find(|one| one.item_key == tested);
-    let mut corrected = was.cloned().ok_or_else(|| anyhow::anyhow!("no {tested}"))?;
-    corrected.incumbent = Some("true".to_owned());
-    upsert_examples(&it.world.persist, &[corrected.clone()]).await?;
-    let now = in_force(&it.world.persist, &asked()).await?;
-    assert!(
-        now.is_some_and(|model| !model.proof_changed),
-        "the right answer is the same"
-    );
-
+    let was = it.world.examples.iter().find(|one| one.item_key == learned);
+    let mut corrected = was
+        .cloned()
+        .ok_or_else(|| anyhow::anyhow!("no {learned}"))?;
     corrected.target = (corrected.target != "true").to_string();
     upsert_examples(&it.world.persist, &[corrected]).await?;
-    let now = in_force(&it.world.persist, &asked()).await?;
-    assert!(now.is_some_and(|model| model.proof_changed));
-    it.world.learn().await?;
 
+    assert!(stands(&it.world.persist, it.model).await?);
+    let (step, reason) = it.world.learn().await?;
     let after = in_force(&it.world.persist, &asked()).await?;
-    assert_ne!(after.map(|model| model.artifact_id), Some(it.model));
-    assert!(put_in_force_by_hand(&it.world.persist, &asked(), Some(it.model), "again").await?);
+    let after = after.ok_or_else(|| anyhow::anyhow!("nothing in use: {reason}"))?;
+    match step {
+        Step::Activated => assert_ne!(after.artifact_id, it.model),
+        Step::Kept => assert_eq!(after.artifact_id, it.model),
+        other => anyhow::bail!("{other:?}: {reason}"),
+    }
     it.world.close().await
 }

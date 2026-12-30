@@ -59,7 +59,6 @@ pub struct Terms {
     pub variant: String,
     pub axis: String,
     pub ranked: bool,
-    pub groups: Option<i32>,
     pub per_answer: Option<i32>,
     pub has_run: bool,
 }

@@ -1,9 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 use super::case::{Case, Cases};
-use super::compare::{
-    ClassFigures, Comparison, GroupSum, USUAL_DOUBT, chance_of_at_least, cost, interval,
-};
+use super::compare::{Comparison, GroupSum, USUAL_DOUBT, cost, interval};
 use super::model::Model;
 use super::policy::Policy;
 use super::reading::Reader;
@@ -39,47 +37,6 @@ fn proven<'a>(applied: &'a [Applied], cases: &'a Cases) -> Vec<Proven<'a>> {
         .collect()
 }
 
-fn made_a_mistake_it_may_never_make(proven: &[Proven<'_>], policy: &Policy) -> Option<String> {
-    proven
-        .iter()
-        .find_map(|one| policy.never_allowed(&one.case.target, one.answer))
-}
-
-fn usually_missed(before: &ClassFigures) -> f64 {
-    before.cases.saturating_sub(before.before_right) as f64 / before.cases.max(1) as f64
-}
-
-fn missed_what_is_protected(
-    proven: &[Proven<'_>],
-    test: &Comparison,
-    policy: &Policy,
-) -> Option<String> {
-    let mut groups: BTreeMap<&str, (BTreeSet<usize>, BTreeSet<usize>)> = BTreeMap::new();
-    for one in proven {
-        let kind = one.case.answer_kind();
-        if !policy.names_as_protected(kind) {
-            continue;
-        }
-        let (all, wrong) = groups.entry(kind).or_default();
-        all.insert(one.case.group);
-        if one.answer != one.case.target {
-            wrong.insert(one.case.group);
-        }
-    }
-    groups.into_iter().find_map(|(kind, (all, wrong))| {
-        let usual = usually_missed(test.by_answer.get(kind)?);
-        let luck = chance_of_at_least(wrong.len(), all.len(), usual);
-        (luck < USUAL_DOUBT).then(|| {
-            format!(
-                "in use it was wrong in {} of {} groups where {kind} was right; what it replaced was wrong in {:.0} of 100",
-                wrong.len(),
-                all.len(),
-                usual * 100.0
-            )
-        })
-    })
-}
-
 fn costs_more(proven: &[Proven<'_>], test: &Comparison, policy: &Policy) -> Option<String> {
     let mut groups: BTreeMap<usize, GroupSum> = BTreeMap::new();
     for one in proven {
@@ -107,12 +64,8 @@ pub fn harm(
     test: Option<&Comparison>,
     policy: &Policy,
 ) -> Option<String> {
-    let proven = proven(applied, cases);
-    made_a_mistake_it_may_never_make(&proven, policy).or_else(|| {
-        let test = test.filter(|test| test.pairs > 0)?;
-        missed_what_is_protected(&proven, test, policy)
-            .or_else(|| costs_more(&proven, test, policy))
-    })
+    let test = test.filter(|test| test.pairs > 0)?;
+    costs_more(&proven(applied, cases), test, policy)
 }
 
 fn as_the_caller_read_them(

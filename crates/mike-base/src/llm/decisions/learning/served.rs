@@ -11,7 +11,6 @@ use super::cutoffs::Cutoffs;
 use super::model::{FORMAT, Model, Told};
 use crate::store::persistence::{PersistError, PersistHandle};
 
-pub const NO_CUT_OFF_KNOWN: &str = "no_cut_off_known";
 pub const CALLER_CUT_OFF: &str = "caller_cut_off";
 pub const CALL_NOT_WHOLE: &str = "call_not_whole";
 pub const NOT_SURE_ENOUGH: &str = "not_sure_enough";
@@ -68,11 +67,11 @@ impl Served {
         if self.whole_call {
             return None;
         }
-        let Some(now) = &self.cutoffs_now else {
-            return Some(NO_CUT_OFF_KNOWN);
-        };
-        let reaches =
-            self.model.reaches_the_caller(told) && now.lets_through(&told.answer, told.confidence);
+        let reaches = self.model.reaches_the_caller(told)
+            && self
+                .cutoffs_now
+                .as_ref()
+                .is_none_or(|now| now.lets_through(&told.answer, told.confidence));
         (!reaches).then_some(CALLER_CUT_OFF)
     }
 

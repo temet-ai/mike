@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
@@ -10,6 +10,8 @@ use super::policy::Policy;
 const WEEK_DAYS: i64 = 7;
 const MOST_WEEKS: i64 = 4;
 const SHORT_HISTORY_DAYS: i64 = 21;
+const CALIBRATION_WANTED: usize = 20;
+const LENT_ONE_IN: usize = 4;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Windows {
@@ -165,12 +167,14 @@ fn divided<'a>(
     let at = earlier.partition_point(|case| case.decided_at < calibration_from);
     let (train, candidates) = earlier.split_at(at);
     let mut left_out = LeftOut::default();
-    let calibration = placed(candidates, &held_out, test_from, &mut left_out);
+    let mut calibration = placed(candidates, &held_out, test_from, &mut left_out);
     held_out.extend(candidates.iter().map(|case| case.group));
     if let Some(live) = census {
         held_out.extend(live.groups_since(calibration_from));
     }
     let mut train = placed(train, &held_out, calibration_from, &mut left_out);
+    lend_newest(&mut train, &mut calibration, policy.class_examples());
+    held_out.extend(groups_in(&calibration));
     add_observations(
         notes,
         &held_out,
@@ -194,6 +198,43 @@ fn divided<'a>(
         reserved,
         left_out,
     })
+}
+
+fn still_trains(train: &[&Case], without: usize, enough: usize) -> bool {
+    let rest = || train.iter().filter(|case| case.group != without);
+    if rest().any(|case| case.inputs.is_ranked()) {
+        return rest().count() >= 2 * enough;
+    }
+    let mut answers: BTreeMap<&str, usize> = BTreeMap::new();
+    for case in rest() {
+        *answers.entry(&case.target).or_default() += 1;
+    }
+    answers.values().filter(|cases| **cases >= enough).count() >= 2
+}
+
+fn lend_newest<'a>(train: &mut Vec<&'a Case>, calibration: &mut Vec<&'a Case>, enough: usize) {
+    if calibration.len() >= enough {
+        return;
+    }
+    let mut may_lend = train.len() / LENT_ONE_IN;
+    let mut seen = BTreeSet::new();
+    let newest_first: Vec<usize> = train
+        .iter()
+        .rev()
+        .map(|case| case.group)
+        .filter(|group| seen.insert(*group))
+        .collect();
+    for group in newest_first {
+        if calibration.len() >= CALIBRATION_WANTED || may_lend == 0 {
+            break;
+        }
+        let cases = train.iter().filter(|case| case.group == group).count();
+        if cases <= may_lend && still_trains(train, group, enough) {
+            calibration.extend(train.extract_if(.., |case| case.group == group));
+            may_lend -= cases;
+        }
+    }
+    calibration.sort_by_key(|case| (case.decided_at, case.id));
 }
 
 fn add_observations<'a>(

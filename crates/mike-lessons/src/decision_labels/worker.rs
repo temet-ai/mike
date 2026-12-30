@@ -97,8 +97,7 @@ pub async fn learning_pass(
         pass.errors.extend_from_slice(studied.collected.errors());
     }
     let overlay = state.in_force.settings();
-    let decisions_are_on = state.in_force.toggles().decisions;
-    let learnt = learn(persist, &overlay, decisions_are_on, which, studied).await;
+    let learnt = learn(persist, &overlay, which, studied).await;
     pass.learning = pass.keep("learning", learnt);
     pass.errors.append(&mut pass.learning.errors);
 }

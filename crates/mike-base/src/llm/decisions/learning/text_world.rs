@@ -139,7 +139,6 @@ impl World {
         let overlay = SettingsOverlay::default();
         let terms = Terms {
             overlay: &overlay,
-            decisions_are_on: true,
             missing_evidence: None,
             now: Utc::now(),
         };

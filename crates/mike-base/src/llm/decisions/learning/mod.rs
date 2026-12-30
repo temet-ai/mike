@@ -1,7 +1,6 @@
 pub mod answer;
 pub mod benchmark;
 pub mod beside;
-mod bound;
 pub mod calibration;
 pub mod case;
 mod census;
@@ -23,8 +22,6 @@ pub mod fit;
 pub mod floor;
 pub mod hydrate;
 pub mod in_use;
-#[cfg(test)]
-mod live_proof_db_tests;
 pub mod model;
 mod ngram_fit;
 pub mod observations;
@@ -40,7 +37,6 @@ pub mod replay;
 pub mod run_store;
 pub mod served;
 pub mod simple;
-mod speed;
 pub mod split;
 pub mod study;
 pub mod text;

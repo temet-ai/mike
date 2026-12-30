@@ -40,15 +40,18 @@ pub fn pairs(
         .collect()
 }
 
-pub fn never_allowed(
-    cases: &[&Case],
-    reader: Reader,
-    model: &Model,
-    policy: &Policy,
-) -> Option<String> {
-    cases
-        .iter()
-        .find_map(|case| policy.never_allowed(&case.target, &reader.decided(model, case)?))
+pub fn forbidden(pairs: &[Pair], policy: &Policy) -> (usize, usize) {
+    let count = |given: fn(&Pair) -> Option<&String>| {
+        pairs
+            .iter()
+            .filter(|pair| pair.before.is_some() && pair.after.is_some())
+            .filter(|pair| given(pair).is_some_and(|said| policy.is_forbidden(&pair.target, said)))
+            .count()
+    };
+    (
+        count(|pair| pair.before.as_ref()),
+        count(|pair| pair.after.as_ref()),
+    )
 }
 
 pub fn against_rule(cases: &[&Case], model: &Model, rule: &SimpleRule) -> Vec<Pair> {
@@ -202,20 +205,4 @@ pub fn curve(split: &Split<'_>, calibration: &[&Case], whole: &Model) -> Vec<Val
     let mut curve: Vec<Value> = CURVE.into_iter().map(part_of_it).collect();
     curve.push(point_of_the_curve(whole, 100, &split.train, &split.test));
     curve
-}
-
-pub fn slowest_micros(model: &Model, cases: &[&Case]) -> u64 {
-    let mut took: Vec<u128> = cases
-        .iter()
-        .map(|case| {
-            let started = std::time::Instant::now();
-            std::hint::black_box(model.tell(&case.inputs));
-            started.elapsed().as_nanos().div_ceil(1_000)
-        })
-        .collect();
-    took.sort_unstable();
-    let at = (took.len() * 95).div_ceil(100).saturating_sub(1);
-    took.get(at)
-        .and_then(|micros| u64::try_from(*micros).ok())
-        .unwrap_or(0)
 }
