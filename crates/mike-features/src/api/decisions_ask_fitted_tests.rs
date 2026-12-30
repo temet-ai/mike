@@ -170,19 +170,19 @@ async fn fitted_models_answer_the_script_are_measured_and_taken_back() -> anyhow
     for category in OPEN {
         put_in_force(&persist, category, None).await?;
     }
+    let after = ask(&decider, QUESTION_SET, asked_by_the_script("def5678")).await;
+    assert_eq!(after.answered_by.as_deref(), Some(decider.model()));
+    assert_eq!(guides_in(&after), Some(0.9));
+    assert_eq!(calls().await, 1);
     sqlx::query("UPDATE decisions.learning_sources SET version = 2 WHERE point = $1")
         .bind(DOCS_AGENT)
         .execute(persist.pool())
         .await?;
     let guides = about("guides");
     assert!(
-        !put_in_force_by_hand(&persist, &guides, Some(artifacts[1]), "again").await?,
-        "what it learned from no longer counts"
+        put_in_force_by_hand(&persist, &guides, Some(artifacts[1]), "again").await?,
+        "a newer extractor does not take away what was learned"
     );
-    let after = ask(&decider, QUESTION_SET, asked_by_the_script("def5678")).await;
-    assert_eq!(after.answered_by.as_deref(), Some(decider.model()));
-    assert_eq!(guides_in(&after), Some(0.9));
-    assert_eq!(calls().await, 1);
     persist.pool().close().await;
     db.cleanup().await
 }

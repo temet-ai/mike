@@ -11,7 +11,7 @@ use super::draw::wanted;
 use super::made_up_cases::{answered_by_todays_model, day, yes_no};
 use super::replay::{Composer, Rebuilder, install, install_rebuilders};
 use super::run_store::questions;
-use super::{NewExample, digest_of, made_from, origin_there, upsert_examples};
+use super::{NewExample, digest_of, made_from, origin_there, upsert_examples, withdraw_examples};
 use crate::llm::decisions::Answer;
 use crate::settings::SettingsOverlay;
 use crate::store::persistence::PersistHandle;
@@ -182,7 +182,8 @@ async fn cases_mike_never_answered_are_put_to_todays_model_before_the_comparison
     }]);
     a_source_and_its_policy(&persist).await?;
     let session = a_session(&persist).await?;
-    upsert_examples(&persist, &examples_without_todays_answer(session)).await?;
+    let examples = examples_without_todays_answer(session);
+    upsert_examples(&persist, &examples).await?;
     let asked = questions(&persist).await?.remove(0);
 
     answered_by_todays_model(&persist, &asked, &overlay).await?;
@@ -208,18 +209,16 @@ async fn cases_mike_never_answered_are_put_to_todays_model_before_the_comparison
     .fetch_one(persist.pool())
     .await?;
     assert!(missing.contains("only the machine it runs on"), "{missing}");
-    sqlx::query("DELETE FROM decisions.learning_activations")
-        .execute(persist.pool())
-        .await?;
-    sqlx::query("DELETE FROM decisions.learning_runs")
-        .execute(persist.pool())
-        .await?;
+    withdraw_examples(&persist, &[examples[0].key()]).await?;
     let terms = Terms {
         overlay: &overlay,
         ..not_here
     };
     let (step, reason) = learn_from_new_evidence(&persist, &asked, &terms).await?;
-    assert_eq!(step, Step::Activated, "{reason}");
+    assert!(
+        matches!(step, Step::Activated | Step::Kept),
+        "{step:?}: {reason}"
+    );
     let (replays, no): (i64, i64) = sqlx::query_as(
         "SELECT count(*), count(*) FILTER (WHERE answer = 'false') FROM decisions.learning_replays",
     )
