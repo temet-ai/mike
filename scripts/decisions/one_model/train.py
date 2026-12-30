@@ -8,12 +8,14 @@ from mlx_lm.tuner.trainer import grad_checkpoint
 from mlx_lm.tuner.utils import linear_to_lora_layers
 ap = argparse.ArgumentParser(); ap.add_argument("--steps", type=int, default=0); a = ap.parse_args()
 root = pathlib.Path.home()/".local/share/mike/one-model"; out = root/"adapter"; out.mkdir(exist_ok=True)
-TOGETHER, RATE, SAVE, LONGEST, CHECK = 8, 2e-5, 200, 3000, 400
+TOGETHER, RATE, SAVE, LONGEST, CHECK, ASIDE = 8, 2e-5, 200, 3000, 800, 160
 LORA = dict(rank=16, scale=2.0, dropout=0.0, keys=[f"self_attn.{k}_proj" for k in "qkvo"] + [f"mlp.{k}_proj" for k in ("gate", "up", "down")])
 mx.set_cache_limit(256 << 20); mx.random.seed(18)
 model, tok = load(str(root/"start-4bit")); model.freeze(); linear_to_lora_layers(model, len(model.layers), LORA); grad_checkpoint(model.layers[0]); model.train()
 json.dump(dict(fine_tune_type="lora", num_layers=len(model.layers), lora_parameters=LORA), open(out/"adapter_config.json", "w"))
-rows = [json.loads(l)["messages"] for l in open(root/"data"/"train.jsonl")]; total = len(rows); unseen = [json.loads(l)["messages"] for l in open(root/"data"/"valid.jsonl")]
+rows = [json.loads(l)["messages"] for l in open(root/"data"/"train.jsonl")]; unseen = [json.loads(l)["messages"] for l in open(root/"data"/"valid.jsonl")]
+if len(rows) > 10 * ASIDE: rows, unseen = rows[:-ASIDE], unseen + rows[-ASIDE:]
+total = len(rows)
 def rate(step): return RATE * min(1, (step + 1) / 400) * (0.05 + 0.95 * 0.5 * (1 + math.cos(math.pi * step / total)))
 opt = optim.AdamW(learning_rate=RATE, weight_decay=0.0); step, saved = 0, out/"state.json"
 if saved.exists():
@@ -23,22 +25,25 @@ def loss(model, ids, word):
     h = model.model(ids)[:, -1]
     logits = model.model.embed_tokens.as_linear(h) if model.args.tie_word_embeddings else model.lm_head(h)
     return nn.losses.cross_entropy(logits.astype(mx.float32), word, reduction="mean")
-graded = nn.value_and_grad(model, loss); held, run, skipped, t0, first = None, [], 0, time.time(), step; best = json.load(open(saved)).get("best", 9.0) if saved.exists() else 9.0
+graded = nn.value_and_grad(model, loss); held, run, skipped, t0, first = None, [], 0, time.time(), step; best = json.load(open(saved)).get("least", 9.0) if saved.exists() else 9.0
 def save():
     mx.save_safetensors(str(out/"adapters.new.safetensors"), dict(tree_flatten(model.trainable_parameters()))); (out/"adapters.new.safetensors").replace(out/"adapters.safetensors")
     mx.save_safetensors(str(out/"optimizer.new.safetensors"), dict(tree_flatten(opt.state))); (out/"optimizer.new.safetensors").replace(out/"optimizer.safetensors")
-    (out/"state.new").write_text(json.dumps(dict(step=step, best=best))); (out/"state.new").replace(saved)
+    (out/"state.new").write_text(json.dumps(dict(step=step, least=best))); (out/"state.new").replace(saved)
 def asked(talk): return mx.array(tok.apply_chat_template(talk[:2], add_generation_prompt=True))[None], mx.array([tok.encode(talk[2]["content"], add_special_tokens=False)[0]])
 def check():
+    """A few cases it is sure and wrong about must not decide: one case costs at most what a 5% chance of the right word costs."""
     global best
-    model.eval(); lost = []
+    model.eval(); lost, right = [], 0
     for talk in unseen:
         ids, word = asked(talk)
-        if ids.shape[1] <= LONGEST: lost.append(loss(model, ids, word).item())
-    model.train(); now = sum(lost) / len(lost); print(f"{time.strftime('%H:%M:%S')} {step} unseen cases: loss {now:.3f}, best so far {min(best, now):.3f}", flush=True)
+        if ids.shape[1] > LONGEST: continue
+        h = model.model(ids)[:, -1]; z = (model.model.embed_tokens.as_linear(h) if model.args.tie_word_embeddings else model.lm_head(h)).astype(mx.float32)
+        lost.append(min(nn.losses.cross_entropy(z, word).item(), -math.log(0.05))); right += int(mx.argmax(z[0]).item() == word.item())
+    model.train(); now = sum(lost) / len(lost); print(f"{time.strftime('%H:%M:%S')} {step} unseen cases: right {right} of {len(lost)}, cost {now:.3f}, least so far {min(best, now):.3f}", flush=True)
     if now < best:
         best = now; (out.parent/"best").mkdir(exist_ok=True); mx.save_safetensors(str(out.parent/"best"/"adapters.safetensors"), dict(tree_flatten(model.trainable_parameters()))); (out.parent/"best"/"adapter_config.json").write_text((out/"adapter_config.json").read_text())
-if step == 0: check()
+if best == 9.0: check()
 while step < total and not (a.steps and step - first >= a.steps):
     talk = rows[step]; ids = tok.apply_chat_template(talk[:2], add_generation_prompt=True); word = tok.encode(talk[2]["content"], add_special_tokens=False)[0]
     if len(ids) <= LONGEST:

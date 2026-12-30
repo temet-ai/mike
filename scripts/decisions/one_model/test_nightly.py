@@ -14,8 +14,8 @@ class Nightly(unittest.TestCase):
         shutil.copy(HERE / "nightly.sh", self.code); (self.data / "venv/bin/python").symlink_to(sys.executable)
         self.script(self.tools / "caffeinate", 'shift; exec "$@"'); self.script(self.tools / "mike", 'echo "mike $*" >> "$HOME/calls"')
         self.stub("prepare.py", 'import pathlib; print(\'{"new": 100}\'); pathlib.Path("split.next.json").write_text("next")')
-        self.stub("run.sh", 'echo trained >> "$HOME/calls"; touch trained'); self.stub("pack.sh", 'mkdir fused; touch "$HOME/.local/share/mike/models/$1.gguf"')
-        self.stub("serve.sh", 'echo "serve $1" >> "$HOME/calls"'); self.stub("better.py", "raise SystemExit(0)")
+        self.stub("run.sh", 'echo "$1" >> "$HOME/calls"; [ "$1" = train ] && touch trained; true'); self.stub("pack.sh", 'mkdir fused; touch "$HOME/.local/share/mike/models/$1.gguf"')
+        self.stub("serve.sh", 'echo "serve $1" >> "$HOME/calls"'); self.stub("scores.py", "")
 
     def script(self, path, body): path.write_text("#!/bin/sh\n" + body + "\n"); path.chmod(0o755)
 
@@ -26,30 +26,38 @@ class Nightly(unittest.TestCase):
         ended = subprocess.run(["zsh", self.code / "nightly.sh"], env=env, capture_output=True, text=True)
         calls = self.user / "calls"; return ended.returncode, calls.read_text() if calls.exists() else "", ended.stdout + ended.stderr
 
-    def test_better_model_goes_live_and_is_what_the_next_night_starts_from(self):
+    def test_trained_model_goes_live_before_it_is_scored_and_the_next_night_starts_from_it(self):
         code, calls, said = self.night()
-        self.assertEqual(code, 0, said); self.assertIn("serve mike-decisions-", calls); self.assertIn("--went live", calls)
-        self.assertTrue((self.data / "previous").is_dir() and (self.data / "start").is_dir())
-        self.assertFalse((self.data / "start-4bit").exists() or (self.data / "going").exists() or (self.data / "fused").exists())
+        self.assertEqual(code, 0, said); self.assertLess(calls.index("train\n"), calls.index("serve mike-decisions-")); self.assertLess(calls.index("serve mike-decisions-"), calls.index("score\n"))
+        self.assertIn("--went live", calls); self.assertTrue((self.data / "previous").is_dir() and (self.data / "start").is_dir())
+        self.assertEqual([left for left in ("start-4bit", "going", "fused", "served", "night.pid") if (self.data / left).exists()], [])
         self.assertEqual((self.data / "split.json").read_text(), "next")
 
-    def test_model_that_is_not_right_more_often_is_not_served(self):
-        self.stub("better.py", "raise SystemExit(1)"); code, calls, said = self.night()
-        self.assertEqual(code, 0, said); self.assertNotIn("serve", calls); self.assertIn("--went kept", calls); self.assertTrue((self.data / "start-4bit").exists())
+    def test_a_stop_while_scoring_does_not_put_the_model_live_twice(self):
+        for name, text in (("going", "2026-12-30T20:05:00Z"), ("trained", ""), ("served", "mike-decisions-1\n"), ("split.next.json", "next")): (self.data / name).write_text(text)
+        (self.data / "fused").mkdir(); code, calls, said = self.night()
+        self.assertEqual(code, 0, said); self.assertNotIn("serve ", calls); self.assertIn("--name mike-decisions-1 --went live", calls)
+
+    def test_scores_that_fail_leave_the_new_model_live(self):
+        self.stub("run.sh", 'echo "$1" >> "$HOME/calls"; [ "$1" = train ]'); code, calls, said = self.night()
+        self.assertEqual(code, 0, said); self.assertIn("--went live", calls)
+
+    def test_a_second_start_leaves_a_running_night_alone(self):
+        (self.data / "night.pid").write_text(str(os.getpid())); self.assertEqual(self.night()[:2], (0, ""))
 
     def test_few_new_examples_train_nothing(self):
         self.stub("prepare.py", 'print(\'{"new": 3}\')'); code, calls, said = self.night()
-        self.assertEqual((code, "trained" in calls, (self.data / "going").exists()), (0, False, False), said)
+        self.assertEqual((code, "train\n" in calls, (self.data / "going").exists()), (0, False, False), said)
 
     def test_interrupted_training_goes_on_without_new_examples(self):
         self.stub("run.sh", 'echo stopped >> "$HOME/calls"; exit 1'); code, calls, _ = self.night()
         self.assertEqual(code, 1); self.assertIn("--failed", calls); self.assertTrue((self.data / "going").exists())
-        self.stub("run.sh", 'echo trained >> "$HOME/calls"; touch trained'); code, calls, said = self.night()
+        self.stub("run.sh", 'echo "$1" >> "$HOME/calls"'); code, calls, said = self.night()
         self.assertEqual((code, calls.count("training-set")), (0, 1), said); self.assertIn("--went live", calls)
 
     def test_model_that_cannot_answer_leaves_the_old_start(self):
         self.stub("serve.sh", "exit 1"); code, calls, said = self.night()
-        self.assertEqual(code, 1, said); self.assertIn("--went failed", calls); self.assertTrue((self.data / "start-4bit").exists()); self.assertFalse((self.data / "previous").exists())
+        self.assertEqual(code, 1, said); self.assertIn("could not be put live", calls); self.assertTrue((self.data / "start-4bit").exists()); self.assertFalse((self.data / "previous").exists())
 
     def test_machine_without_the_model_does_nothing(self):
         (self.user / "Library/LaunchAgents/ai.temet.mike.local-judge.plist").unlink()

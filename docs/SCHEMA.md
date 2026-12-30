@@ -6420,7 +6420,7 @@ One row per `decisions_loop` run. The loop reads the newest `finished_at` to kno
 
 #### `decisions.model_runs`
 
-Added by `20270101020330_decision_model_runs.sql`. One row for each training of mike's own decision model: `name` (what `local_answers.model` is set to when it goes live), `went` (`live`, `kept`: the one in use stayed, or `failed` with `why`), `examples` (how many of each kind), `scores` (right, cases and always giving the commonest answer, for the model in use and the new one, on outcomes and on labelled cases) and `questions`, the same per question. Written by `mike decisions model-run`; never pruned.
+Added by `20270101020330_decision_model_runs.sql`. One row for each training of mike's own decision model: `name` (what `local_answers.model` is set to when it goes live), `went` (`live`, or `failed` with `why`; nothing writes `kept`), `examples` (how many of each kind), `scores` (right, cases and always giving the commonest answer, for the model in use and the new one, on outcomes and on labelled cases) and `questions`, the same per question. Written by `mike decisions model-run`; never pruned.
 
 ### Changes the same migration makes elsewhere
 
