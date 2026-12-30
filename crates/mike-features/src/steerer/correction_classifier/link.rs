@@ -6,18 +6,21 @@ use serde_json::{Value, json};
 use crate::analysis::exchange::{
     Exchange, MAY_OVERLAP, request_state, sources, turns_before, with_turn_end,
 };
-use crate::llm::decisions::point::{Decider, choice};
+use crate::llm::decisions::point::{Asked, Decider, choice};
 use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::decisions::trace::{ByRule, ItemEffect, Trace, keys::message_key};
 use crate::llm::decisions::{Answer, Question};
+use crate::steerer::prod_point::about_this_call_only;
 use crate::store::persistence::dossier_repo::DossierPersist as _;
 use crate::store::persistence::reply_links::{self as stored, EARLIER, LATER, NEITHER, ToAsk};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 pub const LINK_SET: &str = "correction_link_v1";
 pub const ANSWERS_TURN: &str = "answers_turn";
+pub const SURE_AT: f64 = 0.8;
 
 const CONSUMER: &str = "reply_links";
+const LINKED: &str = "link";
 const NOTHING_DONE: &str = "none";
 const BY_THE_ORDER: &str = "order_of_the_messages";
 const BY_A_QUOTE: &str = "quoted_answer";
@@ -85,16 +88,19 @@ pub fn state(asked: &ToAsk, exchanges: &HashMap<i64, Exchange>) -> Value {
     })
 }
 
+fn acted_on(asked: &Asked) -> Option<String> {
+    let (says, share) = asked.choice(ANSWERS_TURN)?;
+    (share >= SURE_AT).then(|| says.to_owned())
+}
+
 fn by_the_text(link: &stored::Link) -> ByRule {
-    let is_open = link.is_open();
     let answers = link
         .read_as
         .iter()
         .map(|says| {
-            let share = (!is_open).then(|| (says.clone(), 1.0));
             let answer = Answer::Choice {
                 choice: says.clone(),
-                probabilities: share.into_iter().collect(),
+                probabilities: BTreeMap::from([(says.clone(), 1.0)]),
                 confidence: None,
             };
             (ANSWERS_TURN.to_owned(), answer)
@@ -138,29 +144,66 @@ fn subject(link: &stored::Link, shown: &[i64]) -> DecisionSubject {
     }
 }
 
-struct Open<'a> {
+struct Due<'a> {
     decider: &'a Decider,
-    asked: &'a ToAsk,
-    facts: (&'a Value, &'a BTreeMap<String, Question>),
-    shown: Vec<i64>,
+    link: &'a stored::Link,
+    state: Value,
+    questions: &'a BTreeMap<String, Question>,
+    about: DecisionSubject,
 }
 
-impl Open<'_> {
-    async fn record(&self) {
-        let link = &self.asked.link;
-        let about = subject(link, &self.shown);
+impl Due<'_> {
+    fn settled(&self, linked_as: Option<String>) -> stored::Asked {
+        stored::Asked {
+            message_id: self.link.message_id,
+            linked_as,
+        }
+    }
+
+    async fn by_the_text(&self) -> stored::Asked {
+        let by = by_the_text(self.link);
+        let asked =
+            self.decider
+                .settled_by_rule(LINK_SET, &self.state, self.questions, &self.about, by);
+        self.mark(&asked, None).await;
+        self.settled(None)
+    }
+
+    async fn by_the_model(&self) -> Result<stored::Asked, Asked> {
         let asked = self
             .decider
-            .answer_by_default(LINK_SET, self.facts, &about, || by_the_text(link));
-        let says = link.read_as.as_deref();
+            .ask(
+                LINK_SET,
+                self.state.clone(),
+                self.questions.clone(),
+                self.about.clone(),
+                json!({ "sure_at": SURE_AT }),
+            )
+            .await;
+        let linked = acted_on(&asked);
+        self.mark(&asked, linked.as_deref()).await;
+        if asked.next_would_fail() {
+            return Err(asked);
+        }
+        Ok(self.settled(linked))
+    }
+
+    async fn mark(&self, asked: &Asked, linked: Option<&str>) {
+        let link = self.link;
+        let says = linked.or(link.read_as.as_deref());
+        let action = if linked.is_some() {
+            LINKED
+        } else {
+            NOTHING_DONE
+        };
         let effect = ItemEffect {
             effective: says.map(Value::from),
             destination: Some(format!("request:{}", link.message_id)),
-            ..ItemEffect::new(ANSWERS_TURN, CONSUMER, NOTHING_DONE)
+            ..ItemEffect::new(ANSWERS_TURN, CONSUMER, action)
         };
         let composed = asked.composed(json!({ "says": says, "open_because": link.open_because }));
         self.decider
-            .mark_items(&asked, composed, NOTHING_DONE, &[effect])
+            .mark_items(asked, composed, action, &[effect])
             .await;
     }
 }
@@ -178,20 +221,27 @@ async fn ask(decider: &Decider, now: DateTime<Utc>) -> Result<(), PersistError> 
     turns.dedup();
     let exchanges = dossier.exchanges(&turns).await?;
     let questions = questions();
-    let mut answered = Vec::new();
-    for asked in &waiting {
-        let state = state(asked, &exchanges);
-        let facts = (&state, &questions);
-        let open = Open {
+    let mut settled = Vec::new();
+    let mut is_reached = true;
+    for waits in &waiting {
+        let link = &waits.link;
+        let due = Due {
             decider,
-            asked,
-            shown: turns_shown(&asked.link, &exchanges),
-            facts,
+            link,
+            state: state(waits, &exchanges),
+            questions: &questions,
+            about: subject(link, &turns_shown(link, &exchanges)),
         };
-        open.record().await;
-        answered.push(asked.link.message_id);
+        if !link.is_open() {
+            settled.push(due.by_the_text().await);
+        } else if is_reached {
+            match due.by_the_model().await {
+                Ok(done) => settled.push(done),
+                Err(unanswered) => is_reached = about_this_call_only(&unanswered),
+            }
+        }
     }
-    dossier.links_were_asked(&answered, now).await
+    dossier.links_were_asked(&settled, Utc::now()).await
 }
 
 pub async fn relinked_sessions(
@@ -216,3 +266,7 @@ pub async fn relinked_sessions(
 #[cfg(test)]
 #[path = "link_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "link_answers_tests.rs"]
+mod answers_tests;

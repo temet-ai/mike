@@ -144,8 +144,6 @@ pub mod typed_stub;
 pub mod view;
 pub mod weekly;
 
-pub use trace::by_default;
-
 #[cfg(test)]
 mod deferred_tests;
 #[cfg(test)]

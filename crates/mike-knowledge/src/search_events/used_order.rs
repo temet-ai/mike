@@ -1,23 +1,27 @@
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use serde_json::{Value, json};
+use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::numbers::{Placed, exposed, of_the_order, option_key};
 use super::sources::{Behind, behind};
+use crate::llm::decisions::deferred::Unrecorded;
 use crate::llm::decisions::env::DecisionEnv;
 use crate::llm::decisions::likeness::with_numbers;
-use crate::llm::decisions::point::{Decider, choice};
+use crate::llm::decisions::point::{Asked, Decider, choice};
 use crate::llm::decisions::record::DecisionSubject;
-use crate::llm::decisions::trace::{ByRule, ItemEffect, ItemTrace, Trace};
+use crate::llm::decisions::trace::{ItemEffect, ItemTrace, Trace};
 use crate::llm::decisions::{Answer, Question};
 use crate::rerank_nightly::search_decide::{POINT, QUESTION_SET};
 use crate::semantic::KnowledgeState;
 
 pub const AXIS: &str = "used_result";
 pub const CONSUMER: &str = "knowledge_search";
-const SEARCH_ORDER: &str = "search_order";
+const ORDERED: &str = "ordered";
 const NOTHING_DONE: &str = "none";
+pub const WAITS_AT_MOST: Duration = Duration::from_millis(1_500);
 
 pub fn subject_key(search: Uuid) -> String {
     format!("search:{search}")
@@ -65,77 +69,149 @@ fn subject(search: Uuid, behind: Behind) -> DecisionSubject {
     }
 }
 
-fn in_the_order_of_the_search() -> ByRule {
-    let first = Answer::Choice {
-        choice: option_key(1),
-        probabilities: BTreeMap::new(),
-        confidence: None,
-    };
-    ByRule {
-        rule: SEARCH_ORDER,
-        answers: BTreeMap::from([(AXIS.to_owned(), first)]),
+type Chances = BTreeMap<String, f64>;
+
+fn chances(asked: &Asked) -> Option<&Chances> {
+    match asked.answers.get(AXIS)? {
+        Answer::Choice { probabilities, .. } if !probabilities.is_empty() => Some(probabilities),
+        _ => None,
     }
 }
 
-pub struct Ordered {
-    search: Uuid,
+fn likeliest_first(chances: &Chances, offered: usize) -> Vec<usize> {
+    let chance = |at: usize| chances.get(&option_key(at + 1)).copied();
+    let mut order: Vec<usize> = (0..offered).collect();
+    order.sort_by(|a, b| match (chance(*a), chance(*b)) {
+        (Some(a), Some(b)) => b.total_cmp(&a),
+        (a, b) => b.is_some().cmp(&a.is_some()),
+    });
+    order
+}
+
+fn reordered(page: Vec<Value>, order: &[usize]) -> Vec<Value> {
+    let mut places: Vec<Option<Value>> = page.into_iter().map(Some).collect();
+    let mut arranged: Vec<Value> = order
+        .iter()
+        .filter_map(|at| places.get_mut(*at)?.take())
+        .collect();
+    arranged.extend(places.into_iter().flatten());
+    arranged
+}
+
+struct Search {
+    id: Uuid,
     decider: Decider,
     caller: Option<Uuid>,
-    references: Vec<String>,
+    placed: Vec<Placed>,
     facts: Value,
-    questions: BTreeMap<String, Question>,
 }
 
-fn effect() -> ItemEffect {
-    ItemEffect {
-        effective: Some(json!(option_key(1))),
-        ..ItemEffect::new(AXIS, CONSUMER, NOTHING_DONE)
-    }
+struct Heard {
+    asked: Asked,
+    pending: Option<Unrecorded>,
 }
 
-impl Ordered {
-    async fn note(self) {
-        let behind = behind(self.decider.persist(), &self.references, self.caller).await;
-        let done = self.decider.answer_by_default(
-            QUESTION_SET,
-            (&self.facts, &self.questions),
-            &subject(self.search, behind),
-            in_the_order_of_the_search,
-        );
-        let composed = done.composed(json!({ "score": 1.0 }));
-        self.decider
-            .mark_items(&done, composed, NOTHING_DONE, &[effect()])
+impl Search {
+    async fn ask(&self) -> Heard {
+        let started = Instant::now();
+        let references: Vec<String> = self.placed.iter().map(|p| p.reference.clone()).collect();
+        let shown = behind(self.decider.persist(), &references, self.caller);
+        let shown = tokio::time::timeout(WAITS_AT_MOST, shown)
+            .await
+            .unwrap_or_else(|_| Behind::unread(&references));
+        let left = WAITS_AT_MOST.saturating_sub(started.elapsed());
+        let (asked, pending) = self
+            .decider
+            .clone()
+            .inline_within(left)
+            .ask_unrecorded(
+                QUESTION_SET,
+                self.facts.clone(),
+                BTreeMap::from([(AXIS.to_owned(), question(&self.placed))]),
+                subject(self.id, shown),
+                json!({}),
+            )
             .await;
+        Heard { asked, pending }
     }
 
-    pub fn record(self, state: &KnowledgeState) -> Uuid {
-        let search = self.search;
-        state.tracker.spawn(self.note());
-        search
+    fn effect(&self, order: Option<&[usize]>) -> ItemEffect {
+        let first = order.and_then(|order| order.first()).map_or(1, |at| at + 1);
+        ItemEffect {
+            effective: Some(json!(option_key(first))),
+            destination: order.map(|_| subject_key(self.id)),
+            ..ItemEffect::new(AXIS, CONSUMER, applied(order))
+        }
+    }
+
+    async fn record(self, heard: Heard, order: Option<Vec<usize>>) {
+        let effect = [self.effect(order.as_deref())];
+        let applied = applied(order.as_deref());
+        let composed = heard.asked.composed(json!({ "order": order }));
+        match heard.pending {
+            Some(pending) => {
+                pending.record_items(composed, applied, &effect).await;
+            }
+            None => {
+                self.decider
+                    .mark_items(&heard.asked, composed, applied, &effect)
+                    .await;
+            }
+        }
     }
 }
 
-pub fn as_shown(
+fn applied(order: Option<&[usize]>) -> &'static str {
+    if order.is_some() {
+        ORDERED
+    } else {
+        NOTHING_DONE
+    }
+}
+
+fn search_of(
     env: Option<&DecisionEnv>,
     (query, caller): (&str, Option<Uuid>),
-    answer: &Value,
-) -> Option<Ordered> {
+    items: &[Value],
+) -> Option<Search> {
     let decider = env?.decider(POINT)?;
-    let items = answer.get("items")?.as_array()?;
     let placed: Vec<Placed> = items
         .iter()
         .map(Placed::of_answer)
         .collect::<Option<Vec<_>>>()
         .map(exposed)
         .filter(|placed| placed.len() > 1)?;
-    Some(Ordered {
-        search: Uuid::new_v4(),
+    Some(Search {
+        id: Uuid::new_v4(),
         decider,
         caller,
-        references: placed.iter().map(|p| p.reference.clone()).collect(),
         facts: facts(query, &placed),
-        questions: BTreeMap::from([(AXIS.to_owned(), question(&placed))]),
+        placed,
     })
+}
+
+pub async fn by_expected_use(
+    state: &KnowledgeState,
+    asked: (&str, Option<Uuid>),
+    answer: &mut Value,
+) -> Option<Uuid> {
+    let items = answer.get_mut("items")?.as_array_mut()?;
+    let search = search_of(state.decision_env().as_ref(), asked, items)?;
+    let id = search.id;
+    if !search.decider.applies() {
+        state.tracker.spawn(async move {
+            let heard = search.ask().await;
+            search.record(heard, None).await;
+        });
+        return Some(id);
+    }
+    let heard = crate::metrics::time_phase("search_order_wait", search.ask()).await;
+    let order = chances(&heard.asked).map(|by| likeliest_first(by, search.placed.len()));
+    if let Some(order) = &order {
+        *items = reordered(std::mem::take(items), order);
+    }
+    state.tracker.spawn(search.record(heard, order));
+    Some(id)
 }
 
 #[cfg(test)]

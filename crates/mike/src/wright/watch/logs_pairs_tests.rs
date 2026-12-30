@@ -1,14 +1,14 @@
 use chrono::Utc;
+use wiremock::matchers::method;
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
 use crate::llm::decisions::record::DecisionMode;
 use crate::llm::decisions::{trace, typed_stub};
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::test_support::acquire_ephemeral_db;
+use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db};
 use crate::wright::watch::logs::LogLine;
 use crate::wright::watch::logs_template::POINT;
-
-const NOBODY: &str = "http://127.0.0.1:1";
 
 fn text(message: &str) -> LogLine {
     LogLine {
@@ -51,41 +51,151 @@ fn numbers_say_where_two_texts_differ() {
     assert_eq!(found["length_ratio"], 1.0);
 }
 
-type Decided = (String, String, String);
+#[test]
+fn a_text_that_is_already_the_one_for_both_keeps_every_line() {
+    let lines = [
+        text("the leg of \"any\" is down"),
+        text("the leg of west is down"),
+    ];
+    let mut found = groups(&lines);
+    let pairs = open_pairs(&found);
+    let (a, b) = &pairs[0];
+    let both = text_of_both(a, b).unwrap_or_default();
+    let mut places = Places::default();
+    places.join(&mut found, (a.clone(), b.clone()), both.clone());
+    let left: Vec<(&str, usize)> = found
+        .iter()
+        .map(|(key, lines)| (key.1.as_str(), lines.len()))
+        .collect();
+    assert_eq!(left, [(both.as_str(), 2)]);
+    assert_eq!(places.of(a), places.of(b));
+}
 
-async fn decided(persist: &PersistHandle, key: &str) -> anyhow::Result<Vec<Decided>> {
-    trace::settled(persist).await;
-    Ok(sqlx::query_as(
-        "SELECT method, answer, action FROM decisions.decided_items
-          WHERE point = $1 AND item_key = $2 AND mode = 'on'
-            AND eligibility = 'eligible' AND state ->> 'line_a' IS NOT NULL AND features ? $3
-            AND decisions.acted_on(question, effective) = answer",
-    )
-    .bind(POINT)
-    .bind(key)
-    .bind(SAME)
-    .fetch_all(persist.pool())
-    .await?)
+struct World {
+    db: TestDbHandle,
+    persist: PersistHandle,
+    server: MockServer,
+    lines: Vec<LogLine>,
+}
+
+impl World {
+    async fn with(legs: &[&str]) -> anyhow::Result<Option<Self>> {
+        let Some(db) = acquire_ephemeral_db().await? else {
+            return Ok(None);
+        };
+        Ok(Some(Self {
+            persist: db.persist().await?,
+            db,
+            server: MockServer::start().await,
+            lines: legs
+                .iter()
+                .map(|leg| text(&format!("the leg of {leg} is down")))
+                .collect(),
+        }))
+    }
+
+    async fn says(&self, status: u16, chance: f64) {
+        self.server.reset().await;
+        let answer = json!({ "type": "noul", "noul": chance });
+        let reply = json!({ "model": "small-1", "answers": { SAME: answer } });
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(reply))
+            .mount(&self.server)
+            .await;
+    }
+
+    fn decider(&self, mode: DecisionMode) -> Decider {
+        let overlay = typed_stub::overlay(&self.server.uri());
+        Decider::with_mode(&self.persist, &overlay, POINT, mode)
+    }
+
+    async fn calls(&self) -> usize {
+        let received = self.server.received_requests().await;
+        received.map_or(0, |requests| requests.len())
+    }
+
+    async fn pass(&self, log_check: Uuid) -> (Vec<(String, usize)>, usize) {
+        let before = self.calls().await;
+        let decider = self.decider(DecisionMode::On);
+        let left = joined(&decider, groups(&self.lines), log_check).await;
+        trace::settled(&self.persist).await;
+        let named = left
+            .iter()
+            .map(|(key, lines)| (key.1.clone(), lines.len()))
+            .collect();
+        (named, self.calls().await - before)
+    }
+
+    async fn effects(&self) -> anyhow::Result<Vec<(String, String, Option<String>)>> {
+        Ok(sqlx::query_as(
+            "SELECT action, status, receipt FROM decisions.effects WHERE consumer = $1 ORDER BY id",
+        )
+        .bind(CONSUMER)
+        .fetch_all(self.persist.pool())
+        .await?)
+    }
+
+    async fn close(self) -> anyhow::Result<()> {
+        self.persist.pool().close().await;
+        self.db.cleanup().await
+    }
 }
 
 #[tokio::test]
-async fn an_open_pair_is_noted_with_the_answer_that_keeps_it_apart() -> anyhow::Result<()> {
-    let Some(db) = acquire_ephemeral_db().await? else {
+async fn sure_pairs_become_one_group_and_their_answers_are_kept() -> anyhow::Result<()> {
+    let Some(world) = World::with(&["east", "north", "west"]).await? else {
         return Ok(());
     };
-    let persist = db.persist().await?;
-    let overlay = typed_stub::overlay(NOBODY);
-    let decider = Decider::with_mode(&persist, &overlay, POINT, DecisionMode::On);
-    let lines = [
-        text("the leg of east is down"),
-        text("the leg of west is down"),
-    ];
-    let found = groups(&lines);
-    assert_eq!(open_pairs(&found).len(), 1);
-    note_open(&decider, &found).await;
-    let key = pair_key(&lines[0].target, &lines[0].message, &lines[1].message);
-    let by_the_rule = ["rule", "false", "none"].map(str::to_owned).into();
-    assert_eq!(decided(&persist, &key).await?, [by_the_rule]);
-    persist.pool().close().await;
-    db.cleanup().await
+    world.says(200, JOINS_FROM).await;
+    let one = vec![("the leg of … is down".to_owned(), 3)];
+    let (first, later) = (Uuid::new_v4(), Uuid::new_v4());
+    assert_eq!(world.pass(first).await, (one.clone(), 2));
+    assert_eq!(confirm_joined(&world.persist, first, 7).await?, 2);
+    assert_eq!(world.pass(later).await, (one.clone(), 0));
+    KNOWN.forget_all();
+    assert_eq!(world.pass(later).await, (one, 0), "the records know it too");
+    let join = |status: &str, receipt: Option<&str>| {
+        let receipt = receipt.map(str::to_owned);
+        (JOIN.to_owned(), status.to_owned(), receipt)
+    };
+    let (arrived, waits) = (
+        join("delivered", Some("check_run:7")),
+        join("intended", None),
+    );
+    assert_eq!(
+        world.effects().await?,
+        [arrived.clone(), arrived, waits.clone(), waits]
+    );
+    world.close().await
+}
+
+#[tokio::test]
+async fn an_unsure_pair_stays_apart_and_is_not_asked_about_again() -> anyhow::Result<()> {
+    let Some(world) = World::with(&["east", "west"]).await? else {
+        return Ok(());
+    };
+    world.says(200, 0.79).await;
+    for calls in [1, 0] {
+        let (left, asked) = world.pass(Uuid::new_v4()).await;
+        assert_eq!((left.len(), asked), (2, calls));
+    }
+    world.says(200, 0.99).await;
+    let shadow = world.decider(DecisionMode::Shadow);
+    let left = joined(&shadow, groups(&world.lines), Uuid::new_v4()).await;
+    assert_eq!(left.len(), 2, "only a point that is on joins them");
+    world.close().await
+}
+
+#[tokio::test]
+async fn a_pass_stops_asking_when_the_model_is_gone_and_the_next_one_asks() -> anyhow::Result<()> {
+    let Some(world) = World::with(&["east", "north", "west"]).await? else {
+        return Ok(());
+    };
+    world.says(503, 0.99).await;
+    let (left, asked) = world.pass(Uuid::new_v4()).await;
+    assert_eq!((left.len(), asked), (3, 1));
+    world.says(200, 0.99).await;
+    let (left, asked) = world.pass(Uuid::new_v4()).await;
+    assert_eq!((left.len(), asked), (1, 2));
+    world.close().await
 }

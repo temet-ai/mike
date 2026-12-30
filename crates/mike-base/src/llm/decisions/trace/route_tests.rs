@@ -347,54 +347,6 @@ async fn decisions_without_a_model_say_what_settled_them() -> anyhow::Result<()>
 }
 
 #[tokio::test]
-async fn a_default_answer_keeps_the_decision_whole() -> anyhow::Result<()> {
-    let Some(stage) = stage().await? else {
-        return Ok(());
-    };
-    let state = facts();
-    let subject = DecisionSubject::default();
-    let by_default = |mode: DecisionMode, key: &str| {
-        let answer = Answer::Noul {
-            noul: 0.0,
-            confidence: None,
-        };
-        let by = ByRule {
-            rule: "kept_apart",
-            answers: [(key.to_owned(), answer)].into(),
-        };
-        let decider = stage.decider_in("log_group", mode);
-        let questions = asks(&[key]);
-        decider.answer_by_default("capture_v1", (&state, &questions), &subject, || by)
-    };
-    by_default(DecisionMode::Shadow, "same");
-    let asked = by_default(DecisionMode::On, "other");
-    super::settled(&stage.persist).await;
-
-    let kept: Vec<(String, Option<Value>, Value, String, String)> = sqlx::query_as(
-        "SELECT d.question_key, d.question, d.state, d.eligibility, o.mode
-           FROM decisions.decided_items d
-           JOIN decisions.opportunities o ON o.id = d.opportunity_id
-           JOIN decisions.attempts t ON t.opportunity_id = o.id
-          WHERE t.id = $1
-          ORDER BY d.question_key",
-    )
-    .bind(asked.attempt_id)
-    .fetch_all(stage.persist.pool())
-    .await?;
-    assert_eq!(kept.len(), 2);
-    for ((key, question, seen, eligibility, mode), expected) in kept.iter().zip(["other", "same"]) {
-        assert_eq!(key, expected);
-        assert!(
-            question.is_some(),
-            "{key} has its question without a record"
-        );
-        assert_eq!(seen, &state);
-        assert_eq!((eligibility.as_str(), mode.as_str()), ("eligible", "on"));
-    }
-    Ok(())
-}
-
-#[tokio::test]
 async fn numbers_nobody_gave_are_read_from_the_facts_and_given_ones_stay() -> anyhow::Result<()> {
     let Some(stage) = stage().await? else {
         return Ok(());

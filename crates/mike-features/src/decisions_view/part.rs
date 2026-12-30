@@ -1,6 +1,6 @@
 use crate::api::decisions_points::{
-    delete_review, get_export, get_point, get_points, get_record, get_records, get_retired,
-    post_review,
+    delete_review, get_export, get_model_runs, get_point, get_points, get_record, get_records,
+    get_retired, post_review,
 };
 use crate::parts::{FromRef, Part, Route};
 use crate::state::AppState;
@@ -29,6 +29,7 @@ where
             Route::new(page("/api/decisions/points/{point}/records"), get_records),
             Route::new(page("/api/decisions/records/{id}"), get_record),
             Route::new(page("/api/decisions/retired"), get_retired),
+            Route::new(page("/api/decisions/model-runs"), get_model_runs),
             Route::new(page("/api/decisions/export"), get_export).waited(),
             Route::new(
                 route("POST", "/api/decisions/records/{id}/review", REVIEW),

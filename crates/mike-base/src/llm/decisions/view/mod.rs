@@ -1,4 +1,5 @@
 mod learning;
+mod model_runs;
 mod point;
 mod record;
 pub mod review;
@@ -9,6 +10,7 @@ mod traced;
 mod tests;
 
 pub use learning::{Learning, Source, Training};
+pub use model_runs::ModelRun;
 pub use point::{
     EarlierModel, Failure, LabelSource, MachineCalls, PromptTimes, QuestionSet, VersionCalls,
 };

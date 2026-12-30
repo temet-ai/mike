@@ -25,12 +25,16 @@ pub fn needs_the_room_of_a_call(state: &Value) -> bool {
 
 pub fn sheet_chars(point: &str) -> &'static [usize] {
     match point {
-        "session_judge" | "turn_judge" => WHOLE,
+        "session_judge" | "turn_judge" | "correction_classifier" => WHOLE,
         "leaf_judge" => ENOUGH_FOR_A_REPORT,
         "fleet_commit_message" => ENOUGH_FOR_A_COMMIT,
         "lesson_supply" => ENOUGH_FOR_A_LESSON,
         _ => ENOUGH,
     }
+}
+
+pub fn is_long_and_read_whole(point: &str, state: &Value) -> bool {
+    is_read_whole(point) && needs_the_room_of_a_call(state)
 }
 
 const WHOLE_OR_NOT_AT_ALL: &[&str] = &["session_judge", "turn_judge", "correction_classifier"];

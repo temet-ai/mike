@@ -3143,12 +3143,12 @@ Added in `20270101011230_reply_links.sql` (#719). One row per message a person s
 | `is_quoted` | `BOOLEAN NOT NULL` | Whether the message holds a line of an earlier answer |
 | `open_because` | `TEXT NULL` | `typed_ahead` or `several_quotes`; NULL when the text settles it |
 | `seconds_after` | `REAL NULL` | Seconds between the end of the session's last request and the message |
-| `fitted_as` | `TEXT NULL` | Not written now. What a model fitted for this question said of an open link |
+| `fitted_as` | `TEXT NULL` | What the model said of an open link, from a share of 0.8; NULL when it was not sure or not asked. The name is from the time when a model was fitted for this question alone |
 | `said_as`, `said_by_check` | `TEXT NULL`, `BIGINT NULL` | What the operator answered, and the FK → `decisions.blind_checks(id)` ON DELETE SET NULL; both NULL again when its proof no longer stands |
-| `read_at`, `asked_at` | `TIMESTAMPTZ` | When the text was read, and when the decision was recorded for a blind check |
+| `read_at`, `asked_at` | `TIMESTAMPTZ` | When the text was read, and when the link was settled by its text or answered by the model; a link is asked about once |
 | `changed_at` | `TIMESTAMPTZ NULL` | When the link in force last became another than the order gives; facts built before it are built again |
 
-**`memory.reply_links_v`** gives the link in force: `turn_id`, `says`, and `source` (`operator`, `fitted_model`, `quote`, `order`). `turn_id` is NULL when the message answers neither exchange, and when nobody can tell; `says` is then NULL too. While `is_open` holds, nothing takes the message for a reaction to the turn. **`memory.still_answers(message, turn)`** says whether a message is still linked to a turn, the link is not open, and a person wrote it. **`memory.live_corrections_v`** lists the corrections in force (`id` of the verdict, `operator_turn_id`, `message_id`, `projected`, `created_at`): the newest live verdict on a turn and its present reply, when it says `corrected` and the link is not open.
+**`memory.reply_links_v`** gives the link in force: `turn_id`, `says`, and `source` (`operator`, `fitted_model` for the model's answer in `fitted_as`, `quote`, `order`). `turn_id` is NULL when the message answers neither exchange, and when nobody can tell; `says` is then NULL too. While `is_open` holds, nothing takes the message for a reaction to the turn. **`memory.still_answers(message, turn)`** says whether a message is still linked to a turn, the link is not open, and a person wrote it. **`memory.live_corrections_v`** lists the corrections in force (`id` of the verdict, `operator_turn_id`, `message_id`, `projected`, `created_at`): the newest live verdict on a turn and its present reply, when it says `corrected` and the link is not open.
 
 ### `memory.lesson_withdrawals`
 
@@ -4517,7 +4517,7 @@ to it; one whose asking session is not known stays.
 | `kind_filter` | `TEXT NULL` | The `kind` argument of a knowledge search |
 | `returned` | `JSONB NOT NULL DEFAULT '[]'` | Array, in the order the caller saw it, of `{reference, score, rerank_score?}`; `score` is the plain fused rank (knowledge) or rank (turns). `search_session_content` stores `{reference: "session:<uuid>", matches: <n>}` per session; `find_text` stores `{reference: "request:<id>"}` per distinct request with a match, at most 50 |
 | `rerank_state` | `TEXT NOT NULL` | CHECK `IN ('reranked', 'loading', 'off', 'unavailable')`, as in the answer's `rerank.state` |
-| `decided_as` | `UUID` | The search as the decision about its order names it (`decisions.opportunities.subject_key` is `search:<decided_as>`); NULL when no fitted model was in force for the order. Added by `20270101005000_retrieval_learning_sources.sql` |
+| `decided_as` | `UUID` | The search as the decision about its order names it (`decisions.opportunities.subject_key` is `search:<decided_as>`); NULL when the search was not asked about: the point is off, fewer than two results, a later page or a search by time. Added by `20270101005000_retrieval_learning_sources.sql` |
 | `used_references` | `TEXT[] NOT NULL DEFAULT '{}'` | Returned references the same session read with `read_project_knowledge` or `get_operator_turn`, or named in a turn's final reply, from the request after the search through the fifth following operator turn; a returned `session:<uuid>` or `request:<id>` counts when a later call names that session id or request id |
 | `used_checked_at` | `TIMESTAMPTZ NULL` | When the worker last evaluated the row; open rows are taken oldest-checked first |
 | `used_final_at` | `TIMESTAMPTZ NULL` | Set when the five following turns have closed or the row is a day old; the used columns no longer change |
@@ -6420,7 +6420,7 @@ One row per `decisions_loop` run. The loop reads the newest `finished_at` to kno
 
 #### `decisions.model_runs`
 
-Added by `20270101020330_decision_model_runs.sql`. One row for each training of mike's own decision model: `name` (what `local_answers.model` is set to when it goes live), `went` (`live`, `kept`: the one in use stayed, or `failed` with `why`), `examples` (how many of each kind), `scores` (right, cases and always giving the commonest answer, for the model in use and the new one, on outcomes and on labelled cases) and `questions`, the same per question. Written by `mike decisions model-run`; never pruned.
+Added by `20270101020330_decision_model_runs.sql`. One row for each training of mike's own decision model: `name` (what `local_answers.model` is set to when it goes live), `went` (`live`, `kept`: the one in use stayed, or `failed` with `why`), `examples` (how many of each kind), `scores` (right, cases and always giving the commonest answer, for the model in use and the new one, on outcomes and on labelled cases) and `questions`, the same per question. Written by `mike decisions model-run`, read by `GET /api/decisions/model-runs`; never pruned.
 
 ### Changes the same migration makes elsewhere
 

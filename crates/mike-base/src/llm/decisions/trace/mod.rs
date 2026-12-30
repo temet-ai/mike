@@ -1,6 +1,5 @@
 mod application;
 mod backfill;
-pub mod by_default;
 mod draft;
 mod entry;
 pub mod keys;
@@ -13,8 +12,6 @@ mod writer;
 mod again_tests;
 #[cfg(test)]
 mod backfill_tests;
-#[cfg(test)]
-mod by_default_tests;
 #[cfg(test)]
 mod evidence_tests;
 #[cfg(test)]

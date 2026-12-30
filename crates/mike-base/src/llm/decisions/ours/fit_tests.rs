@@ -69,7 +69,7 @@ async fn a_judge_reads_the_whole_exchange_or_nothing() {
 #[tokio::test]
 async fn a_long_session_or_turn_is_sent_whole_or_refused_with_its_length() {
     let server = MockServer::start().await;
-    for point in ["session_judge", "turn_judge"] {
+    for point in ["session_judge", "turn_judge", "correction_classifier"] {
         server.reset().await;
         let read = json!({ "model": "small-1", "answers": { "done": { "noul": 0.9 } } });
         Mock::given(any())

@@ -275,6 +275,10 @@ async fn each_role_of_a_source_counts_only_where_it_may() -> anyhow::Result<()> 
     }
     assert_eq!(shown, env.sources_registered().await?);
 
+    assert_eq!(
+        env.get("/api/decisions/model-runs").await?,
+        json!({"runs": []})
+    );
     let retired = env.get("/api/decisions/retired").await?;
     assert_eq!(retired["points"].as_array().map(Vec::len), Some(12));
     let refused = env
@@ -455,6 +459,8 @@ async fn on_the_local_fallback_nothing_is_shown_and_no_review_is_stored() -> any
         env.send("POST", &review, Some(PAGE), Some(body)).await?,
         env.send("DELETE", &withdraw, Some(PAGE), None).await?,
         env.send("GET", "/api/decisions/points", None, None).await?,
+        env.send("GET", "/api/decisions/model-runs", None, None)
+            .await?,
         env.send("GET", &format!("/api/decisions/records/{id}"), None, None)
             .await?,
     ];

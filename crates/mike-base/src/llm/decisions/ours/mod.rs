@@ -9,6 +9,8 @@ mod sheet;
 pub mod together;
 
 #[cfg(test)]
+mod lane_tests;
+#[cfg(test)]
 mod local_tests;
 #[cfg(test)]
 mod pieces_tests;
@@ -89,8 +91,16 @@ impl Ours {
         self.model.name()
     }
 
-    pub fn within(&self) -> Duration {
-        self.within
+    pub fn within(&self, state: &Value) -> Duration {
+        self.turn_of(state).1
+    }
+
+    fn turn_of(&self, state: &Value) -> (Lane, Duration) {
+        if self.lane == Lane::Soon && fit::is_long_and_read_whole(self.point, state) {
+            (Lane::Background, Lane::Background.within())
+        } else {
+            (self.lane, self.within)
+        }
     }
 
     pub fn revision(&self) -> String {
@@ -106,8 +116,7 @@ impl Ours {
     }
 
     pub async fn answer(&self, request: &DecisionRequest) -> Answered {
-        self.model
-            .answer(self.point, request, self.lane, self.within)
-            .await
+        let (lane, within) = self.turn_of(&request.state);
+        self.model.answer(self.point, request, lane, within).await
     }
 }

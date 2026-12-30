@@ -63,6 +63,12 @@ pub struct ToAsk {
     pub text: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asked {
+    pub message_id: i64,
+    pub linked_as: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Answers {
     Turn(i64),
@@ -197,15 +203,20 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
 
     pub async fn links_were_asked(
         self,
-        asked: &[i64],
+        asked: &[Asked],
         at: DateTime<Utc>,
     ) -> Result<(), PersistError> {
         if asked.is_empty() {
             return Ok(());
         }
+        let (ids, answers): (Vec<i64>, Vec<Option<&str>>) = asked
+            .iter()
+            .map(|one| (one.message_id, one.linked_as.as_deref()))
+            .unzip();
         crate::metrics::time_db("reply_links_asked", async move {
             sqlx::query(include_str!("asked.sql"))
-                .bind(asked)
+                .bind(&ids)
+                .bind(&answers)
                 .bind(at)
                 .execute(&self.pool)
                 .await?;

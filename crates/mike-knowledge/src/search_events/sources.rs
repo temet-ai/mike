@@ -22,6 +22,15 @@ pub struct Behind {
     pub sources: Vec<SourceRef>,
 }
 
+impl Behind {
+    pub fn unread(references: &[String]) -> Self {
+        Self {
+            asked_in: None,
+            sources: named(references, &[]),
+        }
+    }
+}
+
 pub fn source(kind: &'static str, id: impl ToString) -> SourceRef {
     SourceRef {
         kind,
