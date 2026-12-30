@@ -1,11 +1,9 @@
 use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::time::Instant;
-
-use super::learning::served::Served;
 
 use super::learning::{self, Learned};
 use super::ours::Answered;
@@ -35,18 +33,8 @@ impl Fitted {
         state: &Value,
         questions: &BTreeMap<String, Question>,
     ) -> Self {
-        Self::lookup(point, variant, state, questions, None)
-    }
-
-    pub(super) fn lookup(
-        point: &str,
-        variant: &str,
-        state: &Value,
-        questions: &BTreeMap<String, Question>,
-        candidate: Option<&Arc<Served>>,
-    ) -> Self {
         let started = Instant::now();
-        let answers = learning::answer::with_candidate(point, variant, state, questions, candidate);
+        let answers = learning::answer(point, variant, state, questions);
         Self {
             answers,
             started: Some(started),

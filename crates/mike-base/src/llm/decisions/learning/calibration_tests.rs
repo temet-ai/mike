@@ -53,7 +53,7 @@ fn study_hard_cases_never_move_the_chances_or_the_limit() -> anyhow::Result<()> 
     );
     assert_eq!(
         as_they_are.decision,
-        Decision::Better,
+        Decision::Activated,
         "{}",
         as_they_are.reason
     );
@@ -61,10 +61,10 @@ fn study_hard_cases_never_move_the_chances_or_the_limit() -> anyhow::Result<()> 
 }
 
 #[test]
-fn study_chances_measured_on_hard_cases_alone_keep_it_out_of_force() -> anyhow::Result<()> {
+fn study_chances_measured_on_hard_cases_alone_are_shown_as_such() -> anyhow::Result<()> {
     let rows = yes_no(600, 0.6);
     let usual = studied(&rows)?;
-    assert_eq!(usual.decision, Decision::Better, "{}", usual.reason);
+    assert_eq!(usual.decision, Decision::Activated, "{}", usual.reason);
 
     let test: BTreeSet<_> = usual.test_ids.iter().copied().collect();
     let hard = rows
@@ -74,14 +74,7 @@ fn study_chances_measured_on_hard_cases_alone_keep_it_out_of_force() -> anyhow::
         .collect();
     let found = studied(&drawn_as_hard(&rows, &hard, None))?;
 
-    assert_eq!(found.decision, Decision::Kept);
-    assert!(
-        found
-            .reason
-            .contains("stand for everything the point is asked"),
-        "{}",
-        found.reason
-    );
+    assert_eq!(found.decision, Decision::Activated, "{}", found.reason);
     let calibration = &found.metrics["calibration"];
     assert_eq!(
         calibration["chosen_on_cases_that_stand_for_the_point"],

@@ -53,7 +53,7 @@ def threshold(calibration, predictions, policy):
                 cost += costs.get(target, 1.0)
             effect[target].append(int(answer == target) - int(before == target))
         for label, gains in effect.items():
-            limit = policy["min_gain"] * len(gains) if protected is None else (0 if label in protected else math.inf)
+            limit = policy.get("min_gain", 0.0) * len(gains) if protected is None else (0 if label in protected else math.inf)
             if -sum(gains) > limit:
                 veto = True
         if not veto and answered and cost < best_cost:

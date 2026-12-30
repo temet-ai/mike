@@ -66,7 +66,6 @@ impl LearningPass {
             "models_tried": self.count(Step::Kept) + self.count(Step::Activated),
             "models_put_in_force": self.count(Step::Activated),
             "models_taken_back": self.count(Step::TakenBack),
-            "questions_waiting_for_todays_answers": self.count(Step::Comparing),
             "questions_short_of_examples": self.count(Step::Insufficient),
             "changes": self.changed,
         })
@@ -91,7 +90,6 @@ impl LearningPass {
 pub async fn learn(
     persist: &PersistHandle,
     overlay: &SettingsOverlay,
-    decisions_are_on: bool,
     which: Which,
     studied: &mut Studied,
 ) -> Result<LearningPass, PersistError> {
@@ -110,7 +108,6 @@ pub async fn learn(
             .map(str::to_owned);
         let terms = Terms {
             overlay,
-            decisions_are_on,
             missing_evidence: missing.as_deref(),
             now: Utc::now(),
         };

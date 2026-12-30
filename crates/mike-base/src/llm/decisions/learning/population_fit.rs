@@ -130,8 +130,7 @@ impl Score {
                 score.decided += 1;
                 score.decided_cost += cost(&policy.error_costs, &case.target, &answer);
                 score.decided_right += usize::from(answer == case.target);
-                score.forbidden +=
-                    usize::from(policy.never_allowed(&case.target, &answer).is_some());
+                score.forbidden += usize::from(policy.is_forbidden(&case.target, &answer));
             }
             if let Some(answer) = setting.reader.applied(model, case) {
                 score.applied += 1;
@@ -171,7 +170,7 @@ impl Score {
             && kept(&ordinary.protected_right, &self.protected_right)
             && self.decided >= ordinary.decided
             && self.decided_right >= ordinary.decided_right
-            && self.forbidden == 0
+            && self.forbidden <= ordinary.forbidden
             && self.applied >= ordinary.applied
             && self.applied_right >= ordinary.applied_right
             && kept(

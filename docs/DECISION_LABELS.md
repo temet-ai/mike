@@ -500,17 +500,17 @@ In that comparison the remaining points used only labels written by Claude. Thos
 
 With `decision_labels.fitted_models` on, the hourly worker looks for evidence in ordinary sessions. When a sender names the earlier message they are answering, that link can teach `mail_reply_link` without anyone opening a review. A follow-up in the same conversation alone leaves the parent unknown. Training on this evidence requires no manual review.
 
-Before the live test, the registry allowed 24 of 41 points to train on ordinary work. It marked an automatic source as representative at only two, `lesson_supply` and `thread_status`. For the other 39, the shared trainer required random blind checks before it could put a model in use.
+A model goes in use once it is fitted and is not shown to be worse than what answers today. No blind check, count of sessions or timing has to be reached first (30 December 2026). Until then a switch needed 30 separate groups with proven outcomes and counted every live question without one as a mistake, so no fitted model ever answered.
 
 - The database refuses any writer but `operator`, `git`, `session` and `code`. Mike never copies the answer it is evaluating into the target. Silence leaves the outcome unknown.
 - The turns that were labelled by hand before 27 December 2026 are kept for testing. Their sessions, with everything forked from them, never train a model at any point.
 - `label_prelabel` does not use a reaction clicked on the review page while a suggestion could be seen, and `prod_detect` does not use an ask kind marked `operator`. Nothing proves who gave them. The rows stay where they are, in `eval.labels` and `memory.ask_ledger_entries`.
-- A rule that reads the same words as the model may give a training clue. It cannot independently establish that the answer was right. At 50 or more test cases, a perfect score blocks automatic activation because an input may give away the label.
+- A rule that reads the same words as the model may give a training clue. It cannot independently establish that the answer was right.
 - `incumbent` records an earlier answer when one is known. To compare against today's answer, mike checks the revision or replays a sample locally. Replay supplies an answer to compare with. The outcome still has to come from independent evidence.
 
-The trainer reconsiders existing examples on the first pass with new admission rules. It can save a candidate once the training and calibration sets suffice, even while the comparison is waiting for outcomes. A replay of a long input must reproduce its digest. Mike uses just the restored question and options when checking that the decision offered the same choices. The session judge gets every operator message and the closing answer to each turn. If the full input is too long, it stays unscored.
+The trainer reconsiders existing examples on the first pass with new admission rules. A replay of a long input must reproduce its digest. Mike uses just the restored question and options when checking that the decision offered the same choices. The session judge gets every operator message and the closing answer to each turn. If the full input is too long, it stays unscored.
 
-When the evidence changes, Mike checks whether the last run still has the examples it used for training, calibration and testing. If a revision or withdrawal replaces even one of them, Mike studies that question again on the next pass. This also applies to a saved candidate that has never answered a live question. When the examples still stand, the usual requirements for new work or elapsed time apply. A fresh fit still has to pass the same checks before it can answer live questions.
+When the evidence changes, Mike checks whether the last run still has the examples it used for training, calibration and testing. If a revision or withdrawal replaces even one of them, Mike studies that question again on the next pass. The model in use goes on answering until the new one replaces it. Only a session that is left out takes it out at once.
 
 A commit or push can also establish the situation for a lesson. Mike follows the change record to the call and checks who made it and when. A fleet push needs confirmation of that commit in the tool result. An inferred change alone can prevent a false negative. It cannot earn a positive label. If the proof disappears, Mike checks the receipt again.
 
@@ -551,9 +551,9 @@ Each row in `decisions.learning_examples` identifies the item, question and sour
 | `measured_outcome_version` matches the extractor version | The event can settle that particular live item in the automatic test. A change of version suspends that use until the new extractor is checked. |
 | `whole_point` | The source can represent the range of questions asked at the point. A random blind check can count here. |
 
-Where enough representative examples cover calibration and testing, mike compares on those. Otherwise, if the question has recent live traffic, the test covers every eligible live item in the test period for that point, variant and question. A case counts as a pair only when independent evidence settles it and both methods can be evaluated. A second calculation charges the candidate the largest error cost for every unpaired item. A switch on quality must pass both calculations. Unknowns never become training labels.
+Where enough representative examples cover calibration and testing, they set the test period. Otherwise, if the question has recent live traffic, the test covers the newest seven days of it. Every test case with a known outcome and an answer of today is compared, whichever source settled it. Live items without an outcome are counted and decide nothing. Unknowns never become training labels.
 
-A registered source may yield few or no examples. A question with only indirect clues can still lack any paired evidence. Mike keeps the current method until the candidate clears all checks. The [prompt lesson selector](ARCHITECTURE.md#models-fitted-on-what-happened) has its own training and tests.
+A registered source may yield few or no examples. A question with only indirect clues can still lack any paired evidence. The current method answers whatever the fitted model is not sure of. The [prompt lesson selector](ARCHITECTURE.md#models-fitted-on-what-happened) has its own training and tests.
 
 In `decisions.learning_runs`, `artifact_id` identifies a saved model. The columns `decision` and `reason` record the result of the run. On the live test, `metrics.live_test` breaks down the coverage.
 
@@ -564,7 +564,6 @@ In `decisions.learning_runs`, `artifact_id` identifies a saved model. The column
 | `no_outcome` | No usable outcome for this item, including conflicts and unmatched evidence |
 | `no_reference` | The current answer is missing or unconfirmed |
 | `no_context` | Mike cannot reconstruct how the caller would use an answer |
-| `worst_case` | Gain and uncertainty after charging for every unknown item. Its `veto` records when gaps could hide a forbidden mistake or an unacceptable loss on one answer |
 
 An absent `live_test` can mean there was no candidate to compare or the run used representative examples. The [Decisions page](ARCHITECTURE.md#the-decisions-page) shows which models actually answered.
 
@@ -597,7 +596,7 @@ The proof is `check:12/turn:345`. `decisions.blind_proof_stands` checks all of t
 
 On the local fallback database no check is drawn or shown and no answer is stored, because that database is emptied after an outage ([`LOCAL_DB_FALLBACK.md`](LOCAL_DB_FALLBACK.md)). The routes refuse with HTTP 503 and say so.
 
-A point gets learning examples from blind checks once it has a row with the source `blind_check` in `decisions.learning_sources`. An answer to a picked, hard decision has the source `blind_check_hard`, whose rows have `whole_point` false: such answers train a model, and no model goes in force on them. Decisions of one fleet run are one group, so they never land on both sides of a test.
+A point gets learning examples from blind checks once it has a row with the source `blind_check` in `decisions.learning_sources`. An answer to a picked, hard decision has the source `blind_check_hard`, whose rows have `whole_point` false: such answers train a model and count in its comparison. Decisions of one fleet run are one group, so they never land on both sides of a test.
 
 `log_group` has blind checks for the pairs of log lines that the rule leaves apart, although no model is asked there: each one is recorded as a decision that a fitted model could have made. There are none to draw while Wright is off, because its log check finds the pairs. Its fitted model also learns from pairs whose place in the code is known, but those alone put no model in force. `docs_agent` has blind checks, but few decisions to draw from: a person runs its script by hand.
 

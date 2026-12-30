@@ -48,11 +48,10 @@ fn assess(rows: &[Evidence], live: Census, reader: Reader) -> anyhow::Result<Stu
 fn observed_sessions_can_prove_a_gain_without_reviews() -> anyhow::Result<()> {
     let (rows, mut live) = observed(600);
     let found = assess(&rows, live.clone(), Reader::OneAnswer)?;
-    assert_eq!(found.decision, Decision::Better, "{}", found.reason);
+    assert_eq!(found.decision, Decision::Activated, "{}", found.reason);
     let all = &found.metrics["live_test"];
     assert_eq!(all["eligible"], found.test_ids.len());
     assert_eq!(all["paired"], found.metrics["compared"]["pairs"]);
-    assert_eq!(all["worst_case"]["unknown"], 0);
 
     let last = live
         .items
@@ -64,19 +63,20 @@ fn observed_sessions_can_prove_a_gain_without_reviews() -> anyhow::Result<()> {
     assert_eq!(one_missing.metrics["live_test"]["no_outcome"], 1);
     assert_eq!(
         one_missing.decision,
-        Decision::Better,
+        Decision::Activated,
         "{}",
         one_missing.reason
     );
     assert_eq!(
         one_missing.metrics["compared"]["pairs"],
-        found.test_ids.len() - 1
+        found.test_ids.len(),
+        "its outcome is known, whether or not the live item names it"
     );
     Ok(())
 }
 
 #[test]
-fn late_unknowns_protect_their_families_and_count_against_a_switch() -> anyhow::Result<()> {
+fn late_unknowns_protect_their_families_and_do_not_stop_a_switch() -> anyhow::Result<()> {
     let (rows, mut live) = observed(600);
     for (i, item) in live.items.iter_mut().rev().take(32).enumerate() {
         item.example_id = None;
@@ -84,8 +84,8 @@ fn late_unknowns_protect_their_families_and_count_against_a_switch() -> anyhow::
         item.group_keys = vec![format!("family:{i}"), rows[i].group_key.clone()];
     }
     let found = assess(&rows, live, Reader::OneAnswer)?;
-    assert_eq!(found.decision, Decision::Kept);
-    assert_eq!(found.metrics["live_test"]["worst_case"]["unknown"], 32);
+    assert_eq!(found.decision, Decision::Activated, "{}", found.reason);
+    assert_eq!(found.metrics["live_test"]["no_outcome"], 32);
     assert!(found.train_ids.iter().all(|id| *id >= 32));
     assert!(found.metrics["compared"]["gain_low"].as_f64() > Some(0.02));
     assert!(found.model.is_some());
@@ -93,7 +93,7 @@ fn late_unknowns_protect_their_families_and_count_against_a_switch() -> anyhow::
 }
 
 #[test]
-fn no_replay_or_call_context_cannot_certify_a_fallback() -> anyhow::Result<()> {
+fn a_live_item_without_its_call_or_answer_is_named_and_not_compared() -> anyhow::Result<()> {
     let (rows, mut live) = observed(600);
     let last = live
         .items
@@ -101,7 +101,6 @@ fn no_replay_or_call_context_cannot_certify_a_fallback() -> anyhow::Result<()> {
         .ok_or_else(|| anyhow::anyhow!("no items"))?;
     last.effective = None;
     let found = assess(&rows, live, Reader::InItsCall(|_, _| None))?;
-    assert_eq!(found.decision, Decision::Kept);
     assert_eq!(found.metrics["live_test"]["no_reference"], 1);
     assert_eq!(
         found.metrics["live_test"]["no_context"],
@@ -112,15 +111,14 @@ fn no_replay_or_call_context_cannot_certify_a_fallback() -> anyhow::Result<()> {
 }
 
 #[test]
-fn sparse_test_groups_do_not_prevent_fitting_a_candidate() -> anyhow::Result<()> {
+fn one_test_group_does_not_keep_a_model_out() -> anyhow::Result<()> {
     let (rows, live) = observed(600);
     let mut recent = rows;
     for row in recent.iter_mut().rev().take(71) {
         row.family = Some("one project".into());
     }
     let found = assess(&recent, live, Reader::OneAnswer)?;
-    assert_eq!(found.decision, Decision::Kept);
-    assert!(found.model.is_some());
+    assert_eq!(found.decision, Decision::Activated, "{}", found.reason);
     assert_eq!(found.metrics["compared"]["groups"], 1);
     Ok(())
 }
