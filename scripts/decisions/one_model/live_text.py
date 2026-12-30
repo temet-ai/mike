@@ -1,7 +1,7 @@
 """The question as mike's local model is asked it (ours/prompt.rs and ours/fit.rs), for cases kept outside mike."""
 import json, re
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"; CUT = " […] "
-CHARS = dict(session_judge=28_000, turn_judge=28_000, correction_classifier=28_000, leaf_judge=5_000, fleet_commit_message=3_000, lesson_supply=2_200)
+CHARS = dict(session_judge=28_000, turn_judge=28_000, leaf_judge=5_000, fleet_commit_message=3_000, lesson_supply=2_200)
 def order(keys): return sorted(keys, key=lambda k: (len(k.encode()), k.encode()))
 def stored(v):
     if isinstance(v, dict): return "{" + ", ".join(json.dumps(k, ensure_ascii=False) + ": " + stored(v[k]) for k in order(v)) + "}"

@@ -3,7 +3,7 @@ use sqlx::postgres::PgArguments;
 use sqlx::{Arguments, Postgres, QueryBuilder};
 
 use super::eligibility::{
-    BACKOFF_ELAPSED, LEASE_FREE, MAY_HAVE_SOMETHING_TO_JUDGE, history_without_verdict,
+    BACKOFF_ELAPSED, LEASE_FREE, history_without_verdict, missed_without_verdict,
     queued_without_verdict,
 };
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -39,17 +39,15 @@ fn history_claim_query(claim: HistoryClaim<'_>) -> Result<QueryBuilder<Postgres>
         arguments,
     );
     query
-        .push(history_without_verdict())
+        .push(if claim.worth_judging {
+            missed_without_verdict()
+        } else {
+            history_without_verdict()
+        })
         .push(" ")
         .push(BACKOFF_ELAPSED)
         .push(" ")
         .push(LEASE_FREE)
-        .push(" ")
-        .push(if claim.worth_judging {
-            MAY_HAVE_SOMETHING_TO_JUDGE
-        } else {
-            ""
-        })
         .push(" AND t.closed_at >= ")
         .push_bind(claim.since)
         .push(" AND t.closed_at < ")
@@ -164,9 +162,7 @@ impl PersistHandle {
             arguments.add(bundle_id).map_err(sqlx::Error::Encode)?;
             let mut query = QueryBuilder::<Postgres>::with_arguments("SELECT count(*) ", arguments);
             query
-                .push(history_without_verdict())
-                .push(" ")
-                .push(MAY_HAVE_SOMETHING_TO_JUDGE)
+                .push(missed_without_verdict())
                 .push(" AND t.closed_at >= ")
                 .push_bind(since)
                 .push(" AND t.closed_at < ")

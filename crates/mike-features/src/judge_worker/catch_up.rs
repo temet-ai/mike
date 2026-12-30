@@ -49,6 +49,10 @@ pub fn due(runs: &[RejudgeRunRow], now: DateTime<Utc>) -> bool {
     !is_active && last.is_none_or(|at| at + BETWEEN_RUNS <= now)
 }
 
+pub fn had_its_day(run: &RejudgeRunRow, now: DateTime<Utc>) -> bool {
+    run.is_a_catch_up() && run.created_at + BETWEEN_RUNS <= now
+}
+
 pub fn window(bundle_id: i64, now: DateTime<Utc>) -> RejudgeWindow {
     RejudgeWindow {
         bundle_id,

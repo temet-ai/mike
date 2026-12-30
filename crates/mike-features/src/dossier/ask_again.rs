@@ -152,9 +152,5 @@ mod tests;
 mod interjection_tests;
 
 #[cfg(test)]
-#[path = "ask_again_too_long_tests.rs"]
-mod too_long_tests;
-
-#[cfg(test)]
 #[path = "ask_again_author_tests.rs"]
 mod author_tests;

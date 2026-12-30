@@ -174,9 +174,8 @@ impl LocalModel {
         request: &DecisionRequest,
         parts: &Parts,
     ) -> Result<BTreeMap<String, Read>, LlmError> {
-        let limits = fit::tries(point, fit::sheet_chars(point));
+        let limits = fit::sheet_chars(point);
         for (at, chars) in limits.iter().enumerate() {
-            fit::refuse_to_cut(point, &request.state, *chars)?;
             let sheet = Sheet::of(request, *chars)?;
             match self.read(&sheet, parts).await {
                 Err(error) if too_long(&error) && at + 1 < limits.len() => {}

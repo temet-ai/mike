@@ -167,12 +167,12 @@ impl Decider {
         &self.persist
     }
 
-    pub(super) fn within(&self, state: &Value) -> std::time::Duration {
+    pub(super) fn within(&self) -> std::time::Duration {
         #[cfg(any(test, feature = "test-seams"))]
         if let Some(typed) = &self.typed {
             return typed.within;
         }
-        self.ours.within(state)
+        self.ours.within()
     }
 
     pub fn answerer_revision(&self) -> String {

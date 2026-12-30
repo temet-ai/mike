@@ -5,6 +5,7 @@ use sqlx::{Arguments, Postgres, QueryBuilder};
 use super::super::PersistError;
 use crate::store::persistence::operator_turns::eligibility::{
     BACKOFF_ELAPSED, NOT_LEFT_OUT, eligible_without_verdict, history_without_verdict,
+    missed_without_verdict,
 };
 
 #[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
@@ -96,6 +97,15 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
         turn_id: i64,
     ) -> Result<Option<JudgeTurnContextRow>, PersistError> {
         self.context_of_one(bundle_id, turn_id, history_without_verdict())
+            .await
+    }
+
+    pub async fn missed_judge_turn_context(
+        self,
+        bundle_id: i64,
+        turn_id: i64,
+    ) -> Result<Option<JudgeTurnContextRow>, PersistError> {
+        self.context_of_one(bundle_id, turn_id, missed_without_verdict())
             .await
     }
 

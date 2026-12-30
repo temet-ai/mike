@@ -33,7 +33,7 @@ impl LocalModel {
                 done => return done,
             }
         }
-        let limits = fit::tries(point, fit::chat_chars(point));
+        let limits = fit::chat_chars(point);
         for (at, chars) in limits.iter().enumerate() {
             match self
                 .questions_within((point, *chars), request, lane, parts)
@@ -97,7 +97,6 @@ impl LocalModel {
             beside = beside.max(prompt::user("", round)?.0.chars().count());
         }
         let room = chars.saturating_sub(beside).max(LEAST_FOR_THE_FACTS);
-        fit::refuse_to_cut(point, &request.state, room)?;
         let state = fit::within(&request.state, room, prompt::stored_text);
         let mut read = BTreeMap::new();
         for (key, rounds) in asked {

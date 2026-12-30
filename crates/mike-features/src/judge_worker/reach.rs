@@ -11,10 +11,6 @@ pub enum Reach {
 }
 
 impl Reach {
-    pub fn is_live(self) -> bool {
-        self == Self::Live
-    }
-
     pub fn policy(self) -> &'static Policy {
         match self {
             Self::Live => &turn_sweep::POLICY,

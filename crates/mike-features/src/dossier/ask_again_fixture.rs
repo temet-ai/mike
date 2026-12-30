@@ -177,6 +177,7 @@ impl Fixture {
     pub(crate) fn env_of_the_local_model(&self) -> DecisionEnv {
         self.env_as_set(SettingsOverlay {
             decisions_local_url: self.server.uri(),
+            decisions_local_model: "test/decider".to_owned(),
             ..SettingsOverlay::default()
         })
     }

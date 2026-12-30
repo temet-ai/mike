@@ -4,13 +4,12 @@ use super::compose::{Reading, compose};
 use super::injected::is_injected;
 use super::questions::{CORRECTS, INTERJECTION_SET, KIND, KINDS, QUESTION_SET};
 use super::state::state;
-use super::{Asking, InterjectionContext, Message, refused_for_its_length};
+use super::{Asking, InterjectionContext, Message};
 use crate::analysis::exchange::{Closing, Exchange};
 use crate::analysis::judge::evidence::TurnEvidence;
 use crate::analysis::judge::jev::state::reply_state;
 use crate::analysis::judge::jev::{Stop, TurnFacts};
 use crate::llm::decisions::Answer;
-use crate::llm::decisions::ours::prompt::stored_text;
 use crate::llm::decisions::point::Asked;
 use crate::wire::genuine::PromptAuthor;
 
@@ -195,38 +194,6 @@ fn an_interjection_that_answers_no_known_turn_is_not_asked_whether_it_corrects_o
     };
     let asked = asking(Some(&context), 0);
     assert_eq!(asked.questions.keys().collect::<Vec<_>>(), vec![KIND]);
-}
-
-#[test]
-fn an_interjection_is_refused_for_its_length_only_past_what_the_local_model_reads() {
-    let context = InterjectionContext {
-        stage: "a review".to_owned(),
-    };
-    let read = |answer_chars: usize| {
-        let exchange = answered_with(&"z".repeat(answer_chars));
-        let message = Message {
-            session_db_id: 1,
-            request_id: 2,
-            operator_text: "why are you rerunning tests",
-            exchange: &exchange,
-            interjection: Some(&context),
-        };
-        let state = Asking::of(&message, message.operator_text).state;
-        (
-            stored_text(&state).chars().count(),
-            refused_for_its_length(&message),
-        )
-    };
-    let (with_one, _) = read(1);
-    let fills_it = 28_000 - with_one + 1;
-    assert_eq!(read(fills_it), (28_000, None));
-    let (length, refusal) = read(fills_it + 1);
-    assert_eq!(length, 28_001);
-    let why = refusal.unwrap_or_default();
-    assert!(
-        why.contains("28001 characters") && why.contains("at most 28000"),
-        "{why}"
-    );
 }
 
 #[test]

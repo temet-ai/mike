@@ -29,7 +29,7 @@ impl Draft {
         let persist = decider.persist().clone();
         let machine = persist.host_machine();
         let opportunity = Opportunity::of(asking, machine).with_its_numbers(asking);
-        let deadline = decider.within(opportunity.state.as_ref().unwrap_or(asking.state));
+        let deadline = decider.within();
         let attempt = Attempt {
             id: Uuid::new_v4(),
             role: role_of(decider.mode),
