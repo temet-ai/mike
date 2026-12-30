@@ -357,6 +357,7 @@ mod tests {
                 "lesson_relations",
                 "memory_review",
                 "decisions_loop",
+                "decision_model",
                 "kit_reviews"
             ]
         );

@@ -6473,6 +6473,10 @@ One row per `decisions_loop` run. The loop reads the newest `finished_at` to kno
 | `machine_uuid` | `UUID NULL` | |
 | `report` | `JSONB NOT NULL DEFAULT '{}'` | Per-point counts, AUROC, the share of applied decisions that were right with its Wilson lower bound, labels per day, labels still short of 30, findings |
 
+#### `decisions.model_runs`
+
+Added by `20270101020330_decision_model_runs.sql`. One row for each training of mike's own decision model: `name` (what `local_answers.model` is set to when it goes live), `went` (`live`, `kept`: the one in use stayed, or `failed` with `why`), `examples` (how many of each kind), `scores` (right, cases and always giving the commonest answer, for the model in use and the new one, on outcomes and on labelled cases) and `questions`, the same per question. Written by `mike decisions model-run`; never pruned.
+
 ### Changes the same migration makes elsewhere
 
 `steering.evaluations`: `evaluations_arm_check` becomes `CHECK (arm IS NULL OR arm IN ('treated', 'holdback', 'precheck_held'))`, where `precheck_held` marks a fire that was held and never delivered; only history rows carry an `arm`. `evaluations_auto_label_shadow_only` becomes `CHECK (label_source IS NULL OR label_source NOT IN ('next_message', 'session_end') OR mode = 'shadow' OR COALESCE(arm, '') IN ('holdback', 'precheck_held') OR intervention_uuid IS NULL)`.

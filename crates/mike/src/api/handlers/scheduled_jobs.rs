@@ -213,16 +213,13 @@ mod tests {
 
     #[test]
     fn healthy_jobs_make_the_row_active_and_list_every_job() {
-        let views = vec![
-            view(0, JobState::Ok, 0),
-            view(1, JobState::NeverRun, 0),
-            view(2, JobState::Running, 0),
-            view(3, JobState::Ok, 0),
-            view(4, JobState::Ok, 0),
-            view(5, JobState::Ok, 0),
-            view(6, JobState::Ok, 0),
-            view(7, JobState::Ok, 0),
-        ];
+        let views: Vec<JobView> = (0..JOBS.len())
+            .map(|job| match job {
+                1 => view(job, JobState::NeverRun, 0),
+                2 => view(job, JobState::Running, 0),
+                _ => view(job, JobState::Ok, 0),
+            })
+            .collect();
         let row = scheduled_jobs_row(&views);
         assert_eq!(row.id, "scheduled_jobs");
         assert_eq!(row.state, CapabilityState::Active);

@@ -7,6 +7,7 @@ pub const USAGE_AUDIT_ENABLED_KEY: &str = "usage_audit.enabled";
 pub const LESSON_RELATIONS_ENABLED_KEY: &str = "lesson_relations_job.enabled";
 pub const DECISIONS_LOOP_ENABLED_KEY: &str = "decisions_loop.enabled";
 pub const KIT_REVIEWS_ENABLED_KEY: &str = "kit_reviews.enabled";
+pub const DECISION_MODEL_ENABLED_KEY: &str = "decision_model.enabled";
 
 pub fn enabled_entry(
     key: &'static str,
@@ -107,6 +108,17 @@ pub fn entries() -> Vec<SettingMeta> {
             and files a finding on the jev-decisions thread for a point below its bar. It \
             reads and writes the capture database only and makes no model call. One machine \
             per database runs it (the job lease). Read on every check, once a minute.",
+        ),
+        enabled_entry(
+            DECISION_MODEL_ENABLED_KEY,
+            "Train the decision model",
+            "Hourly from 20:00 to 03:59 UTC, run scripts/decision-model from the checkout this \
+            proxy was started in. Only the machine that serves mike's own decision model does \
+            anything. It writes the new outcomes as examples, trains the model in use on them, \
+            scores it beside the one in use on cases neither has seen, and puts it live when it \
+            is right more often. An interrupted training goes on in the next hour. It sends \
+            nothing off the machine. Read on every check, once a minute; a run already under \
+            way finishes.",
         ),
         enabled_entry_off_by_default(
             KIT_REVIEWS_ENABLED_KEY,
