@@ -40,6 +40,7 @@ pub mod simple;
 pub mod split;
 pub mod study;
 pub mod text;
+pub mod training_set;
 mod word_penalty;
 
 #[cfg(test)]
