@@ -236,7 +236,7 @@ pub(super) const DECISIONS_LOOP: Job = Job {
 pub(super) const DECISION_MODEL: Job = Job {
     name: "decision_model",
     label: "Decision model training",
-    description: "Trains mike's own decision model on what happened since its last training, scores it beside the one in use on cases neither has seen, and puts it live when it is right more often.",
+    description: "Trains mike's own decision model on what happened since its last training and puts it live, then scores it beside the one before on cases neither has seen.",
     script: "scripts/decision-model",
     checkout_only: true,
     mike_command: None,

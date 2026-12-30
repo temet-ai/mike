@@ -114,9 +114,9 @@ pub fn entries() -> Vec<SettingMeta> {
             "Train the decision model",
             "Hourly from 20:00 to 03:59 UTC, run scripts/decision-model from the checkout this \
             proxy was started in. Only the machine that serves mike's own decision model does \
-            anything. It writes the new outcomes as examples, trains the model in use on them, \
-            scores it beside the one in use on cases neither has seen, and puts it live when it \
-            is right more often. An interrupted training goes on in the next hour. It sends \
+            anything. It writes the new outcomes as examples, trains the model in use on them \
+            and puts it live, then scores it beside the one before on cases neither has seen. \
+            An interrupted training goes on in the next hour. It sends \
             nothing off the machine. Read on every check, once a minute; a run already under \
             way finishes.",
         ),
