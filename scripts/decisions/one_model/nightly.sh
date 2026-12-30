@@ -8,7 +8,7 @@ for busy in night.pid run.pid; do [[ -f $busy ]] && kill -0 "$(<$busy)" 2>/dev/n
 echo $$ > night.pid; trap 'rm -f night.pid' EXIT
 if [[ ! -f going ]]; then
   (umask 077; $mike decisions training-set --out $home/examples.jsonl) || { say "no examples could be written"; exit 1 }
-  report=$(venv/bin/python $here/prepare.py . 80 50 1600) || { say "the examples could not be split"; exit 1 }
+  report=$(venv/bin/python $here/prepare.py . 80 50 2400) || { say "the examples could not be split"; exit 1 }
   new=$(print -r -- $report | venv/bin/python -c 'import json,sys; print(json.load(sys.stdin)["new"])'); say "examples: $report"
   (( new < ${ONE_MODEL_LEAST_NEW:-60} )) && { say "only $new new examples, nothing to train"; exit 0 }
   rm -rf adapter best trained served train.log run.err scores.json questions.json *-test.txt(N) *-labelled.txt(N); print -r -- $report > examples.json; date -u +%Y-%m-%dT%H:%M:%SZ > going

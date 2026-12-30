@@ -6,7 +6,7 @@ mike's scheduled job `decision_model` runs them every night with `mike decisions
 | File | What it does |
 |---|---|
 | `nightly.sh` | One night: new outcomes, a training, and the trained model goes live. Then both models are scored, for the record. After a stop it goes on in the next hour |
-| `prepare.py . 80 50 1600` | Splits the examples. The first time it takes all of them, later every new one and a sample of the old. The test holds the newest work of each question, whole sessions at a time, and every reserved group. The two numbers cap how often one answer to one question may train: from outcomes, and from labels |
+| `prepare.py . 80 50 2400` | Splits the examples. The first time it takes all of them, later those that never trained, the newest first, and a sample of the others: 2,400 a night. `split.json` lists the ones that trained. The test holds the newest work of each question, whole sessions at a time, and every reserved group. The two numbers cap how often one answer to one question may train: from outcomes, and from labels |
 | `run.sh train`, `run.sh score` | Trains, or scores the model before and the new one on the same unseen cases. After a stop, run it again: it goes on from the last save |
 | `train.py` | LoRA on the 4-bit model, one example at a time. Only the answer's word is worked out, which keeps it under 5 GB. Every 800 steps it checks 240 unseen cases and keeps the best version in `best/` |
 | `guard.sh` | Asks the live model a real question each minute while a training runs, and starts it again when it cannot answer. Its `/health` says ok also when every call fails |
