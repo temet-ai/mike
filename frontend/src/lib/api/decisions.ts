@@ -521,6 +521,43 @@ export interface HeldComparison {
 	finding?: HeldFinding;
 }
 
+/** How many cases a model answered right, and how many always giving the commonest answer gets right. */
+export interface ModelScore {
+	right: number;
+	cases: number;
+	always_the_same: number;
+}
+
+/** `test`: what happened later showed the right answer. `labelled`: several Claude models agreed on it. */
+export type ScoredSet = 'test' | 'labelled';
+
+/** `before` is the model in use when the training began, `after` the one it made. */
+export type ModelScores = Partial<Record<`${'before' | 'after'}_${ScoredSet}`, ModelScore>>;
+
+export interface QuestionScore {
+	set: ScoredSet;
+	/** The point and its question: "turn_judge/reaction". */
+	question: string;
+	cases: number;
+	always_the_same: number;
+	before?: number;
+	after?: number;
+}
+
+/** One training of the model that answers the decision points. */
+export interface ModelRun {
+	id: number;
+	name: string | null;
+	went: 'live' | 'failed' | 'kept';
+	why: string | null;
+	examples: { new?: number; outcomes?: number; labels?: number; questions?: number };
+	scores: ModelScores;
+	questions: QuestionScore[];
+	started_at: string | null;
+	finished_at: string;
+	machine: string | null;
+}
+
 const ROOT = '/api/decisions';
 
 export function modeSettingKey(point: string): string {
@@ -629,6 +666,19 @@ export async function getHeldComparisons(): Promise<HeldComparison[] | null> {
 
 export function getRetiredPoints(): Promise<{ points: RetiredPoint[] }> {
 	return read(`${ROOT}/retired`);
+}
+
+/** Every training, newest first. A mike without the route has recorded none. */
+export async function getModelRuns(): Promise<ModelRun[]> {
+	try {
+		const { runs } = await read<{ runs: ModelRun[] }>(`${ROOT}/model-runs`);
+		return runs.toSorted(
+			(a, b) => Date.parse(b.finished_at) - Date.parse(a.finished_at) || b.id - a.id
+		);
+	} catch (err) {
+		if (err instanceof ApiError && err.status === 404) return [];
+		throw err;
+	}
 }
 
 export function getDecisionsCalibration(): Promise<DecisionsCalibration> {

@@ -169,7 +169,7 @@
 
 <Part
 	title="Proven"
-	help="Checked against something other than a model, over the whole question. Only these cases train mike's decision model."
+	help="Checked against something other than a model, over the whole question. mike's decision model trains on these cases."
 >
 	{#snippet actions()}
 		<Button variant="outline" size="sm" href={checksHref({ point: point.point })}>
@@ -198,7 +198,7 @@
 			</tbody>
 		</DataTable>
 	{:else if labels?.independent?.total === 0}
-		<p class="empty">No proven cases yet. Proof needed: {point.evidence ?? NO_VALUE}</p>
+		<p class="empty">No proven cases yet.</p>
 	{/if}
 </Part>
 <!-- Side by side while each is short. A long list gets the room, with the short ones on top of each other beside it. -->

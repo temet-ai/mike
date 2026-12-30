@@ -6,6 +6,7 @@ import type {
 	LocalAnswerWeek
 } from '$lib/api/decisions';
 import { formatCount, formatMs } from './format';
+import { methodWord } from './words';
 
 export interface Answerer {
 	id: string;
@@ -39,6 +40,7 @@ export const JEV = 'jev';
 
 export function nameOf(answerer: string): string {
 	if (answerer === JEV) return 'Jev';
+	if (answerer.split('/').includes('learned')) return methodWord('learned');
 	const name = answerer.split('/').at(-1) ?? answerer;
 	return isClaude(answerer) ? `Claude ${name}` : name;
 }

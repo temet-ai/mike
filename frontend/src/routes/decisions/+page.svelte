@@ -7,8 +7,10 @@
 		decisionsExportHref,
 		getDecisionPoints,
 		getDecisionsCalibration,
+		getModelRuns,
 		getRetiredPoints,
 		type DecisionsCalibration,
+		type ModelRun,
 		type PointsReport,
 		type PointState,
 		type RetiredPoint,
@@ -18,6 +20,7 @@
 	import DecisionPointsTable from '$lib/components/decisions/DecisionPointsTable.svelte';
 	import DecisionsOffStrip from '$lib/components/decisions/DecisionsOffStrip.svelte';
 	import DecisionWeeks, { WEEKS_HEADING } from '$lib/components/decisions/DecisionWeeks.svelte';
+	import ModelRuns from '$lib/components/decisions/ModelRuns.svelte';
 	import RetiredPointsTable from '$lib/components/decisions/RetiredPointsTable.svelte';
 	import FilteredEmptyState from '$lib/components/shared/FilteredEmptyState.svelte';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
@@ -88,10 +91,12 @@
 
 	const report = new Loaded<PointsReport>();
 	const calibration = new Loaded<DecisionsCalibration>();
+	const runs = new Loaded<ModelRun[]>();
 	const retired = new Loaded<{ points: RetiredPoint[] }>();
 	let now = $state(Date.now());
 
 	const points = $derived(report.data?.points ?? null);
+	const pointLabels = $derived(new Map((points ?? []).map((p) => [p.point, p.label])));
 	const layerOff = $derived(report.data?.layer?.on === false);
 	/** The window the figures on screen are of. It differs from `days` until the new ones arrive. */
 	let shownDays = $state<WindowDays | null>(null);
@@ -112,17 +117,28 @@
 		shownDays = of;
 	}
 	const loadCalibration = () => calibration.load(getDecisionsCalibration);
+	const loadRuns = () => runs.load(getModelRuns);
 	const loadRetired = () => retired.load(getRetiredPoints);
 
 	function loadView(): void {
 		void loadReport(days);
+		if (view === 'now') void loadRuns();
 		if (view === 'weeks') void loadCalibration();
 		if (view === 'retired') void loadRetired();
+	}
+
+	/** An old failure of the trainings is forgotten first, or its banner would flash up when the points arrive. */
+	function retryAll(): void {
+		if (runs.data === null) runs.clear();
+		loadView();
 	}
 
 	$effect(() => {
 		const of = days;
 		untrack(() => void loadReport(of));
+	});
+	$effect(() => {
+		if (view === 'now') untrack(() => void loadRuns());
 	});
 	$effect(() => {
 		if (view === 'weeks') untrack(() => void loadCalibration());
@@ -222,6 +238,17 @@
 				<OverviewBand label="Decisions in the last {windowLabel(days)}" {facts} />
 			{/if}
 		</div>
+		<!-- When the points cannot be read either, their own banner says so and its Retry reads both. -->
+		{#if runs.failure !== null && report.failure === null}
+			<LoadErrorBanner
+				title="Could not load the trainings"
+				detail={runs.failure.message}
+				onRetry={() => void loadRuns()}
+			/>
+		{/if}
+		{#if runs.failure === null || runs.data !== null}
+			<ModelRuns runs={runs.data} labels={pointLabels} />
+		{/if}
 	{/if}
 
 	<Tabs.Root
@@ -265,11 +292,7 @@
 			{#if view === 'now'}
 				<div class="stack">
 					{#if report.failure !== null}
-						{@render failed(
-							report.failure,
-							'Could not load the decision points',
-							() => void loadReport(days)
-						)}
+						{@render failed(report.failure, 'Could not load the decision points', retryAll)}
 					{/if}
 					{#if report.failure === null || points !== null}
 						{#if points === null}<p class="sr-only" role="status">Loading decisions</p>{/if}

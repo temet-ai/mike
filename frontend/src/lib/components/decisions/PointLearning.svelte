@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Undo2 } from '@lucide/svelte';
-	import type { PointDetail, TrainingSource } from '$lib/api/decisions';
+	import type { ModelRun, PointDetail, TrainingSource } from '$lib/api/decisions';
 	import {
 		DataTable,
 		DataTableCell,
@@ -10,16 +10,20 @@
 	import { StatusMark } from '$lib/components/ui/status-mark';
 	import { formatCount, formatDay, formatMoment, NO_VALUE } from '$lib/decisions/format';
 	import { sourceGroups, trainingGroups } from '$lib/decisions/learning';
+	import { pointRuns } from '$lib/decisions/modelRuns';
 	import { moveLines } from '$lib/decisions/moves';
 	import { answerWord, axisWord, roleWord, writerWord } from '$lib/decisions/words';
 	import Part from './Part.svelte';
+	import PointTrainings from './PointTrainings.svelte';
 
 	interface Props {
 		point: PointDetail;
+		/** Every training of the decision model, newest first. */
+		runs?: ModelRun[];
 		now?: number;
 	}
 
-	const { point, now = Date.now() }: Props = $props();
+	const { point, runs = [], now = Date.now() }: Props = $props();
 
 	const EXAMPLES: DataTableColumn[] = [
 		{ key: 'question', label: 'Question' },
@@ -45,6 +49,7 @@
 	const isSameWriter = (above: TrainingSource | undefined, row: TrainingSource) =>
 		above?.writer === row.writer && above.role === row.role;
 	const sources = $derived(sourceGroups(point.sources ?? []));
+	const trainings = $derived(pointRuns(runs, point.point));
 	const moves = $derived(moveLines(point.moves ?? []));
 </script>
 
@@ -93,6 +98,15 @@
 		{/each}
 	</ol>
 </Part>
+
+{#if trainings.length > 0}
+	<Part
+		title="Trainings"
+		help="How often the decision model was right on this point's questions before and after each training, on cases it never saw. Outcomes are cases where something that happened later showed the right answer. Labelled cases are ones that several Claude models answered the same way, each on its own."
+	>
+		<PointTrainings groups={trainings} />
+	</Part>
+{/if}
 
 {#if point.training === undefined || groups.length > 0}
 	<Part

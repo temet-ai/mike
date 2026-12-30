@@ -83,7 +83,9 @@ describe('Now', () => {
 		expect(cell('mail_reply_link', 6)).toBe('90 for 3 against');
 		expect(cell('change_author', 7)).toBe('Claude 58 of 94');
 		expect(cell('turn_judge', 5)).toContain('124 of 142 proven right');
-		expect(document.querySelector('table')?.textContent).not.toMatch(/(^|[^\d])0%/);
+		expect(screen.getByRole('table', { name: 'Decision points' }).textContent).not.toMatch(
+			/(^|[^\d])0%/
+		);
 	});
 
 	it('says why a figure is missing', async () => {
@@ -101,6 +103,26 @@ describe('Now', () => {
 	it('names the learned model that gave the last answer of a point', async () => {
 		await open();
 		expect(cell('session_judge', 0)).toContain('v2, learned model');
+	});
+
+	it('opens a training to the scores of its questions', async () => {
+		await open();
+		const table = screen.getByRole('table', { name: 'Trainings' });
+		const [first] = within(table).getAllByRole('button', { expanded: false });
+		await fireEvent.click(first as HTMLElement);
+		const scores = screen.getByRole('table', { name: /^Scores of the training of/ });
+		expect(within(scores).getAllByRole('rowheader')[0]?.textContent).toBe('Got worse2 scores');
+		expect(
+			within(scores).getAllByRole('link', { name: 'Turn judge' })[0]?.getAttribute('href')
+		).toBe('/decisions/turn_judge?tab=learning');
+	});
+
+	it('says when the first training comes, also on a mike without the route', async () => {
+		answer = (path) =>
+			path.includes('/model-runs') ? { status: 404, body: {} } : decisionsAnswer(path);
+		await open();
+		expect(document.body.textContent).toContain('The first training will show here.');
+		expect(screen.queryByRole('table', { name: 'Trainings' })).toBeNull();
 	});
 
 	it('sorts on a head three ways and keeps the choice in the URL', async () => {

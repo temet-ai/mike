@@ -9,10 +9,12 @@
 		getDecisionRecords,
 		getDecisionsCalibration,
 		getHeldComparisons,
+		getModelRuns,
 		modeSettingKey,
 		type DecisionMode,
 		type DecisionsCalibration,
 		type HeldComparison,
+		type ModelRun,
 		type PointDetail,
 		type PointsReport,
 		type RecordShow,
@@ -75,6 +77,7 @@
 	const report = new Loaded<PointsReport>();
 	const calibration = new Loaded<DecisionsCalibration>();
 	const held = new Loaded<HeldComparison[] | null>();
+	const runs = new Loaded<ModelRun[]>();
 	const records = new RecordPages();
 	let now = $state(Date.now());
 
@@ -100,6 +103,8 @@
 	}
 	/** A mike that does not compare held lessons, or fails to, only leaves the section out. */
 	const loadHeld = () => held.load(getHeldComparisons);
+	/** The scores of the trainings are an extra on the tab: when they cannot be read, it stands without them. */
+	const loadRuns = () => runs.load(getModelRuns);
 	const loadWeeks = () => calibration.load(getDecisionsCalibration);
 	const openRecords = () => {
 		const [of, over, which] = [name, days, show];
@@ -125,6 +130,9 @@
 		if (tab === 'overview' && name === 'lesson_supply') untrack(() => void loadHeld());
 	});
 	$effect(() => {
+		if (tab === 'learning') untrack(() => void loadRuns());
+	});
+	$effect(() => {
 		void [name, days, show];
 		if (tab === 'decisions') untrack(() => void openRecords());
 	});
@@ -133,6 +141,7 @@
 			void loadPoint();
 			if (tab === 'overview') void loadWeeks();
 			if (tab === 'overview' && name === 'lesson_supply') void loadHeld();
+			if (tab === 'learning') void loadRuns();
 			if (tab === 'decisions') void records.refresh();
 		})
 	);
@@ -327,7 +336,7 @@
 							{:else if tab === 'evidence'}
 								<PointEvidence {point} {now} />
 							{:else if tab === 'learning'}
-								<PointLearning {point} {now} />
+								<PointLearning {point} runs={runs.data ?? []} {now} />
 							{:else}
 								<PointQuestions {point} {days} {now} />
 							{/if}

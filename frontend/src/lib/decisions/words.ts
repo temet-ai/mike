@@ -15,8 +15,10 @@ export const STATES: readonly { value: PointState; word: string; empty: string }
 	{ value: 'inactive', word: 'Inactive', empty: 'No inactive points' }
 ];
 
+/** A mike on an older build still sends `learned`, for a point that a model fitted to it answers. */
 export function stateWord(state: PointState): string {
-	return STATES.find((s) => s.value === state)?.word ?? state;
+	const word = STATES.find((s) => s.value === state)?.word;
+	return word ?? ((state as string) === 'learned' ? capital(methodWord(state)) : state);
 }
 
 export const MODES: readonly { value: DecisionMode; label: string }[] = [
