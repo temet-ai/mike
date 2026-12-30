@@ -8,6 +8,7 @@ mod api_handlers_search_unified_log_tests;
 mod api_knowledge_kinds_tests;
 mod api_launches_ledger_tests;
 mod api_project_knowledge_detail_tests;
+mod api_project_knowledge_order_tests;
 mod api_project_knowledge_outside_project_tests;
 mod api_project_knowledge_ranking_live_tests;
 mod api_project_knowledge_rerank_cache_tests;

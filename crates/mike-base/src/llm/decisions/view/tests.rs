@@ -6,6 +6,7 @@ use super::review::{Cause, Refused, Review, Verdict};
 use super::{RecordsQuery, Show};
 use crate::llm::decisions::outcome_sync_support_tests::{Env, NewRecord};
 use crate::llm::decisions::store;
+use crate::store::persistence::test_support::{acquire_ephemeral_db, seed_named_machine};
 
 const POINT: &str = "mail_reply_link";
 const OURS: &str = "local/small-1";
@@ -303,4 +304,42 @@ async fn a_decision_shows_its_trace_and_a_review_that_never_counts_as_proof() ->
     assert!(!db.withdraw_review(POINT, record, "which").await?);
     assert!(db.reviews_of(POINT, None).await?.is_empty());
     env.finish().await
+}
+
+#[tokio::test]
+async fn trainings_of_the_model_come_newest_first_with_the_name_of_their_machine()
+-> anyhow::Result<()> {
+    let Some(db) = acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let persist = db.persist().await?;
+    let trainer = seed_named_machine(persist.pool(), Uuid::new_v4(), "the-trainer").await?;
+    sqlx::query(
+        "INSERT INTO decisions.model_runs
+                (name, went, why, examples, scores, questions, started_at, finished_at, machine_uuid)
+         VALUES (NULL, 'failed', 'cut off', '{}', '{}', '[]', NULL, '2026-12-28T01:00:00Z', NULL),
+                (NULL, 'failed', 'out of memory', '{}', '{}', '[]', NULL, '2026-12-29T01:00:00Z', NULL),
+                ('a-model-1', 'live', NULL, '{\"kept\": 3}', '{\"after_test\": {\"right\": 12}}',
+                 '[{\"set\": \"test\"}]', '2026-12-30T20:05:00Z', '2026-12-30T21:05:00Z', $1)",
+    )
+    .bind(trainer)
+    .execute(persist.pool())
+    .await?;
+    let runs = store(&persist).model_runs(2).await?;
+    let first = runs.first().map_or(0, |run| run.id);
+    assert_eq!(
+        json!(runs),
+        json!([{
+            "id": first, "name": "a-model-1", "went": "live", "why": null,
+            "examples": {"kept": 3}, "scores": {"after_test": {"right": 12}},
+            "questions": [{"set": "test"}], "started_at": "2026-12-30T20:05:00Z",
+            "finished_at": "2026-12-30T21:05:00Z", "machine": "the-trainer"
+        }, {
+            "id": first - 1, "name": null, "went": "failed", "why": "out of memory", "examples": {},
+            "scores": {}, "questions": [], "started_at": null,
+            "finished_at": "2026-12-29T01:00:00Z", "machine": null
+        }])
+    );
+    persist.pool().close().await;
+    db.cleanup().await
 }

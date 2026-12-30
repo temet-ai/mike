@@ -120,11 +120,16 @@ impl Decider {
         self.mode == DecisionMode::On
     }
 
-    pub fn inline(mut self) -> Self {
-        self.ours = self.ours.inline(INLINE_TIMEOUT);
+    pub fn inline(self) -> Self {
+        self.inline_within(INLINE_TIMEOUT)
+    }
+
+    #[must_use]
+    pub fn inline_within(mut self, limit: std::time::Duration) -> Self {
+        self.ours = self.ours.inline(limit);
         #[cfg(any(test, feature = "test-seams"))]
         if let Some(typed) = &mut self.typed {
-            typed.within = INLINE_TIMEOUT;
+            typed.within = limit;
         }
         self
     }
@@ -162,12 +167,12 @@ impl Decider {
         &self.persist
     }
 
-    pub(super) fn within(&self) -> std::time::Duration {
+    pub(super) fn within(&self, state: &Value) -> std::time::Duration {
         #[cfg(any(test, feature = "test-seams"))]
         if let Some(typed) = &self.typed {
             return typed.within;
         }
-        self.ours.within()
+        self.ours.within(state)
     }
 
     pub fn answerer_revision(&self) -> String {

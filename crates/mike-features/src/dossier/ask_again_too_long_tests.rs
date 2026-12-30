@@ -90,7 +90,7 @@ async fn a_message_too_long_to_read_is_held_until_another_model_answers() -> any
     };
     f.comes_back();
     let local = f.env_of_the_local_model();
-    let long = interjected_after(&f, &"a".repeat(9_000)).await?;
+    let long = interjected_after(&f, &"a".repeat(29_000)).await?;
     assert_eq!(found_filled_held(&f, &local).await?, (1, 0, 0));
     assert_eq!(found_filled_held(&f, &local).await?, (0, 0, 1));
     assert_eq!(outcomes(&f, long.request).await?, ["schema_error"]);
@@ -128,7 +128,7 @@ async fn a_message_too_long_to_read_is_asked_about_again_once_its_facts_change()
     };
     f.comes_back();
     let local = f.env_of_the_local_model();
-    let long = interjected_after(&f, &"a".repeat(9_000)).await?;
+    let long = interjected_after(&f, &"a".repeat(29_000)).await?;
     assert_eq!(found_filled_held(&f, &local).await?, (1, 0, 0));
 
     let ours = local
@@ -138,7 +138,7 @@ async fn a_message_too_long_to_read_is_asked_about_again_once_its_facts_change()
     assert!(is_refused_by(&f, long.request, &ours).await?);
     assert!(!is_refused_by(&f, long.request, "another/model").await?);
 
-    the_answer_becomes(&f, long.answered_by, &"a".repeat(9_500)).await?;
+    the_answer_becomes(&f, long.answered_by, &"a".repeat(29_500)).await?;
     assert_eq!(found_filled_held(&f, &local).await?, (1, 0, 0));
     assert_eq!(found_filled_held(&f, &local).await?, (0, 0, 1));
 

@@ -1,9 +1,10 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde_json::Value;
 
-use super::{ANSWERS_TURN, by_the_text, questions, state, turns_shown};
+use super::{ANSWERS_TURN, SURE_AT, acted_on, by_the_text, questions, state, turns_shown};
 use crate::analysis::exchange::Exchange;
+use crate::llm::decisions::point::Asked;
 use crate::llm::decisions::{Answer, Question};
 use crate::store::persistence::reply_links::{EARLIER, LATER, Link, NEITHER, TYPED_AHEAD, ToAsk};
 
@@ -95,18 +96,29 @@ fn the_question_offers_both_exchanges_and_neither() {
 }
 
 #[test]
-fn the_order_of_the_messages_is_sure_only_while_nothing_speaks_against_it() {
-    let share = |open: Option<&str>| match by_the_text(&asked(open, None).link)
-        .answers
-        .remove(ANSWERS_TURN)
-    {
-        Some(Answer::Choice {
-            choice,
-            probabilities,
-            ..
-        }) => (choice.clone(), probabilities.get(&choice).copied()),
-        _ => (String::new(), None),
+fn a_link_the_text_settles_is_answered_by_the_text() {
+    let mut link = asked(None, None).link;
+    let by = by_the_text(&link);
+    assert_eq!(by.rule, "order_of_the_messages");
+    let given = Asked::answered(by.answers);
+    assert_eq!(given.choice(ANSWERS_TURN), Some((LATER, 1.0)));
+    link.is_quoted = true;
+    assert_eq!(by_the_text(&link).rule, "quoted_answer");
+}
+
+#[test]
+fn an_answer_links_a_message_only_from_its_cut_off_on() {
+    let at = |share: f64| {
+        let answer = Answer::Choice {
+            choice: EARLIER.to_owned(),
+            probabilities: BTreeMap::from([(EARLIER.to_owned(), share)]),
+            confidence: None,
+        };
+        acted_on(&Asked::answered(BTreeMap::from([(
+            ANSWERS_TURN.to_owned(),
+            answer,
+        )])))
     };
-    assert_eq!(share(None), (LATER.to_owned(), Some(1.0)));
-    assert_eq!(share(Some(TYPED_AHEAD)), (LATER.to_owned(), None));
+    assert_eq!(at(SURE_AT).as_deref(), Some(EARLIER));
+    assert_eq!(at(SURE_AT - 0.01), None);
 }

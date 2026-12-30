@@ -1,5 +1,4 @@
 use super::*;
-use crate::llm::decisions::Answer;
 use crate::llm::decisions::learning::example::options_in;
 
 fn page(count: usize) -> Vec<Value> {
@@ -43,17 +42,52 @@ fn a_noted_order_says_who_searched_and_whose_text_it_shows() {
     assert_eq!(about.trace.sources, named.sources);
 }
 
-#[test]
-fn with_the_decisions_off_nothing_is_noted() {
-    let answer = json!({ "items": page(3) });
-    assert!(as_shown(None, ("cache rules", None), &answer).is_none());
+fn given(shares: &[(&str, f64)]) -> Chances {
+    shares
+        .iter()
+        .map(|(option, share)| ((*option).to_owned(), *share))
+        .collect()
 }
 
 #[test]
-fn the_first_result_of_the_search_is_the_answer() {
-    let noted = effect();
-    assert_eq!(noted.effective, Some(json!("result_1")));
-    assert_eq!((noted.action.as_str(), noted.overridden_by), ("none", None));
-    let given = in_the_order_of_the_search().answers.get(AXIS).cloned();
-    assert!(matches!(given, Some(Answer::Choice { choice, .. }) if choice == "result_1"));
+fn the_likeliest_to_be_used_comes_first_and_nothing_is_lost() {
+    let by = given(&[("result_1", 0.2), ("result_3", 0.6), ("result_4", 0.2)]);
+    let order = likeliest_first(&by, 5);
+    assert_eq!(order, [2, 0, 3, 1, 4]);
+    let shown = reordered(page(6), &order);
+    let references: Vec<&str> = shown
+        .iter()
+        .filter_map(|item| item["reference"].as_str())
+        .collect();
+    assert_eq!(
+        references,
+        ["turn:3", "turn:1", "turn:4", "turn:2", "turn:5", "turn:6"]
+    );
+}
+
+#[test]
+fn an_option_with_no_chance_at_all_stands_before_one_the_model_left_out() {
+    let by = given(&[("result_2", 0.0), ("result_3", 1.0)]);
+    assert_eq!(likeliest_first(&by, 3), [2, 1, 0]);
+}
+
+#[test]
+fn with_the_decisions_off_nothing_is_asked() {
+    assert!(search_of(None, ("cache rules", None), &page(3)).is_none());
+}
+
+#[test]
+fn only_an_answer_with_chances_gives_an_order() {
+    let answered = |probabilities: Chances| {
+        let answer = Answer::Choice {
+            choice: "result_2".to_owned(),
+            probabilities,
+            confidence: None,
+        };
+        Asked::answered(BTreeMap::from([(AXIS.to_owned(), answer)]))
+    };
+    let by = given(&[("result_2", 0.9)]);
+    assert_eq!(chances(&answered(by.clone())), Some(&by));
+    assert_eq!(chances(&answered(Chances::new())), None);
+    assert_eq!(chances(&Asked::failed_with("LLM request timed out")), None);
 }

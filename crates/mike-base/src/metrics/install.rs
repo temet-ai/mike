@@ -81,7 +81,7 @@ fn describe_core_metrics() {
     metrics::describe_histogram!(
         HISTOGRAM_SEARCH_PHASE_DURATION_MS,
         metrics::Unit::Milliseconds,
-        "Time spent in one phase of a knowledge search or similar-turn recall that is not a database call; label `phase` names it (knowledge_search_handler, recall_similar_turns_handler, rerank_request)"
+        "Time spent in one phase of a knowledge search or similar-turn recall; label `phase` names it (knowledge_search_handler, recall_similar_turns_handler, rerank_request, search_order_wait)"
     );
     metrics::describe_gauge!(
         GAUGE_DB_POOL_SIZE,

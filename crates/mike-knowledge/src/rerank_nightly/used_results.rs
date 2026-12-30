@@ -16,12 +16,14 @@ use crate::llm::decisions::seen::observe_examples;
 use crate::llm::decisions::store;
 use crate::llm::decisions::trace::{Delivery, confirm};
 use crate::search_events::numbers::{Graded, Placed, exposed, of_result, of_the_order, option_key};
-use crate::search_events::used_order::{AXIS, item_key, subject_key};
+use crate::search_events::used_order::{self, AXIS, item_key, subject_key};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const USED_SQL: &str = include_str!("used_results.sql");
 const STORED_GRADES_SQL: &str =
     "SELECT event_id, graded_at FROM memory.search_grades WHERE graded_at >= $1";
+const ORDERED_SEARCHES_SQL: &str = "SELECT id, decided_as, created_at FROM memory.search_events
+ WHERE decided_as IS NOT NULL AND created_at >= $1";
 const HISTORY_DAYS: i64 = 120;
 const CONFIRMED_DAYS: i64 = 3;
 pub const SOURCE: &str = "search_result_used";
@@ -276,6 +278,7 @@ pub async fn sync_search_grade_examples(persist: &PersistHandle) -> Result<Synce
         since,
     };
     confirm_stored_grades(persist).await?;
+    confirm_ordered_searches(persist).await?;
     observe_examples(
         persist,
         found.iter().map(|row| (row, serde_json::json!({}))),
@@ -298,6 +301,25 @@ async fn confirm_stored_grades(persist: &PersistHandle) -> Result<u64, PersistEr
         .map(|(event_id, at)| {
             let place = destination(event_id);
             Delivery::arrived(CONSUMER, place.clone(), place, at)
+        })
+        .collect();
+    confirm(persist, &deliveries).await
+}
+
+async fn confirm_ordered_searches(persist: &PersistHandle) -> Result<u64, PersistError> {
+    let since = Utc::now() - Duration::days(CONFIRMED_DAYS);
+    let answered = crate::metrics::time_db("searches_ordered", async move {
+        sqlx::query_as::<_, (i64, Uuid, DateTime<Utc>)>(ORDERED_SEARCHES_SQL)
+            .bind(since)
+            .fetch_all(persist.pool())
+            .await
+    })
+    .await?;
+    let deliveries: Vec<Delivery> = answered
+        .into_iter()
+        .map(|(event_id, search, at)| {
+            let receipt = format!("search_event:{event_id}");
+            Delivery::arrived(used_order::CONSUMER, subject_key(search), receipt, at)
         })
         .collect();
     confirm(persist, &deliveries).await

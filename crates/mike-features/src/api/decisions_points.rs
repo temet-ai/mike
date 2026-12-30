@@ -15,7 +15,7 @@ use crate::decisions_view::{
 };
 use crate::llm::decisions::registry::{self, POINTS, Point, RETIRED};
 use crate::llm::decisions::view::review::{Refused, Review, ReviewLine};
-use crate::llm::decisions::view::{RecordFull, RecordsQuery, Show};
+use crate::llm::decisions::view::{ModelRun, RecordFull, RecordsQuery, Show};
 use crate::local_judge::LocalAnswerSettings;
 use crate::parts::PartSettings as _;
 use crate::point_evidence::blind::answers_were_shown;
@@ -27,6 +27,7 @@ const WINDOWS: &[i64] = &[1, 7, 28];
 const DEFAULT_DAYS: i64 = 7;
 const DEFAULT_PAGE: i64 = 50;
 const MAX_PAGE: i64 = 200;
+const MODEL_RUNS_SHOWN: i64 = 60;
 const ONLY_LOCAL: &str = "mike runs on its local fallback database, because the shared one could not be reached when it started. What mike decided before is in the shared one, and cannot be shown now. Restart mike when that one can be reached again.";
 const OUT_OF_REACH: &str = "mike cannot reach its database right now. Try again in a moment.";
 const NO_DATABASE: &str = "persistence is disabled; decisions are not recorded";
@@ -88,6 +89,11 @@ pub struct WithdrawQuery {
 #[derive(Debug, Serialize)]
 pub struct Reviews {
     pub reviews: Vec<ReviewLine>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ModelRuns {
+    pub runs: Vec<ModelRun>,
 }
 
 pub fn days_of(asked: Option<i64>) -> Result<i64, Refusal> {
@@ -223,6 +229,13 @@ pub async fn get_record(
 
 pub async fn get_retired(State(state): State<AppState>) -> Answer<RetiredReport> {
     Ok(Json(load_retired(database(&state)?).await?))
+}
+
+pub async fn get_model_runs(State(state): State<AppState>) -> Answer<ModelRuns> {
+    let runs = crate::llm::decisions::store(database(&state)?)
+        .model_runs(MODEL_RUNS_SHOWN)
+        .await?;
+    Ok(Json(ModelRuns { runs }))
 }
 
 pub async fn get_export(

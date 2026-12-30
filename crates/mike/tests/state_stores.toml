@@ -3127,6 +3127,13 @@ kind = "local"
 reason = "compiled regex constant"
 
 [[store]]
+file = "crates/mike/src/wright/watch/logs_pairs.rs"
+name = "KNOWN"
+kind = "cache_of"
+table = "decisions.records"
+reason = "whether two log lines are one problem; a miss reads the answers in force before the model"
+
+[[store]]
 file = "crates/mike/src/wright/watch/logs_evidence.rs"
 name = "OWN_LOG"
 kind = "local"

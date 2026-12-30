@@ -245,6 +245,7 @@ pub(crate) async fn check(
     persist: &PersistHandle,
     now: DateTime<Utc>,
     params: &Value,
+    log_check: Uuid,
 ) -> Result<Vec<Finding>, String> {
     let params = LogParams::from_value(params)?;
     let since = now - Duration::minutes(params.window_minutes);
@@ -254,10 +255,10 @@ pub(crate) async fn check(
         .await
         .map_err(|e| format!("cannot read wright.log_lines: {e}"))?;
     let lines: Vec<LogLine> = rows.into_iter().map(LogLine::from).collect();
-    let groups = group_lines(&lines, now, &params);
+    let mut groups = group_lines(&lines, now, &params);
     if let Some(decider) = crate::llm::decisions::ambient::decider(POINT) {
         trace::passed_over(persist, POINT, TEMPLATE_VERSION, groups.len());
-        logs_pairs::note_open(&decider, &groups).await;
+        groups = logs_pairs::joined(&decider, groups, log_check).await;
     }
     Ok(findings_of(groups, &params))
 }

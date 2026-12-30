@@ -218,13 +218,13 @@ fn an_interjection_is_refused_for_its_length_only_past_what_the_local_model_read
         )
     };
     let (with_one, _) = read(1);
-    let fills_it = 8_000 - with_one + 1;
-    assert_eq!(read(fills_it), (8_000, None));
+    let fills_it = 28_000 - with_one + 1;
+    assert_eq!(read(fills_it), (28_000, None));
     let (length, refusal) = read(fills_it + 1);
-    assert_eq!(length, 8_001);
+    assert_eq!(length, 28_001);
     let why = refusal.unwrap_or_default();
     assert!(
-        why.contains("8001 characters") && why.contains("at most 8000"),
+        why.contains("28001 characters") && why.contains("at most 28000"),
         "{why}"
     );
 }

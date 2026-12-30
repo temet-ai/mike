@@ -28,6 +28,8 @@ impl Draft {
     pub fn of(decider: &Decider, asking: &Asking<'_>, thresholds: &Value) -> Self {
         let persist = decider.persist().clone();
         let machine = persist.host_machine();
+        let opportunity = Opportunity::of(asking, machine).with_its_numbers(asking);
+        let deadline = decider.within(opportunity.state.as_ref().unwrap_or(asking.state));
         let attempt = Attempt {
             id: Uuid::new_v4(),
             role: role_of(decider.mode),
@@ -41,12 +43,12 @@ impl Draft {
             thresholds: thresholds.clone(),
             asked_at: asking.at,
             took_ms: None,
-            deadline_ms: u64::try_from(decider.within().as_millis()).ok(),
+            deadline_ms: u64::try_from(deadline.as_millis()).ok(),
             timing: None,
             answers: Vec::new(),
         };
         let entry = Entry {
-            opportunity: Opportunity::of(asking, machine).with_its_numbers(asking),
+            opportunity,
             attempt: Some(attempt),
         };
         Self {
