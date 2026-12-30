@@ -5,7 +5,6 @@ use chrono::{DateTime, Utc};
 
 use super::interjection::{self, Interjection};
 use super::triggers::user_prompt_trigger::typed_by_a_person;
-use crate::llm::decisions::learning;
 use crate::llm::decisions::point::Decider;
 use crate::session_state::actors::{self, Inputs, Policy};
 use crate::session_state::{LaunchedFor, Launcher};
@@ -103,9 +102,7 @@ async fn refused_before(
     let asked = AskedOf {
         point: classifier::POINT,
         question_set: classifier::INTERJECTION_SET,
-        answerer: &decider.answerer_revision(classifier::INTERJECTION_SET),
-        reads_embeddings: learning::version(classifier::POINT, classifier::INTERJECTION_SET)
-            .is_some(),
+        answerer: &decider.answerer_revision(),
     };
     decider
         .persist()

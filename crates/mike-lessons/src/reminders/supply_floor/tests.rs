@@ -124,15 +124,15 @@ fn held_lessons_are_remembered_per_session() {
 }
 
 #[test]
-fn a_lesson_that_only_a_fit_sent_is_asked_about_when_the_fit_no_longer_decides() {
-    let session = "supply-floor-kept-by-fit";
+fn a_lesson_that_only_a_draw_sent_is_still_asked_about() {
+    let session = "supply-floor-drawn";
     decided::remember(
         session,
         0,
         [41, 42].map(|lesson_id| Remembered {
             lesson_id,
             decision: if lesson_id == 41 {
-                Decided::KeptByFit
+                Decided::Drawn
             } else {
                 Decided::Sent
             },
@@ -142,9 +142,7 @@ fn a_lesson_that_only_a_fit_sent_is_asked_about_when_the_fit_no_longer_decides()
         }),
     );
     assert_eq!(decided::decision(session, 41), None);
-    assert!(decided::is_kept_by_a_fit(session, 0, 41));
     assert_eq!(decided::decision(session, 42), Some(Decided::Sent));
-    assert!(!decided::is_kept_by_a_fit(session, 0, 42));
 }
 
 fn noul(noul: f64) -> Answer {

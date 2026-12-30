@@ -6,7 +6,7 @@ import re
 from . import capture, contract, seal, verdict
 
 AT_ONCE = 500
-NAMES = ("question", "point", "variant", "axis", "target", "basis", "use", "accepted", "collected", "fitted", "last_fit", "agrees_with_proof", "opened_by",
+NAMES = ("question", "point", "variant", "axis", "target", "basis", "use", "accepted", "collected", "agrees_with_proof", "opened_by",
          "prompt_kind", "session", "author", "note", "item_id", "turn_id", "recorded_at", "decided_at")
 DRAWN = tuple(f"draw.{name}" for name in seal.NAMES)
 WHERE = re.compile(r"([A-Za-z][A-Za-z0-9_.-]*?)\s*(!=|>=|<=|=|>|<|~)(.*)", re.S)
@@ -104,8 +104,6 @@ def row_of(note, one, facts, accepted):
         "draw": seal.opened(one.get("facts", {}).get(seal.FACT), one.get("item_id")),
         "use": use, "why": why, "accepted": None if accepted is None else (note["note"], one.get("item_id")) in accepted,
         "collected": None if accepted is None else attribution.get("example") is not None,
-        "fitted": None if accepted is None else attribution.get("last_fit") is not None,
-        "last_fit": attribution.get("last_fit"),
         "agrees_with_proof": None if proof is None or one["target"] is None else proof == one["target"],
         **{name: facts[name] for name in ("point", "variant", "axis", "decided_at", "opened_by", "prompt_kind", "session")},
     }

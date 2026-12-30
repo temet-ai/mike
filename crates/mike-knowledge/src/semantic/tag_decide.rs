@@ -7,12 +7,10 @@ use super::pattern_numbers::of_correction;
 use super::tagger::AnchorHit;
 use super::unanswered::Unanswered;
 use crate::llm::decisions::env::{head_chars, tail_chars};
-use crate::llm::decisions::learning::replay::Composer;
 use crate::llm::decisions::likeness::with_numbers;
 use crate::llm::decisions::point::{Asked, Decider, choice};
-use crate::llm::decisions::this_answer::this_answer;
 use crate::llm::decisions::trace::{ItemEffect, ItemTrace, SourceRef, Trace};
-use crate::llm::decisions::{Answer, Question, record::DecisionSubject};
+use crate::llm::decisions::{Question, record::DecisionSubject};
 use crate::search_events::sources::source;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
@@ -126,21 +124,6 @@ fn tag_of(asked: &Asked, key: &str) -> Option<(Option<String>, f64)> {
     let (pattern, p) = asked.choice(key)?;
     let is_tag = pattern != NONE_KEY && p >= MIN_PATTERN;
     Some((is_tag.then(|| pattern.to_owned()), p))
-}
-
-pub fn effective_tag(answers: &BTreeMap<String, Answer>, ask: &Value) -> Option<String> {
-    let (key, _) = this_answer(answers, ask)?;
-    let (tag, _) = tag_of(&Asked::answered(answers.clone()), key)?;
-    Some(tag.unwrap_or_else(|| NONE_KEY.to_owned()))
-}
-
-pub fn composers() -> Vec<Composer> {
-    vec![Composer {
-        point: POINT,
-        axis: "correction_*",
-        version: 1,
-        effective: effective_tag,
-    }]
 }
 
 pub fn compose(asked: &Asked, group: &[Unit<'_>]) -> Vec<Decided> {

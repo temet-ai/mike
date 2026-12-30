@@ -8,10 +8,10 @@ use super::author::{Window, written_texts};
 use super::author_features;
 use crate::change_record::ShellRun;
 use crate::llm::LlmError;
+use crate::llm::decisions::Question;
 use crate::llm::decisions::point::{Asked, Decider, choice};
 use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::decisions::trace::{ItemEffect, LEARNING, SourceRef, Trace};
-use crate::llm::decisions::{Answer, Question};
 use crate::store::persistence::change_record::EditCall;
 
 pub const POINT: &str = "change_author";
@@ -287,19 +287,6 @@ pub fn compose(asked: &Asked, candidates: &[i64]) -> Verdict {
             probability,
         },
         _ => Verdict::Nobody,
-    }
-}
-
-pub fn effective(answers: &BTreeMap<String, Answer>, ask: &Value) -> Option<String> {
-    let offered: Vec<i64> = ask["state"]["candidate_sessions"]
-        .as_array()?
-        .iter()
-        .filter_map(|session| session["id"].as_str()?.strip_prefix('s')?.parse().ok())
-        .collect();
-    match compose(&Asked::answered(answers.clone()), &offered) {
-        Verdict::Named { session, .. } => Some(key(session)),
-        Verdict::Nobody => Some(UNKNOWN.to_owned()),
-        Verdict::Unanswered => None,
     }
 }
 

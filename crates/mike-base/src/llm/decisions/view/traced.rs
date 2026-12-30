@@ -26,7 +26,6 @@ pub struct FleetMode {
 pub struct Attempted {
     pub point: String,
     pub reused: i64,
-    pub by_fit: i64,
     pub breaker_open: i64,
     pub cancelled: i64,
     pub p50_ms: Option<f64>,
@@ -58,7 +57,6 @@ pub struct TraceAnswer {
     pub decides: bool,
     pub answer: Option<String>,
     pub probability: Option<f64>,
-    pub artifact_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -114,7 +112,7 @@ pub struct Traced {
 }
 
 impl DecisionStore<'_> {
-    async fn over_points<T>(
+    pub(super) async fn over_points<T>(
         &self,
         name: &'static str,
         sql: &'static str,

@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::relevance::{Ask, Considered, LeftAt, State, cosine};
-use super::selection_model::{LessonKind, SelectionInputs};
+use super::selection_inputs::{LessonKind, SelectionInputs};
 use super::situation::{Judged, Known, Placed, SituationCall, Sorted};
 use super::snapshot::InjectableLesson;
 use super::wording::{Wording, lexical};
@@ -96,7 +96,6 @@ pub(super) fn considered<'a>(
     [
         left(chosen, LeftAt::Chosen),
         left(&over, LeftAt::OverBudget),
-        left(&found.unlikely, LeftAt::Unlikely),
         left(&found.situation_held, LeftAt::SituationHeld),
         left(&nearest, LeftAt::BelowFloor),
     ]

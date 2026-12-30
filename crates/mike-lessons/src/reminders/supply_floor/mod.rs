@@ -3,7 +3,7 @@ pub(crate) mod background;
 pub mod commit;
 pub mod compose;
 pub mod decided;
-mod fitted;
+mod drawn;
 mod in_time;
 pub mod let_through;
 pub(crate) mod model_draw;
@@ -161,7 +161,7 @@ fn sort_decided<'a>(
             Some(Decided::Held) => sorted.answers.held.push(lesson.id),
             Some(Decided::NotYet) => sorted.answers.not_yet.push(lesson.id),
             Some(Decided::NoAnswer) => {}
-            Some(Decided::KeptByFit) | None => sorted.fresh.push(*lesson),
+            Some(Decided::Drawn) | None => sorted.fresh.push(*lesson),
         }
     }
     sorted
@@ -208,20 +208,18 @@ pub async fn apply_counted(
 async fn answers(decider: &Decider, context: &Context<'_>, lessons: &[Candidate<'_>]) -> Answers {
     let _primed = prime_session(context.session, REQUEST_PRIME_BUDGET).await;
     let context_id = decided::context_of(context.session);
-    let (by_fit, asked): (Vec<_>, Vec<_>) = lessons
+    let (drawn, asked): (Vec<_>, Vec<_>) = lessons
         .iter()
         .copied()
-        .partition(|lesson| fitted::goes_out(context.session, lesson));
+        .partition(|lesson| drawn::goes_out(context.session, lesson));
     let mut sorted = sort_decided(context, context_id, &asked);
-    if by_fit.is_empty() && sorted.fresh.is_empty() {
+    if drawn.is_empty() && sorted.fresh.is_empty() {
         return sorted.answers;
     }
     let session_id = known_session(decider, context.session).await;
     let acts = acts_on(decider, session_id).await;
-    if acts && !by_fit.is_empty() {
-        sorted
-            .answers
-            .add(fitted::kept(context, context_id, &by_fit));
+    if acts && !drawn.is_empty() {
+        sorted.answers.add(drawn::kept(context, context_id, &drawn));
     }
     if sorted.fresh.is_empty() {
         return sorted.answers;

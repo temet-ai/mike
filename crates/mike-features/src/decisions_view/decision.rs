@@ -90,7 +90,6 @@ pub struct Item {
     pub changed_because: Option<String>,
     pub compared: Vec<Compared>,
     pub uses: Vec<Use>,
-    pub artifact_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -241,7 +240,6 @@ fn traced_item(item: TraceItem, call: &[TraceUse]) -> Item {
         used,
         model_answer: answer,
         probability: decided.as_ref().and_then(|a| a.probability),
-        artifact_id: decided.as_ref().and_then(|a| a.artifact_id),
         method: decided.map(|a| a.method),
         changed_because: changed
             .and_then(|u| u.overridden_by.as_deref())
@@ -273,7 +271,6 @@ fn untraced_items(answers: Option<&Value>) -> Vec<Item> {
                 changed_because: None,
                 compared: Vec::new(),
                 uses: Vec::new(),
-                artifact_id: None,
             }
         })
         .collect()

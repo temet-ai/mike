@@ -32,10 +32,8 @@
 		if (typeof volume?.eligible === 'number') lines.push(`of ${formatCount(volume.eligible)}`);
 		if (skipped > 0) lines.push(`${formatCount(skipped)} skipped`);
 		if (volume?.by_rule) lines.push(`${formatCount(volume.by_rule)} by rule`);
-		if (volume?.by_fit) lines.push(`${formatCount(volume.by_fit)} by a learned model`);
 		if (idle && point.last_asked_at) lines.push(`last ${formatDay(point.last_asked_at, now)}`);
-		if (idle && point.last_asked_at === null && !volume?.by_rule && !volume?.by_fit)
-			lines.push('never asked');
+		if (idle && point.last_asked_at === null && !volume?.by_rule) lines.push('never asked');
 		return lines;
 	});
 	const answeredUnder = $derived(

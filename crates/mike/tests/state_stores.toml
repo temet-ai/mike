@@ -399,23 +399,10 @@ table = "state.llm_links"
 reason = "decisions breaker, key decisions"
 
 [[store]]
-file = "crates/mike-base/src/llm/decisions/learning/replay.rs"
-name = "COMPOSERS"
-kind = "local"
-reason = "how each point turns a model's answers into what mike does; set once at start"
-
-[[store]]
 file = "crates/mike-base/src/llm/decisions/learning/hydrate.rs"
 name = "REBUILDERS"
 kind = "local"
 reason = "how a source builds the text of one of its examples again; set once at start"
-
-[[store]]
-file = "crates/mike-base/src/llm/decisions/learning/served.rs"
-name = "IN_FORCE"
-kind = "cache_of"
-table = "decisions.learning_activations"
-reason = "the fitted models in force; replaced whole at start and on every mike.config_changed, and read from a local file while the database is away"
 
 [[store]]
 file = "crates/mike-base/src/llm/decisions/asked_for.rs"
@@ -2756,16 +2743,11 @@ kind = "local"
 reason = "compiled regex constant"
 
 [[store]]
-file = "crates/mike-lessons/src/judge_worker/supply_verdict/selection_fit.rs"
-name = "HANDLED"
+file = "crates/mike-lessons/src/judge_worker/supply_verdict/lesson_records.rs"
+name = "COUNTED"
 kind = "local"
 reason = "which evidence this process has already read; after a restart it is read once more"
 
-[[store]]
-file = "crates/mike-lessons/src/lesson_worker/relevance.rs"
-name = "ONE_READS_THE_FIT"
-kind = "local"
-reason = "lock around one read of the lesson fit and its use, so that an older answer never replaces a newer one; holds no value"
 [[store]]
 file = "crates/mike-lessons/src/reminders/supply_floor/decided.rs"
 name = "ONE_DRAW_AT_A_TIME"

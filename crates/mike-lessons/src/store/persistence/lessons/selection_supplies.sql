@@ -1,22 +1,20 @@
 -- Every lesson that a prompt was given and that a receipt settled at any time, with what mike knew when
 -- it was given. $1 pins the receipts, $2 is the embedder of record and $3 its model. Session families
--- kept back for evaluation are left out here, so that they reach neither a fit nor a lesson's history.
+-- kept back for evaluation are left out here, so that they reach neither the training examples nor a lesson's history.
 -- So is a supply once anything its session had seen by the time its receipt settled is left out
 -- (eval.has_seen_excluded): the earlier ask and answer, the vectors and the numbers kept at the decision may
 -- hold it, and a part of a kept number cannot be taken out again.
 -- A lesson that says something else by now, or that came from a session or turn that is left out, is no
 -- longer the lesson that was judged. Blanks do not make other words. turns: every turn the inputs came from.
--- A worked example goes out by its own rules and no fit decides about one, so it teaches none. Its supplies
+-- A worked example goes out by its own rules, so it teaches nothing about the choice. Its supplies
 -- and receipts are kept like those of any lesson.
 -- lesson_row: the lesson with the digest of its words in this snapshot, for the stored examples.
 -- A lesson in the rules file ('standing') is in front of every session, so it says nothing about choice.
 -- One given after a tool step ('step') answered another question than what a prompt needs, and one that
--- matched its prompt too weakly and went out by a draw ('match') is never put to a fit. One that was chosen and
--- that a draw could keep back ('model_need') has a chance below 1 too, which a fit would read as a held lesson.
+-- matched its prompt too weakly and went out by a draw ('match') is never one of these cases. One that was chosen and
+-- that a draw could keep back ('model_need') has a chance below 1 too, which would read as a held lesson.
 -- A supply counts when one decision is known to have sent exactly these words with a prompt. Rows from before
 -- supplies said so (decision_known IS NULL) count by the older rule.
--- kept_back_are_read: the decision that sent it is a live one, so the lessons it kept back are read as well
--- (selection_kept_back.sql) and a drawn lesson does not have to stand for them.
 -- stayed_back: no supply, but a lesson that an old decision kept back (decisions.past_lesson_holds). What it saw was
 -- not kept, so its inputs are worked out like those of an old supply. Its id is the item's, below zero. A lesson
 -- counts once for a turn, with its first decision there. Its receipt says whether it applied, or a session read it
@@ -57,8 +55,7 @@ told AS MATERIALIZED (
 ),
 given AS MATERIALIZED (
     SELECT i.id AS item_id, i.lesson_id, i.session_id, i.request_id, i.supplied_at, i.item_text,
-           coalesce(i.chance, 1) AS chance, i.decision_attempt,
-           coalesce(i.decision_known, false) AS kept_back_are_read, false AS stayed_back
+           i.decision_attempt, false AS stayed_back
       FROM settled
       JOIN memory.supplied_items i ON i.id = settled.item_id
       JOIN memory.lessons rule ON rule.id = i.lesson_id
@@ -83,7 +80,7 @@ given AS MATERIALIZED (
                 AND (coalesce(i.chance, 1) >= 1 OR i.decision_attempt IS NOT NULL)))
      UNION ALL
     SELECT -k.item_id, k.lesson_id, k.session_id, k.request_id, k.asked_at, rule.text,
-           1, k.attempt_id, true, true
+           k.attempt_id, true
       FROM told k
       JOIN memory.lessons rule ON rule.id = k.lesson_id
       JOIN memory.lesson_sources src ON src.id = rule.source_id
@@ -196,8 +193,7 @@ reworded AS MATERIALIZED (
      WHERE r.decided_by = 'project_review'
      GROUP BY r.from_lesson_id
 )
-SELECT s.item_id, s.lesson_id, s.session_id, s.family_id, s.request_id, s.supplied_at, s.chance,
-       s.kept_back_are_read, s.stayed_back,
+SELECT s.item_id, s.lesson_id, s.session_id, s.family_id, s.request_id, s.supplied_at, s.stayed_back,
        k.code AS kind, s.item_text AS lesson, coalesce(p.project_path, '') AS project,
        coalesce(reworded.at <= s.supplied_at, false) AS reworded,
        coalesce(sess.kind = 'fleet_seat'

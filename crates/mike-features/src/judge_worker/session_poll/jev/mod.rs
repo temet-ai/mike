@@ -1,13 +1,10 @@
 pub mod compose;
-pub mod effective;
 pub mod exchanges;
 pub mod ledger;
 pub mod live;
 pub mod questions;
 pub mod state;
 
-#[cfg(test)]
-mod effective_tests;
 #[cfg(test)]
 mod effects_tests;
 #[cfg(test)]

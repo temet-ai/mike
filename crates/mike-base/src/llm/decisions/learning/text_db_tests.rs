@@ -6,8 +6,8 @@ use metrics_exporter_prometheus::PrometheusBuilder;
 use serde_json::{Value, json};
 
 use super::example_store::withdraw_what_no_longer_stands;
-use super::hydrate::{Rebuilder, install_rebuilders, text_of, texts_of};
-use super::text_world::{AXIS, World, asked, erased, example, kept, saying};
+use super::hydrate::{Rebuilder, install_rebuilders, texts_of};
+use super::text_world::{AXIS, World, asked, erased, example, kept, saying, text_of};
 use super::{
     NewExample, digest_of, made_from, origin_read, origin_there, upsert_examples, withdraw_examples,
 };
@@ -159,61 +159,10 @@ async fn a_reference_is_built_again_and_must_be_the_same_text() -> anyhow::Resul
     assert!(world.texts().await?.is_empty());
 
     let ids = world.ids().await?;
-    let restored = super::population::restored_questions(&world.persist, AXIS, &ids);
-    let (headers, reads) = with_its_reads(restored).await;
-    assert_eq!(reads, Some(1));
-    assert_eq!(
-        headers?,
-        json!({(ids[0].to_string()): {
-            "question_key": AXIS, "questions": questions
-        }})
-    );
-    let found = text_of(&world.persist, ids[0], false).await?;
+    let found = text_of(&world, ids[0]).await?;
     assert_eq!(found.map(|text| text["state"].clone()), Some(state));
-    assert_eq!(text_of(&world.persist, ids[1], false).await?, None);
-    assert_eq!(text_of(&world.persist, ids[2], false).await?, None);
-    world.close().await
-}
-
-const REPLAYED: &str = "INSERT INTO decisions.learning_replays (example_id, model, answer, answers)
-     SELECT id, 'today', 'a-thread-name', '{\"which\": {\"type\": \"choice\", \"choice\": \"a-thread-name\"}}'
-       FROM decisions.learning_examples WHERE NOT withdrawn
-     ON CONFLICT DO NOTHING";
-
-async fn replays(world: &World) -> anyhow::Result<Vec<(bool, bool, Option<String>)>> {
-    Ok(sqlx::query_as(
-        "SELECT answer IS NOT NULL, answers IS NOT NULL, error
-           FROM decisions.learning_replays ORDER BY example_id",
-    )
-    .fetch_all(world.persist.pool())
-    .await?)
-}
-
-#[tokio::test]
-async fn what_a_replay_said_goes_with_its_example() -> anyhow::Result<()> {
-    let Some(world) = World::new().await? else {
-        return Ok(());
-    };
-    let now = Utc::now();
-    let old = example("old", world.sessions[0], now - Duration::days(61));
-    let mut kept = example("kept", world.sessions[0], now);
-    let gone = example("gone", world.sessions[0], now);
-    upsert_examples(&world.persist, &[old, kept.clone(), gone.clone()]).await?;
-    sqlx::query(REPLAYED).execute(world.persist.pool()).await?;
-
-    withdraw_examples(&world.persist, &[gone.key()]).await?;
-    let withdrawn = (false, false, Some("withdrawn".to_owned()));
-    assert_eq!(
-        replays(&world).await?,
-        [(true, false, None), (true, true, None), withdrawn.clone()]
-    );
-
-    kept.target = "false".to_owned();
-    upsert_examples(&world.persist, &[kept]).await?;
-    assert_eq!(
-        replays(&world).await?,
-        [(true, false, None), (true, false, None), withdrawn]
-    );
+    assert_eq!(text_of(&world, ids[1]).await?, None);
+    assert_eq!(text_of(&world, ids[2]).await?, None);
     world.close().await
 }
 
@@ -292,23 +241,21 @@ async fn several_texts_are_read_at_once_and_each_is_the_one_it_gives_alone() -> 
     assert_eq!(known.len(), 7);
     let ids: Vec<i64> = known.values().copied().chain([i64::MAX]).collect();
 
-    for whole_call in [false, true] {
-        let (texts, reads) = with_its_reads(texts_of(&world.persist, &ids, whole_call)).await;
-        assert_eq!(reads, Some(1));
-        let texts: HashMap<i64, Value> = texts?;
-        let words: BTreeMap<&str, &Value> = known
-            .iter()
-            .filter_map(|(name, id)| Some((name.as_str(), &texts.get(id)?["state"]["text"])))
-            .collect();
-        assert_eq!(
-            json!(words),
-            json!({"kept/1": "kept words", "changed/2": "other words",
-                   "recorded/1": "as it was asked", "case:1/1": "built again"})
-        );
-        for id in &ids {
-            let alone = text_of(&world.persist, *id, whole_call).await?;
-            assert_eq!(alone.as_ref(), texts.get(id), "{id}");
-        }
+    let (texts, reads) = with_its_reads(texts_of(&world.persist, &ids)).await;
+    assert_eq!(reads, Some(1));
+    let texts: HashMap<i64, Value> = texts?;
+    let words: BTreeMap<&str, &Value> = known
+        .iter()
+        .filter_map(|(name, id)| Some((name.as_str(), &texts.get(id)?["state"]["text"])))
+        .collect();
+    assert_eq!(
+        json!(words),
+        json!({"kept/1": "kept words", "changed/2": "other words",
+               "recorded/1": "as it was asked", "case:1/1": "built again"})
+    );
+    for id in &ids {
+        let alone = text_of(&world, *id).await?;
+        assert_eq!(alone.as_ref(), texts.get(id), "{id}");
     }
 
     let many: Vec<NewExample> = (0..101)
@@ -318,7 +265,7 @@ async fn several_texts_are_read_at_once_and_each_is_the_one_it_gives_alone() -> 
     let known = every_revision(&world).await?;
     let many = known.iter().filter(|(name, _)| name.starts_with("many:"));
     let ids: Vec<i64> = many.map(|(_, id)| *id).collect();
-    let (texts, reads) = with_its_reads(texts_of(&world.persist, &ids, false)).await;
+    let (texts, reads) = with_its_reads(texts_of(&world.persist, &ids)).await;
     assert_eq!((texts?.len(), reads), (101, Some(2)));
     world.close().await
 }

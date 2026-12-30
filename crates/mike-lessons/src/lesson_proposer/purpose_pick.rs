@@ -14,8 +14,6 @@ use super::topic_pairs::{Same, Samples, candidates_for, items, may_merge, merge,
 use crate::lesson_evidence::asking::{NOTHING_DONE, about, with_features};
 use crate::lesson_evidence::keys;
 use crate::llm::decisions::env::{DecisionEnv, head_chars};
-use crate::llm::decisions::learning::reading::THIS_QUESTION;
-use crate::llm::decisions::learning::replay::Composer;
 use crate::llm::decisions::point::{Asked, Decider, noul};
 use crate::llm::decisions::remembered::Answerer;
 use crate::llm::decisions::trace::{ByRule, ItemEffect};
@@ -358,23 +356,6 @@ fn taken_as_same(asked: &Asked, index: usize, chosen: bool) -> Option<bool> {
     } else {
         (p < MIN_SAME).then_some(false)
     }
-}
-
-pub fn effective(answers: &BTreeMap<String, Answer>, ask: &Value) -> Option<String> {
-    let this = ask.get(THIS_QUESTION)?.as_str()?;
-    let index = (0..answers.len()).find(|index| question_key(*index) == this)?;
-    let asked = Asked::answered(answers.clone());
-    let chosen = compose(&asked, answers.len())?.is_some_and(|(best, _)| best == index);
-    taken_as_same(&asked, index, chosen).map(|same| same.to_string())
-}
-
-pub fn composers() -> Vec<Composer> {
-    vec![Composer {
-        point: POINT,
-        axis: "candidate_*",
-        version: 1,
-        effective,
-    }]
 }
 
 fn effects(

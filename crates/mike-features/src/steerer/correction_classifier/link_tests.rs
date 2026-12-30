@@ -1,8 +1,8 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use serde_json::Value;
 
-use super::{ANSWERS_TURN, SURE_AT, acted_on, by_the_text, questions, state, turns_shown};
+use super::{ANSWERS_TURN, by_the_text, questions, state, turns_shown};
 use crate::analysis::exchange::Exchange;
 use crate::llm::decisions::{Answer, Question};
 use crate::store::persistence::reply_links::{EARLIER, LATER, Link, NEITHER, TYPED_AHEAD, ToAsk};
@@ -19,8 +19,6 @@ fn asked(open_because: Option<&str>, seconds_after: Option<f32>) -> ToAsk {
             open_because: open_because.map(str::to_owned),
             seconds_after,
         },
-        fitted_as: None,
-        is_asked: false,
         text: "and make it blue".to_owned(),
     }
 }
@@ -111,20 +109,4 @@ fn the_order_of_the_messages_is_sure_only_while_nothing_speaks_against_it() {
     };
     assert_eq!(share(None), (LATER.to_owned(), Some(1.0)));
     assert_eq!(share(Some(TYPED_AHEAD)), (LATER.to_owned(), None));
-}
-
-#[test]
-fn an_answer_links_a_message_only_from_its_cut_off_on() {
-    let at = |share: f64| {
-        acted_on(&BTreeMap::from([(
-            ANSWERS_TURN.to_owned(),
-            Answer::Choice {
-                choice: EARLIER.to_owned(),
-                probabilities: BTreeMap::from([(EARLIER.to_owned(), share)]),
-                confidence: None,
-            },
-        )]))
-    };
-    assert_eq!(at(SURE_AT).as_deref(), Some(EARLIER));
-    assert_eq!(at(SURE_AT - 0.01), None);
 }

@@ -12,7 +12,7 @@ use crate::llm::decisions::Answer;
 use crate::llm::decisions::asked_for;
 use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionSubject;
-use crate::llm::decisions::trace::{ByFit, ByRule, ItemEffect, LEARNING, Trace};
+use crate::llm::decisions::trace::{ByRule, ItemEffect, LEARNING, Trace};
 use crate::session_state::actors::{self, Decision};
 use crate::state::AppState;
 use crate::store::persistence::lesson_injections::draws::DrawRow;
@@ -38,10 +38,8 @@ pub(super) fn commit_with(decider: Option<Decider>, session: &str, rows: &[Consi
         let settling = Settling {
             session_id,
             decider,
-            session,
             context_id,
         };
-        sent.extend(settling.by_the_fit(rows));
         sent.extend(settling.by_the_match(rows));
     }
     assign(session, &sent);
@@ -49,7 +47,7 @@ pub(super) fn commit_with(decider: Option<Decider>, session: &str, rows: &[Consi
 
 fn by_the_model(session: &str, context_id: i64, rows: &[ConsideredRow]) -> Vec<(i64, Assignment)> {
     rows.iter()
-        .filter(|row| row.left_at == LeftAt::Chosen && !row.is_kept_by_the_fit())
+        .filter(|row| row.left_at == LeftAt::Chosen)
         .filter_map(|row| {
             let found = decided::found_in(session, context_id, row.lesson_id, None)?;
             let assignment = found
@@ -60,51 +58,13 @@ fn by_the_model(session: &str, context_id: i64, rows: &[ConsideredRow]) -> Vec<(
         .collect()
 }
 
-struct Settling<'a> {
+struct Settling {
     decider: Decider,
-    session: &'a str,
     session_id: i64,
     context_id: i64,
 }
 
-impl Settling<'_> {
-    fn by_the_fit(&self, rows: &[ConsideredRow]) -> Vec<(i64, Assignment)> {
-        let decided: Vec<&ConsideredRow> = rows
-            .iter()
-            .filter(|row| {
-                let kept = row.is_kept_by_the_fit()
-                    && decided::is_kept_by_a_fit(self.session, self.context_id, row.lesson_id);
-                row.is_held_by_the_fit() || kept
-            })
-            .collect();
-        let Some(fit) = decided.iter().find_map(|row| Some(row.selection?.fit)) else {
-            return Vec::new();
-        };
-        let answers = decided
-            .iter()
-            .filter_map(|row| {
-                let noul = row.selection?.applicable;
-                let answer = Answer::Noul {
-                    noul,
-                    confidence: None,
-                };
-                Some((key(row.lesson_id), answer))
-            })
-            .collect();
-        let asked = self.decider.settled_by_fit(
-            FEATURES,
-            &facts(&decided),
-            &questions(&candidates(&decided)),
-            &self.subject(),
-            ByFit {
-                artifact_id: None,
-                digest: format!("lesson_selection:{fit}"),
-                answers,
-            },
-        );
-        self.settled(asked, &decided)
-    }
-
+impl Settling {
     fn by_the_match(&self, rows: &[ConsideredRow]) -> Vec<(i64, Assignment)> {
         let enrolled: Vec<&ConsideredRow> = rows
             .iter()
@@ -159,7 +119,7 @@ impl Settling<'_> {
         spawn_draws(&self.decider, self.draws(attempt, rows));
         let effects: Vec<ItemEffect> = rows.iter().map(|row| effect(row)).collect();
         let composed = json!({ "verdict": { "decided_by": "lesson_selection" } });
-        let applied = if rows.iter().any(|row| goes_out(row)) {
+        let applied = if rows.iter().any(|row| row.is_drawn()) {
             "sent"
         } else {
             "held"
@@ -171,7 +131,7 @@ impl Settling<'_> {
                 .await;
         });
         rows.iter()
-            .filter(|row| goes_out(row))
+            .filter(|row| row.is_drawn())
             .map(|row| {
                 let chance = row.draw.map_or(1.0, |draw| draw.chance);
                 (row.lesson_id, Assignment { attempt, chance })
@@ -198,12 +158,8 @@ impl Settling<'_> {
     }
 }
 
-fn goes_out(row: &ConsideredRow) -> bool {
-    row.is_drawn() || row.is_kept_by_the_fit()
-}
-
 fn effect(row: &ConsideredRow) -> ItemEffect {
-    let action = if goes_out(row) { "sent" } else { "held" };
+    let action = if row.is_drawn() { "sent" } else { "held" };
     let mut effect = ItemEffect::new(key(row.lesson_id), CONSUMER, action);
     effect.chance = row.draw.map(|draw| draw.chance);
     effect.overridden_by = row.is_drawn().then(|| "let_through".to_owned());

@@ -1,6 +1,6 @@
 use super::*;
+use crate::llm::decisions::Answer;
 use crate::llm::decisions::learning::example::options_in;
-use crate::llm::decisions::learning::reading::THIS_QUESTION;
 
 fn correction(id: i64) -> CorrectionForTagging {
     CorrectionForTagging {
@@ -234,29 +234,17 @@ fn every_pattern_on_offer_has_its_numbers_so_a_fitted_model_and_a_blind_answer_f
 
 #[test]
 fn a_tag_is_acted_on_from_the_cut_off_of_the_tagger_and_none_at_any_chance() {
-    let said =
-        |answer: Answer| effective_tag(&BTreeMap::from([(question_key(12), answer)]), &Value::Null);
+    let said = |answer: Answer| {
+        let asked = Asked::answered(BTreeMap::from([(question_key(12), answer)]));
+        tag_of(&asked, &question_key(12)).map(|(tag, _)| tag)
+    };
     assert_eq!(
-        said(pick("wrong-file", 0.51)).as_deref(),
-        Some("wrong-file")
+        said(pick("wrong-file", 0.51)),
+        Some(Some("wrong-file".to_owned()))
     );
-    assert_eq!(said(pick("wrong-file", 0.49)).as_deref(), Some(NONE_KEY));
-    assert_eq!(said(pick(NONE_KEY, 0.3)).as_deref(), Some(NONE_KEY));
+    assert_eq!(said(pick("wrong-file", 0.49)), Some(None));
+    assert_eq!(said(pick(NONE_KEY, 0.3)), Some(None));
     assert_eq!(said(Answer::Refusal), None);
-}
-
-#[test]
-fn a_group_of_corrections_is_read_for_the_one_it_was_kept_for() {
-    let group = BTreeMap::from([
-        (question_key(12), pick("wrong-file", 0.9)),
-        (question_key(31), pick("too-much-built", 0.9)),
-    ]);
-    let ask = json!({ THIS_QUESTION: question_key(31) });
-    assert_eq!(
-        effective_tag(&group, &ask).as_deref(),
-        Some("too-much-built")
-    );
-    assert_eq!(effective_tag(&group, &json!({})), None);
 }
 
 #[test]

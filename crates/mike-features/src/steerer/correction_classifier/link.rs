@@ -6,9 +6,9 @@ use serde_json::{Value, json};
 use crate::analysis::exchange::{
     Exchange, MAY_OVERLAP, request_state, sources, turns_before, with_turn_end,
 };
-use crate::llm::decisions::point::{Asked, Decider, choice};
+use crate::llm::decisions::point::{Decider, choice};
 use crate::llm::decisions::record::DecisionSubject;
-use crate::llm::decisions::trace::{AnsweredHere, ByRule, ItemEffect, Trace, keys::message_key};
+use crate::llm::decisions::trace::{ByRule, ItemEffect, Trace, keys::message_key};
 use crate::llm::decisions::{Answer, Question};
 use crate::store::persistence::dossier_repo::DossierPersist as _;
 use crate::store::persistence::reply_links::{self as stored, EARLIER, LATER, NEITHER, ToAsk};
@@ -16,10 +16,8 @@ use crate::store::persistence::{PersistError, PersistHandle};
 
 pub const LINK_SET: &str = "correction_link_v1";
 pub const ANSWERS_TURN: &str = "answers_turn";
-pub const SURE_AT: f64 = 0.8;
 
 const CONSUMER: &str = "reply_links";
-const LINKED: &str = "link";
 const NOTHING_DONE: &str = "none";
 const BY_THE_ORDER: &str = "order_of_the_messages";
 const BY_A_QUOTE: &str = "quoted_answer";
@@ -87,12 +85,6 @@ pub fn state(asked: &ToAsk, exchanges: &HashMap<i64, Exchange>) -> Value {
     })
 }
 
-pub fn acted_on(answers: &BTreeMap<String, Answer>) -> Option<String> {
-    let asked = Asked::answered(answers.clone());
-    let (says, share) = asked.choice(ANSWERS_TURN)?;
-    (share >= SURE_AT).then(|| says.to_owned())
-}
-
 fn by_the_text(link: &stored::Link) -> ByRule {
     let is_open = link.is_open();
     let answers = link
@@ -151,40 +143,24 @@ struct Open<'a> {
     asked: &'a ToAsk,
     facts: (&'a Value, &'a BTreeMap<String, Question>),
     shown: Vec<i64>,
-    answered: AnsweredHere,
 }
 
 impl Open<'_> {
-    fn linked_by_the_fit(&self) -> Option<String> {
-        let fit = self.answered.fit(ANSWERS_TURN)?;
-        if self.answered.is_by_default() {
-            return None;
-        }
-        let answers = BTreeMap::from([(ANSWERS_TURN.to_owned(), fit.answer.clone())]);
-        acted_on(&answers).filter(|_| self.asked.link.is_open() && self.decider.applies())
-    }
-
-    async fn record(&self, linked: Option<&str>) {
-        let about = subject(&self.asked.link, &self.shown);
+    async fn record(&self) {
+        let link = &self.asked.link;
+        let about = subject(link, &self.shown);
         let asked = self
             .decider
-            .record_here(LINK_SET, self.facts, &about, &self.answered);
-        let message = self.asked.link.message_id;
-        let says = linked.or(self.asked.link.read_as.as_deref());
-        let action = if linked.is_some() {
-            LINKED
-        } else {
-            NOTHING_DONE
-        };
+            .answer_by_default(LINK_SET, self.facts, &about, || by_the_text(link));
+        let says = link.read_as.as_deref();
         let effect = ItemEffect {
             effective: says.map(Value::from),
-            destination: Some(format!("request:{message}")),
-            ..ItemEffect::new(ANSWERS_TURN, CONSUMER, action)
+            destination: Some(format!("request:{}", link.message_id)),
+            ..ItemEffect::new(ANSWERS_TURN, CONSUMER, NOTHING_DONE)
         };
-        let composed =
-            asked.composed(json!({ "says": says, "open_because": self.asked.link.open_because }));
+        let composed = asked.composed(json!({ "says": says, "open_because": link.open_because }));
         self.decider
-            .mark_items(&asked, composed, action, &[effect])
+            .mark_items(&asked, composed, NOTHING_DONE, &[effect])
             .await;
     }
 }
@@ -210,18 +186,10 @@ async fn ask(decider: &Decider, now: DateTime<Utc>) -> Result<(), PersistError> 
             decider,
             asked,
             shown: turns_shown(&asked.link, &exchanges),
-            answered: decider.answer_here(LINK_SET, facts, || by_the_text(&asked.link)),
             facts,
         };
-        let linked = open.linked_by_the_fit();
-        if asked.is_asked && linked == asked.fitted_as {
-            continue;
-        }
-        open.record(linked.as_deref()).await;
-        answered.push(stored::Asked {
-            message_id: asked.link.message_id,
-            fitted_as: linked,
-        });
+        open.record().await;
+        answered.push(asked.link.message_id);
     }
     dossier.links_were_asked(&answered, now).await
 }

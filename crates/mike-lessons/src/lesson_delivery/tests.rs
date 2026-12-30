@@ -136,17 +136,6 @@ fn supply_reason_every_match_held_by_its_situation_says_situation_held() {
 }
 
 #[test]
-fn supply_reason_every_match_too_unlikely_to_be_used_says_unlikely() {
-    let tally = super::supply_tally::SupplyTally {
-        pool: 3,
-        below_floor: 1,
-        unlikely: 2,
-        ..Default::default()
-    };
-    assert_eq!(tally.reason().code(), "unlikely");
-}
-
-#[test]
 fn supply_reason_every_match_waiting_for_its_situation_says_not_yet_or_no_answer() {
     for (not_yet, no_answer, reason) in [(2, 0, "not_yet"), (1, 1, "no_answer")] {
         let tally = super::supply_tally::SupplyTally {

@@ -1,16 +1,16 @@
-mod learned;
+mod evidence;
 mod words;
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
-use self::learned::{LearnedPart, learned};
+use self::evidence::{EvidencePart, evidence};
 use self::words::{Code, Computers, Name};
 use super::detail::PointDetail;
 use super::state::State;
 use super::summary::{Effects, Labels, PointSummary, PointsReport, States, Time};
 
-const FORMAT: &str = "mike-decisions-export-v2";
+const FORMAT: &str = "mike-decisions-export-v3";
 #[derive(Debug, Serialize)]
 struct Counted {
     what: Code,
@@ -28,7 +28,6 @@ struct Volume {
     refused: i64,
     by_rule: i64,
     reused: i64,
-    by_fit: i64,
     lost: i64,
     bypassed: Vec<Counted>,
 }
@@ -37,13 +36,6 @@ struct Volume {
 struct Learning {
     examples: i64,
     groups: i64,
-    last_fit_at: Option<DateTime<Utc>>,
-    last_fit_result: Option<Code>,
-    selected: i64,
-    loaded_on: Option<i64>,
-    served: i64,
-    last_served_at: Option<DateTime<Utc>>,
-    active: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -141,7 +133,7 @@ struct Detail {
     label_sources: Vec<Labelled>,
     prompt_times: Vec<Prompts>,
     #[serde(flatten)]
-    learned: LearnedPart,
+    evidence: EvidencePart,
 }
 
 #[derive(Debug, Serialize)]
@@ -204,7 +196,6 @@ fn point_row(point: &PointSummary) -> PointRow {
             refused: volume.refused,
             by_rule: volume.by_rule,
             reused: volume.reused,
-            by_fit: volume.by_fit,
             lost: volume.lost,
             bypassed: all(&volume.bypassed, |b| Counted {
                 what: Code::of(&b.code),
@@ -217,13 +208,6 @@ fn point_row(point: &PointSummary) -> PointRow {
         learning: Learning {
             examples: learning.examples,
             groups: learning.groups,
-            last_fit_at: learning.last_fit_at,
-            last_fit_result: learning.last_fit_result.as_deref().map(Code::of),
-            selected: learning.selected,
-            loaded_on: learning.loaded_on,
-            served: learning.served,
-            last_served_at: learning.last_served_at,
-            active: learning.active,
         },
     }
 }
@@ -294,6 +278,6 @@ fn detail(of: &PointDetail, computers: &Computers<'_>) -> Detail {
             p50_ms: p.p50_ms,
             p95_ms: p.p95_ms,
         }),
-        learned: learned(of, computers),
+        evidence: evidence(of),
     }
 }

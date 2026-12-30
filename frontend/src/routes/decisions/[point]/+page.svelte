@@ -10,14 +10,12 @@
 		getDecisionsCalibration,
 		getHeldComparisons,
 		modeSettingKey,
-		takeBackModel,
 		type DecisionMode,
 		type DecisionsCalibration,
 		type HeldComparison,
 		type PointDetail,
 		type PointsReport,
 		type RecordShow,
-		type SelectedModel,
 		type WindowDays
 	} from '$lib/api/decisions';
 	import { patchSetting } from '$lib/api/settings';
@@ -55,7 +53,7 @@
 		SHOWS,
 		type PointTab
 	} from '$lib/decisions/links';
-	import { failureOf, Loaded, outcomeOf } from '$lib/decisions/loaded.svelte';
+	import { failureOf, Loaded } from '$lib/decisions/loaded.svelte';
 	import { RecordPages } from '$lib/decisions/recordPages.svelte';
 	import { onDecisionsRefresh } from '$lib/decisions/refresh';
 	import { detailLines } from '$lib/decisions/weekly';
@@ -164,25 +162,6 @@
 		}
 	}
 
-	/** The page shows the model as chosen until the server has answered and the point is read again. */
-	async function takeBack(model: SelectedModel, reason: string): Promise<string | null> {
-		const [of, since] = [name, days];
-		const refused = await outcomeOf(
-			() => takeBackModel(of, model, reason),
-			async () => {
-				const chosen = (await getDecisionPoint(of, since)).learned?.selected ?? [];
-				return !chosen.some((now) => now.kind === model.kind && now.model === model.model);
-			},
-			{
-				failed: 'Could not take the model out of use',
-				undone: 'The model is still in use.',
-				unsure: 'the model may still be in use. Try again in a moment.'
-			}
-		);
-		if (refused === null) await loadPoint();
-		return refused;
-	}
-
 	const quietWindow = $derived(point?.volume?.asked === 0);
 	const facts = $derived.by(() => {
 		const count = (value: number | undefined) =>
@@ -203,8 +182,6 @@
 			return `Last asked ${formatDay(point.last_asked_at, now)}`;
 		if (quietWindow && (point.volume?.by_rule ?? 0) > 0)
 			return `${formatCount(point.volume.by_rule)} settled by a rule`;
-		if (quietWindow && (point.volume?.by_fit ?? 0) > 0)
-			return `${formatCount(point.volume.by_fit ?? 0)} by a learned model`;
 		if (quietWindow) return 'Never asked';
 		return point.last_applied_at
 			? `Last applied ${formatRelative(point.last_applied_at, now)}`
@@ -350,7 +327,7 @@
 							{:else if tab === 'evidence'}
 								<PointEvidence {point} {now} />
 							{:else if tab === 'learning'}
-								<PointLearning {point} {now} onTakeBack={takeBack} />
+								<PointLearning {point} {now} />
 							{:else}
 								<PointQuestions {point} {days} {now} />
 							{/if}

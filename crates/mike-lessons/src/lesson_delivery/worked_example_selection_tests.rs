@@ -1,21 +1,15 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use chrono::Utc;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::considered::ConsideredRow;
 use super::supply_tally::SupplyReason;
 use super::worked_example::Now;
 use super::{PromptLessons, PromptSelection, PromptTopics, select_counted, topics_for_prompt};
 use crate::extract::request::TurnOrigin;
 use crate::lesson_cache::relevance::VectorsKey;
-use crate::lesson_cache::scores::chosen_choice;
-use crate::lesson_cache::selection_model::{Cut, Cuts, INPUTS, Priors};
-use crate::lesson_cache::{
-    ActiveSelection, ChangeMark, DrawShares, LeftAt, LessonRoute, SelectionModel, SessionAudience,
-};
+use crate::lesson_cache::{ChangeMark, DrawShares, LessonRoute, SessionAudience};
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
 use crate::reminders::session_lessons::{SessionLessonsRequest, apply_session_lessons_counted};
 use crate::reminders::test_support::noop_push_deps;
@@ -107,41 +101,6 @@ fn example_never_takes_the_place_of_a_lesson() {
     let selection = select(&snapshot, now(STALLED), 1);
     assert_eq!(ids(&selection), [RULE]);
     assert_eq!(selection.tally.over_budget, 1);
-}
-
-fn keeps_every_lesson() -> ActiveSelection {
-    let keep = Cut {
-        hold_below: None,
-        keep_from: Some(0.0),
-    };
-    let cuts = Cuts {
-        warm: keep,
-        cold: keep,
-    };
-    ActiveSelection {
-        fit_id: 1,
-        learnt_until: Utc::now(),
-        model: SelectionModel::new(vec![0.0; INPUTS], None, Priors::EVEN, cuts),
-    }
-}
-
-#[test]
-fn example_that_goes_out_is_still_asked_about_when_a_fit_keeps_lessons() {
-    let snapshot = snapshot(RULE_TEXT);
-    let relevance = &snapshot.relevance;
-    relevance.replace_model(Some(keeps_every_lesson()));
-    let session = Uuid::new_v4().to_string();
-    let selection = select_in(&snapshot, &session, now(STALLED), 5);
-    assert_eq!(ids(&selection), [EXAMPLE, RULE]);
-    let kept_by_the_fit = |id: i64| {
-        let mut rows = selection.tally.considered.iter();
-        rows.find(|row| row.lesson_id == id && row.left_at == LeftAt::Chosen)
-            .map(ConsideredRow::is_kept_by_the_fit)
-    };
-    assert_eq!(kept_by_the_fit(RULE), Some(true));
-    assert_eq!(kept_by_the_fit(EXAMPLE), Some(false));
-    let judged = |id| chosen_choice(&session, id).map(|choice| choice.selection.is_some());
-    assert_eq!((judged(RULE), judged(EXAMPLE)), (Some(true), Some(false)));
 }
 
 #[tokio::test]

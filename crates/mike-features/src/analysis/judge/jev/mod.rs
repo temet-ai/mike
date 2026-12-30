@@ -30,7 +30,7 @@ use crate::steerer::correction_classifier;
 use crate::wire::genuine::PromptAuthor;
 pub use compose::{
     ANSWERS, Axes, CORRECTED, Composed, FactAxis, READ_WITH, Seen, UNCERTAIN_BELOW, YES, acted_on,
-    acted_on_together, axes_answered, compose, with_correction_from,
+    axes_answered, compose, with_correction_from,
 };
 pub use questions::{Open, POINT, QUESTION_SET, Shape};
 pub use state::{NextPrompt, Stop, TurnFacts};

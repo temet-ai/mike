@@ -29,7 +29,7 @@ fn stated(parent: Option<u128>, received: &[(u128, i64)], last_sent: Option<i64>
 }
 
 #[test]
-fn the_parent_the_sender_named_is_the_target_and_what_mike_would_apply_can_be_asked() {
+fn the_parent_the_sender_named_is_the_target() {
     let found = example(&stated(Some(1), &[(1, 100), (2, 200)], Some(150)));
     let Some(found) = found else {
         panic!("no example");
@@ -39,9 +39,6 @@ fn the_parent_the_sender_named_is_the_target_and_what_mike_would_apply_can_be_as
         (found.source.as_str(), &found.incumbent),
         (EXPLICIT_PARENT, &None)
     );
-    let ask = found.ask.unwrap_or_default();
-    let applied = super::super::effective(&std::collections::BTreeMap::new(), &ask);
-    assert_eq!(applied.as_deref(), Some("m2"), "code links the newest");
     assert_eq!(found.features["opt/m1/after_last_sent"], 0.0);
     assert_eq!(found.features["opt/m2/after_last_sent"], 1.0);
 }

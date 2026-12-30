@@ -106,8 +106,6 @@ export function marksOf(point: PointSummary, usual: string | null): string[] {
 	if (by?.kind === 'rule') marks.push('rule in code');
 	if (by?.kind === 'learned') marks.push('learned model');
 	if (by?.kind === 'model' && by.name !== usual) marks.push(by.name);
-	if (by?.kind === 'model' && point.learning?.active > 0)
-		marks.push(`${point.learning.active} learned`);
 	return marks;
 }
 

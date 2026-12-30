@@ -171,14 +171,6 @@ pub fn compose(asked: &Asked, candidates: &[Candidate]) -> Linked {
         })
 }
 
-pub fn effective(answers: &BTreeMap<String, Answer>, ask: &Value) -> Option<String> {
-    if let Some(by_rule) = ask[BY_RULE].as_str() {
-        return Some(by_rule.to_owned());
-    }
-    let offered = ask["state"][MESSAGES].as_array()?.len();
-    applied(answers.get(WHICH)?, offered).map(|(picked, _)| picked)
-}
-
 pub fn asked_again(reply: &str, candidates: &[Candidate]) -> Value {
     json!({
         "state": state(reply, candidates),
@@ -377,7 +369,5 @@ pub async fn reply_target_on_send(
     answer_of(&linked, decider.applies()).in_reply_to
 }
 
-#[cfg(test)]
-mod fitted_tests;
 #[cfg(test)]
 mod tests;

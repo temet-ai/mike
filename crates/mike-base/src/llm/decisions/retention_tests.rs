@@ -24,12 +24,24 @@ fn source_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+const MODELS_NO_LONGER_KEPT: [&str; 6] = [
+    "drop table decisions.learning_loads;",
+    "drop table decisions.learning_activations;",
+    "drop table decisions.learning_runs;",
+    "drop table decisions.learning_artifacts;",
+    "drop table decisions.learning_policies;",
+    "drop table decisions.learning_replays;",
+];
+
 fn prunes_decisions(text: &str) -> bool {
     let text = text.to_ascii_lowercase();
     if !text.contains("decisions") {
         return false;
     }
-    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    for drop in MODELS_NO_LONGER_KEPT {
+        flat = flat.replace(drop, "");
+    }
     [
         "delete from decisions.",
         "truncate decisions.",
@@ -65,4 +77,7 @@ fn the_scan_recognises_a_prune() {
     ));
     assert!(prunes_decisions("truncate decisions.outcomes"));
     assert!(!prunes_decisions("SELECT * FROM decisions.records"));
+    assert!(!prunes_decisions("DROP TABLE decisions.learning_runs;"));
+    assert!(prunes_decisions("DROP TABLE decisions.learning_examples;"));
+    assert!(prunes_decisions("DROP TABLE decisions.records;"));
 }

@@ -100,8 +100,8 @@ fn an_overridden_answer_keeps_both_words_and_proof_stands_before_a_clue()
     let found = trace(json!({
         "question_key": "which", "item": "message:9", "left_out_by": null, "score": null,
         "answers": [
-            {"method": "local_model", "decides": true, "answer": "m1", "probability": 0.7, "artifact_id": null},
-            {"method": "learned", "decides": false, "answer": "none", "probability": 0.8, "artifact_id": 3}
+            {"method": "local_model", "decides": true, "answer": "m1", "probability": 0.7},
+            {"method": "learned", "decides": false, "answer": "none", "probability": 0.8}
         ],
         "uses": [{
             "consumer": "mail", "action": "linked", "effective": "none",

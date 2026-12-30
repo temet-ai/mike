@@ -3,7 +3,6 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::fitted::Fitted;
 use super::ours::Answered;
 use super::record::{CallResult, DecisionContext, RecordInsert};
 use super::trace::Draft;
@@ -26,25 +25,21 @@ pub async fn recorded(
     asked: &DecisionRequest,
     context: &DecisionContext,
     answer: impl Future<Output = Answered>,
-    (draft, fitted): (&mut Draft, &Fitted),
+    draft: &mut Draft,
 ) -> DecisionOutcome {
     let request = serde_json::to_value(asked).unwrap_or(Value::Null);
     let answerer = draft.answerer().unwrap_or(&asked.model);
     let print = fingerprint(LlmRole::Decision, answerer, &request);
-    let sensitive_to_vectors =
-        super::learning::dialogue::active(context.point, context.question_set, &asked.questions);
-    if !sensitive_to_vectors && let Some(answered) = kept(&print) {
-        draft.kept(asked.questions.len(), &answered, fitted);
+    if let Some(answered) = kept(&print) {
+        draft.kept(asked.questions.len(), &answered);
         return answered;
     }
     let (_, call, result) = answer.await;
-    draft.heard(asked.questions.len(), &result, fitted);
+    draft.heard(asked.questions.len(), &result);
     let record_id = store(persist, asked, &request, context, &call).await;
     draft.recorded(record_id);
     let outcome = DecisionOutcome { record_id, result };
-    if !sensitive_to_vectors {
-        keep(&print, &outcome);
-    }
+    keep(&print, &outcome);
     outcome
 }
 

@@ -138,8 +138,7 @@ export function recordFixture(change: Partial<RecordDetail> = {}): RecordDetail 
 						delivered_at: ago(980),
 						failure: null
 					}
-				],
-				artifact_id: null
+				]
 			}
 		],
 		later: [
@@ -180,6 +179,26 @@ export function recordFixture(change: Partial<RecordDetail> = {}): RecordDetail 
 	};
 }
 
+/** An old decision that a model fitted to its point answered. mike no longer has such models. */
+export function learnedFixture(): RecordDetail {
+	const old = recordFixture();
+	return {
+		...old,
+		id: 9012,
+		at: '2026-12-22T09:20:00Z',
+		model: 'learned',
+		served_model: 'local/learned',
+		latency_ms: 0,
+		items: old.items.map((item) => ({
+			...item,
+			used: 'm3',
+			method: 'learned' as const,
+			changed_because: null,
+			compared: [{ method: 'local_model', answer: 'm2', probability: 0.44 }]
+		}))
+	};
+}
+
 /** Several questions of every kind in one call, with nothing known about them afterwards. */
 export function severalQuestionsFixture(): RecordDetail {
 	const item = (question_key: string, answer: string, used: string | null) => ({
@@ -191,8 +210,7 @@ export function severalQuestionsFixture(): RecordDetail {
 		method: 'local_model' as const,
 		changed_because: null,
 		compared: [],
-		uses: [],
-		artifact_id: null
+		uses: []
 	});
 	return recordFixture({
 		id: 9007,

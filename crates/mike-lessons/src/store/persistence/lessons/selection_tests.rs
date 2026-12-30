@@ -1,185 +1,10 @@
-use serde_json::{Value, json};
+use serde_json::json;
 
-use super::{FitRow, TakenBackBy};
-use crate::analysis::embeddings::{EmbeddingConfig, EmbeddingService};
-use crate::lesson_cache::selection_model::{Cut, Cuts, INPUTS, Priors, SelectionModel};
-use crate::lesson_cache::{LessonRelevance, LessonSnapshot};
 use crate::lesson_receipts::candidates::tests::{hold, read_as};
 use crate::lesson_use::evidence::Said;
 use crate::lesson_use::examples::examples;
-use crate::lesson_use::standing::{Learnt, Retired};
-use crate::lesson_worker::relevance::refresh;
 use crate::store::persistence::lessons::situation_test_fixture::SituationFixture;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
-
-fn model() -> SelectionModel {
-    let cut = Cut {
-        hold_below: Some(0.1),
-        keep_from: None,
-    };
-    let cuts = Cuts {
-        warm: cut,
-        cold: Cut::default(),
-    };
-    SelectionModel::new(
-        vec![0.1; INPUTS],
-        Some(vec![0.2; INPUTS]),
-        Priors::EVEN,
-        cuts,
-    )
-}
-
-pub fn row(decision: &'static str, compared_with: Option<i64>) -> anyhow::Result<FitRow> {
-    Ok(FitRow {
-        known_at: chrono::Utc::now(),
-        manifest: "a".repeat(64),
-        decision,
-        reason: "a test".to_owned(),
-        compared_with,
-        model: Some(serde_json::to_value(model())?),
-        report: json!({}),
-        retired: Vec::new(),
-        learnt_from: Vec::new(),
-        exclusions_known: Vec::new(),
-    })
-}
-
-fn retired(fit_id: i64, why: &str) -> Retired {
-    Retired {
-        fit_id,
-        why: why.to_owned(),
-    }
-}
-
-async fn loaded(f: &SituationFixture) -> Option<i64> {
-    let relevance = LessonRelevance::default();
-    let embedder = EmbeddingService::new(&EmbeddingConfig::default());
-    refresh(&relevance, &embedder, &f.handle, &LessonSnapshot::default()).await;
-    relevance.fit_in_force()
-}
-
-#[tokio::test]
-async fn the_newest_activated_fit_is_in_force_and_taking_it_back_restores_the_one_before()
--> anyhow::Result<()> {
-    let f = SituationFixture::isolated().await?;
-    let lessons = || f.handle.lessons();
-    assert_eq!(loaded(&f).await, None);
-    let first = f.put_in_force(&row("activated", None)?).await?;
-    let second = f.put_in_force(&row("activated", Some(first))?).await?;
-    lessons()
-        .store_selection_fit(&row("kept_what_runs", Some(second))?)
-        .await?;
-    let running = lessons().selection_in_force().await?;
-    assert_eq!(running.as_ref().map(|running| running.fit_id), Some(second));
-    assert_eq!(running.map(|running| running.model), Some(model()));
-    assert_eq!(loaded(&f).await, Some(second));
-
-    let mut found_harm = row("took_back", Some(second))?;
-    found_harm.retired = vec![retired(second, "it harms")];
-    lessons().store_selection_fit(&found_harm).await?;
-    assert_eq!(loaded(&f).await, Some(first));
-    let by_hand = [retired(first, "by hand")];
-    assert!(
-        lessons()
-            .take_back_selection_fits(&by_hand, TakenBackBy::Operator)
-            .await?
-    );
-    assert!(
-        !lessons()
-            .take_back_selection_fits(&by_hand, TakenBackBy::Operator)
-            .await?
-    );
-    assert_eq!(loaded(&f).await, None);
-    f.db.cleanup().await
-}
-
-#[tokio::test]
-async fn a_fit_on_other_inputs_is_not_put_in_force() -> anyhow::Result<()> {
-    let f = SituationFixture::isolated().await?;
-    let mut other = row("activated", None)?;
-    other.model = Some(json!({
-        "features": ["one"], "applicable": [0.0], "used": [0.0],
-        "priors": Priors::EVEN, "cuts": Cuts::default(),
-    }));
-    f.handle.lessons().store_selection_fit(&other).await?;
-    assert_eq!(f.handle.lessons().selection_in_force().await?, None);
-    let kept = f.handle.lessons().selection_fits(1).await?;
-    assert_eq!(kept[0].decision, "kept_what_runs");
-    assert!(
-        kept[0].reason.contains("other inputs"),
-        "{}",
-        kept[0].reason
-    );
-    f.db.cleanup().await
-}
-
-const CHANGED: &str = "UPDATE memory.lesson_selection_fits
-                          SET model = jsonb_set(model, $2, $3) WHERE id = $1";
-const WRITTEN_WRONG: &str = "UPDATE memory.lesson_selection_fits
-        SET model = jsonb_set(model, $2, $3),
-            model_digest = decisions.learning_text_digest(jsonb_set(model, $2, $3)::text)
-      WHERE id = $1";
-
-async fn damage(
-    f: &SituationFixture,
-    how: &'static str,
-    (fit, place, value): (i64, &[&str], Value),
-) -> anyhow::Result<()> {
-    let done = sqlx::query(how)
-        .bind(fit)
-        .bind(place)
-        .bind(value)
-        .execute(f.handle.pool())
-        .await?;
-    anyhow::ensure!(done.rows_affected() == 1, "fit {fit}");
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_damaged_fit_is_passed_over_for_the_newest_sound_one_and_can_be_taken_back()
--> anyhow::Result<()> {
-    let f = SituationFixture::isolated().await?;
-    let lessons = || f.handle.lessons();
-    let mut fits = Vec::new();
-    for _ in 0..4 {
-        fits.push(f.put_in_force(&row("activated", None)?).await?);
-    }
-    let hold_below: &[&str] = &["cuts", "warm", "hold_below"];
-    damage(&f, CHANGED, (fits[3], hold_below, json!(0.2))).await?;
-    damage(&f, WRITTEN_WRONG, (fits[2], hold_below, json!(7.0))).await?;
-    damage(&f, WRITTEN_WRONG, (fits[1], &["applicable"], json!("none"))).await?;
-
-    let running = lessons().selection_in_force().await?;
-    assert_eq!(running.map(|running| running.fit_id), Some(fits[0]));
-    assert_eq!(loaded(&f).await, Some(fits[0]));
-    let standing = lessons().standing_selections().await?;
-    let standing: Vec<i64> = standing.iter().map(|one| one.fit.fit_id).collect();
-    assert_eq!(standing, [fits[0]]);
-    let out = lessons().fits_that_cannot_run().await?;
-    let why: Vec<_> = out
-        .iter()
-        .map(|one| (one.fit_id, one.why.as_str()))
-        .collect();
-    assert_eq!(why.len(), 3, "{why:?}");
-    for ((fit, why), (damaged, says)) in why.into_iter().zip([
-        (fits[3], "changed after it was stored"),
-        (fits[2], "holds below something that is no share (warm)"),
-        (fits[1], "cannot be read"),
-    ]) {
-        assert!(fit == damaged && why.contains(says), "{fit}: {why}");
-    }
-
-    assert!(
-        lessons()
-            .take_back_selection_fits(&out, TakenBackBy::Mike)
-            .await?
-    );
-    assert!(lessons().fits_that_cannot_run().await?.is_empty());
-    assert_eq!(loaded(&f).await, Some(fits[0]));
-    damage(&f, CHANGED, (fits[0], &["cuts"], json!({}))).await?;
-    assert_eq!(lessons().selection_in_force().await?, None);
-    f.db.cleanup().await
-}
 
 #[tokio::test]
 async fn evidence_has_what_was_known_at_the_supply_and_leaves_reserved_families_out()
@@ -232,45 +57,6 @@ async fn evidence_has_what_was_known_at_the_supply_and_leaves_reserved_families_
 }
 
 #[tokio::test]
-async fn a_replaced_fit_that_harms_cannot_come_back_and_what_a_fit_learnt_from_is_kept()
--> anyhow::Result<()> {
-    let f = SituationFixture::isolated().await?;
-    let lessons = || f.handle.lessons();
-    let first = f.put_in_force(&row("activated", None)?).await?;
-    let learnt = Learnt {
-        item_id: 11,
-        family_id: 5,
-        revision: 2,
-        applied: Some(false),
-        used: None,
-    };
-    let mut better = row("activated", Some(first))?;
-    better.retired = vec![retired(first, "it harms")];
-    better.learnt_from = vec![learnt];
-    let second = f.put_in_force(&better).await?;
-    let by: Vec<Option<String>> = lessons()
-        .selection_fits(5)
-        .await?
-        .into_iter()
-        .map(|fit| fit.taken_back_by)
-        .collect();
-    assert_eq!(by, [None, Some("mike".to_owned())]);
-    let standing = lessons().standing_selections().await?;
-    assert_eq!(standing.len(), 1);
-    assert_eq!(standing[0].fit.fit_id, second);
-    assert_eq!(standing[0].learnt_from, [learnt]);
-
-    let by_hand = [retired(second, "by hand")];
-    assert!(
-        lessons()
-            .take_back_selection_fits(&by_hand, TakenBackBy::Operator)
-            .await?
-    );
-    assert_eq!(lessons().selection_in_force().await?, None);
-    f.db.cleanup().await
-}
-
-#[tokio::test]
 async fn a_check_by_hand_ends_only_a_receipt_that_it_contradicts() -> anyhow::Result<()> {
     let f = SituationFixture::isolated().await?;
     let lesson = f.lesson("Run `scripts/cx` for every build").await?;
@@ -313,8 +99,7 @@ async fn a_check_by_hand_ends_only_a_receipt_that_it_contradicts() -> anyhow::Re
 }
 
 #[tokio::test]
-async fn a_drawn_lesson_that_matched_too_weakly_or_was_chosen_is_no_case_for_a_fit()
--> anyhow::Result<()> {
+async fn a_drawn_lesson_that_matched_too_weakly_or_was_chosen_is_no_case() -> anyhow::Result<()> {
     let f = SituationFixture::isolated().await?;
     let lesson = f.lesson("Run `scripts/cx` for every build").await?;
     let item = f.received(lesson, 3, "used").await?;
@@ -393,13 +178,7 @@ async fn a_lesson_kept_back_is_a_case_with_every_turn_it_came_from_until_its_ses
     assert_eq!(cases, [(-item, said)], "without its numbers it is no case");
     assert_eq!(found[0].turns.len(), 4, "its own and the three before it");
 
-    let mut fit = row("activated", None)?;
-    fit.learnt_from = found.iter().map(Learnt::of).collect();
-    let fit = lessons().store_selection_fit(&fit).await?;
-    assert!(lessons().fits_that_cannot_run().await?.is_empty());
     left_out(&f).await?;
-    let out = lessons().fits_that_cannot_run().await?;
-    assert_eq!(out.iter().map(|one| one.fit_id).collect::<Vec<_>>(), [fit]);
     assert!(f.rebuilt().await?.kept_back.is_empty());
     f.db.cleanup().await
 }

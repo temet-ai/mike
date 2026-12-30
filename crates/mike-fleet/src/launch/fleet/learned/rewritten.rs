@@ -4,8 +4,8 @@ use chrono::{DateTime, Utc};
 
 use super::commit_message::features;
 use super::commit_objects::{Commit, Owned, read as read_objects};
-use super::composers::stored;
 use super::example::{Case, Found, ask_of, fleet_group, yes_or_no};
+use super::stored::stored;
 use crate::launch::fleet::decisions::commit_message::{
     DESCRIBES, Landed, QUESTION_SET, UNMENTIONED, acted_on, questions, read_diff, shown_of, state,
 };

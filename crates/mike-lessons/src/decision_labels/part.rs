@@ -1,12 +1,10 @@
 use super::second_judge::MOST_PER_DAY;
 use super::spawn_decision_labels;
 use super::worker::WORKER;
-use crate::api::decisions_fitted::post_in_force;
 use crate::lesson_cache::DrawShares;
-use crate::parts::{FromRef, Job, Part, PartSettings, Route, SettingReader};
+use crate::parts::{FromRef, Job, Part, PartSettings, SettingReader};
 use crate::settings::SettingApplies;
 use crate::state::AppState;
-use crate::web_base::route_manifest::{Coverage, route};
 
 pub fn part<S>() -> Part<S>
 where
@@ -16,23 +14,12 @@ where
     Part {
         settings: LabelSettings::declared(),
         jobs: vec![Job::new(&[WORKER], spawn_decision_labels)],
-        routes: vec![Route::new(
-            route(
-                "POST",
-                "/api/decisions/fitted/in-force",
-                Coverage::Exempt {
-                    reason: "The operator takes a fitted decision model out, or puts one back, by hand. It changes what every machine answers, so no session has a use for it.",
-                },
-            ),
-            post_in_force,
-        )],
         ..Part::named("decision_labels")
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LabelSettings {
-    pub fitted_models: bool,
     pub second_judge_per_day: i64,
     pub let_through_percent: i64,
     pub let_through_percent_programs: i64,
@@ -55,12 +42,6 @@ impl PartSettings for LabelSettings {
 
     fn read(from: &mut SettingReader<'_>) -> Self {
         Self {
-            fitted_models: from.bool(
-                "decision_labels.fitted_models",
-                true,
-                "Models fitted on what happened",
-                "mike fits small models on what really happened after its decisions, tests each on newer cases, and lets one answer a question only where it was right more often than today's answer. Off, none is fitted and none answers, on every machine.",
-            ),
             second_judge_per_day: from.int(
                 "decision_labels.second_judge_per_day",
                 10,

@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::fixtures::{ATTEMPT, Stage, asks, stage, yes};
-use super::{ByFit, ByRule, ItemEffect, ItemTrace, LeftOut, NotAsked, Trace};
+use super::{ByRule, ItemEffect, ItemTrace, LeftOut, NotAsked, Trace};
 use crate::llm::decisions::Answer;
 use crate::llm::decisions::learning::features::features_of;
 use crate::llm::decisions::point::Asked;
@@ -304,35 +304,22 @@ async fn decisions_without_a_model_say_what_settled_them() -> anyhow::Result<()>
         &subject,
         ByRule {
             rule: "named_parent",
-            answers: answers.clone(),
+            answers,
         },
     );
     let row = attempt(&stage, &by_rule).await?;
     assert_eq!(row["eligibility"], json!("settled_by_rule"));
     assert_eq!(row["answers"]["q"]["method"], json!("rule"));
 
-    let by_fit = decider.settled_by_fit(
-        "capture_v1",
-        &facts(),
-        &questions,
-        &subject,
-        ByFit {
-            artifact_id: Some(7),
-            digest: "d1".to_owned(),
-            answers,
-        },
-    );
     let effect = ItemEffect {
         chance: Some(0.05),
         overridden_by: Some("let_through".to_owned()),
         ..ItemEffect::new("q", "lesson_supply", "sent")
     };
     decider
-        .mark_items(&by_fit, json!({}), "sent", &[effect])
+        .mark_items(&by_rule, json!({}), "sent", &[effect])
         .await;
-    let row = attempt(&stage, &by_fit).await?;
-    assert_eq!(row["eligibility"], json!("eligible"));
-    assert_eq!(row["answers"]["q"]["digest"], json!("d1"));
+    let row = attempt(&stage, &by_rule).await?;
     assert_eq!(row["effects"]["q"]["chance"], json!(0.05));
 
     let nothing = facts();
@@ -360,7 +347,7 @@ async fn decisions_without_a_model_say_what_settled_them() -> anyhow::Result<()>
 }
 
 #[tokio::test]
-async fn a_default_answer_leaves_the_decision_open_to_a_fitted_model() -> anyhow::Result<()> {
+async fn a_default_answer_keeps_the_decision_whole() -> anyhow::Result<()> {
     let Some(stage) = stage().await? else {
         return Ok(());
     };
@@ -377,8 +364,7 @@ async fn a_default_answer_leaves_the_decision_open_to_a_fitted_model() -> anyhow
         };
         let decider = stage.decider_in("log_group", mode);
         let questions = asks(&[key]);
-        let here = decider.answer_here("capture_v1", (&state, &questions), || by);
-        decider.record_here("capture_v1", (&state, &questions), &subject, &here)
+        decider.answer_by_default("capture_v1", (&state, &questions), &subject, || by)
     };
     by_default(DecisionMode::Shadow, "same");
     let asked = by_default(DecisionMode::On, "other");
@@ -409,7 +395,7 @@ async fn a_default_answer_leaves_the_decision_open_to_a_fitted_model() -> anyhow
 }
 
 #[tokio::test]
-async fn numbers_nobody_gave_are_the_ones_a_fit_reads_and_given_ones_stay() -> anyhow::Result<()> {
+async fn numbers_nobody_gave_are_read_from_the_facts_and_given_ones_stay() -> anyhow::Result<()> {
     let Some(stage) = stage().await? else {
         return Ok(());
     };
@@ -444,9 +430,6 @@ async fn numbers_nobody_gave_are_the_ones_a_fit_reads_and_given_ones_stay() -> a
     let mut numbered = plain;
     numbered["_learning"] = given.clone();
     let row = attempt(&stage, &ask(numbered).await).await?;
-    assert_eq!(
-        row["features"], given,
-        "a fit reads no numbers for `r` here"
-    );
+    assert_eq!(row["features"], given, "nobody gave numbers for `r`");
     Ok(())
 }

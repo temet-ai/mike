@@ -137,7 +137,6 @@ fn match_score(relevance: &LessonRelevance, lessons: &LessonSnapshot, project: i
         query: "rebuild the index after a restore",
         limit: 1,
         audience: SessionAudience::Operator,
-        topic_only: None,
         program: false,
     };
     relevance.select_counted(&candidates, ask).best_score

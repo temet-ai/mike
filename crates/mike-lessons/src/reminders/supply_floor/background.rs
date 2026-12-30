@@ -116,9 +116,7 @@ impl Later {
         if fresh.is_empty() {
             return;
         }
-        let loaded = asking_about(session_id, *context_id, &fresh)
-            .wait_until_loaded(&self.decider, &context, MODEL_LOADS_WITHIN)
-            .await;
+        let loaded = self.decider.wait_until_loaded(MODEL_LOADS_WITHIN).await;
         if !loaded {
             tracing::debug!(session_id = %session, "lesson retry could not confirm model readiness");
         }

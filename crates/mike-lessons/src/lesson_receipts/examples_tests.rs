@@ -5,7 +5,7 @@ use serde_json::json;
 use sqlx::types::Json;
 
 use super::super::next_message::{NextSaid, ONLY_APPROVES, ORDERED_AGAIN};
-use super::{Shown, composers};
+use super::Shown;
 use crate::llm::decisions::learning::{NewExample, origin_read, origin_there};
 
 fn examples(shown: &Shown) -> Vec<NewExample> {
@@ -115,27 +115,6 @@ fn examples_without_the_facts_are_left_out_and_kept_numbers_win() {
         assert!(examples(&bare).is_empty(), "its text was withdrawn");
     }
     assert!(examples(&shown(None, None, "supply_verdict_v6")).is_empty());
-}
-
-#[test]
-fn composers_answer_as_the_verdict_acts_and_stay_silent_between() {
-    let answers = |situation: f64, acted: f64| {
-        serde_json::from_value(json!({
-            "situation_met": {"type": "noul", "noul": situation},
-            "acted_on_memory": {"type": "noul", "noul": acted},
-        }))
-        .unwrap_or_default()
-    };
-    let says = |axis: &str, situation: f64, acted: f64| {
-        composers()
-            .iter()
-            .find(|composer| composer.axis == axis)
-            .and_then(|composer| (composer.effective)(&answers(situation, acted), &json!({})))
-    };
-    assert_eq!(says("situation_met", 0.4, 0.9).as_deref(), Some("false"));
-    assert_eq!(says("acted_on_memory", 0.9, 0.9).as_deref(), Some("true"));
-    assert_eq!(says("acted_on_memory", 0.9, 0.5), None);
-    assert_eq!(says("next_message_corrects_memory", 0.9, 0.9), None);
 }
 
 #[test]

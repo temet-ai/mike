@@ -11,7 +11,6 @@ use crate::judge_worker::supply_verdict::jev::{
 use crate::judge_worker::supply_verdict::numbers;
 use crate::judge_worker::supply_verdict::traced::effective;
 use crate::llm::decisions::learning::reading::THIS_QUESTION;
-use crate::llm::decisions::learning::replay::{Composer, Effective};
 use crate::llm::decisions::learning::{NewExample, SyncScope, Synced, made_from};
 use crate::llm::decisions::{self, Answer};
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -24,7 +23,6 @@ const EXAMPLES: &str = concat!(
 );
 const LOOKBACK_DAYS: i64 = 45;
 const SOURCE_VERSION: i32 = 1;
-const COMPOSER_VERSION: u32 = 1;
 const APPLIED: &str = "lesson_applied";
 const MOMENT_CAME: &str = "lesson_moment_came";
 const ACTION: &str = "lesson_action";
@@ -134,32 +132,6 @@ fn answered(shown: &Shown, axis: &str) -> Option<String> {
     let answers: BTreeMap<String, Answer> =
         serde_json::from_value(shown.answers.clone().filter(|_| current)?).ok()?;
     effective(axis, &answers).map(|answer| answer.to_string())
-}
-
-fn situation_today(answers: &BTreeMap<String, Answer>, _ask: &Value) -> Option<String> {
-    effective(SITUATION, answers).map(|answer| answer.to_string())
-}
-
-fn acted_today(answers: &BTreeMap<String, Answer>, _ask: &Value) -> Option<String> {
-    effective(ACTED, answers).map(|answer| answer.to_string())
-}
-
-fn corrected_today(answers: &BTreeMap<String, Answer>, _ask: &Value) -> Option<String> {
-    effective(CORRECTS, answers).map(|answer| answer.to_string())
-}
-
-pub fn composers() -> Vec<Composer> {
-    let of = |axis: &'static str, effective: Effective| Composer {
-        point: POINT,
-        axis,
-        version: COMPOSER_VERSION,
-        effective,
-    };
-    vec![
-        of(SITUATION, situation_today),
-        of(ACTED, acted_today),
-        of(CORRECTS, corrected_today),
-    ]
 }
 
 impl Shown {

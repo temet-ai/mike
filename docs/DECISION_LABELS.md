@@ -8,7 +8,7 @@ summary: One row per decision point - its label sources, how many labels a week 
 
 # Where the labels of each decision point come from
 
-The weekly figures use labels for a whole call from `decisions.outcomes`. [Section 18b of `ARCHITECTURE.md`](ARCHITECTURE.md#decision-points-where-each-outcome-comes-from) describes each source. [Fitting a model](#what-may-train-a-fitted-model) uses separate evidence for each question about each item.
+The weekly figures use labels for a whole call from `decisions.outcomes`. [Section 18b of `ARCHITECTURE.md`](ARCHITECTURE.md#decision-points-where-each-outcome-comes-from) describes each source. [Training the model](#what-may-train-the-model) uses separate evidence for each question about each item.
 
 ## Who writes a label
 
@@ -82,7 +82,7 @@ mike second-answers --count 50 --point semantic_tag --from 2026-12-19T00:00:00Z 
 - It stops at the first refusal, such as Claude's usage limit, and after nine failed calls in a row. What it stored until then stays. The end of the output says for each point how many were stored, left undecided and failed.
 - The worker and the command can run at the same time, also on two machines. Each takes a database lock on a call before it asks about it (`claim.rs`), so no call is asked about twice.
 
-A lesson that was held and went out anyway is settled by the session's own tool calls where they can settle it (`decisions.lesson_receipts`), else judged by the Claude model (`judge_lessons.model`), and never by the model that held it. While Claude is busy the lesson waits for a later pass, for up to 45 days. At `supply_verdict` the labels are the receipts: whether the moment a lesson is about came up may fit a model, and whether the session ran the command it names is for testing only. A receipt says nothing about a lesson that names no command, tool or single moment, which is most of them: of the 935 lessons supplied from 20 to 26 December 2026, the calls settle 37. Until 26 December 2026 a Claude model also judged 25% of the lessons mike chose and every lesson that went out although it was held (`second_answer`).
+A lesson that was held and went out anyway is settled by the session's own tool calls where they can settle it (`decisions.lesson_receipts`), else judged by the Claude model (`judge_lessons.model`), and never by the model that held it. While Claude is busy the lesson waits for a later pass, for up to 45 days. At `supply_verdict` the labels are the receipts: whether the moment a lesson is about came up may train the model, and whether the session ran the command it names is for testing only. A receipt says nothing about a lesson that names no command, tool or single moment, which is most of them: of the 935 lessons supplied from 20 to 26 December 2026, the calls settle 37. Until 26 December 2026 a Claude model also judged 25% of the lessons mike chose and every lesson that went out although it was held (`second_answer`).
 
 A session that a program drives (one of mike's jobs, an ask-kit question, a script, or a test in a scratch folder) says nothing about how Dawid works (#1088). The second judge draws none of its decisions. The labels of the points that read what the operator said and did (`turn_judge`, `correction_classifier`, `session_judge`, `directive`, `prod_detect`) count in no score there; the view `decisions.labels` leaves them out. Labels of other points stay, such as whether a lesson fitted.
 
@@ -118,7 +118,7 @@ A session that a program drives (one of mike's jobs, an ask-kit question, a scri
 | | `hand_verdict` | 0 | unknown | shown, and left out of the right-rate: the checker's name is free text. A check that contradicts a receipt takes the receipt out |
 | `search_grade` | `search_result_opened` | 27 | session | current; replaces `search_result_used`, which also counted a search as right when no result was used |
 | | `search_used_reference` | 17 | session | current |
-| `repeats_group` | none | - | - | no later event labels a whole call. Single pairs do teach: see [what a fit at the retrieval points learns from](#what-a-fit-at-the-retrieval-points-learns-from) |
+| `repeats_group` | none | - | - | no later event labels a whole call. Single pairs do teach: see [what the retrieval points teach](#what-the-retrieval-points-teach) |
 | `skill_trigger` | `expected_trigger` | 256 | claude | current; the model that drafts a skill writes the expected answer |
 | `proposal_order` | `operator_proposal_decision` | 0 | unknown | current; left out of the right-rate, because nobody recorded who accepted or declined |
 | `label_prelabel` | `operator_gold_label` | 1 | unknown | retired and no longer written: read from labels clicked on the review page |
@@ -163,7 +163,7 @@ Every point also has up to 50 `claude_review` labels from a one-time check on 14
 
 A receipt can sometimes settle a question directly. For instance, when a criterion asks whether a specific command passed, mike can check the exit code on the reported commit. The last column describes that distinction. Eligibility for the [live test](#when-a-session-outcome-counts-in-the-test) is recorded separately for each source version.
 
-| Point | What settles a case | Used to fit | Direct proof |
+| Point | What settles a case | Trains | Direct proof |
 |---|---|---|---|
 | `fleet_triage` | the next run of the same check, with the edits and the changes to the machine in between | yes | no |
 | | the full command passed on the next try with an unchanged clean tree, no intervening edits and only read operations in the intervening work | yes | `retry` only |
@@ -197,7 +197,7 @@ Some questions still lack evidence for one or both answers.
 - `leaf_judge` / `clause_*_*` and `runs_check_*` ask what a report or a diff shows. A receipt settles a whole criterion and never one part of it.
 - `docs_agent` / `schema` can learn that a document was needed. No event settles the opposite.
 
-For a case without an answer to today's question, `learned/composers.rs` says what mike would have done with the answers of today's model. It uses the code and the thresholds of the live callers.
+For a case without an answer to today's question, `learned/` reads the stored answers with the code and the thresholds of the live callers.
 
 A source that reads git takes a label back only for commits it could read on the machine it runs on, because the other machines hold other commits. The commit message examples found by 27 December 2026 came from outside fleets. Mike asks the live question only about fleet commits.
 
@@ -205,12 +205,12 @@ Each example names the sessions it came from. A check runs on a tree that all se
 
 An answer that is ruled out is stored as `excluded` in `decisions.evidence` and is never a target. A leaf verdict, a run that ended and a seat that went quiet settle nothing.
 
-### What a fit at the routing points learns from
+### What the routing points teach
 
 | Point | Source, writer | What it can show |
 |---|---|---|
 | `change_author` | `late_text` (session). The record of a write arrived after mike was asked, and that write turns the old file into the new one | the session that wrote the file, or that none of those offered did. It stands on the same item as mike's answer |
-| `change_author` | `shell_text` (session). One session's command wrote every added line to exactly that file | the session that wrote it. Code settles these without asking, so today's model answers them in a replay |
+| `change_author` | `shell_text` (session). One session's command wrote every added line to exactly that file | the session that wrote it. Code settles these without asking |
 | `change_author` | `others_did_not` (session). One edit in eight that explains the whole change by itself, asked about the other sessions only | that none of the others wrote it |
 | `mail_reply_link` | `explicit_parent` (session). The message id in the sender's own send call. `reply_action` (session) | which message is answered, never that none is |
 | `blocked_dialog` | `hidden_signature` (code). A screen that a sentence of Claude Code's names, with that sentence taken out. `later_signature` (code) | which dialog it is |
@@ -234,9 +234,9 @@ Two answers remain open even with these records.
 - No send call can prove `none` for `mail_reply_link`. Tether’s `send_mail` has no field for the message it answers, so `explicit_parent` has had almost no new cases since 20 November 2026.
 - For `blocked_dialog`, nothing records that a screen showed no known dialog (`unknown`).
 
-### What a fit at the retrieval points learns from
+### What the retrieval points teach
 
-These sources give rows in `decisions.learning_examples`. `decisions.learning_sources` holds which of them may fit a model, and the decisions page shows how many there are.
+These sources give rows in `decisions.learning_examples`. `decisions.learning_sources` holds which of them may train the model, and the decisions page shows how many there are.
 
 | Point | Source, writer | What it can show |
 |---|---|---|
@@ -269,7 +269,7 @@ These sources give rows in `decisions.learning_examples`. `decisions.learning_so
   - `retracted_correction` gives `none` when the next operator message opens with a retraction such as “my mistake” and makes no other complaint.
   - In 6,709 corrections through 27 December 2026 the rules found one stated mistake and no retractions. Neither a repeated correction nor the next action reliably identifies the mistake. The next action agreed with audited examples only 9–25% of the time in small samples. The way the turn ended agreed 12–18% of the time.
   - Pattern names imported from a model, including `failure_tag` rows in `eval.labels`, never teach the model. A name set on the memory page stays in `decisions.evidence` because the click proves no author.
-- Asks that were sent again in nearly the same words are kept for review only. They are found by how alike the words are, which is what a fit would read: in a trial it was right on every pair and had only learned how they were found.
+- Asks that were sent again in nearly the same words are kept for review only. They are found by how alike the words are, so a model learns only how they were found: in a trial one was right on every pair and had only learned how they were found.
 - An example of `probe_session`, `directive`, `diagnostic_phrase`, `label_prelabel`, `prod_detect`, `weasel_after` or `session_judge` names each turn whose words it holds or that gave its label, with a digest of the words as they were read. After an edit of such words, or once one of these turns is left out, the example no longer counts.
 - Examples of thread choices, search results and lessons at a step keep numbers and no text. For a thread choice, and for a search result that mike's model had graded, the source key names the record of that call. When today's model is asked again, the text is read back from the record and has to match the digest. Each names the rows it was made from (the turns, the lesson, the result) and a digest of the facts. When one of those rows is gone, left out or, for a lesson, reworded, the example goes too. A result whose row mike cannot check (a note, a document) is not named.
 - For a held lesson, `decisions.lesson_holds` requires one active answer of `held` or `not_yet`, without a fault or override. A supply or another attempt to send it to the same agent in the window rules it out. Check this view again when reading `decisions.lesson_candidate_receipts` because a delivery can be reported later.
@@ -296,7 +296,7 @@ The hourly `behavior` pass (`crates/mike-features/src/point_evidence/`) uses ord
 
 - "It works" and "it doesn't work" are about the last thing asked. They count for a whole session only when it held one ask. "Everything works" and "you missed the footer" count for any session.
 - The model sees the session one minute after the stop, including each message and each turn’s final reply. It sees neither the words between tool calls nor the later message that settles the outcome. A session over 28,000 characters keeps its numbers and a digest only.
-- A `session_judge` example keeps both questions of the live call and names the one its label is about. Version 1 kept only that one. Mike drops the quality when the outcome is `in_progress`, `unknown` or unsure, or when a success ended on a question or with work still running. It caps the quality of a success that left failed checks, an open promise or a turn cut short. A replay has to do the same, so one that lacks an answer or the record of what was left open is not compared.
+- A `session_judge` example keeps both questions of the live call and names the one its label is about. Version 1 kept only that one. Mike drops the quality when the outcome is `in_progress`, `unknown` or unsure, or when a success ended on a question or with work still running. It caps the quality of a success that left failed checks, an open promise or a turn cut short.
 - These sources can train a candidate. Only versions registered for the [live test](#when-a-session-outcome-counts-in-the-test) count there. An explicit score can settle a live quality question. A statement about the share completed cannot.
 
 There are limits to what these events can show.
@@ -306,7 +306,7 @@ There are limits to what these events can show.
 - Most messages receive no clarification of the intent that `prod_detect` asks about.
 - `weasel_after` needs recorded stream cuts. Its collectors had none to read on 27 December 2026.
 
-### What a fit at the lesson points learns from
+### What the lesson points teach
 
 `sync_lesson_examples` (`crates/mike-lessons/src/lesson_evidence/sync.rs`) turns these into rows of `decisions.learning_examples`.
 
@@ -337,7 +337,7 @@ There are limits to what these events can show.
 
 `turn_examples::sync` (`crates/mike-features/src/turn_examples/`) runs with the hourly collection. It writes to `decisions.learning_examples` what may teach, and to `decisions.evidence` every turn it looked at, with the reason where nothing is settled. The first pass reads 45 days, later ones three days back. Alongside this, each hourly pass walks back through up to 8,000 earlier turns. It saves its place in `decisions.capture_backfills` and resumes after an interruption. Each pass checks earlier examples whose evidence has reopened. It withdraws them and rechecks the turn, including turns outside the recent time window.
 
-| Question | What settles it | Used in a fit |
+| Question | What settles it | Trains |
 |---|---|---|
 | `shipment_happened` | The turn’s successful tool calls or a commit naming its call can establish a shipment. See [what can settle an open question](#what-settles-a-turn-the-judge-was-asked-about) | yes, from `turn_receipts_v1`, the sources below or an optional [blind check](#blind-checks) |
 | `check_happened` | A test, build, lint or gate ran and returned | the same |
@@ -348,7 +348,7 @@ There are limits to what these events can show.
 
 - **No** needs proof as well: every call of the turn is known to ship or check nothing. A command mike does not know, a missing result or a call that was not captured leaves the fact unknown.
 - A turn without tools is counted and teaches nothing. Code settles it.
-- An example is made from the turn as it looked at the stop, with the receipts masked. It keeps numbers, a digest of what was asked and the ids of the turns it was made from (`origins`), and no text: the turn itself (`judged_turn`, `turn`, `turn_answer`) and the turns whose request (`turn`) or answer (`turn_answer`) a short request was shown with. Stop examples also name the earlier request and closing reply used to distinguish new work from a status report. The numbers cover word pairs and triples within each role, references first seen in the closing, whether a check concerned the requested work and whether the reply credits another actor. A receipt that establishes the outcome cannot also supply these features. Each `turn` and `turn_answer` carries the digest of the text that was used, so an example stops counting as soon as that text changes. `turn_examples/rebuild.rs` makes the text again from those rows when a replay needs it.
+- An example is made from the turn as it looked at the stop, with the receipts masked. It keeps numbers, a digest of what was asked and the ids of the turns it was made from (`origins`), and no text: the turn itself (`judged_turn`, `turn`, `turn_answer`) and the turns whose request (`turn`) or answer (`turn_answer`) a short request was shown with. Stop examples also name the earlier request and closing reply used to distinguish new work from a status report. The numbers cover word pairs and triples within each role, references first seen in the closing, whether a check concerned the requested work and whether the reply credits another actor. A receipt that establishes the outcome cannot also supply these features. Each `turn` and `turn_answer` carries the digest of the text that was used, so an example stops counting as soon as that text changes. `turn_examples/rebuild.rs` makes the text again from those rows when it is needed again.
 - Words of a turn that `eval.population_exclusions` leaves out are not read, not even beside another turn. Its place stays empty, because an older turn there would be a wrong context. When a turn is left out later, every example that names it is withdrawn. If the judged turn closed in the last three days, the next hourly pass makes a new example without those words.
 - The turn judge does not judge a turn that is left out, nor one whose reply is, because it would have to call that silence. A message is not asked about for a link when it or one of the two turns is left out.
 - An effect of either point counts as delivered only once the row it names says the same: the verdict (`turn:<id>`), the ask ledger entry or the interjection (`request:<id>`). For a verdict that means the verdict made from this very answer (`memory.turn_verdicts.attempts` names the attempt), and the field for this question: `reaction`, `delivery`, or its place in `facts`. Another verdict on the same turn proves nothing. For the ask ledger it is `judged_kind`, and for a link `fitted_as`: what mike wrote stays there when the operator changes the answer afterwards. So an answer that stood and was put right is `delivered` with `overridden_by` `operator` or `review_label`, and one that was never written, because someone had decided first, is `not_delivered` with the same name. `turn_examples/confirm_effects.sql` checks that every hour. When the row holds something else an hour later, the effect is `not_delivered` with what it holds. While it is open which turn a message answers, an effect on the reaction is `overridden_by` `open_link` (`open_links_hold.sql`), because mike did not act on it. A label from the review page does not change an effect: mike had acted on the answer by then, and a real mistake has to stay in the check on answers that must never be wrong.
@@ -363,11 +363,11 @@ What a turn's calls can settle, and what they can't:
 - A command mike doesn't recognise leaves both questions open, and so does a call that was not captured.
 - **A command inside double quotes or a heredoc** (`out="$(cargo test)"`) is read like any other. It never proves that a check or a shipment happened, and rules one out only when it is known to do neither. Until 28 December 2026 mike skipped such commands and recorded that nothing had run. Of the labels then in use, about 9 on checks and 7 on shipments had no other basis. The hourly pass reads earlier turns again under the new rule and withdraws those labels. A heredoc ends only at its exact marker, and a comment hides nothing after its line. A command whose end mike cannot find, or one nested more than 16 deep, leaves the question open (`dossier/turn_receipts/within.rs`).
 
-The judge mainly sees turns that ran a command mike does not recognise. A fit can distinguish those turns from the ones the receipts settle using the same numbers it reads to answer. A good score on the settled turns therefore says little about the open ones. `turn_receipts_v1` can train the model but cannot establish its performance on those open turns. A blind check of an open turn lists the programs of the last ten unresolved calls and whether each finished or failed. The hourly log entry `turn evidence collected` reports how many turns each source settles.
+The judge mainly sees turns that ran a command mike does not recognise. A model can distinguish those turns from the ones the receipts settle using the same numbers it reads to answer. A good score on the settled turns therefore says little about the open ones. `turn_receipts_v1` can train the model but cannot establish its performance on those open turns. A blind check of an open turn lists the programs of the last ten unresolved calls and whether each finished or failed. The hourly log entry `turn evidence collected` reports how many turns each source settles.
 
 ### What settles a turn the judge was asked about
 
-The judge is asked about a fact only when the receipts leave it open, so no label of `turn_receipts_v1` ever stands beside an answer of the judge. `turn_examples/natural.rs` therefore looks again at the open turns, and gives each example the item, the variant and the time of the live question, together with the answer mike acted on (`live_answers.sql`). Without a live question the example keeps the end of the turn as its time and has no answer to compare with until a replay gives one. The inputs are those of the live call, with the fact still shown as not known.
+The judge is asked about a fact only when the receipts leave it open, so no label of `turn_receipts_v1` ever stands beside an answer of the judge. `turn_examples/natural.rs` therefore looks again at the open turns, and gives each example the item, the variant and the time of the live question, together with the answer mike acted on (`live_answers.sql`). Without a live question the example keeps the end of the turn as its time and has no answer to compare with. The inputs are those of the live call, with the fact still shown as not known.
 
 | Source | What it settles | Strength |
 |---|---|---|
@@ -389,7 +389,7 @@ The judge is asked about a fact only when the receipts leave it open, so no labe
 - `interjection_kind` still lacks a source in ordinary work. Only 14 of 209 interjections consisted solely of a phrase naming its kind.
 - Every pass looks at the last three days and at each older turn that was asked about in them. A label whose proof is gone is withdrawn, and one whose proof changed gets a new revision. The first pass reads 45 days. `turn_outcomes_read_v1` is stored last, so a pass that breaks off is done again from where the last whole one ended.
 
-The judge and classifier use the thresholds in `decisions.learning_policies.cutoffs` (`20270101010100`, `20270101011200`). `turn_examples/composers.rs` applies the live callers’ rules. Its test compares the results with what the callers record. Only the old judge asks `turn_own_error`. It has no threshold or training source.
+The judge and classifier hold their thresholds in code. Only the old judge asks `turn_own_error`. It has no threshold or training source.
 
 ## The model on one question of the turn judge
 
@@ -496,21 +496,21 @@ In that comparison the remaining points used only labels written by Claude. Thos
 | `read`, `write` | Reading the text and writing the answer, as `/v1/chat/completions` reports them |
 | `unanswered` | A request that was still open when the time was up |
 
-## What may train a fitted model
+## What may train the model
 
-With `decision_labels.fitted_models` on, the hourly worker looks for evidence in ordinary sessions. When a sender names the earlier message they are answering, that link can teach `mail_reply_link` without anyone opening a review. A follow-up in the same conversation alone leaves the parent unknown. Training on this evidence requires no manual review.
+The hourly worker looks for evidence in ordinary sessions. When a sender names the earlier message they are answering, that link can teach `mail_reply_link` without anyone opening a review. A follow-up in the same conversation alone leaves the parent unknown. Training on this evidence requires no manual review.
 
-A model goes in use once it is fitted and is not shown to be worse than what answers today. No blind check, count of sessions or timing has to be reached first (30 December 2026). Until then a switch needed 30 separate groups with proven outcomes and counted every live question without one as a mistake, so no fitted model ever answered.
+One local language model is trained on all of it, for every question. `mike decisions training-set --out <file>` writes the training file. Until 30 December 2026 mike fitted a small model for each question by itself; those models are gone, and their evidence stays.
 
 - The database refuses any writer but `operator`, `git`, `session` and `code`. Mike never copies the answer it is evaluating into the target. Silence leaves the outcome unknown.
 - The turns that were labelled by hand before 27 December 2026 are kept for testing. Their sessions, with everything forked from them, never train a model at any point.
 - `label_prelabel` does not use a reaction clicked on the review page while a suggestion could be seen, and `prod_detect` does not use an ask kind marked `operator`. Nothing proves who gave them. The rows stay where they are, in `eval.labels` and `memory.ask_ledger_entries`.
 - A rule that reads the same words as the model may give a training clue. It cannot independently establish that the answer was right.
-- `incumbent` records an earlier answer when one is known. To compare against today's answer, mike checks the revision or replays a sample locally. Replay supplies an answer to compare with. The outcome still has to come from independent evidence.
+- `incumbent` records what mike answered at the time, when that is known.
 
-The trainer reconsiders existing examples on the first pass with new admission rules. A replay of a long input must reproduce its digest. Mike uses just the restored question and options when checking that the decision offered the same choices. The session judge gets every operator message and the closing answer to each turn. If the full input is too long, it stays unscored.
+The session judge gets every operator message and the closing answer to each turn. If the full input is too long, it stays unscored.
 
-When the evidence changes, Mike checks whether the last run still has the examples it used for training, calibration and testing. If a revision or withdrawal replaces even one of them, Mike studies that question again on the next pass. The model in use goes on answering until the new one replaces it. Only a session that is left out takes it out at once.
+Every hour Mike checks whether each example still stands. When a row it came from was revised, withdrawn or left out, the example goes, and its text with it.
 
 A commit or push can also establish the situation for a lesson. Mike follows the change record to the call and checks who made it and when. A fleet push needs confirmation of that commit in the tool result. An inferred change alone can prevent a false negative. It cannot earn a positive label. If the proof disappears, Mike checks the receipt again.
 
@@ -518,7 +518,7 @@ A commit or push can also establish the situation for a lesson. Mike follows the
 
 A session can study a new question by choosing a name and a few fields. For example, to see which lessons apply during a release, record `activity` and `condition_seen` in the observation's `facts`. Later sessions can group the observations by either field. [The command guide](../scripts/decisions/observing/README.md) describes the file format and how to withdraw a batch.
 
-A reviewer can use `observe sample` to mix a random draw with questions where answers disagree, shares are close or a call failed. The draw stays hidden from the reviewer until after recording. Copy `facts.sample_draw` into the observation. A random draw read by a session still only trains. Use `observe audit --sample all` to check labels, abstentions and conflicts separately. [The comparison guide](../scripts/decisions/challengers/README.md) explains how the trainer tests changes.
+A reviewer can use `observe sample` to mix a random draw with questions where answers disagree, shares are close or a call failed. The draw stays hidden from the reviewer until after recording. Copy `facts.sample_draw` into the observation. A random draw read by a session still only trains. Use `observe audit --sample all` to check labels, abstentions and conflicts separately.
 
 On the capture host, a reviewer can start with the following commands.
 
@@ -528,7 +528,7 @@ scripts/decisions/observe queue turn_judge --axis delivery --limit 10
 scripts/decisions/observe check "$file"
 scripts/decisions/observe record "$file"
 scripts/decisions/observe stats --by fact.activity,target
-scripts/decisions/observe stats --by point,axis,accepted,collected,fitted
+scripts/decisions/observe stats --by point,axis,accepted,collected
 ```
 
 Read the original operator messages and closing replies for the work in question. Check the actual result before attributing delivery. A task can call for a lesson even when the session never received it. A mention of a tool alone leaves the question open. Use a null target if the evidence is inconclusive. Omit the item ID for research that has no corresponding decision. Both kinds of observation remain available for analysis.
@@ -537,35 +537,23 @@ For `session_judge`, read the operator messages and the closing reply at each st
 
 The hourly worker reads finished notes and checks that a cited turn belongs to the decision's session. It checks the question, the offered answers, the project and exclusions. It keeps at most one target per item, drops disputed readings and gives priority to existing evidence. The model sees the inputs available when the decision was made. The note's explanation and fields are for analysis alone.
 
-Session readings can be mistaken. The shared trainer uses them only for fitting, once their recording time precedes the calibration window. It keeps related families together. These readings cannot choose the test period, calibrate a model, score an answer or count as a verified outcome. A new question in a notebook needs no change to the collector. To fit a model it still needs a recorded decision with usable inputs and an answer from its original options.
+Session readings can be mistaken. They may train the model and never test it, and they do not count as a verified outcome. A new question in a notebook needs no change to the collector. To train the model it still needs a recorded decision with usable inputs and an answer from its original options.
 
-The lesson selector can also use a reading about a held lesson when the automatic check could establish neither answer. A lesson with a condition needs evidence about both its relevance and whether the condition arose. Mike keeps one case per lesson and turn, drops any reading displaced by a receipt and leaves the lesson's record of use unchanged. Earlier holds reconstructed from captured prompts have the same restrictions on testing.
+A reading about a held lesson can also be an example when the automatic check could establish neither answer. A lesson with a condition needs evidence about both its relevance and whether the condition arose. Mike keeps one case per lesson and turn, drops any reading displaced by a receipt and leaves the lesson's record of use unchanged. Earlier holds reconstructed from captured prompts have the same restrictions on testing.
 
 ### When a session outcome counts in the test
 
-Each row in `decisions.learning_examples` identifies the item, question and source version. The matching row in `decisions.learning_sources` sets what the shared trainer may do with it.
+Each row in `decisions.learning_examples` identifies the item, question and source version. The matching row in `decisions.learning_sources` sets what it may be used for.
 
 | Setting | Use |
 |---|---|
-| `role = 'fit'` | A usable example can train a candidate. An event seen only in a narrow set of cases can still teach it. |
-| `measured_outcome_version` matches the extractor version | The event can settle that particular live item in the automatic test. A change of version suspends that use until the new extractor is checked. |
+| `role = 'fit'` | A usable example can train the model. An event seen only in a narrow set of cases can still teach it. |
+| `measured_outcome_version` matches the extractor version | The event can settle that particular live item in a test. A change of version suspends that use until the new extractor is checked. |
 | `whole_point` | The source can represent the range of questions asked at the point. A random blind check can count here. |
 
-Where enough representative examples cover calibration and testing, they set the test period. Otherwise, if the question has recent live traffic, the test covers the newest seven days of it. Every test case with a known outcome and an answer of today is compared, whichever source settled it. Live items without an outcome are counted and decide nothing. Unknowns never become training labels.
+Live items without an outcome decide nothing. Unknowns never become training labels.
 
-A registered source may yield few or no examples. A question with only indirect clues can still lack any paired evidence. The current method answers whatever the fitted model is not sure of. The [prompt lesson selector](ARCHITECTURE.md#models-fitted-on-what-happened) has its own training and tests.
-
-In `decisions.learning_runs`, `artifact_id` identifies a saved model. The columns `decision` and `reason` record the result of the run. On the live test, `metrics.live_test` breaks down the coverage.
-
-| Field | Meaning |
-|---|---|
-| `eligible` and `paired` | All eligible items and the subset compared on a measured outcome |
-| `example_ids` | The measured examples used in this comparison. Mike checks that their evidence still holds |
-| `no_outcome` | No usable outcome for this item, including conflicts and unmatched evidence |
-| `no_reference` | The current answer is missing or unconfirmed |
-| `no_context` | Mike cannot reconstruct how the caller would use an answer |
-
-An absent `live_test` can mean there was no candidate to compare or the run used representative examples. The [Decisions page](ARCHITECTURE.md#the-decisions-page) shows which models actually answered.
+A registered source may yield few or no examples. A question with only indirect clues can still lack any paired evidence.
 
 ## Blind checks
 
@@ -598,7 +586,7 @@ On the local fallback database no check is drawn or shown and no answer is store
 
 A point gets learning examples from blind checks once it has a row with the source `blind_check` in `decisions.learning_sources`. An answer to a picked, hard decision has the source `blind_check_hard`, whose rows have `whole_point` false: such answers train a model and count in its comparison. Decisions of one fleet run are one group, so they never land on both sides of a test.
 
-`log_group` has blind checks for the pairs of log lines that the rule leaves apart, although no model is asked there: each one is recorded as a decision that a fitted model could have made. There are none to draw while Wright is off, because its log check finds the pairs. Its fitted model also learns from pairs whose place in the code is known, but those alone put no model in force. `docs_agent` has blind checks, but few decisions to draw from: a person runs its script by hand.
+`log_group` has blind checks for the pairs of log lines that the rule leaves apart, although no model is asked there: each one is recorded as a decision of its own. There are none to draw while Wright is off, because its log check finds the pairs. Pairs whose place in the code is known are training examples too. `docs_agent` has blind checks, but few decisions to draw from: a person runs its script by hand.
 
 ## Holds that go through anyway
 
@@ -625,7 +613,7 @@ stays with that role. The draw is excluded from rates for held lessons and selec
 
 - `decision_labels.let_through_percent` sets the share, and `decision_labels.let_through_percent_programs` the share in sessions that a program runs: a fleet's seats, temet-work and mike's own jobs. A session started with `mike spawn` or in TemeT counts as a person's, because Dawid works in those himself. The draw depends on the session, its context and the lesson, so a lesson has one outcome per context: one that was let through can go out again there once its ten prompts are over.
 - `decision_labels.let_through_early_per_thousand` (default 5) is the share for a lesson that nothing asked about because it matched the prompt too weakly. Only the three nearest ones take part, only while the prompt has room for another lesson, and as many are kept back for comparison as go out.
-- `decisions.lesson_draws` has a row for each lesson that took part, sent or kept back, with its chance and where it was held: `model`, `learned` (the fitted selection) or `match`.
+- `decisions.lesson_draws` has a row for each lesson that took part, sent or kept back, with its chance and where it was held: `model`, `match` or `step`. Until 30 December 2026 a model fitted for lessons held some (`learned`).
 - `decisions.lesson_draw_outcomes` says what the session did after each of them, sent or kept back alike. `GET /api/supplied-items/figures?days=90` compares the groups in `receipts.held_lessons_compared`: each draw weighed by one over the chance of its group, the difference with a 95% interval over sessions, how many outcomes were lost, and `too_few_sessions` until both groups have 30. A lesson counts once in a context, with its first draw, because the dice are thrown once and only a lesson that is kept back is held again. Draws after a tool step have groups of their own (`after a tool step`) and a count of their own (`after_a_step`), and are in no number of the prompts. `holds_by_week` there is the weekly share of holds that were right (#714).
 - It applies to the lessons a client asks for with a prompt, which is all but one or two calls a week. Lessons from a recall and an agent's own lessons are not recorded as supplies, so they could not be scored.
 - In a person's session, a lesson tied to a situation is let through only when the decision model says its situation has come up. In a program's session every held lesson can be picked. Without that, most holds could never be scored: from 25 December 2026, 20:46 UTC to 26 December, 12:15 UTC there were 459 holds, 94 could be drawn, and 2 were.

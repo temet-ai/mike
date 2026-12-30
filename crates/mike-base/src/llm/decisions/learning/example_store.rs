@@ -2,7 +2,6 @@ use serde_json::Value;
 use sqlx::PgConnection;
 
 use super::example::{ExampleKey, NewExample, SyncScope, Synced, checked};
-use super::run_store::Asked;
 use super::text::KEPT_DAYS;
 use crate::llm::decisions::DecisionStore;
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -18,6 +17,22 @@ const WITHDRAW_WHAT_NO_LONGER_STANDS: &str = concat!(
     include_str!("sql/origins_now.sql"),
     include_str!("sql/withdraw_what_no_longer_stands.sql"),
 );
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, sqlx::FromRow)]
+pub struct Asked {
+    pub point: String,
+    pub variant: String,
+    pub axis: String,
+}
+
+pub async fn questions(persist: &PersistHandle) -> Result<Vec<Asked>, PersistError> {
+    crate::metrics::time_db("learning_questions", async {
+        Ok(sqlx::query_as(include_str!("sql/questions.sql"))
+            .fetch_all(persist.pool())
+            .await?)
+    })
+    .await
+}
 
 pub async fn upsert_examples(
     persist: &PersistHandle,
@@ -109,10 +124,6 @@ fn warn_when_most_were_refused(examples: &[NewExample], refused: u64) {
 
 async fn erase_texts(connection: &mut PgConnection) -> Result<(), PersistError> {
     sqlx::query(include_str!("sql/erase_texts.sql"))
-        .execute(&mut *connection)
-        .await?;
-    sqlx::query(include_str!("sql/erase_replays.sql"))
-        .bind(KEPT_DAYS)
         .execute(connection)
         .await?;
     Ok(())

@@ -1,97 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { Activation, Fit, LabelSource } from '$lib/api/decisions';
-import { detailFixture, without } from './__fixtures__/points';
-import {
-	activationText,
-	byPhase,
-	changeLines,
-	fitCases,
-	fitDifference,
-	fitWindows,
-	groupOf,
-	isMet,
-	provenSources,
-	sourceGroups,
-	trainingGroups
-} from './learning';
+import type { LabelSource } from '$lib/api/decisions';
+import { detailFixture } from './__fixtures__/points';
+import { groupOf, provenSources, sourceGroups, trainingGroups } from './learning';
 
 const judge = detailFixture('turn_judge');
 
-describe('changeLines', () => {
-	it('puts models and moves in one list and marks only what went back', () => {
-		const lines = changeLines(judge.activations, judge.moves);
-		const text = lines.map((l) => `${l.reversed ? 'Reversed ' : ''}${l.text}`);
-		expect(lines).toHaveLength(6);
-		expect(lines.map((l) => Date.parse(l.at))).toEqual(
-			[...lines.map((l) => Date.parse(l.at))].sort((a, b) => b - a)
-		);
-		expect(text.filter((t) => t.startsWith('Reversed'))).toEqual([
-			'Reversed corrected: model 10 taken out of use. Did worse in use. Right on 30 of 44 since it was put in use, before 38.',
-			'Reversed Whether a turn was corrected: Jev took over from the local model (small-judge-1) on 20 December 2026.'
-		]);
-		expect(text[0]).toContain('decided by the local model');
-	});
-
-	it('names every cause but the one the reason already tells', () => {
-		const [first] = judge.activations;
-		if (!first) throw new Error('No activation in the fixture');
-		const said = (cause: Activation['cause']) => activationText({ ...first, cause, reason: 'Why' });
-		expect(said('better')).toBe('corrected: model 12 chosen. Why.');
-		expect(said('by_hand')).toBe('corrected: model 12 chosen. By hand. Why.');
-		expect(activationText({ ...first, axis: '*', reason: 'right on 5 of 6' })).toBe(
-			'every question: model 12 chosen. Right on 5 of 6.'
-		);
-		const out = { ...first, artifact_id: null, previous_id: 12, reason: 'Why' };
-		expect(activationText({ ...out, cause: 'by_hand' })).toBe(
-			'corrected: model 12 taken out of use. Taken back by hand. Why.'
-		);
-	});
-
-	it('marks an earlier model that comes back', () => {
-		const [first] = judge.activations;
-		if (!first) throw new Error('No activation in the fixture');
-		const back = {
-			...first,
-			id: 9,
-			key: 'use-9',
-			artifact_id: 10,
-			previous_id: 12,
-			at: '2026-12-26T17:00:00Z'
-		};
-		const [line] = changeLines([...judge.activations, back], []);
-		expect(line).toMatchObject({ reversed: true });
-		expect(line?.text).toMatch(/^corrected: model 10 replaced model 12\./);
-	});
-});
-
-describe('fits and examples', () => {
-	it('gives the difference in points with its interval, and none without both shares', () => {
-		expect(judge.fits.map(fitDifference)).toEqual([
-			'Difference +15 points, 97.5% interval +6 to +24',
-			'Difference +1.9 points. With mistakes weighed by cost +3.1, 95% interval -5 to +9',
-			null
-		]);
-		const [fit] = judge.fits;
-		if (!fit) throw new Error('No fit in the fixture');
-		expect(fitDifference(without(without(fit, 'gain'), 'certainty'))).toBe(
-			'Difference +15 points, interval +6 to +24'
-		);
-		const older = { ...judge.fits[0], before: undefined } as unknown as Fit;
-		expect(fitDifference(older)).toBeNull();
-	});
-
-	it('says when the cases are from and how they were divided', () => {
-		const [fit] = judge.fits;
-		if (!fit) throw new Error('No fit in the fixture');
-		expect(fitWindows(fit)).toBe(
-			'Training 20 Nov 2026 to 9 Dec 2026, tested on 15 Dec 2026 to 25 Dec 2026'
-		);
-		expect(fitWindows({ ...fit, windows: {} })).toBeNull();
-		expect(fitCases({ ...fit, reserved: null })).toBe(
-			'Cases: 251 to train, 101 to set its chances, 60 to test'
-		);
-	});
-
+describe('the evidence of a point', () => {
 	it('gives every source one row, with the answers of a question in one order', () => {
 		const [first] = judge.training;
 		if (!first) throw new Error('No example in the fixture');
@@ -146,30 +60,6 @@ describe('fits and examples', () => {
 		const [group, ...rest] = trainingGroups(judge.training);
 		expect(rest).toEqual([]);
 		expect(group?.rows).toHaveLength(3);
-	});
-});
-
-describe('what a fit needs', () => {
-	it('goes by phase', () => {
-		expect(byPhase(judge.needs).map((need) => need.phase)).toEqual([
-			'train',
-			'calibration',
-			'test'
-		]);
-	});
-
-	it('is met by enough cases, unless the test found otherwise', () => {
-		const [need] = judge.needs;
-		if (!need) throw new Error('No requirement in the fixture');
-		const met = (have: number | null, want: number | null, proof: string | null = null) =>
-			isMet({ ...need, have, want, proof });
-		expect([met(20, 20), met(19, 20), met(null, 20), met(5, null)]).toEqual([
-			true,
-			false,
-			false,
-			true
-		]);
-		expect([met(80, 75, 'loses_too_much'), met(80, 75, 'proven')]).toEqual([false, true]);
 	});
 });
 

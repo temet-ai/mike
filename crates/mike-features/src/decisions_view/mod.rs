@@ -1,8 +1,6 @@
-mod curve;
 mod decision;
 mod detail;
 mod export;
-mod learned;
 mod moves;
 pub mod part;
 mod retired;

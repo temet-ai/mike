@@ -15,7 +15,6 @@ pub fn supply(item: i64, lesson: i64, session: i64, hours: i64) -> Supply {
         family_id: session,
         request_id: item,
         supplied_at: at(hours),
-        chance: 1.0,
         kind: "correction".to_owned(),
         lesson: "Run `scripts/cx` for every build".to_owned(),
         prompt: Some("build it with scripts/cx".to_owned()),
@@ -67,7 +66,7 @@ pub fn kept_back(
     }
 }
 
-pub fn read_by_a_session(
+pub(super) fn read_by_a_session(
     receipt: ReceiptRow,
     (about_the_work, asked_situation, comes_up): (bool, bool, Option<bool>),
 ) -> ReceiptRow {

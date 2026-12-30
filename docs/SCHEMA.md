@@ -344,7 +344,7 @@ row of a pair counts. A pair without a row was not decided, which says nothing.
 | `decision` | `TEXT NOT NULL` | CHECK `same`, `different` |
 | `mikes_answer` | `TEXT NOT NULL` | CHECK `shown`, `unknown`, `not_shown`: whether mike's answer about the pair had been given to a person before, in the list of suggestions or on the Decisions page. `unknown`: a build that kept no offers had suggested it, or it could not be read (`20270101014100`, in place of `suggested`) |
 | `came_through` | `TEXT NULL` | CHECK `web_app`, `api`: whether the call came from mike's own page. Neither proves who decided. Only `web_app` becomes an example, for review |
-| `facts` | `JSONB NULL` | What mike knew about both projects then: the question's facts, the numbers a fit reads and the repository family |
+| `facts` | `JSONB NULL` | What mike knew about both projects then: the question's facts, the numbers its training example keeps and the repository family |
 | `decided_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When it was decided |
 
 **Indexes:** `idx_pair_decisions_source` and `idx_pair_decisions_target`, on `(source_project_id, id DESC)`
@@ -3143,7 +3143,7 @@ Added in `20270101011230_reply_links.sql` (#719). One row per message a person s
 | `is_quoted` | `BOOLEAN NOT NULL` | Whether the message holds a line of an earlier answer |
 | `open_because` | `TEXT NULL` | `typed_ahead` or `several_quotes`; NULL when the text settles it |
 | `seconds_after` | `REAL NULL` | Seconds between the end of the session's last request and the message |
-| `fitted_as` | `TEXT NULL` | What a fitted model says of an open link |
+| `fitted_as` | `TEXT NULL` | Not written now. What a model fitted for this question said of an open link |
 | `said_as`, `said_by_check` | `TEXT NULL`, `BIGINT NULL` | What the operator answered, and the FK → `decisions.blind_checks(id)` ON DELETE SET NULL; both NULL again when its proof no longer stands |
 | `read_at`, `asked_at` | `TIMESTAMPTZ` | When the text was read, and when the decision was recorded for a blind check |
 | `changed_at` | `TIMESTAMPTZ NULL` | When the link in force last became another than the order gives; facts built before it are built again |
@@ -3780,13 +3780,13 @@ candidates one filter dropped, applied in the column order below by the shared c
 | `jev_held_earlier` | `INTEGER NOT NULL DEFAULT 0` | Held by that decision earlier in this context |
 | `below_floor` | `INTEGER NOT NULL DEFAULT 0` | Ranked under the relevance floor |
 | `situation_held` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but held back by the situation rule (#705, `20261231212404`): a situation score below -0.10 on six or more judged supplies, or no use in 20 or more |
-| `unlikely` | `INTEGER NOT NULL DEFAULT 0` | Placed by the situation rule but with a probability of use under the calibration's floor (#736, `20261231223700`) |
+| `unlikely` | `INTEGER NOT NULL DEFAULT 0` | Not written now. Placed by the situation rule but with a probability of use under the floor (#736, `20261231223700`) |
 | `over_budget` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but past the 6,000-byte budget or the lesson limit. Includes a worked example if the prompt has fewer than two questions left. |
 | `jev_held` | `INTEGER NOT NULL DEFAULT 0` | Held by the `lesson_supply` decision on this call |
 | `not_yet` | `INTEGER NOT NULL DEFAULT 0` | Lessons whose situation has not come up in this prompt, by the `lesson_supply` decision (#997, `20261231229200`). They are asked about again at the next prompt |
 | `no_answer` | `INTEGER NOT NULL DEFAULT 0` | Lessons that open with a situation and were left out because no usable answer about it was there: no decision model, shadow mode, a failed call or an answer still on its way (#997, `20261231229200`) |
 | `best_score` | `REAL NULL` | The best relevance score; NULL when nothing was ranked |
-| `best_probability` | `REAL NULL` | The best probability of use among the lessons the floor judged: those over the text cut that the situation rule let through, without the ones that go out only as a topic line; NULL when there was none (#736) |
+| `best_probability` | `REAL NULL` | Not written now. The best probability of use among the lessons the floor judged: those over the text cut that the situation rule let through, without the ones that go out only as a topic line; NULL when there was none (#736) |
 | `floor` | `REAL NULL` | The relevance floor, `max(0.05, 0.5 × best)`; NULL for an empty query |
 | `semantic_ready` | `BOOLEAN NULL` | Whether the query had a vector; NULL when ranking did not run |
 | `supplied` | `INTEGER NOT NULL` | Lessons supplied |
@@ -4032,7 +4032,7 @@ restore the topics each session holds in its current context.
 | `supplied_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 | `chosen_by` | `TEXT NULL` | CHECK `IN ('situation', 'text', 'step')`; `step` is a lesson given after a tool step (`20270101009100`). The rule that chose a lesson mike supplied (#705, `20261231212401`), from the session memo `lesson_choice`; a lesson with no memo is `text`, the rule for every lesson without a situation score. NULL on cards, topics, `standing` rows, rows older than the column, and when the session's memos did not load |
 | `situation_score` | `DOUBLE PRECISION NULL` | The situation score that ranked it; NULL unless `chosen_by` is `situation` |
-| `use_probability` | `DOUBLE PRECISION NULL` | The chance that the session uses the lesson, as the fit in force saw it (`memory.lesson_selection_fits`, #717), from the session memo `lesson_choice`; before `20261231237000`, as a calibration fitted on verdicts of models saw it. NULL while the fit in force has too few cases that were not used to know it, and while no fit is in force, where `chosen_by` may be NULL, for a lesson with no memo, and on rows older than the column |
+| `use_probability` | `DOUBLE PRECISION NULL` | Not written now. The chance that the session uses the lesson, as a model fitted for lessons or, before `20261231237000`, a calibration saw it |
 | `fan` | `INTEGER NULL` | How many lessons passed the text cut in the selection that chose it; NULL for a lesson with no memo and on rows older than the column |
 | `matched_by_words` | `BOOLEAN NULL` | Whether the match score came from shared words alone, with no vector for the request or the lesson yet; NULL as `fan` |
 | `calibration_id` | `BIGINT NULL` | FK → `memory.lesson_use_calibrations(id)` ON DELETE SET NULL; NULL on rows since `20261231237000`. The attempt in `decision_attempt` says what decided |
@@ -4043,53 +4043,6 @@ restore the topics each session holds in its current context.
 **Indexes:** `idx_supplied_items_request` (`request_id`), `idx_supplied_items_session_supplied`
 (`session_id, supplied_at`), `idx_supplied_items_lesson` (`lesson_id`, partial), `idx_supplied_items_thread`
 (`thread_id`, partial), `idx_supplied_items_supplied_at` (`supplied_at`).
-
-### `memory.lesson_selection_fits`
-
-Added in `20261231237000_lesson_selection_fits.sql` (#717). One row per fit of the model that selects lessons,
-those that lost included. Written by the supply-verdict pass (`supply_verdict/selection_fit.rs`,
-`store/persistence/lessons/selection.rs`). In force: the newest `activated` row of the running feature version
-and of today's `gates` that was not taken back, can be used and is reached by no exclusion. `store/persistence/lesson_fits.rs` in mike-base alone
-decides that; lesson supply, the fitting pass and the Decisions page all ask it.
-
-| Column | Type | Purpose |
-|---|---|---|
-| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
-| `fitted_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | The next fit is at least an hour later |
-| `exclusions_known` | `BIGINT[] NOT NULL DEFAULT '{}'` | The exclusions in force in the snapshot the evidence was read from. Any other one is new to this fit (`20270101014200`) |
-| `model_digest` | `TEXT NULL` | SHA-256 of `model` as text, set by `trg_lesson_fit_digest` when the row is inserted and never again; NULL exactly when `model` is. A model that no longer matches it was changed since and is not used (`20270101014380`) |
-| `known_at` | `TIMESTAMPTZ NOT NULL` | The newest receipt it could read; the same time reads the same evidence |
-| `feature_version` | `INTEGER NOT NULL` | `FEATURE_VERSION` of the mike that fitted it; another version is never read |
-| `manifest` | `TEXT NOT NULL` | SHA-256 over every example with its inputs, target, chance and receipt revision |
-| `decision` | `TEXT NOT NULL` | `activated` (put in force when it was made), `kept_what_runs`, `took_back` or `too_little`. `candidate` was a trial before a fit came in force; nothing writes it now |
-| `gates` | `INTEGER NOT NULL DEFAULT 0` | The number of the rules and the model format the row was made under (`20270101014400`). Only today's is loaded, and an activated row that has one must have `confirmed_at` |
-| `waits_for` | `TEXT NULL` | Not written now. What a candidate still had to show |
-| `confirmed_at` | `TIMESTAMPTZ NULL` | When the fit came in force |
-| `reason` | `TEXT NOT NULL` | Why, in one sentence |
-| `compared_with_id` | `BIGINT NULL` | The fit in force at that time |
-| `model` | `JSONB NULL` | `features`, the weights of `applicable` and `used`, `priors`, `cuts`; NULL only for `too_little` |
-| `report` | `JSONB NOT NULL` | `train` and `test` with dates and counts, and what was left out. `held_out`: on the newest cases, how many lessons the fit was right on, how many what ran until then was, how many one answer for all would be, and what it gained. `in_use`: the same for the fits that were in force, on sessions they did not learn from. `learning_curve`: up to three steps (25, 50 and 100 percent of the sessions it could learn from, oldest results first), all tested on the same newer cases; a step that cannot be measured says why |
-| `taken_back_at`, `taken_back_why`, `taken_back_by` | `TIMESTAMPTZ`, `TEXT NULL`, `TEXT NULL` | Set together when an activated fit is taken back. `taken_back_by` (`20270101012100`) is `mike` when a newer fit took its place or a pass found harm, damage or an exclusion, and `operator` when a person did it on the decisions page |
-
-### `memory.lesson_fit_results` (view)
-
-Added in `20270101014400_lesson_fit_gates.sql` (#717). What came of each fit, in the words of the Decisions page:
-`fit_id`, `result` (`activated`, `candidate` for a trial nothing starts now, `insufficient`, or `kept` for one that was not put in
-use), `said` (why, with what a candidate waits for or why it failed) and `in_use_from`.
-
-### `memory.lesson_selection_evidence`
-
-Added in `20270101012100_lesson_selection_evidence.sql` (#717). One row per settled supply that a lesson fit in force was
-trained on, with what its receipt said then. Written with the fit (`store_selection_fit`). It says which session families
-a fit has seen (`lesson_use/standing.rs`) and which exclusions reach it (`memory.lesson_fit_sees_excluded`).
-
-| Column | Type | Purpose |
-|---|---|---|
-| `fit_id` | `BIGINT` | Primary key with `item_id`, FK → `memory.lesson_selection_fits(id)` ON DELETE CASCADE |
-| `item_id` | `BIGINT NOT NULL` | The supply. No foreign key, so that a deleted supply stays visible here |
-| `family_id` | `BIGINT NOT NULL` | The oldest ancestor of its session |
-| `revision` | `INTEGER NOT NULL` | The receipt's revision then |
-| `applied`, `used` | `BOOLEAN NULL` | What it said; at least one is set |
 
 ### `memory.lesson_receipt_records`
 
@@ -6299,7 +6252,7 @@ run or parent work and client group for both assignment and review.
 - `both_ways`: as in `lesson_receipts`. Only where it is true may `applicable` teach.
 - `revision`, `available_at`: as in `lesson_receipts`, but only the newest revision is kept.
 
-It never says that a lesson was used or ignored, because the session did not see it. `memory.lesson_selection_evidence.item_id` holds the negative of `item_id` for such a case, and `memory.lesson_fit_sees_excluded` asks about these cases too.
+It never says that a lesson was used or ignored, because the session did not see it.
 
 ### `decisions.past_lesson_requests` and `decisions.past_lesson_holds`
 
@@ -6360,22 +6313,16 @@ A session can record a batch of [observations](DECISION_LABELS.md#observations-f
 
 The collector resolves conflicting readings and checks existing labels before writing examples. The source `session_observation_v1` has writer `session`. Its rows can train a candidate. They cannot qualify it for use. The notebook owner identifies where the reading was recorded and provides no proof of operator authorship.
 
-### `decisions.learning_examples` and the models fitted on them
+### `decisions.learning_examples` and what they are made from
 
-`20261231235900`, #718. [`ARCHITECTURE.md`](ARCHITECTURE.md#models-fitted-on-what-happened) says how they work together.
+`20261231235900`, #718. [`ARCHITECTURE.md`](ARCHITECTURE.md#evidence-that-trains-the-model) says how they work together.
 
 | Table | One row per | Notes |
 |---|---|---|
 | `learning_sources` | point, axis, source | Which sources count, with their version, writer and role: `fit`, `test_only` or `review`. `whole_point` is false for a source that proves only cases easier or harder than the rest: they train and are reported, and no model goes in force on them. `axis` `*` covers every question of the point |
-| `learning_policies` | point, axis | How a question's model is fitted and judged: answers that may never be missed (`critical`) or given wrongly (`never_wrongly`) more often than today's method does, answers a second fit may not lose (`protected`), cost of a mistake per answer, the chance each answer needs before its callers act on it (`cutoffs`; NULL: any), whether its caller compares the answers of one call (`whole_call`), fewest examples per answer, the confidence from which it decides (`min_confidence`; NULL: 0.8), and the number of groups the test period is stretched for. No row: the defaults |
 | `learning_reserved_groups` | group | Groups that never train or calibrate, at any point |
-| `learning_examples` | piece of evidence, with revisions | `features` (named numbers), `target`, `incumbent` (what mike answered, NULL when it was not asked), `origins` (the rows it came from, with a digest of their text) and `ask_digest`. UPDATE is refused by a trigger. An insert sends `learning_examples` on `proxy.row_changed`, and `trg_learning_examples_erase_earlier_texts` (`20270101020281`) erases the texts of the revisions before it |
-| `learning_texts` | example | `ask`: state and questions for a replay. A loan: NULL once erased, with `erased_at` and `erased_why` (`replaced` and `withdrawn` by the trigger on `learning_examples`, `expired` by the next write of examples) |
-| `learning_replays` | example, answerer | What today's model said on a test case it was never asked about. `answer` is what the caller would have made of it, `answers` every answer of that call. For the comparison only |
-| `learning_artifacts` | fitted model | `model` as JSON, with the SHA-256 of what mike wrote as `digest` |
-| `learning_runs` | fit, or attempt without enough examples | The example ids of each part, windows, counts, policy, figures (`metrics`, with `calibration` and `benchmarks`; a figure that could not be taken has `measured` false and `why`), `decision` (`activated`, `kept`, `insufficient`) and the reason |
-| `learning_activations` | change of the model in force | The newest row of a point, variant and axis counts. `artifact_id` NULL: none. An insert notifies `mike.config_changed` |
-| `learning_loads` | machine, point, variant, axis | What that machine made of the model in force: `loaded`, `corrupt`, `too_new`, or `stopped` when nothing is in force any more |
+| `learning_examples` | piece of evidence, with revisions | `features` (named numbers), `target`, `incumbent` (what mike answered, NULL when it was not asked), `origins` (the rows it came from, with a digest of their text) and `ask_digest`. UPDATE is refused by a trigger. `trg_learning_examples_erase_earlier_texts` (`20270101020281`) erases the texts of the revisions before it |
+| `learning_texts` | example | `ask`: state and questions, as the model is trained on them. A loan: NULL once erased, with `erased_at` and `erased_why` (`replaced` and `withdrawn` by the trigger on `learning_examples`, `expired` by the next write of examples) |
 
 `learning_example_stands(id)` says whether an example's session and origins are all still there, unchanged and not excluded; `learning_origin_now(kind, id)`, `learning_session_stands`, `learning_turn_stands` and `learning_judged_turn_stands` are its parts (`20270101013000`). Storing and withdrawing examples check many origins at once: `learning/sql/origins_now.sql` reads them in one statement by the same rules, and `standing_db_tests.rs` fails when the two disagree.
 
@@ -6383,9 +6330,7 @@ The collector resolves conflicting readings and checks existing labels before wr
 
 **`decisions.judged_turns_v`** (`20270101013100`, #719) holds the turns that may teach the turn judge: closed, opened by a person or by the program that runs the session, not by an agent, in a session of a kind that counts, and not left out. `learning_judged_turn_stands(id)` asks it, so a turn that is reclassified or left out later stops teaching.
 
-**`decisions.lesson_comparison_scope`** (`20270101014460`, #718) has one row for each receipt example of `lesson_selection_v1` that counts now. `reason` is NULL when a comparison of readers may use the example, and otherwise names the first check it fails: its session, turn, prompt, lesson, supply or receipt. The dedicated lesson selector learns from all of them. Conflicting labels, reserved groups and the times of a run are left to whoever reads the view.
-
-Views: `learning_evidence` (the examples that count now; `known_at` is when the target could first be used) and `learning_in_force`. Functions: `learning_axis(question_key)`, which takes the numbers out of a question key, and `learning_group(session_id)`, the oldest ancestor of a session. Runs, activations and loads refer to an artifact together with its point, variant and axis, so a model can't be put in force at another question.
+Views: `learning_evidence` (the examples that count now; `known_at` is when the target could first be used). Functions: `learning_axis(question_key)`, which takes the numbers out of a question key, and `learning_group(session_id)`, the oldest ancestor of a session.
 
 ### The decisions themselves: `decisions.opportunities` and the tables under it
 
@@ -6397,7 +6342,7 @@ Views: `learning_evidence` (the examples that count now; `known_at` is when the 
 | `items` | Question about one thing, UNIQUE `(opportunity_id, question_key)` | `axis` (the question key with `*` for digits), `item_key` (the thing judged, such as `turn:55` or `turn:55/lesson:12`), the options on offer, and `left_out_by` for a candidate a filter dropped before the question. Its own `session_id`, turn, request and group when a call asks about things of several sessions |
 | `snapshots` | Opportunity | `state_hash`; `features`, the numbers a fitted model reads for each question, which no prompt and no row of `decisions.records` holds: what the caller gave under `state._learning`, else what `learning::features_of` reads from the facts of a live decision, with `feature_version` `read_from_the_facts_1`. A decision that a rule settled, or that was filled in from an old record, has only what the caller gave; the sources; what was missing or cut. `state` and `questions` only when no record holds them, as when a rule or a fitted model answered alone, and never for a decision skipped by policy. `text_withdrawn_at` says when `state`, `questions` and `features` were emptied |
 | `attempts` | Time an answer was sought | `role` (`active`, or `comparison` for a point in shadow), `origin` (`fresh`, `reused`, `kept`, `rule`), `outcome` (`answered`, `partly_answered`, `timeout`, `http_error`, `transport_error`, `schema_error`, `refused`, `breaker_open`, `cancelled`), `record_id`, and `answerer_revision`: the model, its corrections and the fitted models in force. Where a rule of the caller answers unless a fitted model decides (`trace::by_default`), it is `rule/default@<version>` with the fitted models in force, for both. `timing` has the microseconds measured for such an answer: `lookup_us`, `fallback_us` (the rule), `elapsed_us`, `decided` and `remaining`. No model was called, so there is no `record_id`, and no `deadline_ms` because these callers have none |
-| `attempt_answers` | Attempt, item and method | The answer in the words of `learning_examples.target`, its probability, and `decides` on the one the caller received, at most one per item. `set_aside_by` says why a fitted model's answer did not decide: `not_sure_enough`, `caller_cut_off` or `call_not_whole` |
+| `attempt_answers` | Attempt, item and method | The answer in the words of `learning_examples.target`, its probability, and `decides` on the one the caller received, at most one per item. The method `learned` is from the models that were fitted for single questions until `20270101020400`; `artifact_id` and `digest` name one that is no longer kept, and `set_aside_by` says why its answer did not decide |
 | `effects` | Attempt, item, consumer and destination | What the caller did (`action`), the value it acted on, `overridden_by`, the `chance` it was drawn with, and `status`. `intended` is the caller's word. `delivered` needs a `receipt`, the row that proves it, or, where nothing is stored, the word of the program that used it. `no_action` stays: a receipt for the same place never turns it into `delivered` |
 | `passed_over` | Day, machine, point and reason | How often a caller had a case and did not ask, where a row per case would be too many. `point_off` and `layer_off`: a caller wanted the point while it, or all decisions, were switched off |
 | `capture_gaps` | Loss | Rows of these tables that did not reach the database, and why |
@@ -8430,7 +8375,6 @@ Migration `20260924230000_eval_rates_alarms.sql`. Local SQL only; nothing here c
 - **`eval.is_excluded(session, turn)`** (`20261231236800`, #718): whether `eval.population_exclusions` keeps this turn out, by an exclusion of its whole session or of the turn itself. A withdrawn exclusion does not count. Read where lesson receipts teach a fit, retire a lesson or are compared by draw; the receipts themselves are still written.
 - **`eval.has_seen_excluded(session, by_request, by_time, already_known)`** (`20270101013350`, `20270101014200`, #717): whether something that `eval.population_exclusions` leaves out had reached this session by that request or time: the session itself, one it came from without a clear, or a turn of either that had begun. `already_known` lists exclusions that are not asked about. For learning that uses what a session was shown before, where `eval.is_excluded` asks about one turn only. Read by the lesson fit's evidence.
 - **`eval.lesson_has_seen_excluded(lesson, already_known)`** (`20270101014200`, #717): the same for where a lesson came from, its session or its turn, by the time it was written.
-- **`memory.lesson_fit_sees_excluded(fit)`** (`20270101014200`, #717): whether an exclusion that the fit did not know reaches a receipt it could have read, by the session that was given the lesson or by where the lesson came from. Asked when a fit is stored, whenever it is loaded and at every pass.
 - **`memory.lesson_receipts_see_excluded(recorded_until, already_known)`** (`20270101014300`, #717): the same question for anything worked out from the lesson receipts recorded until then. A new, changed or withdrawn exclusion is announced on `mike.config_changed`, so every mike asks again at once.
 - **`eval.wilson_low(p, n)`, `eval.wilson_high(p, n)`**: the Wilson 95% interval every family uses; NULL when n is 0.
 

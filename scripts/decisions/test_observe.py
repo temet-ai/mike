@@ -402,16 +402,13 @@ class Analysis(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual([row["item_id"] for row in found if analysis.condition(text)(row)], items)
 
-    def test_evidence_must_reach_a_fit_before_it_counts_as_fitted(self):
-        sample = stored(1, observation(1), observation(2), observation(3))
-        accepted = {("note-1", 1): {}, ("note-1", 2): {"example": 12},
-                    ("note-1", 3): {"example": 13, "last_fit": 42}}
+    def test_an_accepted_observation_is_collected_once_an_example_uses_it(self):
+        sample = stored(1, observation(1), observation(2))
+        accepted = {("note-1", 1): {}, ("note-1", 2): {"example": 12}}
         with patch.object(analysis, "accepted_in", return_value=accepted):
             found, _ = self.rows(sample)
         self.assertTrue(all(row["accepted"] for row in found))
-        self.assertEqual([row["collected"] for row in found], [False, True, True])
-        self.assertEqual([row["fitted"] for row in found], [False, False, True])
-        self.assertEqual([row["last_fit"] for row in found], [None, None, 42])
+        self.assertEqual([row["collected"] for row in found], [False, True])
 
     def test_an_unknown_dimension_or_condition_is_named(self):
         for text in ("colour=red", "nonsense", "fact.=1"):

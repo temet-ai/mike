@@ -1,6 +1,3 @@
-use std::collections::BTreeMap;
-
-use serde::Deserialize as _;
 use serde_json::{Value, json};
 
 use super::questions::{
@@ -321,42 +318,6 @@ fn claim_read(asked: &Asked, fact: Fact) -> Option<bool> {
 pub const READ_WITH: &str = "read_with";
 pub const ANSWERS: &str = "answers";
 pub const CORRECTED: &str = "corrected";
-
-fn answered_elsewhere(read_with: Option<&Value>) -> BTreeMap<String, Answer> {
-    read_with
-        .and_then(|with| with.get(ANSWERS))
-        .and_then(|answers| BTreeMap::deserialize(answers).ok())
-        .unwrap_or_default()
-}
-
-pub fn acted_on_together(
-    answers: &BTreeMap<String, Answer>,
-    composed: Option<&Value>,
-    question: &str,
-) -> Option<String> {
-    let read_with = composed.and_then(|composed| composed.get(READ_WITH));
-    let corrected = read_with
-        .and_then(|with| with.get(CORRECTED))
-        .and_then(Value::as_f64);
-    let is_another_models = composed.is_some_and(|c| c.pointer("/live/corrected_by").is_some());
-    let mut all = answered_elsewhere(read_with);
-    all.extend(answers.clone());
-    let asked = Asked::answered(all);
-    asked.choice(REACTION)?;
-    let (reaction, _) = match corrected {
-        Some(corrected) => reaction_from(&asked, corrected, YES),
-        None if is_another_models => return None,
-        None => {
-            asked.noul(FINDS_FAULT)?;
-            reaction(&asked, true)
-        }
-    };
-    match question {
-        REACTION => Some(reaction.code().to_owned()),
-        FINDS_FAULT => Some((reaction == Reaction::Corrected).to_string()),
-        _ => None,
-    }
-}
 
 pub fn acted_on(asked: &Asked, question: &str) -> Option<String> {
     let finds_fault = || reaction(asked, true).0 == Reaction::Corrected;

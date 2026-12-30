@@ -64,10 +64,6 @@
 					none for this decision
 				{/each}
 			</dd>
-			{#if only.artifact_id}
-				<dt>Fitted model</dt>
-				<dd>model {only.artifact_id}</dd>
-			{/if}
 		</Terms>
 	{/if}
 </Part>
