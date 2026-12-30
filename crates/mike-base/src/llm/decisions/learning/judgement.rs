@@ -1,4 +1,4 @@
-use super::super::compare::Comparison;
+use super::super::compare::{Comparison, USUAL_DOUBT, chance_of_as_many_wins};
 use super::{Decision, Figures};
 
 fn measured(compared: &Comparison) -> String {
@@ -16,7 +16,12 @@ fn measured(compared: &Comparison) -> String {
 }
 
 fn is_clearly_worse(compared: &Comparison) -> bool {
-    compared.pairs > 0 && compared.gain_high < 0.0
+    let more_losses_than_luck =
+        || chance_of_as_many_wins(compared.losses, compared.wins) <= USUAL_DOUBT;
+    compared.pairs > 0
+        && compared.gain < 0.0
+        && compared.gain_high <= 0.0
+        && (compared.gain_high < 0.0 || more_losses_than_luck())
 }
 
 pub(super) fn judged(figures: &Figures) -> (Decision, String) {
