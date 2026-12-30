@@ -5,7 +5,7 @@ use super::model::Model;
 use super::policy::Policy;
 use super::reading::{Reader, Reading};
 
-const WITHOUT_COMPARISON: f64 = 0.8;
+const SURE_ENOUGH: f64 = 0.8;
 const ENOUGH_TO_CHOOSE: usize = 20;
 const STEPS: usize = 40;
 
@@ -49,10 +49,10 @@ fn effect(seen: &[Seen<'_>], from: f64, policy: &Policy) -> Effect {
 }
 
 pub fn decides_from(model: &Model, reader: Reader, calibration: &[&Case], policy: &Policy) -> f64 {
-    let least = policy.min_confidence.unwrap_or(0.0);
+    let least = policy.min_confidence.unwrap_or(SURE_ENOUGH);
     let seen = seen(model, reader, calibration);
     if seen.len() < ENOUGH_TO_CHOOSE {
-        return least.max(WITHOUT_COMPARISON);
+        return least;
     }
     let mut steps: Vec<f64> = seen.iter().map(|case| case.read.confidence).collect();
     steps.sort_by(f64::total_cmp);

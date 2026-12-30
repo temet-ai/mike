@@ -9,6 +9,7 @@ use super::run_store::{self, Applied, Asked, Cause, InForce};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const GROUPS_TO_CALL_IT_WORSE: usize = 10;
+const COST_WITHOUT_A_COMPARISON: f64 = 0.5;
 
 struct Proven<'a> {
     case: &'a Case,
@@ -37,7 +38,7 @@ fn proven<'a>(applied: &'a [Applied], cases: &'a Cases) -> Vec<Proven<'a>> {
         .collect()
 }
 
-fn costs_more(proven: &[Proven<'_>], test: &Comparison, policy: &Policy) -> Option<String> {
+fn costs_more(proven: &[Proven<'_>], before_cost: f64, policy: &Policy) -> Option<String> {
     let mut groups: BTreeMap<usize, GroupSum> = BTreeMap::new();
     for one in proven {
         let group = groups.entry(one.case.group).or_default();
@@ -49,11 +50,10 @@ fn costs_more(proven: &[Proven<'_>], test: &Comparison, policy: &Policy) -> Opti
         return None;
     }
     let (low, high) = interval(&groups, USUAL_DOUBT, groups.len() as u64);
-    (low > test.before_cost).then(|| {
+    (low > before_cost).then(|| {
         format!(
-            "in use its mistakes cost {low:.2} to {high:.2} a case ({} groups); those of what it replaced cost {:.2}",
-            groups.len(),
-            test.before_cost
+            "in use its mistakes cost {low:.2} to {high:.2} a case ({} groups); it may cost {before_cost:.2}",
+            groups.len()
         )
     })
 }
@@ -64,8 +64,10 @@ pub fn harm(
     test: Option<&Comparison>,
     policy: &Policy,
 ) -> Option<String> {
-    let test = test.filter(|test| test.pairs > 0)?;
-    costs_more(&proven(applied, cases), test, policy)
+    let before_cost = test
+        .filter(|test| test.pairs > 0)
+        .map_or(COST_WITHOUT_A_COMPARISON, |test| test.before_cost);
+    costs_more(&proven(applied, cases), before_cost, policy)
 }
 
 fn as_the_caller_read_them(

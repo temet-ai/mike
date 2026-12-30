@@ -77,6 +77,13 @@ fn one_answer(model: &Model, case: &Case) -> Option<(Told, bool)> {
 }
 
 impl Reader {
+    pub(super) fn by_itself(self) -> Self {
+        match self {
+            Self::InItsCall(_) => Self::OneAnswer,
+            other => other,
+        }
+    }
+
     pub fn read(self, model: &Model, case: &Case) -> Option<Reading> {
         match self {
             Self::OneAnswer => {
