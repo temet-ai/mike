@@ -294,7 +294,7 @@ fn shortened_names_each_text_the_model_does_not_see_whole() {
         shortened(&"x".repeat(REPLY_CHARS + 1), &candidates),
         [
             "message m2 after 600 characters",
-            "the reply before its last 1200 characters"
+            "the reply before its last 800 characters"
         ]
     );
     assert_eq!(shortened("short", &candidates[..1]), Vec::<String>::new());

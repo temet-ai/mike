@@ -52,9 +52,6 @@ impl Way {
 }
 
 pub(super) async fn stand_aside(parts: &Parts) {
-    if parts.lane == Lane::Waited {
-        return;
-    }
     let since = Instant::now();
     WAY.is_clear().await;
     parts.stood_aside(since.elapsed());
@@ -213,7 +210,6 @@ mod tests {
         let second = WAY.goes_first();
         let mut aside = std::pin::pin!(stand_aside(&background));
         assert!(futures::poll!(&mut aside).is_pending());
-        stand_aside(&Parts::new(Uuid::new_v4(), Lane::Waited)).await;
         drop(first);
         assert!(futures::poll!(&mut aside).is_pending());
         drop(second);

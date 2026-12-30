@@ -22,6 +22,7 @@ use crate::settings::SettingsOverlay;
 pub const PROVIDER: &str = "local";
 const NO_SHEETS_HERE: [u16; 2] = [404, 501];
 const PIECE_CHARS: usize = 1_500;
+const SHEETS: &str = "/v1/systemone";
 
 static HTTP: LazyLock<Option<reqwest::Client>> = LazyLock::new(|| {
     crate::http_client::builder("local-decisions")
@@ -177,11 +178,7 @@ impl LocalModel {
         for (at, chars) in limits.iter().enumerate() {
             fit::refuse_to_cut(point, &request.state, *chars)?;
             let sheet = Sheet::of(request, *chars)?;
-            if parts.lane != Lane::Waited {
-                self.read_in_pieces(&sheet, parts).await;
-            }
-            admission::stand_aside(parts).await;
-            match self.post("/v1/systemone", &sheet, parts).await {
+            match self.read(&sheet, parts).await {
                 Err(error) if too_long(&error) && at + 1 < limits.len() => {}
                 reply => return sheet::read(&self.corrections, point, request, &reply?),
             }
@@ -189,13 +186,15 @@ impl LocalModel {
         Err(fit::does_not_fit())
     }
 
-    async fn read_in_pieces(&self, sheet: &Sheet, parts: &Parts) {
-        for piece in sheet.pieces(PIECE_CHARS) {
-            admission::stand_aside(parts).await;
-            if self.post("/v1/systemone", &piece, parts).await.is_err() {
-                return;
+    async fn read(&self, sheet: &Sheet, parts: &Parts) -> Result<Value, LlmError> {
+        if parts.lane != Lane::Waited {
+            for piece in sheet.pieces(PIECE_CHARS) {
+                admission::stand_aside(parts).await;
+                self.post(SHEETS, &piece, parts).await?;
             }
+            admission::stand_aside(parts).await;
         }
+        self.post(SHEETS, sheet, parts).await
     }
 
     pub(super) async fn post(

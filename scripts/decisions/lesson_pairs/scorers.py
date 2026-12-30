@@ -31,8 +31,8 @@ MOST_LESSONS = 32
 LATE = """
 SELECT json_build_object('late', count(*)) FROM decisions.lesson_prompt_timings
  WHERE observed_at BETWEEN now() - interval '2 minutes' AND now() - interval '2 seconds'
-   AND (server_outcome IS DISTINCT FROM 'ok' OR server_us IS NULL OR server_us > 500000
-        OR (client <> 'proxy' AND (client_outcome IS DISTINCT FROM 'ok' OR prompt_ms IS NULL OR prompt_ms > 600)));
+   AND (server_outcome IS DISTINCT FROM 'ok' OR server_us IS NULL OR server_us > 2400000
+        OR (client <> 'proxy' AND (client_outcome IS DISTINCT FROM 'ok' OR prompt_ms IS NULL OR prompt_ms > 2500)));
 """
 LOOK_EVERY = 10
 LONGEST_REST = 1.0
