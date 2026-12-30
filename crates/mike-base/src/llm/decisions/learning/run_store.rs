@@ -104,7 +104,7 @@ pub async fn policy(persist: &PersistHandle, asked: &Asked) -> Result<Policy, Pe
     .await
 }
 
-pub const LEARNER_VERSION: i32 = 5;
+pub const LEARNER_VERSION: i32 = 6;
 
 pub async fn last_run(
     persist: &PersistHandle,

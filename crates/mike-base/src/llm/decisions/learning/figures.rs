@@ -40,18 +40,26 @@ pub fn pairs(
         .collect()
 }
 
-pub fn forbidden(pairs: &[Pair], policy: &Policy) -> (usize, usize) {
-    let count = |given: fn(&Pair) -> Option<&String>| {
-        pairs
-            .iter()
-            .filter(|pair| pair.before.is_some() && pair.after.is_some())
-            .filter(|pair| given(pair).is_some_and(|said| policy.is_forbidden(&pair.target, said)))
-            .count()
-    };
-    (
-        count(|pair| pair.before.as_ref()),
-        count(|pair| pair.after.as_ref()),
-    )
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Forbidden {
+    pub only_before: usize,
+    pub only_after: usize,
+}
+
+pub fn forbidden(pairs: &[Pair], policy: &Policy) -> Forbidden {
+    let mut found = Forbidden::default();
+    for pair in pairs {
+        let (Some(before), Some(after)) = (&pair.before, &pair.after) else {
+            continue;
+        };
+        let is_forbidden = |said: &str| policy.is_forbidden(&pair.target, said);
+        match (is_forbidden(before), is_forbidden(after)) {
+            (true, false) => found.only_before += 1,
+            (false, true) => found.only_after += 1,
+            _ => {}
+        }
+    }
+    found
 }
 
 pub fn against_rule(cases: &[&Case], model: &Model, rule: &SimpleRule) -> Vec<Pair> {
