@@ -32,14 +32,6 @@ impl<'a> Calibration<'a> {
         }
     }
 
-    pub fn required_for(&self, split: &Split<'_>, policy: &Policy) -> usize {
-        if split.census.is_some() {
-            Minimum::calibration(policy).missing(self.cases.len(), groups_in(&self.cases).len())
-        } else {
-            self.missing
-        }
-    }
-
     pub fn metrics(&self, test: &[&Case], reader: Reader, model: &Model) -> Value {
         let part: Vec<&Case> = test
             .iter()
