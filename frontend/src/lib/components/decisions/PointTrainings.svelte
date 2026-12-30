@@ -48,7 +48,7 @@
 <DataTable label="Trainings" columns={COLUMNS}>
 	{#each groups as group (group.key)}
 		<tbody>
-			{#each all ? group.runs : group.runs.slice(0, NEWEST) as { run, score }, i (run.id)}
+			{#each group.runs.filter((_, i) => all || i < NEWEST) as { run, score }, i (run.id)}
 				<DataTableRow>
 					<DataTableCell>
 						<div class={i === 0 ? undefined : 'sr-only'}>

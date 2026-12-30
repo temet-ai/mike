@@ -80,10 +80,8 @@ export function scoreGroups(questions: readonly QuestionScore[]): ScoreGroup[] {
 
 /** "turn_judge/reaction" as its point and the question inside it. */
 export function splitQuestion(question: string): { point: string; axis: string } {
-	const at = question.indexOf('/');
-	return at === -1
-		? { point: question, axis: '' }
-		: { point: question.slice(0, at), axis: question.slice(at + 1) };
+	const [point = '', ...rest] = question.split('/');
+	return { point, axis: rest.join('/') };
 }
 
 export interface PointQuestionRuns {

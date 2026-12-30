@@ -90,7 +90,7 @@
 	);
 
 	let all = $state(false);
-	const shown = $derived(all ? (runs ?? []) : (runs ?? []).slice(0, NEWEST));
+	const shown = $derived((runs ?? []).filter((_, i) => all || i < NEWEST));
 	const older = $derived((runs ?? []).length - shown.length);
 	const open = new SvelteSet<number>();
 
