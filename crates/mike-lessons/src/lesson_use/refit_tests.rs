@@ -1,8 +1,10 @@
-use super::evidence::{Evidence, Said};
+use super::evidence::Evidence;
 use super::examples::{Example, examples, manifest};
 use super::test_data::{at, dice, evidence, receipt, supply};
 use super::*;
-use crate::lesson_cache::selection_model::{ActiveSelection, Cut, FEATURES, ModelKind, Priors};
+use crate::lesson_cache::selection_model::{
+    ActiveSelection, Cut, Cuts, FEATURES, ModelKind, Priors,
+};
 
 const DAYS: i64 = 45;
 const A_DAY: i64 = 40;
@@ -43,27 +45,27 @@ fn named_is_used(_: i64, named: bool) -> f64 {
 }
 
 #[test]
-fn a_fit_that_tells_used_lessons_from_the_rest_is_put_in_force_with_its_hold_cut() {
+fn a_fit_goes_in_force_when_it_is_made_with_what_it_was_right_on() {
     let rows = examples(&history(named_is_used), known_at());
     let refit = found(&rows, &[]);
-    assert_eq!(refit.decision, Decision::Proven, "{}", refit.reason);
+    assert_eq!(refit.decision, Decision::InForce, "{}", refit.reason);
     assert!(refit.model.cuts.cold.hold_below.is_some());
-    assert_eq!(refit.model.cuts.cold.keep, None, "nothing was drawn");
-    assert_eq!(refit.report.challenger.kind, ModelKind::AllInputs);
-    assert!(!refit.report.challenger.loses_to_the_share());
-    let fitted = refit.report.methods.first().and_then(|method| method.auc);
-    assert!(fitted.is_some_and(|auc| auc.low > 0.7), "{fitted:?}");
-    assert_eq!(refit.report.test.families, refit.report.test.rows);
-    let chosen_on = refit.report.cold.chosen_on;
-    assert!(chosen_on.families >= chosen_on.wanted, "{chosen_on:?}");
+    assert_eq!(refit.model.kind, ModelKind::AllInputs);
+    let held_out = &refit.report.held_out;
+    assert!(held_out.right > held_out.right_now, "{held_out:?}");
+    assert!(
+        refit
+            .reason
+            .contains(&format!("{} of the {}", held_out.right, held_out.cases)),
+        "{}",
+        refit.reason
+    );
+    assert_eq!(refit.learnt_from.len(), refit.report.train.rows);
     let shown = serde_json::to_value(&refit.report).unwrap_or_default();
     for path in [
         "/of_each_wanted",
-        "/families_wanted",
-        "/cold/chosen_on/families",
-        "/cold/hold/applied_families_wanted",
-        "/cold/keep/drawn_families",
-        "/cold/keep/drawn_families_wanted",
+        "/train/applied",
+        "/train/beside",
         "/learning_curve/0/percent",
         "/learning_curve/2/test_right",
         "/learning_curve/2/test_cases",
@@ -75,39 +77,26 @@ fn a_fit_that_tells_used_lessons_from_the_rest_is_put_in_force_with_its_hold_cut
 }
 
 #[test]
-fn the_same_evidence_gives_the_same_fit_that_does_not_replace_itself_and_a_new_verdict_another_hash()
- {
+fn a_few_dozen_cases_are_enough_for_a_fit_in_force() {
+    let rows = examples(&history(named_is_used), known_at());
+    let refit = found(&rows[rows.len() - 60..], &[]);
+    assert_eq!(refit.decision, Decision::InForce, "{}", refit.reason);
+}
+
+#[test]
+fn the_same_evidence_gives_the_same_fit_and_a_new_verdict_another_hash() {
     let history = history(named_is_used);
     let rows = examples(&history, known_at());
-    let first = found(&rows, &[]);
-    let second = found(&rows, &[standing(3, &first.model, &rows)]);
+    let (first, second) = (found(&rows, &[]), found(&rows, &[]));
     assert_eq!(
         (&first.manifest, &first.model),
         (&second.manifest, &second.model)
     );
-    assert_eq!(second.decision, Decision::KeptWhatRuns);
-    assert!(second.reason.contains("fit 3"), "{}", second.reason);
-    assert!(second.retired.is_empty());
     let mut corrected = history;
     corrected.receipts[3].applicable = Some(true);
     corrected.receipts[3].verdict = Some("ignored".to_owned());
     let rows = examples(&corrected, known_at());
     assert_ne!(manifest(&rows), first.manifest);
-}
-
-#[test]
-fn a_fit_that_learnt_what_no_longer_holds_keeps_what_runs_and_is_still_reported() {
-    let refit = found(&examples(&history(turned), known_at()), &[]);
-    assert_eq!(refit.decision, Decision::KeptWhatRuns);
-    assert!(!refit.model.cuts.decides());
-    assert!(refit.reason.contains("nothing proven"), "{}", refit.reason);
-    assert!(
-        refit
-            .report
-            .methods
-            .iter()
-            .any(|method| method.auc.is_some())
-    );
 }
 
 fn two_weeks_before() -> DateTime<Utc> {
@@ -141,7 +130,7 @@ fn told_by_the_names(hold_below: f64) -> SelectionModel {
         .collect();
     let cut = Cut {
         hold_below: Some(hold_below),
-        keep: None,
+        keep_from: None,
     };
     let cuts = Cuts {
         warm: cut,
@@ -155,58 +144,52 @@ fn turned(day: i64, named: bool) -> f64 {
 }
 
 #[test]
-fn a_running_fit_that_now_holds_back_lessons_that_apply_is_taken_back() {
-    let rows = examples(&history(turned), known_at());
+fn a_new_fit_takes_the_place_of_the_one_that_runs() {
+    let rows = examples(&history(named_is_used), known_at());
     let refit = found(&rows, &[standing(3, &told_by_the_names(0.3), &rows)]);
-    assert_eq!(refit.decision, Decision::TookBack, "{}", refit.reason);
-    assert_eq!(refit.retired.len(), 1);
-    assert!(refit.retired[0].why.contains("holds back"), "{refit:?}");
+    assert_eq!(refit.decision, Decision::InForce, "{}", refit.reason);
+    assert_eq!(refit.report.held_out.than_fit, Some(3));
+    let gone: Vec<_> = refit.retired.iter().map(|one| one.fit_id).collect();
+    assert_eq!(gone, [3]);
+    assert!(refit.retired[0].why.contains("newer fit"));
 }
 
 #[test]
-fn every_standing_fit_that_harms_goes_out_with_the_newest_so_that_none_can_come_back() {
-    let good = told_by_the_names(0.3);
+fn a_new_fit_that_is_clearly_worse_than_the_one_that_runs_does_not_replace_it() {
+    let learnt_the_old_way = examples(&history(turned), known_at());
+    let mut knows_better = told_by_the_names(0.3);
+    for weight in &mut knows_better.applicable {
+        *weight = -*weight;
+    }
+    knows_better.applicable[0] = 2.0;
+    let refit = found(
+        &learnt_the_old_way,
+        &[standing(3, &knows_better, &learnt_the_old_way)],
+    );
+    assert_eq!(refit.decision, Decision::KeptWhatRuns, "{}", refit.reason);
+    assert!(refit.reason.contains("clearly worse"), "{}", refit.reason);
+    assert!(refit.retired.is_empty());
+}
+
+#[test]
+fn every_running_fit_that_harms_goes_out_also_when_no_new_one_can_be_made() {
     let rows = examples(&history(turned), known_at());
-    let decides_nothing = SelectionModel {
-        cuts: Cuts::default(),
-        ..good.clone()
-    };
-    let fits = [
-        standing(9, &good, &rows),
-        standing(5, &decides_nothing, &rows),
-        standing(3, &good, &rows),
-    ];
+    let harmful = told_by_the_names(0.3);
+    let fits = [standing(9, &harmful, &rows), standing(3, &harmful, &rows)];
     let refit = found(&rows, &fits);
     let gone: Vec<i64> = refit.retired.iter().map(|one| one.fit_id).collect();
     assert_eq!(gone, [9, 3]);
-    assert_eq!(refit.report.worth_more.map(|worth| worth.than_fit), Some(5));
-}
+    assert_eq!(refit.report.held_out.than_fit, None);
 
-#[test]
-fn a_better_fit_that_replaces_a_harmful_one_takes_it_out_as_well() {
-    let rows = examples(&history(named_is_used), known_at());
-    let harmful = told_by_the_names(1.0);
-    let refit = found(&rows, &[standing(3, &harmful, &rows)]);
-    assert_eq!(refit.decision, Decision::Proven, "{}", refit.reason);
-    assert_eq!(refit.retired.len(), 1);
-    assert_eq!(refit.learnt_from.len(), rows.len());
-}
-
-#[test]
-fn a_fit_goes_out_when_a_case_it_learnt_from_is_withdrawn_also_when_too_little_is_left() {
-    let rows = examples(&history(named_is_used), known_at());
-    let running = standing(3, &told_by_the_names(0.3), &rows);
-    let without_the_first = &rows[1..];
-    let refit = found(without_the_first, std::slice::from_ref(&running));
-    assert_eq!(refit.decision, Decision::Proven, "{}", refit.reason);
-    assert!(refit.retired[0].why.starts_with("1 of the"), "{refit:?}");
-
-    for left in [&rows[..40], &rows[..0]] {
-        let Outcome::TooLittle(why) = refit_with(left, &running) else {
-            panic!("fitted on {} cases", left.len());
-        };
-        assert_eq!(why.retired().len(), 1);
-    }
+    let newest_that_fail: Vec<Example> = rows
+        .iter()
+        .filter(|row| row.supplied_at > two_weeks_before() && row.applied())
+        .cloned()
+        .collect();
+    let Outcome::TooLittle(why) = refit_with(&newest_that_fail, &fits[0]) else {
+        panic!("fitted on {} cases of one kind", newest_that_fail.len());
+    };
+    assert_eq!(why.retired().len(), 1);
 }
 
 fn refit_with(rows: &[Example], running: &Standing) -> Outcome {
@@ -214,99 +197,25 @@ fn refit_with(rows: &[Example], running: &Standing) -> Outcome {
 }
 
 #[test]
-fn families_that_only_show_use_do_not_count_towards_the_families_a_fit_needs() {
-    let mut rows = examples(&history(named_is_used), known_at());
-    for (n, row) in rows.iter_mut().enumerate() {
-        row.family_id = if n % 2 == 0 {
-            n as i64 / 60
-        } else {
-            10_000 + n as i64
-        };
-        if n % 2 != 0 {
-            row.said = Said {
-                applied: None,
-                used: Some(true),
-            };
-        }
-    }
-    let Outcome::TooLittle(why) = refit(&rows, &[], known_at()) else {
-        panic!("fitted on 30 families");
-    };
-    assert!(
-        why.train.applied.min(why.train.beside) >= why.of_each_wanted,
-        "{why:?}"
-    );
-    assert!(why.train.families > why.families_wanted);
-    assert!(why.train.families_where_known < why.families_wanted);
-}
-
-#[test]
 fn too_little_evidence_fits_nothing_and_says_what_is_missing() {
-    let rarely = examples(&history(|_, _| 0.01), known_at());
-    let Outcome::TooLittle(why) = refit(&rarely, &[], known_at()) else {
-        panic!("fitted on almost no use");
+    let one_kind = examples(&history(|_, _| 0.0), known_at());
+    let Outcome::TooLittle(why) = refit(&one_kind, &[], known_at()) else {
+        panic!("fitted on one kind of answer");
     };
-    assert!(why.train.applied < why.of_each_wanted);
-    assert!(rarely.iter().any(|row| row.said.applied == Some(false)));
+    assert_eq!((why.train.applied, why.of_each_wanted), (0, LEAST_OF_EACH));
     assert!(matches!(refit(&[], &[], known_at()), Outcome::TooLittle(_)));
 }
 
 #[test]
-fn the_share_of_each_lesson_is_chosen_where_the_prompts_tell_nothing_apart() {
+fn a_lessons_own_record_is_enough_where_the_prompts_tell_nothing_apart() {
     let mut same_prompt = history(named_is_used);
     for (n, supply) in same_prompt.supplies.iter_mut().enumerate() {
         supply.lesson_id = n as i64 % 40;
         supply.prompt = Some("write the weekly letter".to_owned());
     }
     let refit = found(&examples(&same_prompt, known_at()), &[]);
-    assert_eq!(refit.model.kind, ModelKind::ShareOfEachLesson);
-    assert_eq!(refit.decision, Decision::Proven, "{}", refit.reason);
+    assert_eq!(refit.decision, Decision::InForce, "{}", refit.reason);
     assert!(refit.model.cuts.warm.hold_below.is_some());
-}
-
-#[test]
-fn a_fit_that_does_not_beat_the_share_on_the_newest_weeks_is_not_put_in_force() {
-    let model = told_by_the_names(0.3);
-    let unproven = choose_and_prove(&model, (&[], &[]), true);
-    let gains = EqualText {
-        prompts: 90,
-        cases: 90,
-        use_not_known: 0,
-        used_families: 80,
-        used_families_wanted: 30,
-        uses_as_sent: Some(1.0),
-        uses_with_this: Some(2.0),
-        gained: Some(Interval {
-            value: 1.0,
-            low: 0.5,
-            high: 1.5,
-        }),
-        estimate_with_parts_of_lessons: None,
-    };
-    let decided_with = |low: Option<f64>| {
-        let challenger = Challenger {
-            kind: ModelKind::AllInputs,
-            gain_over_the_share_where_chosen: None,
-            gain_over_the_share_on_the_test: low.map(|low| Interval {
-                value: 0.2,
-                low,
-                high: 0.3,
-            }),
-        };
-        let candidate = Candidate {
-            model: &model,
-            challenger: &challenger,
-            slices: (&unproven, &unproven),
-            equal_text: &gains,
-        };
-        decide(&candidate, &[], None)
-    };
-    for not_sure in [None, Some(-0.01), Some(0.0)] {
-        let (decision, reason) = decided_with(not_sure);
-        assert_eq!(decision, Decision::KeptWhatRuns);
-        assert!(reason.contains("share of each lesson"), "{reason}");
-    }
-    assert_eq!(decided_with(Some(0.01)).0, Decision::Proven);
 }
 
 #[test]
@@ -318,5 +227,5 @@ fn cases_that_nothing_tells_apart_put_no_fit_in_force() {
     }
     let refit = found(&examples(&alike, known_at()), &[]);
     assert_eq!(refit.decision, Decision::KeptWhatRuns, "{}", refit.reason);
-    assert!(refit.report.test.applied >= 75, "{:?}", refit.report.test);
+    assert!(refit.reason.contains("not sure"), "{}", refit.reason);
 }

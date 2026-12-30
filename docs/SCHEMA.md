@@ -4048,7 +4048,7 @@ restore the topics each session holds in its current context.
 
 Added in `20261231237000_lesson_selection_fits.sql` (#717). One row per fit of the model that selects lessons,
 those that lost included. Written by the supply-verdict pass (`supply_verdict/selection_fit.rs`,
-`store/persistence/lessons/selection.rs`, `fit_trials.rs`). In force: the newest `activated` row of the running feature version
+`store/persistence/lessons/selection.rs`). In force: the newest `activated` row of the running feature version
 and of today's `gates` that was not taken back, can be used and is reached by no exclusion. `store/persistence/lesson_fits.rs` in mike-base alone
 decides that; lesson supply, the fitting pass and the Decisions page all ask it.
 
@@ -4061,28 +4061,27 @@ decides that; lesson supply, the fitting pass and the Decisions page all ask it.
 | `known_at` | `TIMESTAMPTZ NOT NULL` | The newest receipt it could read; the same time reads the same evidence |
 | `feature_version` | `INTEGER NOT NULL` | `FEATURE_VERSION` of the mike that fitted it; another version is never read |
 | `manifest` | `TEXT NOT NULL` | SHA-256 over every example with its inputs, target, chance and receipt revision |
-| `decision` | `TEXT NOT NULL` | `candidate` (proven on past cases, on trial beside real prompts), `activated` (a candidate that new sessions and real prompts confirmed), `kept_what_runs`, `took_back` or `too_little` |
-| `gates` | `INTEGER NOT NULL DEFAULT 0` | Which set of proofs the row was held to (`20270101014400`). 0: from before there were such proofs. Only today's is loaded, and an activated row that has one must have `confirmed_at` |
-| `waits_for` | `TEXT NULL` | What a candidate still has to show, as of the last pass |
-| `confirmed_at` | `TIMESTAMPTZ NULL` | When a candidate came in force. `fitted_at` is when it was made |
+| `decision` | `TEXT NOT NULL` | `activated` (put in force when it was made), `kept_what_runs`, `took_back` or `too_little`. `candidate` was a trial before a fit came in force; nothing writes it now |
+| `gates` | `INTEGER NOT NULL DEFAULT 0` | The number of the rules and the model format the row was made under (`20270101014400`). Only today's is loaded, and an activated row that has one must have `confirmed_at` |
+| `waits_for` | `TEXT NULL` | Not written now. What a candidate still had to show |
+| `confirmed_at` | `TIMESTAMPTZ NULL` | When the fit came in force |
 | `reason` | `TEXT NOT NULL` | Why, in one sentence |
 | `compared_with_id` | `BIGINT NULL` | The fit in force at that time |
 | `model` | `JSONB NULL` | `features`, the weights of `applicable` and `used`, `priors`, `cuts`; NULL only for `too_little` |
-| `report` | `JSONB NOT NULL` | The three parts with dates and counts, what was left out, the proof of each cut, every method on the test week, and the fit in force there. `learning_curve`: up to three steps (25, 50 and 100 percent of the sessions it could learn from, oldest results first), all tested on the same newer cases, with how often the model alone is right about whether a lesson applies and how often always giving one answer would be. A run with too few cases has one too, as a trial with everything known before the test, and a step that cannot be measured says why. `equal_text`: used lessons for each 1,000 characters, as sent and with this fit, in whole lessons; `estimate_with_parts_of_lessons` in it is a diagnostic. `trial`: what a confirmed candidate showed on new sessions, and its time on each machine |
-| `taken_back_at`, `taken_back_why`, `taken_back_by` | `TIMESTAMPTZ`, `TEXT NULL`, `TEXT NULL` | Set together when an activated fit or a candidate is taken back. `taken_back_by` (`20270101012100`) is `mike` when a pass found harm or withdrawn evidence, and `operator` when a person did it on the decisions page |
+| `report` | `JSONB NOT NULL` | `train` and `test` with dates and counts, and what was left out. `held_out`: on the newest cases, how many lessons the fit was right on, how many what ran until then was, how many one answer for all would be, and what it gained. `in_use`: the same for the fits that were in force, on sessions they did not learn from. `learning_curve`: up to three steps (25, 50 and 100 percent of the sessions it could learn from, oldest results first), all tested on the same newer cases; a step that cannot be measured says why |
+| `taken_back_at`, `taken_back_why`, `taken_back_by` | `TIMESTAMPTZ`, `TEXT NULL`, `TEXT NULL` | Set together when an activated fit is taken back. `taken_back_by` (`20270101012100`) is `mike` when a newer fit took its place or a pass found harm, damage or an exclusion, and `operator` when a person did it on the decisions page |
 
 ### `memory.lesson_fit_results` (view)
 
 Added in `20270101014400_lesson_fit_gates.sql` (#717). What came of each fit, in the words of the Decisions page:
-`fit_id`, `result` (`activated`, `candidate` while on trial, `insufficient`, or `kept` for one that was not put in
+`fit_id`, `result` (`activated`, `candidate` for a trial nothing starts now, `insufficient`, or `kept` for one that was not put in
 use), `said` (why, with what a candidate waits for or why it failed) and `in_use_from`.
 
 ### `memory.lesson_selection_evidence`
 
-Added in `20270101012100_lesson_selection_evidence.sql` (#717). One row per settled supply that a candidate lesson fit was
-trained, cut or tested on, with what its receipt said then. Written with the fit (`store_selection_fit`) and read by
-the pass that fits: a fit whose case is gone, belongs to a family now kept for evaluation, or says something else is
-taken back (`lesson_use/standing.rs`).
+Added in `20270101012100_lesson_selection_evidence.sql` (#717). One row per settled supply that a lesson fit in force was
+trained on, with what its receipt said then. Written with the fit (`store_selection_fit`). It says which session families
+a fit has seen (`lesson_use/standing.rs`) and which exclusions reach it (`memory.lesson_fit_sees_excluded`).
 
 | Column | Type | Purpose |
 |---|---|---|

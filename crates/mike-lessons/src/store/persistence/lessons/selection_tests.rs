@@ -15,7 +15,7 @@ use crate::store::persistence::lessons_repo::LessonsPersist as _;
 fn model() -> SelectionModel {
     let cut = Cut {
         hold_below: Some(0.1),
-        keep: None,
+        keep_from: None,
     };
     let cuts = Cuts {
         warm: cut,
@@ -64,8 +64,8 @@ async fn the_newest_activated_fit_is_in_force_and_taking_it_back_restores_the_on
     let f = SituationFixture::isolated().await?;
     let lessons = || f.handle.lessons();
     assert_eq!(loaded(&f).await, None);
-    let first = f.put_in_force(&row("candidate", None)?).await?;
-    let second = f.put_in_force(&row("candidate", Some(first))?).await?;
+    let first = f.put_in_force(&row("activated", None)?).await?;
+    let second = f.put_in_force(&row("activated", Some(first))?).await?;
     lessons()
         .store_selection_fit(&row("kept_what_runs", Some(second))?)
         .await?;
@@ -96,7 +96,7 @@ async fn the_newest_activated_fit_is_in_force_and_taking_it_back_restores_the_on
 #[tokio::test]
 async fn a_fit_on_other_inputs_is_not_put_in_force() -> anyhow::Result<()> {
     let f = SituationFixture::isolated().await?;
-    let mut other = row("candidate", None)?;
+    let mut other = row("activated", None)?;
     other.model = Some(json!({
         "features": ["one"], "applicable": [0.0], "used": [0.0],
         "priors": Priors::EVEN, "cuts": Cuts::default(),
@@ -142,7 +142,7 @@ async fn a_damaged_fit_is_passed_over_for_the_newest_sound_one_and_can_be_taken_
     let lessons = || f.handle.lessons();
     let mut fits = Vec::new();
     for _ in 0..4 {
-        fits.push(f.put_in_force(&row("candidate", None)?).await?);
+        fits.push(f.put_in_force(&row("activated", None)?).await?);
     }
     let hold_below: &[&str] = &["cuts", "warm", "hold_below"];
     damage(&f, CHANGED, (fits[3], hold_below, json!(0.2))).await?;
@@ -236,7 +236,7 @@ async fn a_replaced_fit_that_harms_cannot_come_back_and_what_a_fit_learnt_from_i
 -> anyhow::Result<()> {
     let f = SituationFixture::isolated().await?;
     let lessons = || f.handle.lessons();
-    let first = f.put_in_force(&row("candidate", None)?).await?;
+    let first = f.put_in_force(&row("activated", None)?).await?;
     let learnt = Learnt {
         item_id: 11,
         family_id: 5,
@@ -244,7 +244,7 @@ async fn a_replaced_fit_that_harms_cannot_come_back_and_what_a_fit_learnt_from_i
         applied: Some(false),
         used: None,
     };
-    let mut better = row("candidate", Some(first))?;
+    let mut better = row("activated", Some(first))?;
     better.retired = vec![retired(first, "it harms")];
     better.learnt_from = vec![learnt];
     let second = f.put_in_force(&better).await?;
@@ -393,7 +393,7 @@ async fn a_lesson_kept_back_is_a_case_with_every_turn_it_came_from_until_its_ses
     assert_eq!(cases, [(-item, said)], "without its numbers it is no case");
     assert_eq!(found[0].turns.len(), 4, "its own and the three before it");
 
-    let mut fit = row("candidate", None)?;
+    let mut fit = row("activated", None)?;
     fit.learnt_from = found.iter().map(Learnt::of).collect();
     let fit = lessons().store_selection_fit(&fit).await?;
     assert!(lessons().fits_that_cannot_run().await?.is_empty());

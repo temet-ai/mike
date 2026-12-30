@@ -76,10 +76,6 @@ fn unresolved(def: &Point, learning: &Learning) -> Why {
             let text = format!("Too few cases for a fit yet. {}", sentence(reason));
             Why::new("too_few_cases", text)
         }
-        (Some("candidate"), Some(reason)) => {
-            let text = format!("A fitted model is on trial. {}", sentence(reason));
-            Why::new("on_trial", text)
-        }
         (Some("activated"), _) if learning.unusable.is_some() => {
             let why = learning.unusable.as_deref().map(sentence);
             let text = format!(
@@ -251,8 +247,6 @@ mod tests {
         let (state, why) = state_of(&on(), LIVE, &fit("kept"));
         assert_eq!(state, State::Unresolved);
         assert!(why.starts_with("The last fitted model was not put in use. It was right on 41"));
-        let (_, tried) = state_of(&on(), LIVE, &fit("candidate"));
-        assert!(tried.starts_with("A fitted model is on trial. It was right on 41"));
         let (_, thin) = state_of(&on(), LIVE, &fit("insufficient"));
         assert!(thin.starts_with("Too few cases for a fit yet."));
     }

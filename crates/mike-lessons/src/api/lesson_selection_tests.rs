@@ -50,7 +50,7 @@ fn status_of(answer: Result<Json<SelectionFits>, Refusal>) -> Option<StatusCode>
 async fn on_the_fallback_database_a_fit_is_not_taken_back_and_the_page_is_told_why()
 -> anyhow::Result<()> {
     let f = SituationFixture::isolated().await?;
-    let running = f.put_in_force(&fit("candidate")?).await?;
+    let running = f.put_in_force(&fit("activated")?).await?;
     let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     state.persist = Some(f.handle.clone().into_local_fallback());
     let refused = post_take_back(
@@ -81,7 +81,7 @@ async fn a_fit_taken_back_by_hand_stops_deciding_here_at_once_and_stays_listed()
     let lost = lessons()
         .store_selection_fit(&fit("kept_what_runs")?)
         .await?;
-    let running = f.put_in_force(&fit("candidate")?).await?;
+    let running = f.put_in_force(&fit("activated")?).await?;
     let loaded = lessons().selection_in_force().await?;
     state.lesson_cache.load().relevance.replace_model(loaded);
 
@@ -139,7 +139,7 @@ async fn a_fit_taken_back_by_hand_stops_deciding_here_at_once_and_stays_listed()
 async fn switching_fitted_models_off_or_a_failed_read_stops_the_fit_and_on_brings_it_back()
 -> anyhow::Result<()> {
     let f = SituationFixture::isolated().await?;
-    let running = f.put_in_force(&fit("candidate")?).await?;
+    let running = f.put_in_force(&fit("activated")?).await?;
     let relevance = crate::lesson_cache::LessonRelevance::default();
     relevance.replace_model(f.handle.lessons().selection_in_force().await?);
     assert_eq!(relevance.fit_in_force(), Some(running));

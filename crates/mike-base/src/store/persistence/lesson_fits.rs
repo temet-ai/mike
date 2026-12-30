@@ -6,9 +6,8 @@ use super::PersistError;
 use crate::lesson_cache::selection_check::usable;
 use crate::lesson_cache::selection_model::{ActiveSelection, FEATURE_VERSION};
 
-pub const GATES: i32 = 2;
+pub const GATES: i32 = 3;
 pub const ACTIVATED: &str = "activated";
-pub const CANDIDATE: &str = "candidate";
 pub const LEFT_OUT_SINCE: &str = "a session or turn behind its evidence is left out since";
 const CHANGED_SINCE: &str = "it was changed after it was stored";
 const NEWEST_THAT_MAY_RUN: &str = "SELECT f.id FROM memory.lesson_selection_fits f
@@ -18,7 +17,8 @@ const NEWEST_THAT_MAY_RUN: &str = "SELECT f.id FROM memory.lesson_selection_fits
 const STANDING: &str = "SELECT f.id, f.known_at, f.model,
            f.model_digest = decisions.learning_text_digest(f.model::text) AS is_intact
       FROM memory.lesson_selection_fits f
-     WHERE f.decision = $1 AND f.taken_back_at IS NULL AND f.feature_version = $2 AND f.gates = $3
+     WHERE f.decision = 'activated' AND f.taken_back_at IS NULL AND f.feature_version = $1
+       AND f.gates = $2
      ORDER BY f.id DESC";
 
 #[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
@@ -62,12 +62,8 @@ impl StoredFit {
     }
 }
 
-pub async fn standing(
-    db: impl PgExecutor<'_>,
-    decision: &str,
-) -> Result<Vec<StoredFit>, PersistError> {
+pub async fn standing(db: impl PgExecutor<'_>) -> Result<Vec<StoredFit>, PersistError> {
     Ok(sqlx::query_as(STANDING)
-        .bind(decision)
         .bind(FEATURE_VERSION)
         .bind(GATES)
         .fetch_all(db)
@@ -75,17 +71,9 @@ pub async fn standing(
 }
 
 pub async fn in_force(pool: &PgPool) -> Result<InForce, PersistError> {
-    newest_that_may_run(pool, ACTIVATED).await
-}
-
-pub async fn on_trial(pool: &PgPool) -> Result<InForce, PersistError> {
-    newest_that_may_run(pool, CANDIDATE).await
-}
-
-async fn newest_that_may_run(pool: &PgPool, decision: &str) -> Result<InForce, PersistError> {
     let mut sound = Vec::new();
     let mut passed_over = Vec::new();
-    for stored in standing(pool, decision).await? {
+    for stored in standing(pool).await? {
         match stored.read() {
             Ok(fit) => sound.push(fit),
             Err(damaged) => passed_over.push(damaged),

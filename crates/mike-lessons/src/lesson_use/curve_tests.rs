@@ -22,14 +22,13 @@ fn rows(sessions: std::ops::Range<i64>) -> Vec<Example> {
 fn split(train: i64) -> Parts {
     Parts {
         train: rows(0..train),
-        calibration: rows(1_000..1_120),
         test: rows(2_000..2_060),
         ..Parts::default()
     }
 }
 
 fn made_from(split: &Parts) -> SelectionModel {
-    choose(heads(&split.train), (&split.calibration, &split.test)).model
+    learn(&split.train)
 }
 
 fn learnt_from(steps: &[Step]) -> Vec<(usize, usize, usize)> {
@@ -43,7 +42,7 @@ fn the_best_fixed_answer_is_the_more_common_one_among_the_tested_cases() {
     for row in &mut split.test {
         row.said.applied = row.said.applied.map(|applied| !applied);
     }
-    for step in curve_of(&split, &made_from(&split)) {
+    for step in curve_of(&split, Some(&made_from(&split))) {
         let fixed = step.tested.map(|tested| {
             (
                 tested.test_right_if_always_the_same,
@@ -57,7 +56,7 @@ fn the_best_fixed_answer_is_the_more_common_one_among_the_tested_cases() {
 #[test]
 fn every_step_learns_from_older_sessions_and_is_tested_on_the_same_newer_cases() {
     let split = split(200);
-    let steps = curve_of(&split, &made_from(&split));
+    let steps = curve_of(&split, Some(&made_from(&split)));
     let wanted = [(25, 50, 50), (50, 100, 100), (100, 200, 200)];
     assert_eq!(learnt_from(&steps), wanted);
     for step in &steps {
@@ -79,24 +78,8 @@ fn every_step_learns_from_older_sessions_and_is_tested_on_the_same_newer_cases()
 }
 
 #[test]
-fn a_run_without_a_model_tries_with_everything_known_before_the_test() {
-    let steps = trial(&split(40));
-    let wanted = [(25, 40, 40), (50, 80, 80), (100, 160, 160)];
-    assert_eq!(learnt_from(&steps), wanted);
-    let tested: Vec<_> = steps
-        .iter()
-        .filter_map(|step| Some(step.tested?.test_cases))
-        .collect();
-    assert_eq!(tested, [60, 60, 60]);
-}
-
-#[test]
 fn a_step_that_cannot_be_measured_says_why_and_shows_no_result() {
-    let few = Parts {
-        calibration: Vec::new(),
-        ..split(24)
-    };
-    let shown = to_value(trial(&few)).unwrap_or_default();
+    let shown = to_value(curve_of(&split(24), None)).unwrap_or_default();
     let first = serde_json::json!({
         "measured": false, "percent": 25, "groups": 6, "cases": 6, "why": TOO_FEW,
     });
@@ -108,14 +91,14 @@ fn a_step_that_cannot_be_measured_says_why_and_shows_no_result() {
         test: Vec::new(),
         ..split(200)
     };
-    let steps = trial(&untested);
+    let steps = curve_of(&untested, None);
     assert_eq!(steps.len(), 3);
     assert!(
         steps
             .iter()
             .all(|step| !step.measured && step.why == Some(NOTHING_NEWER))
     );
-    assert!(trial(&Parts::default()).is_empty());
+    assert!(curve_of(&Parts::default(), None).is_empty());
 }
 
 #[test]
@@ -133,7 +116,10 @@ fn the_last_step_is_the_model_that_the_run_made() {
     let split = split(200);
     let made = made_from(&split);
     let other = SelectionModel::share_of_each_lesson(None, made.priors);
-    let (with_made, with_other) = (curve_of(&split, &made), curve_of(&split, &other));
+    let (with_made, with_other) = (
+        curve_of(&split, Some(&made)),
+        curve_of(&split, Some(&other)),
+    );
     assert_eq!(with_made[..2], with_other[..2]);
     assert_ne!(with_made[2], with_other[2]);
 }

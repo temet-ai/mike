@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-use super::selection_model::{Cut, KeepBar, Priors, SelectionModel};
+use super::selection_model::{Cut, Priors, SelectionModel};
 
 const ROUNDING: f64 = 1e-9;
 
@@ -8,23 +8,13 @@ fn is_share(value: f64) -> bool {
     (-ROUNDING..=1.0 + ROUNDING).contains(&value)
 }
 
-fn has_shares_only(bar: &KeepBar) -> bool {
-    let Ok(Value::Object(named)) = serde_json::to_value(bar) else {
-        return false;
-    };
-    let mut shares = named.values().map(Value::as_f64);
-    shares.all(|share| share.is_some_and(is_share))
-}
-
 fn fault_of_cut(cut: &Cut) -> Option<&'static str> {
     if cut.hold_below.is_some_and(|below| !is_share(below)) {
         return Some("it holds below something that is no share");
     }
-    let keep = cut.keep.as_ref()?;
-    if !is_share(keep.from) {
-        return Some("it keeps from something that is no share");
-    }
-    (!has_shares_only(&keep.bar)).then_some("what it is measured against is no share")
+    cut.keep_from
+        .is_some_and(|from| !is_share(from))
+        .then_some("it keeps from something that is no share")
 }
 
 fn has_usual_shares(priors: &Priors) -> bool {

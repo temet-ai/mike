@@ -2,7 +2,7 @@ use super::*;
 use crate::lesson_cache::marks::LessonOutcome;
 use crate::lesson_cache::scores::chosen_choice;
 use crate::lesson_cache::selection_model::{
-    Cut, Cuts, FEATURES, INPUTS, Keep, Priors, SelectionCall, SelectionModel, UseRecord,
+    Cut, Cuts, FEATURES, INPUTS, Priors, SelectionCall, SelectionModel, UseRecord,
 };
 
 const QUERY: &str = "cache invalidation";
@@ -35,10 +35,9 @@ fn ids(selection: &Selection<'_>) -> Vec<i64> {
     selection.chosen.iter().map(|lesson| lesson.id).collect()
 }
 
-fn with_fit(fit: ActiveSelection, provable: &[i64]) -> LessonRelevance {
+fn with_fit(fit: ActiveSelection) -> LessonRelevance {
     let cache = LessonRelevance::default();
     cache.replace_model(Some(fit));
-    cache.replace_provable(provable.iter().copied().collect());
     cache
 }
 
@@ -63,10 +62,7 @@ fn by_words_match(hold_below: Option<f64>, keep_from: Option<f64>) -> ActiveSele
     }
     let cut = Cut {
         hold_below,
-        keep: keep_from.map(|from| Keep {
-            from,
-            ..Keep::default()
-        }),
+        keep_from,
     };
     let cuts = Cuts {
         warm: cut,
@@ -99,7 +95,7 @@ fn a_fit_in_force_leaves_out_what_it_holds_and_keeps_the_order_of_the_rest() {
         "cache invalidation",
         "cache invalidation order",
     ]);
-    let cache = with_fit(by_words_match(Some(0.2), Some(0.9)), &[1, 2, 3]);
+    let cache = with_fit(by_words_match(Some(0.2), Some(0.9)));
     let selection = select(&cache, &lessons, ask("fit", "cache invalidation", 5));
     assert_eq!(ids(&selection), vec![2, 3]);
     let held_or_below = [
@@ -122,7 +118,7 @@ fn a_fit_in_force_leaves_out_what_it_holds_and_keeps_the_order_of_the_rest() {
 #[test]
 fn a_withdrawn_fit_returns_to_the_rule_at_the_next_prompt() {
     let lessons = snapshot(&["cache invalidation"]);
-    let cache = with_fit(by_words_match(Some(1.0), None), &[1, 2, 3]);
+    let cache = with_fit(by_words_match(Some(1.0), None));
     assert_eq!(cache.fit_in_force(), Some(7));
     let held = select(&cache, &lessons, ask("held-by-fit", QUERY, 5));
     assert_eq!((ids(&held).len(), held.unlikely), (0, 1));
@@ -137,7 +133,7 @@ fn a_lesson_offered_as_a_topic_line_is_not_held_by_the_fit() {
     for lesson in lessons.by_project.values_mut().flatten() {
         lesson.topic = Some("caching".to_owned());
     }
-    let cache = with_fit(by_words_match(Some(1.0), None), &[1, 2, 3]);
+    let cache = with_fit(by_words_match(Some(1.0), None));
     let withheld = HashSet::from([1]);
     let as_topic = Ask {
         topic_only: Some(&withheld),
@@ -232,74 +228,20 @@ fn choice_saved_by_an_earlier_mike_still_reads() -> Result<(), serde_json::Error
     Ok(())
 }
 
-#[test]
-fn a_fit_decides_nothing_about_a_lesson_that_can_only_show_one_answer() {
-    let lessons = snapshot(&["cache invalidation", "cache invalidation order"]);
-    let hold_all = by_words_match(Some(1.0), None);
-    let cache = with_fit(hold_all, &[1]);
-    let selection = select(&cache, &lessons, ask("one-sided", QUERY, 5));
-    assert_eq!(ids(&selection), vec![2]);
-    assert_eq!(left(&selection, LeftAt::Unlikely), vec![1]);
-    let other = chosen_choice("one-sided", 2);
-    assert_eq!(other.map(|choice| choice.selection), Some(None));
-    assert!(other.is_some_and(|choice| choice.inputs.is_some()));
-}
-
 #[tokio::test]
-async fn a_fit_on_trial_is_timed_in_a_prompt_and_changes_nothing() {
-    use crate::lesson_cache::fit_cost::{FitCost, counted};
-    use std::sync::Arc;
-
-    let lessons = snapshot(&["cache invalidation", "cache invalidation order"]);
-    let cache = LessonRelevance::default();
-    cache.replace_provable([1, 2].into());
-    cache.replace_candidate(Some(by_words_match(Some(1.0), None)));
-    assert_eq!(
-        (cache.fit_in_force(), cache.fit_on_trial()),
-        (None, Some(7))
-    );
-    let cost = Arc::new(FitCost::default());
-    let tried = counted(Arc::clone(&cost), async {
-        let found = select(&cache, &lessons, ask("on-trial", QUERY, 5));
-        (ids(&found), found.unlikely)
-    })
-    .await;
-    assert_eq!(tried, (vec![1, 2], 0), "in force it would hold both");
-    let chosen = chosen_choice("on-trial", 1);
-    assert_eq!(chosen.and_then(|choice| choice.selection), None);
-    assert_eq!(
-        cost.read().map(|tried| (tried.fit, tried.settles)),
-        Some((7, true)),
-        "it holds both"
-    );
-
-    let outside = FitCost::default();
-    select(&cache, &lessons, ask("outside", QUERY, 5));
-    assert_eq!(outside.read(), None);
-    cache.replace_candidate(None);
-    let without = Arc::new(FitCost::default());
-    counted(Arc::clone(&without), async {
-        select(&cache, &lessons, ask("none-on-trial", QUERY, 5));
-    })
-    .await;
-    assert_eq!(without.read(), None);
-}
-
-#[tokio::test]
-async fn a_fit_in_force_is_timed_too_while_none_is_on_trial() {
+async fn a_fit_in_force_is_timed_and_says_whether_it_settled_the_whole_prompt() {
     use crate::lesson_cache::fit_cost::{FitCost, counted};
     use std::sync::Arc;
 
     let lessons = snapshot(&["cache invalidation"]);
-    let cache = with_fit(by_words_match(None, None), &[1]);
-    let cost = Arc::new(FitCost::default());
-    counted(Arc::clone(&cost), async {
-        select(&cache, &lessons, ask("in-force-timed", QUERY, 5));
-    })
-    .await;
-    assert_eq!(
-        cost.read().map(|tried| (tried.fit, tried.settles)),
-        Some((7, false)),
-        "it has no opinion"
-    );
+    for (keep_from, settles) in [(Some(0.9), true), (None, false)] {
+        let cache = with_fit(by_words_match(None, keep_from));
+        let cost = Arc::new(FitCost::default());
+        counted(Arc::clone(&cost), async {
+            select(&cache, &lessons, ask("timed", QUERY, 5));
+        })
+        .await;
+        let tried = cost.read().map(|tried| (tried.fit, tried.settles));
+        assert_eq!(tried, Some((7, settles)));
+    }
 }

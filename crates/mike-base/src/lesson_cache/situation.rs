@@ -283,7 +283,6 @@ pub struct Known {
     pub inputs: SelectionInputs,
     pub call: SituationCall,
     pub by_words: bool,
-    pub shows_both: bool,
 }
 
 pub fn judged<'a>(
@@ -299,7 +298,6 @@ pub fn judged<'a>(
                 inputs,
                 call,
                 by_words,
-                shows_both,
             } = known(lesson);
             let rule = match call {
                 SituationCall::Text => Choice::TEXT,
@@ -312,9 +310,7 @@ pub fn judged<'a>(
                 fan: Some(fan),
                 by_words: Some(by_words),
                 inputs: Some(inputs),
-                selection: model
-                    .filter(|_| shows_both)
-                    .map(|model| model.estimate(&inputs)),
+                selection: model.map(|model| model.estimate(&inputs)),
                 ..rule
             };
             Judged {

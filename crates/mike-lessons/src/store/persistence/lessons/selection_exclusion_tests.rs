@@ -203,7 +203,7 @@ async fn a_reworded_lesson_takes_the_cases_of_its_old_words_out() -> anyhow::Res
 }
 
 async fn row_made_from(f: &SituationFixture, evidence: &Evidence) -> anyhow::Result<FitRow> {
-    let mut fit = row("candidate", None)?;
+    let mut fit = row("activated", None)?;
     fit.known_at = f.database_now().await?;
     fit.exclusions_known = evidence.basis.exclusions.clone();
     Ok(fit)
@@ -277,10 +277,6 @@ async fn a_fit_whose_evidence_was_read_before_an_exclusion_never_comes_in_force(
     exclude(&f, None).await?;
     let late = row_made_from(&f, &read_before).await?;
     let late = f.handle.lessons().store_selection_fit(&late).await?;
-    assert_eq!(f.handle.lessons().selection_on_trial().await?, None);
-    let trial = ("a test", &serde_json::json!({}));
-    let came_in_force = f.handle.lessons().put_in_force(late, trial).await?;
-    assert!(!came_in_force, "not even when its trial held");
     assert_eq!(loaded(&f).await?, None);
     let why = why_taken_back(&f, late).await?;
     assert!(why.is_some_and(|why| why.contains("left out since")));
@@ -289,28 +285,6 @@ async fn a_fit_whose_evidence_was_read_before_an_exclusion_never_comes_in_force(
     assert!(read_after.supplies.is_empty());
     let clean = fit_made_from(&f, &read_after).await?;
     assert_eq!(loaded(&f).await?, Some(clean));
-    f.db.cleanup().await
-}
-
-#[tokio::test]
-async fn a_candidate_that_an_exclusion_reaches_during_its_trial_never_comes_in_force()
--> anyhow::Result<()> {
-    let f = SituationFixture::isolated().await?;
-    let lesson = f.lesson("Run `scripts/cx` for every build").await?;
-    f.received(lesson, 3, "used").await?;
-    let lessons = || f.handle.lessons();
-    let candidate = row_made_from(&f, &f.rebuilt().await?).await?;
-    let candidate = lessons().store_selection_fit(&candidate).await?;
-    let tried = lessons().selection_on_trial().await?;
-    assert_eq!(tried.map(|tried| tried.fit_id), Some(candidate));
-
-    exclude(&f, None).await?;
-    assert_eq!(lessons().selection_on_trial().await?, None);
-    let trial = ("a test", &serde_json::json!({}));
-    assert!(!lessons().put_in_force(candidate, trial).await?);
-    assert_eq!(loaded(&f).await?, None);
-    let why = why_taken_back(&f, candidate).await?;
-    assert!(why.is_some_and(|why| why.contains("left out since")));
     f.db.cleanup().await
 }
 

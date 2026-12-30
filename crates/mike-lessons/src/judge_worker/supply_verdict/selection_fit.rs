@@ -4,15 +4,14 @@ use chrono::{DateTime, Duration, Utc};
 use serde_json::to_value;
 
 use super::Tick;
-use super::fit_trial::{review, take_out_when_slow};
 use crate::lesson_use::evidence::Basis;
 use crate::lesson_use::examples::{Example, examples, manifest, records_at};
 use crate::lesson_use::ledger::LessonRecord;
-use crate::lesson_use::standing::{Retired, Standing, withdrawn};
+use crate::lesson_use::standing::Standing;
 use crate::lesson_use::sync::sync_lesson_examples;
 use crate::lesson_use::{Decision, Outcome, Refit, TooLittle, refit};
 use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
-use crate::store::persistence::lesson_fits::CANDIDATE;
+use crate::store::persistence::lesson_fits::ACTIVATED;
 use crate::store::persistence::lessons::selection::{FitRow, NewestFit, TakenBackBy};
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -37,7 +36,6 @@ pub(super) async fn refresh(
 struct Handled {
     evidence: String,
     fitted: bool,
-    at: DateTime<Utc>,
 }
 
 static HANDLED: Mutex<Option<Handled>> = Mutex::new(None);
@@ -49,9 +47,6 @@ fn handled(evidence: &str) -> Option<Handled> {
 
 fn is_due(last: Option<&NewestFit>, before: Option<&Handled>, now: DateTime<Utc>) -> bool {
     let is_an_hour_ago = |at: DateTime<Utc>| now - at >= Duration::minutes(FIT_EVERY_MINUTES);
-    if last.is_some_and(|fit| fit.on_trial) {
-        return before.is_none_or(|before| is_an_hour_ago(before.at));
-    }
     last.is_none_or(|fit| is_an_hour_ago(fit.fitted_at))
         && before.is_none_or(|before| !before.fitted)
 }
@@ -64,9 +59,7 @@ struct AsRead {
 struct Read {
     records: Option<Vec<LessonRecord>>,
     examples: Vec<Example>,
-    withdrawn: Vec<Retired>,
     standing: Vec<Standing>,
-    candidate: Option<Standing>,
     as_read: AsRead,
 }
 
@@ -76,7 +69,7 @@ async fn learn(
     fits: bool,
 ) -> Result<(), PersistError> {
     let lessons = persist.lessons();
-    let cannot_run = take_out_what_cannot_run(persist).await?;
+    let is_out = take_out_what_cannot_run(persist).await?;
     let Some(embedder) = persist.knowledge().current_semantic_embedder().await? else {
         return Ok(());
     };
@@ -85,20 +78,20 @@ async fn learn(
     let before = handled(&evidence);
     let last = lessons.newest_selection_fit().await?;
     let is_due = fits && is_due(last.as_ref(), before.as_ref(), now);
-    let taken_out = (is_due && take_out_when_slow(persist, now).await?) || cannot_run;
-    if before.is_some() && !is_due && !taken_out {
+    if before.is_some() && !is_due && !is_out {
         return Ok(());
     }
     let embedder = (embedder.embedder_key.as_str(), embedder.model.as_str());
     let read = read(persist, embedder, (before.is_none(), now)).await?;
-    let is_out = taken_out || !read.withdrawn.is_empty();
-    let fit_now = fits && (is_due || is_out);
-    let last = last.map(|fit| fit.manifest).filter(|_| !is_out);
-    let fitted = act_on(persist, read, fit_now, (last, now)).await?;
+    let fits_now = fits && (is_due || is_out);
+    let has_cases = !read.examples.is_empty() || !read.standing.is_empty();
+    if fits_now && has_cases {
+        let last = last.map(|fit| fit.manifest).filter(|_| !is_out);
+        fit_on(persist, (read.examples, read.standing), read.as_read, last).await?;
+    }
     *HANDLED.lock().unwrap_or_else(PoisonError::into_inner) = Some(Handled {
         evidence,
-        fitted,
-        at: now,
+        fitted: fits_now,
     });
     Ok(())
 }
@@ -111,7 +104,6 @@ async fn read(
     let lessons = persist.lessons();
     let known_at = lessons.newest_lesson_receipt_at().await?.unwrap_or(now);
     let standing = lessons.standing_selections().await?;
-    let candidate = lessons.candidate_on_trial().await?;
     let found = lessons.selection_evidence(known_at, embedder).await?;
     let as_read = AsRead {
         known_at,
@@ -119,14 +111,10 @@ async fn read(
     };
     let read = off_the_runtime(move || {
         let examples = examples(&found, known_at);
-        let mut gone = withdrawn(&standing, &examples);
-        gone.extend(withdrawn(candidate.as_slice(), &examples));
         Read {
             records: needs_rebuild.then(|| records_at(&found, known_at)),
-            withdrawn: gone,
             examples,
             standing,
-            candidate,
             as_read,
         }
     })
@@ -141,33 +129,6 @@ async fn read(
         .await?;
     }
     Ok(read)
-}
-
-async fn act_on(
-    persist: &PersistHandle,
-    read: Read,
-    fit_now: bool,
-    (last, now): (Option<String>, DateTime<Utc>),
-) -> Result<bool, PersistError> {
-    let is_empty = read.examples.is_empty() && read.standing.is_empty();
-    let on = (read.examples, read.standing);
-    match read.candidate.filter(|_| fit_now) {
-        Some(candidate) => {
-            review(persist, on, candidate, (read.as_read.known_at, now)).await?;
-            Ok(false)
-        }
-        None if fit_now && !is_empty => {
-            fit_on(persist, on, read.as_read, last).await?;
-            Ok(true)
-        }
-        None => {
-            persist
-                .lessons()
-                .take_back_selection_fits(&read.withdrawn, TakenBackBy::Mike)
-                .await?;
-            Ok(fit_now)
-        }
-    }
 }
 
 async fn take_out_what_cannot_run(persist: &PersistHandle) -> Result<bool, PersistError> {
@@ -193,7 +154,7 @@ async fn rebuild(
     Ok(())
 }
 
-pub(super) async fn off_the_runtime<T: Send + 'static>(
+async fn off_the_runtime<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, PersistError> {
     tokio::task::spawn_blocking(work)
@@ -234,7 +195,7 @@ fn fitted_row(refit: Refit, as_read: AsRead, running: Option<i64>) -> Result<Fit
         known_at: refit.known_at,
         manifest: refit.manifest,
         decision: match refit.decision {
-            Decision::Proven => CANDIDATE,
+            Decision::InForce => ACTIVATED,
             Decision::KeptWhatRuns => "kept_what_runs",
             Decision::TookBack => "took_back",
         },
@@ -263,12 +224,8 @@ fn too_little_row(
         manifest: why.manifest.clone(),
         decision: "too_little",
         reason: format!(
-            "{} lessons that applied and {} that did not, from {} session families, to train on; {} of each and {} families are needed{went_out}",
-            why.train.applied,
-            why.train.beside,
-            why.train.families_where_known,
-            why.of_each_wanted,
-            why.families_wanted
+            "{} lessons that applied and {} that did not to train on; {} of each are needed{went_out}",
+            why.train.applied, why.train.beside, why.of_each_wanted
         ),
         compared_with: running,
         model: None,

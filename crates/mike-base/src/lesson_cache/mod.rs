@@ -27,8 +27,8 @@ pub use keeper::{
 pub use marks::{ChangeMark, LessonOutcome};
 pub use relevance::{Ask, Considered, DrawShares, LeftAt, LessonRelevance};
 pub use selection_model::{
-    ActiveSelection, Keep, KeepBar, LessonKind, ModelKind, SelectionCall, SelectionEstimate,
-    SelectionInputs, SelectionModel, UseRecord,
+    ActiveSelection, LessonKind, ModelKind, SelectionCall, SelectionEstimate, SelectionInputs,
+    SelectionModel, UseRecord,
 };
 pub use session_audience::SessionAudience;
 pub use situation::{Choice, ChosenBy, Draw, DrawStage, LessonSituation};

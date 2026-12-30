@@ -21,10 +21,6 @@ pub struct Supply {
     pub chance: f64,
     pub kept_back_are_read: bool,
     pub stayed_back: bool,
-    #[serde(default)]
-    pub place_score: Option<f64>,
-    #[serde(default)]
-    pub match_score: Option<f64>,
     pub kind: String,
     pub lesson: String,
     pub project: String,

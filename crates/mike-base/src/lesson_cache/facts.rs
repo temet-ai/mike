@@ -13,7 +13,6 @@ pub(super) struct Facts<'s, 'q> {
     pub key: &'s str,
     pub wording: Wording,
     pub ask: &'s Ask<'q>,
-    pub provable: &'s HashSet<i64>,
 }
 
 impl Facts<'_, '_> {
@@ -69,7 +68,6 @@ impl Facts<'_, '_> {
             inputs,
             call,
             by_words: self.meaning(lesson.id).is_none(),
-            shows_both: self.provable.contains(&lesson.id),
         }
     }
 }

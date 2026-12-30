@@ -220,32 +220,16 @@ pub enum SelectionCall {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
-pub struct KeepBar {
-    #[serde(default)]
-    pub helped: f64,
-    pub applied: f64,
-    pub beside_text: f64,
-    pub reader_sends_applied: f64,
-    pub reader_sends_beside: f64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
-pub struct Keep {
-    pub from: f64,
-    pub bar: KeepBar,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct Cut {
     pub hold_below: Option<f64>,
-    pub keep: Option<Keep>,
+    pub keep_from: Option<f64>,
 }
 
 impl Cut {
     pub fn call(&self, applicable: f64) -> SelectionCall {
         if self.hold_below.is_some_and(|below| applicable < below) {
             SelectionCall::Hold
-        } else if self.keep.is_some_and(|keep| applicable >= keep.from) {
+        } else if self.keep_from.is_some_and(|from| applicable >= from) {
             SelectionCall::Keep
         } else {
             SelectionCall::Ask
@@ -253,7 +237,7 @@ impl Cut {
     }
 
     pub fn decides(&self) -> bool {
-        self.hold_below.is_some() || self.keep.is_some()
+        self.hold_below.is_some() || self.keep_from.is_some()
     }
 }
 
