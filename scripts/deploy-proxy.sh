@@ -305,6 +305,8 @@ SMOKE_LOG="${DEPLOY_DIR}/smoke.log"
 # shellcheck source=lib/proxy-runtime.sh
 source "${SCRIPT_DIR}/lib/proxy-runtime.sh"
 source "${SCRIPT_DIR}/lib/stack-units.sh"
+# shellcheck source=lib/model-training.sh
+source "${SCRIPT_DIR}/lib/model-training.sh"
 # shellcheck source=lib/codex-route.sh
 source "${SCRIPT_DIR}/lib/codex-route.sh"
 # shellcheck source=lib/prompt-assistant.sh
@@ -476,6 +478,7 @@ cleanup() {
     # failure) happens before these vars are assigned.
     [[ -n "${ALT_PROXY_PORT:-}" ]] && free_port "${ALT_PROXY_PORT}"
     [[ -n "${ALT_INSPECT_PORT:-}" ]] && free_port "${ALT_INSPECT_PORT}"
+    model_training_go_on
     deploy_run_leave "${DEPLOY_RUNS}" || code=$?
     if [[ "${code}" -ne 0 && "${code}" -ne "${DEPLOY_RUN_ENDED}" && "${CUTOVER_DONE}" == "false" ]]; then
         echo "==> Aborted before cutover — the live proxy was not touched." >&2
@@ -578,6 +581,11 @@ if [[ "${BUILD_NEEDED}" == "false" ]]; then
     BUILT_BIN="${LIVE_BIN}"
 else
     BUILD_JOBS="$(heavy_build_jobs)"
+    if [[ -n "${AHEAD_OF}" ]] && model_training_runs; then
+        echo "==> --ahead: the decision model is training here, and a compile beside it takes the memory the live one needs — the deploy compiles #${AHEAD_OF} after the merge"
+        exit 0
+    fi
+    model_training_pause
     if [[ -n "${HEAD_SHA}" ]]; then
         BUILD_TREE="${PROJECT_ROOT}/.claude/worktrees/deploy"
         # A worktree removed by hand, or a folder left without its .git, is made again.

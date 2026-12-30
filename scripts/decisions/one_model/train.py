@@ -54,6 +54,7 @@ while step < total and not (a.steps and step - first >= a.steps):
     if step % 40 == 0: print(f"{time.strftime('%H:%M:%S')} {step} of {total}  loss {sum(run[-200:])/max(1,len(run[-200:])):.3f}  {(time.time()-t0)/(step-first):.2f} s each  most memory {mx.get_peak_memory()/2**30:.1f} GB  too long {skipped}", flush=True)
     if step % CHECK == 0: check()
     if step % SAVE == 0 and step % TOGETHER == 0: save()
+    if step % TOGETHER == 0 and step < total and (root/"pause").exists(): save(); print("a build needs the memory, saved at", step, flush=True); raise SystemExit(75)
 if step >= total: check()
 if held is None or step >= total: save()
 print("done at", step, flush=True)

@@ -33,4 +33,5 @@ These files hold what sessions said. Keep them out of a repository and delete th
   wrong. 2e-5 is in use since.
 - A check on 80 cases went from 0.629 to 0.843 because of a few cases the model was sure and wrong about, while the loss on
   each example before it was learned still fell. The check now has 240 cases and caps what one case can cost.
-- Start no build on that machine while it trains: one took free memory down to 8%.
+- A build beside the training took free memory down to 8%. A deploy now makes the training save and wait, and a compile
+  ahead of a merge is left out while it runs (`scripts/lib/model-training.sh`). Start no other large build there meanwhile.
