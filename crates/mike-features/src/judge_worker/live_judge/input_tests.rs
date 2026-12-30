@@ -14,6 +14,7 @@ use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionMode;
 use crate::settings::SettingsOverlay;
 use crate::store::persistence::PersistHandle;
+use crate::store::persistence::operator_turns::eligibility::NOTHING_TO_JUDGE;
 use crate::store::persistence::scoped_work::inputs::Completion;
 
 const SHEETS: &str = "/v1/systemone";
@@ -152,5 +153,45 @@ async fn a_turn_too_long_for_our_model_ends_until_its_facts_change_and_holds_up_
         matches!(waits, Completion::Wait("admission", 60)),
         "{waits:?}"
     );
+    f.cleanup().await
+}
+
+async fn is_queued(f: &Fixture, turn: i64) -> anyhow::Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT judge_queued_at IS NOT NULL FROM memory.operator_turns WHERE id = $1",
+    )
+    .bind(turn)
+    .fetch_one(f.persist.pool())
+    .await?)
+}
+
+#[tokio::test]
+async fn a_turn_with_no_answer_and_no_reply_is_recorded_and_leaves_the_queue() -> anyhow::Result<()>
+{
+    let Some(f) = Fixture::single_worker(1).await? else {
+        return Ok(());
+    };
+    let turn = f.turns[0];
+    sqlx::query(
+        "DELETE FROM responses.responses p USING memory.operator_turns t
+          WHERE t.id = $1 AND p.request_id = t.start_request_id",
+    )
+    .bind(turn)
+    .execute(f.persist.pool())
+    .await?;
+    sqlx::query("UPDATE memory.operator_turns SET judge_queued_at = now() WHERE id = $1")
+        .bind(turn)
+        .execute(f.persist.pool())
+        .await?;
+    let shared = LiveJudgeShared::default();
+
+    let skipped = process_input(&f.judge(&f.persist, &shared), turn).await?;
+
+    assert!(matches!(skipped, Completion::Skip), "{skipped:?}");
+    assert_eq!(
+        failure_of(&f, turn).await?.as_deref(),
+        Some(NOTHING_TO_JUDGE)
+    );
+    assert!(!is_queued(&f, turn).await?, "the turn is not asked again");
     f.cleanup().await
 }

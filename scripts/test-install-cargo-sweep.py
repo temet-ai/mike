@@ -36,6 +36,7 @@ class Installation(unittest.TestCase):
             "StartInterval": 21600,
             "ProgramArguments": [str(self.launcher)],
             "EnvironmentVariables": {"CARGO_TARGET_DIR": "obsolete-target",
+                                     "CARGO_SWEEP_FLOOR_GB": "30",
                                      "CARGO_SWEEP_MAXSIZE": "25GB"},
         })
         self.plist.write_bytes(self.original_plist)
@@ -65,6 +66,7 @@ class Installation(unittest.TestCase):
         self.assertEqual(config["StartInterval"], 3600)
         env = config["EnvironmentVariables"]
         self.assertEqual(env["CARGO_SWEEP_MAXSIZE_GB"], "25")
+        self.assertEqual(env["CARGO_SWEEP_FLOOR_GB"], "55")
         self.assertNotIn("CARGO_TARGET_DIR", env)
         self.assertNotIn("CARGO_SWEEP_MAXSIZE", env)
         self.assertEqual(env["CARGO_SWEEP_ROOTS"], f"{self.home}/projects:{self.home}/.cache")
