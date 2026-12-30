@@ -20,7 +20,7 @@ impl Lane {
         Duration::from_secs(match self {
             Self::Waited => 3,
             Self::Soon => 20,
-            Self::Background => 30,
+            Self::Background => 60,
         })
     }
 

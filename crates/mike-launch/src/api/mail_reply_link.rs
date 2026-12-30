@@ -32,8 +32,10 @@ const NOT_THE_NEWEST: &str = "newest_message_counts";
 const BY_RULE: &str = "by_rule";
 const MESSAGES: &str = "messages_from_the_colleague_oldest_first";
 pub const NONE_FROM: f64 = 0.5;
+const NEWEST_SHOWN_LONG: usize = 2;
 const BODY_CHARS: usize = 600;
-const REPLY_CHARS: usize = 1200;
+const OLDER_BODY_CHARS: usize = 150;
+const REPLY_CHARS: usize = 800;
 
 #[derive(Debug, Deserialize)]
 pub struct LinkRequest {
@@ -66,12 +68,10 @@ fn each_message(candidates: &[Candidate]) -> Vec<(String, String)> {
     candidates
         .iter()
         .enumerate()
-        .map(|(at, candidate)| {
-            let queued_at = candidate.queued_at.to_rfc3339();
-            (
-                key(at),
-                format!("The reply answers the message queued at {queued_at}."),
-            )
+        .map(|(at, _)| {
+            let message = key(at);
+            let means = format!("The reply answers message {message}.");
+            (message, means)
         })
         .collect()
 }
@@ -96,6 +96,14 @@ pub fn questions(candidates: &[Candidate]) -> BTreeMap<String, Question> {
     BTreeMap::from([(WHICH.to_owned(), which(&options))])
 }
 
+fn shown_of(at: usize, messages: usize) -> usize {
+    if messages - at <= NEWEST_SHOWN_LONG {
+        BODY_CHARS
+    } else {
+        OLDER_BODY_CHARS
+    }
+}
+
 pub fn state(reply: &str, candidates: &[Candidate]) -> Value {
     let messages: Vec<Value> = candidates
         .iter()
@@ -103,8 +111,8 @@ pub fn state(reply: &str, candidates: &[Candidate]) -> Value {
         .map(|(at, c)| {
             json!({
                 "id": key(at),
-                "queued_at": c.queued_at.to_rfc3339(),
-                "body": head_chars(&c.body, BODY_CHARS),
+                "queued_at": c.queued_at.format("%H:%M").to_string(),
+                "body": head_chars(&c.body, shown_of(at, candidates.len())),
             })
         })
         .collect();
@@ -191,8 +199,9 @@ fn shortened(reply: &str, candidates: &[Candidate]) -> Vec<String> {
     let messages = candidates
         .iter()
         .enumerate()
-        .filter(|(_, candidate)| is_longer(&candidate.body, BODY_CHARS))
-        .map(|(at, _)| format!("message {} after {BODY_CHARS} characters", key(at)));
+        .map(|(at, candidate)| (at, shown_of(at, candidates.len()), &candidate.body))
+        .filter(|(_, most, body)| is_longer(body, *most))
+        .map(|(at, most, _)| format!("message {} after {most} characters", key(at)));
     let reply = is_longer(reply, REPLY_CHARS)
         .then(|| format!("the reply before its last {REPLY_CHARS} characters"));
     messages.chain(reply).collect()

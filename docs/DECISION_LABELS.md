@@ -2,7 +2,7 @@
 title: Where the labels of each decision point come from
 status: active
 created: 2026-12-25
-updated: 2026-12-28
+updated: 2026-12-30
 summary: One row per decision point - its label sources, how many labels a week each gives, who writes them, and what each may be used for.
 ---
 
@@ -445,7 +445,7 @@ SELECT a.record_id, a.model, a.yes AS local_says_corrected, a.probability,
 
 ## How our own model is asked
 
-`crates/mike-base/src/llm/decisions/ours/` sends every question of a call in one request to `POST /v1/systemone` of llama-server: the stored facts as one text, and the questions with their options (`sheet.rs`). The model reads the facts once and all questions in the same batch, and writes nothing. Most points allow 8,000 characters of facts. A leaf report allows 5,000 (`fit.rs`). Three points require the complete text. The batch endpoint takes up to 28,000 characters for `session_judge` and `turn_judge` and 8,000 for `correction_classifier`. Longer inputs stay unread. The chat endpoint allows 28,000 for sessions and 11,000 for turns and corrections. On the 5,000 of `leaf_judge`: on 70 reports whose outcome is known, 24,000 characters ordered right above wrong no better (81 against 80, where 50 is chance) and took 506 ms instead of 319. A server that answers 404 or 501 runs a model without that endpoint, and gets the questions one by one through `/v1/chat/completions` (`one_by_one.rs`).
+`crates/mike-base/src/llm/decisions/ours/` sends every question of a call in one request to `POST /v1/systemone` of llama-server: the stored facts as one text, and the questions with their options (`sheet.rs`). The model reads the facts once and all questions in the same batch, and writes nothing. Most points allow 8,000 characters of facts. A leaf report allows 5,000, a commit message with its change 3,000 and a prompt with its lessons 2,200 (`fit.rs`), because a session waits for the last two. On 24 commits 3,000 characters gave the same answers as 8,000 on 23, and took 1.6 s instead of 3.9. On 24 long prompts 2,200 gave the same answer to 36 of 37 questions, in 1.1 s instead of 1.9. `mail_reply_link` shows the two newest messages with 600 characters and older ones with 150, and times without dates: the same link on 16 of 16 replies, in 1.7 s instead of 3.5. Three points require the complete text. The batch endpoint takes up to 28,000 characters for `session_judge` and `turn_judge` and 8,000 for `correction_classifier`. Longer inputs stay unread. The chat endpoint allows 28,000 for sessions and 11,000 for turns and corrections. On the 5,000 of `leaf_judge`: on 70 reports whose outcome is known, 24,000 characters ordered right above wrong no better (81 against 80, where 50 is chance) and took 506 ms instead of 319. A server that answers 404 or 501 runs a model without that endpoint, and gets the questions one by one through `/v1/chat/completions` (`one_by_one.rs`).
 
 **The model that answers on Dawid's machines** is `qwen3-4b-decisions-2`, which is not published. Since 26 December 2026, 16:31 SAST, it answers through `/v1/systemone` too: its file got two header entries, `qwen3.decision.type` and `tokenizer.chat_template.systemone`, and the second holds the text of `prompt.rs`. The weights did not change, and 61 of 61 answers stayed the same. It needs llama.cpp `b13721` or newer. All questions share one memory of 16,384 tokens (`-c 16384 -np 16 -kvu`). When several long calls fill it, the server drops all of them with "Context size has been exceeded"; calls above 16,000 characters reserve extra capacity in the local queue. This protects requests from the same process. Other machines share the server.
 
@@ -490,7 +490,7 @@ In that comparison the remaining points used only labels written by Claude. Thos
 
 | Part | Meaning |
 |---|---|
-| `turn` | Waiting for the one background call that may run at a time |
+| `turn` | Waiting for the one background call that may run at a time, and for the calls a session waits for |
 | `mike` | Building the text and reading the reply |
 | `between` | The network and the server. With `/v1/systemone` it includes the reading; the server's journal has the start, the end and the number of tokens of each request |
 | `read`, `write` | Reading the text and writing the answer, as `/v1/chat/completions` reports them |

@@ -10,7 +10,7 @@ use super::routes::Lane;
 #[derive(Debug)]
 pub struct Parts {
     pub id: Uuid,
-    lane: Lane,
+    pub(super) lane: Lane,
     spent: Mutex<Spent>,
 }
 
@@ -65,6 +65,10 @@ impl Parts {
             spent.waiting = None;
             spent.turn += ms(time);
         });
+    }
+
+    pub fn stood_aside(&self, time: Duration) {
+        self.change(|spent| spent.turn += ms(time));
     }
 
     pub fn joined(&self, id: Uuid) {

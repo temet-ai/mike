@@ -15,24 +15,14 @@ use crate::lesson_delivery::recipient;
 use crate::llm::decisions::asked_for;
 use crate::state::AppState;
 use mike_base::session_state::client_model;
+use mike_base::web_base::client_serves::time_left;
 
-const SERVER_CAP: Duration = Duration::from_millis(500);
-const RETURN_MARGIN_MS: i64 = 50;
+const SERVER_CAP: Duration = Duration::from_millis(2_400);
 const STEP_LESSONS: &str = "x-mike-tool-lessons";
 static ADMISSION: Semaphore = Semaphore::const_new(16);
 
 use mike_base::llm::decisions::ours::local::in_prompt;
 pub use mike_base::llm::decisions::ours::local::prompt_trace;
-
-fn budget(deadline_ms: Option<i64>, now_ms: i64) -> Duration {
-    let Some(deadline) = deadline_ms else {
-        return SERVER_CAP;
-    };
-    let left = deadline
-        .saturating_sub(now_ms)
-        .saturating_sub(RETURN_MARGIN_MS);
-    Duration::from_millis(u64::try_from(left).unwrap_or_default()).min(SERVER_CAP)
-}
 
 fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get(name)?.to_str().ok()
@@ -76,13 +66,8 @@ async fn serve(state: &AppState, request: Request, admission: &Semaphore) -> Res
         Some("mod") => "mod",
         _ => "unknown",
     };
-    let absolute = headers.get("x-mike-deadline-ms").map(|v| {
-        v.to_str()
-            .ok()
-            .and_then(|s| s.parse::<i64>().ok())
-            .unwrap_or_default()
-    });
-    let limit = budget(absolute, chrono::Utc::now().timestamp_millis());
+    let limit = time_left(headers, chrono::Utc::now().timestamp_millis())
+        .map_or(SERVER_CAP, |left| left.min(SERVER_CAP));
     let deadline = Instant::now() + limit;
     let mut trace = Trace::new(state, id, client, limit);
     if limit.is_zero() {

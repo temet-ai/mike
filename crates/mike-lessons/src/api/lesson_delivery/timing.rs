@@ -171,6 +171,8 @@ impl Event {
     }
 }
 
+const PROMPT_WAITS_MS: i32 = 2_500;
+
 #[derive(Deserialize)]
 pub(super) struct Receipt {
     request_id: Uuid,
@@ -194,7 +196,7 @@ impl Receipt {
             && self.elapsed_ms >= 0
             && self.prompt_ms >= self.elapsed_ms
             && self.offered >= 0
-            && (self.offered == 0 || (self.outcome == "ok" && self.prompt_ms <= 600))
+            && (self.offered == 0 || (self.outcome == "ok" && self.prompt_ms <= PROMPT_WAITS_MS))
             && matches!(
                 self.outcome.as_str(),
                 "ok" | "busy"

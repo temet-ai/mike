@@ -30,8 +30,10 @@ fn client_report_invalid_time_or_late_offer_is_rejected() {
     assert!(!r.valid());
     r.elapsed_ms = 601;
     assert!(!r.valid());
-    r.prompt_ms = 602;
+    r.prompt_ms = PROMPT_WAITS_MS;
     r.offered = 1;
+    assert!(r.valid());
+    r.prompt_ms = PROMPT_WAITS_MS + 1;
     assert!(!r.valid());
     r.elapsed_ms = 400;
     r.prompt_ms = 600;

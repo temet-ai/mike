@@ -17,8 +17,8 @@ SELECT json_build_object(
                 WHERE point = :'point' AND variant = :'variant' AND axis = :'axis'
                 ORDER BY id DESC LIMIT 1),
     'late', count(*) FILTER (WHERE server_outcome IS DISTINCT FROM 'ok'
-         OR client_outcome IS DISTINCT FROM 'ok' OR prompt_ms IS NULL OR prompt_ms > 600
-         OR server_us IS NULL OR server_us > 500000),
+         OR client_outcome IS DISTINCT FROM 'ok' OR prompt_ms IS NULL OR prompt_ms > 2500
+         OR server_us IS NULL OR server_us > 2400000),
     'recent', count(*)
 )
 FROM decisions.lesson_prompt_timings

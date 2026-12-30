@@ -6,15 +6,6 @@ use super::*;
 use crate::config::ProxyConfig;
 
 #[test]
-fn prompt_budget_reserves_transport_and_clamps_to_server_limit() {
-    assert_eq!(budget(None, 0), SERVER_CAP);
-    assert_eq!(budget(Some(i64::MAX), 0), SERVER_CAP);
-    assert_eq!(budget(Some(300), 100), Duration::from_millis(150));
-    assert_eq!(budget(Some(150), 100), Duration::ZERO);
-    assert_eq!(budget(Some(i64::MIN), 100), Duration::ZERO);
-}
-
-#[test]
 fn model_that_is_not_text_is_left_out_and_the_request_still_reads() -> anyhow::Result<()> {
     for (sent, told) in [
         (json!("claude-opus-5-6"), Some("claude-opus-5-6")),

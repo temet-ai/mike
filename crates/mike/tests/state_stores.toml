@@ -212,6 +212,12 @@ kind = "local"
 reason = "client or handle set once at startup"
 
 [[store]]
+file = "crates/mike-base/src/llm/decisions/ours/local/admission.rs"
+name = "WAY"
+kind = "local"
+reason = "count of this process's calls at the model that somebody waits for; other calls stand aside meanwhile"
+
+[[store]]
 file = "crates/mike-base/src/llm/decisions/ours/routes.rs"
 name = "BUILT_IN"
 kind = "local"

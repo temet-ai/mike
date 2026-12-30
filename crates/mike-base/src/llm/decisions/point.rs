@@ -152,6 +152,12 @@ impl Decider {
         self
     }
 
+    #[must_use]
+    pub fn soon(mut self) -> Self {
+        self.ours = self.ours.soon();
+        self
+    }
+
     pub fn model(&self) -> &str {
         self.ours.model()
     }
