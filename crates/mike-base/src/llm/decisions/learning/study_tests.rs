@@ -25,10 +25,10 @@ fn studied(rows: &[Evidence], policy: &Policy) -> anyhow::Result<Study> {
 }
 
 #[test]
-fn study_model_that_beats_todays_answer_is_better() -> anyhow::Result<()> {
+fn study_model_that_beats_todays_answer_goes_in_use() -> anyhow::Result<()> {
     let found = studied(&yes_no(600, 0.6), &Policy::default())?;
 
-    assert_eq!(found.decision, Decision::Better, "{}", found.reason);
+    assert_eq!(found.decision, Decision::Activated, "{}", found.reason);
     let model = found.model.ok_or_else(|| anyhow::anyhow!("no model"))?;
     assert_eq!((model.kind, model.fault()), (Kind::YesNo, None));
     assert!(model.inputs.iter().all(|input| input.name != "always"));
@@ -46,7 +46,7 @@ fn study_model_that_beats_todays_answer_is_better() -> anyhow::Result<()> {
 fn study_choice_among_changing_options_ranks_them() -> anyhow::Result<()> {
     let found = studied(&ranked(600), &Policy::default())?;
 
-    assert_eq!(found.decision, Decision::Better, "{}", found.reason);
+    assert_eq!(found.decision, Decision::Activated, "{}", found.reason);
     let model = found.model.ok_or_else(|| anyhow::anyhow!("no model"))?;
     assert_eq!(model.kind, Kind::Ranked);
     let offered =
@@ -60,16 +60,32 @@ fn study_choice_among_changing_options_ranks_them() -> anyhow::Result<()> {
 }
 
 #[test]
-fn study_model_no_better_than_today_is_kept_out_of_force() -> anyhow::Result<()> {
-    let found = studied(&yes_no(600, 1.0), &Policy::default())?;
+fn study_model_clearly_worse_than_today_stays_out() -> anyhow::Result<()> {
+    let mut rows = yes_no(600, 1.0);
+    for row in rows.iter_mut().rev().take(60) {
+        row.target = (row.target != "true").to_string();
+        row.incumbent = Some(row.target.clone());
+    }
 
-    assert_eq!(found.decision, Decision::Kept);
-    assert!(found.metrics["compared"]["wins"] == 0, "{}", found.metrics);
+    let found = studied(&rows, &Policy::default())?;
+
+    let compared = &found.metrics["compared"];
+    assert!(
+        compared["gain_high"].as_f64() < Some(0.0),
+        "{}",
+        found.metrics
+    );
+    assert_eq!(found.decision, Decision::Kept, "{}", found.reason);
+    assert!(
+        found.reason.starts_with("it is worse than today's answers"),
+        "{}",
+        found.reason
+    );
     Ok(())
 }
 
 #[test]
-fn study_without_todays_answers_compares_nothing_and_keeps() -> anyhow::Result<()> {
+fn study_without_todays_answers_goes_in_use_uncompared() -> anyhow::Result<()> {
     let mut rows = yes_no(600, 0.6);
     for row in &mut rows {
         row.incumbent = None;
@@ -77,36 +93,15 @@ fn study_without_todays_answers_compares_nothing_and_keeps() -> anyhow::Result<(
 
     let found = studied(&rows, &Policy::default())?;
 
-    assert_eq!(found.decision, Decision::Kept);
-    assert!(
-        found.reason.contains("0 of the 30 groups"),
-        "{}",
-        found.reason
-    );
+    assert_eq!(found.decision, Decision::Activated, "{}", found.reason);
+    assert_eq!(found.metrics["compared"]["pairs"], 0);
+    assert!(found.reason.starts_with("no case has"), "{}", found.reason);
     assert!(found.model.is_some());
     Ok(())
 }
 
 #[test]
-fn study_model_that_is_never_wrong_waits_for_a_person() -> anyhow::Result<()> {
-    let mut rows = yes_no(600, 0.6);
-    for row in &mut rows {
-        row.features["leak"] = json!(if row.target == "true" { 1 } else { 0 });
-    }
-
-    let found = studied(&rows, &Policy::default())?;
-
-    assert_eq!(found.decision, Decision::Kept);
-    assert!(
-        found.reason.contains("how the label was made"),
-        "{}",
-        found.reason
-    );
-    Ok(())
-}
-
-#[test]
-fn study_model_proven_only_on_part_of_the_point_stays_out_of_force() -> anyhow::Result<()> {
+fn study_every_known_outcome_counts_also_from_a_part_of_the_point() -> anyhow::Result<()> {
     let mut rows = yes_no(600, 0.6);
     for row in &mut rows {
         row.whole_point = false;
@@ -114,14 +109,60 @@ fn study_model_proven_only_on_part_of_the_point_stays_out_of_force() -> anyhow::
 
     let found = studied(&rows, &Policy::default())?;
 
-    assert_eq!(found.decision, Decision::Kept);
-    assert!(
-        found.reason.contains("only part of what is asked"),
+    assert_eq!(found.decision, Decision::Activated, "{}", found.reason);
+    assert_eq!(
+        found.metrics["compared"]["pairs"],
+        found.test_ids.len(),
         "{}",
-        found.reason
+        found.metrics
     );
-    assert!(found.metrics["compared_on_part_of_the_point"]["gain_low"].as_f64() > Some(0.02));
-    assert_eq!(found.metrics["compared"]["pairs"], 0);
+    Ok(())
+}
+
+#[test]
+fn study_of_a_few_cases_fits_and_takes_its_calibration_from_the_newest() -> anyhow::Result<()> {
+    let mut rows = yes_no(40, 0.6);
+    for (at, row) in rows.iter_mut().enumerate() {
+        let days_before = if at < 30 { 40 } else { 0 };
+        row.decided_at -= Duration::days(days_before);
+        row.known_at -= Duration::days(days_before);
+    }
+
+    let found = studied(&rows, &Policy::default())?;
+
+    assert!(found.model.is_some(), "{}", found.reason);
+    assert!(found.calibration_ids.len() >= 5, "{}", found.counts);
+    let trained: BTreeSet<_> = found.train_ids.iter().collect();
+    assert!(found.calibration_ids.iter().all(|id| !trained.contains(id)));
+    Ok(())
+}
+
+#[test]
+fn study_a_new_fit_that_loses_to_the_one_in_use_does_not_replace_it() -> anyhow::Result<()> {
+    let rows = yes_no(600, 0.6);
+    let policy = Policy::default();
+    let mut in_use = studied(&rows, &policy)?
+        .model
+        .ok_or_else(|| anyhow::anyhow!("no model"))?;
+    in_use.decides_from = 0.0;
+    let mut noise = rows.clone();
+    for row in &mut noise {
+        let hidden = row.features["noise"].clone();
+        if row.decided_at < day(30) {
+            row.features["signal"] = hidden;
+        }
+    }
+    let setting = Setting {
+        policy: &policy,
+        reader: Reader::OneAnswer,
+        in_force: Some(&in_use),
+        looks: 0,
+    };
+    let found = study(&cases_of(&noise, &BTreeSet::new()), &setting)
+        .ok_or_else(|| anyhow::anyhow!("there is nothing to study"))?;
+
+    assert!(found.metrics["compared"]["gain"].as_f64() < Some(0.0));
+    assert_eq!(found.decision, Decision::Kept, "{}", found.reason);
     Ok(())
 }
 
@@ -135,40 +176,22 @@ fn never(critical: &[&str], never_wrongly: &[&str]) -> Policy {
 }
 
 #[test]
-fn study_one_mistake_that_may_never_happen_keeps_a_better_model_out() -> anyhow::Result<()> {
-    let mut rows = yes_no(600, 0.6);
-    let newest = rows
-        .iter_mut()
-        .rev()
-        .find(|row| row.features["signal"].as_f64() > Some(0.95))
-        .ok_or_else(|| anyhow::anyhow!("no clear case"))?;
-    newest.target = "false".to_owned();
-
-    let found = studied(&rows, &never(&[], &["true"]))?;
-
+fn study_answers_that_may_never_be_wrong_may_not_become_more_than_today() -> anyhow::Result<()> {
+    let policy = never(&[], &["true"]);
+    let mut careful = yes_no(600, 0.6);
+    for row in &mut careful {
+        row.incumbent = Some("false".to_owned());
+    }
+    let found = studied(&careful, &policy)?;
     assert_eq!(found.decision, Decision::Kept);
     assert!(
         found.reason.contains("may never be wrong"),
         "{}",
         found.reason
     );
-    assert_eq!(
-        studied(&rows, &Policy::default())?.decision,
-        Decision::Better
-    );
-    Ok(())
-}
 
-#[test]
-fn study_a_named_answer_the_test_hardly_holds_is_not_proven() -> anyhow::Result<()> {
-    let found = studied(&yes_no(600, 0.6), &never(&["forbids"], &[]))?;
-
-    assert_eq!(found.decision, Decision::Kept);
-    assert!(
-        found.reason.contains("forbids (0 of 10)"),
-        "{}",
-        found.reason
-    );
+    let found = studied(&yes_no(600, 0.6), &policy)?;
+    assert_eq!(found.decision, Decision::Activated, "{}", found.reason);
     Ok(())
 }
 
@@ -192,7 +215,6 @@ fn study_leaves_what_the_caller_would_not_act_on_to_todays_answer() -> anyhow::R
         (&compared["wins"], &compared["losses"]),
         (&json!(0), &json!(0))
     );
-    assert_eq!(unreachable.decision, Decision::Kept);
     Ok(())
 }
 
@@ -391,7 +413,10 @@ fn an_early_curve_uses_only_observed_outcomes_and_cannot_release_weights() -> an
     let last = rows.last_mut().ok_or_else(|| anyhow::anyhow!("no cases"))?;
     last.whole_point = true;
     last.source = "blind_check".into();
-    let policy = Policy::default();
+    let policy = Policy {
+        min_class_examples: 20,
+        ..Policy::default()
+    };
     let found = studied(&rows, &policy)?;
     assert_eq!(
         (found.decision, found.model),

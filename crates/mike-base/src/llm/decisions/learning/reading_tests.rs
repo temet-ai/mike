@@ -5,9 +5,10 @@ use serde_json::{Map, Value, json};
 
 use super::beside::Beside;
 use super::case::{Case, Evidence, cases_of};
-use super::census::{Census, Sample};
+use super::census::{Census, live_test};
 use super::cutoffs::Cutoffs;
 use super::evidence_store::{Today, evidence as evidence_of};
+use super::figures::pairs;
 use super::made_up_cases::{Dice, alone_with_the_models_in_force_now, day, evidence};
 use super::model::{Input, Kind, Model};
 use super::policy::Policy;
@@ -128,12 +129,12 @@ fn blocked_replacement_keeps_only_a_verified_call_and_gains_nothing() -> anyhow:
     let mut parts = split(std::slice::from_ref(&case), setting.policy)
         .ok_or_else(|| anyhow::anyhow!("no split"))?;
     parts.census = Some(&live);
-    let sample = Sample::of(&parts, &setting, &model, 1);
-    assert_eq!(sample.report["no_context"], 0);
-    assert_eq!(sample.report["paired"], 1);
-    assert_eq!(sample.report["worst_case"]["gain"], 0.0);
-    assert_eq!(sample.observed[0].before, case.incumbent);
-    assert_eq!(sample.observed[0].after, case.incumbent);
+    let report = live_test(&parts, &setting, &model);
+    assert_eq!(report["no_context"], 0);
+    assert_eq!(report["paired"], 1);
+    let observed = pairs(&parts.test, setting.reader, &model, None);
+    assert_eq!(observed[0].before, case.incumbent);
+    assert_eq!(observed[0].after, case.incumbent);
 
     case.incumbent = None;
     assert_eq!(reader.applied(&model, &case), None);
@@ -239,7 +240,7 @@ fn answer_whole_call_decides_all_or_nothing() {
 }
 
 #[test]
-fn answer_whole_call_with_a_question_no_model_answers_is_set_aside() {
+fn answer_read_together_with_a_question_of_another_axis_still_decides() {
     let _alone = alone_with_the_models_in_force_now();
     serve(0.5);
     let (state, mut questions) = call_of(&[Some(1.0)]);
@@ -248,12 +249,10 @@ fn answer_whole_call_with_a_question_no_model_answers_is_set_aside() {
         crate::llm::decisions::point::noul("Parked?", "Yes.", "No."),
     );
     let answers = answer("a_point", "v1", &state, &questions);
-    assert!(
-        answers
-            .values()
-            .all(|one| one.set_aside_by == Some(CALL_NOT_WHOLE))
-    );
     assert!(!answers.is_empty());
+    assert!(answers.values().all(|one| one.decides));
+    let calls = [(&state, &questions)];
+    assert!(!answers_all("a_point", "v1", calls.into_iter()));
 }
 
 fn calls(count: i64, one_has_no_numbers: bool) -> Vec<Evidence> {
@@ -307,10 +306,9 @@ fn study_whole_calls_measures_the_pick_and_not_each_answer() -> anyhow::Result<(
     };
 
     let better = studied(&calls(300, false))?;
-    assert_eq!(better.decision, Decision::Better, "{}", better.reason);
+    assert_eq!(better.decision, Decision::Activated, "{}", better.reason);
 
     let never_whole = studied(&calls(300, true))?;
-    assert_eq!(never_whole.decision, Decision::Kept);
     assert_eq!(never_whole.metrics["model"]["answered"], 0);
     assert_eq!(never_whole.metrics["compared"]["wins"], 0);
     assert_eq!(never_whole.metrics["compared"]["losses"], 0);

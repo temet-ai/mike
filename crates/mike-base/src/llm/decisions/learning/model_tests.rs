@@ -4,7 +4,6 @@ use super::case::{Inputs, Named};
 use super::compare::{GroupSum, Pair, chance_of_as_many_wins, compare, interval};
 use super::cutoffs::Cutoffs;
 use super::model::{Input, Kind, Model, Told, scaled_inputs, shares};
-use super::policy::Policy;
 
 fn model() -> Model {
     Model {
@@ -102,15 +101,6 @@ fn compare_counts_missing_pairs_apart_and_weighs_costs() {
         (1, 1, 1, 1)
     );
     assert!((found.gain - 1.0).abs() < 1e-9);
-    let protecting = |protected: Option<Vec<String>>| Policy {
-        protected,
-        ..Policy::default()
-    };
-    assert_eq!(found.worse_answers(&protecting(None)), ["false"]);
-    let only_yes = protecting(Some(vec!["true".to_owned()]));
-    assert!(found.worse_answers(&only_yes).is_empty());
-    assert!((Policy::default().may_lose("false", 100) - 2.0).abs() < 1e-9);
-    assert!(only_yes.may_lose("true", 100).abs() < 1e-9);
 }
 
 #[test]

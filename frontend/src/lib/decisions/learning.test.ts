@@ -37,7 +37,6 @@ describe('changeLines', () => {
 		if (!first) throw new Error('No activation in the fixture');
 		const said = (cause: Activation['cause']) => activationText({ ...first, cause, reason: 'Why' });
 		expect(said('better')).toBe('corrected: model 12 chosen. Why.');
-		expect(said('faster')).toBe('corrected: model 12 chosen. Same answers, faster. Why.');
 		expect(said('by_hand')).toBe('corrected: model 12 chosen. By hand. Why.');
 		expect(activationText({ ...first, axis: '*', reason: 'right on 5 of 6' })).toBe(
 			'every question: model 12 chosen. Right on 5 of 6.'

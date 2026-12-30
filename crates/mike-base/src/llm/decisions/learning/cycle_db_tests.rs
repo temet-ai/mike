@@ -7,7 +7,7 @@ use super::cycle::{Step, Terms, learn_from_new_evidence, put_in_force_by_hand};
 use super::evidence_store::evidence;
 use super::made_up_cases::{alone_with_the_models_in_force, answered_by_todays_model, yes_no};
 use super::replay::todays;
-use super::run_store::{Asked, in_force, is_used_live, questions, stands};
+use super::run_store::{Asked, in_force, questions};
 use super::served::{Reloaded, reload, served, stop};
 use super::{NewExample, upsert_examples, withdraw_examples};
 use crate::settings::SettingsOverlay;
@@ -49,14 +49,6 @@ pub struct World {
 
 impl World {
     pub async fn with_evidence() -> anyhow::Result<Option<Self>> {
-        let Some(world) = Self::before_timings().await? else {
-            return Ok(None);
-        };
-        world.add_timings().await?;
-        Ok(Some(world))
-    }
-
-    async fn before_timings() -> anyhow::Result<Option<Self>> {
         let Some(factory) = TestDb::bootstrap().await? else {
             return Ok(None);
         };
@@ -90,30 +82,8 @@ impl World {
         }))
     }
 
-    async fn add_timings(&self) -> anyhow::Result<()> {
-        let revision = super::speed::revision(&asked(), &self.overlay)
-            .ok_or_else(|| anyhow::anyhow!("missing revision"))?;
-        let question = crate::llm::decisions::point::noul("Right?", "yes", "no");
-        let decided = usize::from(served(POINT, VARIANT, AXIS).is_some());
-        let timing = json!({
-            "remaining": 2, "decided": decided, "full_fallback": true,
-            "lookup_us": 5, "fallback_us": 180000, "elapsed_us": 190000
-        });
-        sqlx::query(include_str!("timed_for_tests.sql"))
-            .bind(POINT)
-            .bind(VARIANT)
-            .bind(AXIS)
-            .bind(json!({(AXIS):question, "other":question}))
-            .bind(timing)
-            .bind(revision)
-            .bind(self.persist.host_machine())
-            .execute(self.persist.pool())
-            .await?;
-        Ok(())
-    }
-
     pub async fn learn(&self) -> anyhow::Result<(Step, String)> {
-        self.learn_on(true, true).await
+        self.learn_on(true).await
     }
 
     pub async fn apply(
@@ -146,23 +116,17 @@ impl World {
         Ok(())
     }
 
-    pub async fn learn_on(
-        &self,
-        decisions_are_on: bool,
-        evidence_is_whole: bool,
-    ) -> anyhow::Result<(Step, String)> {
+    pub async fn learn_on(&self, evidence_is_whole: bool) -> anyhow::Result<(Step, String)> {
         let asked = questions(&self.persist).await?;
         let [asked] = asked.as_slice() else {
             anyhow::bail!("one question expected, not {}", asked.len());
         };
         let terms = Terms {
             overlay: &self.overlay,
-            decisions_are_on,
             missing_evidence: (!evidence_is_whole).then_some("receipts could not be read"),
             now: Utc::now(),
         };
-        let run = learn_from_new_evidence(&self.persist, asked, &terms);
-        Ok(super::speed::FIXTURE_LOOKUP_MICROS.scope(100, run).await?)
+        Ok(learn_from_new_evidence(&self.persist, asked, &terms).await?)
     }
 
     async fn reload(&self) -> anyhow::Result<Reloaded> {
@@ -203,47 +167,16 @@ pub fn asked() -> Asked {
 #[tokio::test]
 async fn new_evidence_is_fitted_served_and_fitted_again_once_it_is_corrected() -> anyhow::Result<()>
 {
-    let Some(world) = World::before_timings().await? else {
+    let Some(world) = World::with_evidence().await? else {
         return Ok(());
     };
-    let (step, _) = world.learn_on(true, false).await?;
+    let (step, _) = world.learn_on(false).await?;
     assert_eq!((step, world.runs().await?), (Step::Waiting, 0));
-    let (step, reason) = world.learn_on(false, true).await?;
-    assert_eq!(step, Step::Kept);
-    assert!(
-        reason.starts_with("it passed, but the point is switched off"),
-        "{reason}"
-    );
-    assert_eq!(world.learn_on(false, true).await?.0, Step::Unchanged);
 
-    let (step, reason) = world.learn().await?;
-    assert_eq!(step, Step::Kept, "{reason}");
-    assert!(
-        reason.contains("waiting for comparable timings"),
-        "{reason}"
-    );
-    assert!(in_force(&world.persist, &asked()).await?.is_none());
-    assert_eq!(world.learn().await?.0, Step::Unchanged);
-    assert_eq!(world.runs().await?, 2);
-
-    world.add_timings().await?;
     let (step, reason) = world.learn().await?;
     assert_eq!(step, Step::Activated, "{reason}");
     assert_eq!(world.learn().await?.0, Step::Unchanged);
-    assert_eq!(world.runs().await?, 3);
-    let speed: serde_json::Value = sqlx::query_scalar(
-        "SELECT metrics->'speed' FROM decisions.learning_runs ORDER BY id DESC LIMIT 1",
-    )
-    .fetch_one(world.persist.pool())
-    .await?;
-    assert_eq!(speed["fit_only"]["p95_us"], 100);
-    assert_eq!(speed["overlaid"], 30);
-    assert_eq!(speed["fully_fitted"], 0);
-    assert!(
-        speed["saving_low_us"]
-            .as_f64()
-            .is_some_and(|low| low <= 0.0)
-    );
+    assert_eq!(world.runs().await?, 1);
 
     let loaded = world.reload().await?;
     assert_eq!((loaded.in_force, loaded.refused), (1, 0));
@@ -254,8 +187,8 @@ async fn new_evidence_is_fitted_served_and_fitted_again_once_it_is_corrected() -
             .await?;
     assert_eq!(reported, (first.artifact_id, "loaded".to_owned()));
 
-    world.add_timings().await?;
     withdraw_examples(&world.persist, &[world.examples[0].key()]).await?;
+    assert_eq!(world.reload().await?.in_force, 1, "it answers until then");
     let (step, reason) = world.learn().await?;
     assert_eq!(step, Step::Activated, "{reason}");
     assert!(world.reload().await?.changed);
@@ -324,7 +257,7 @@ async fn a_corrupt_a_worse_and_an_unwanted_model_are_each_taken_back() -> anyhow
         })
         .collect();
     upsert_examples(&world.persist, &wrong).await?;
-    let (step, reason) = world.learn_on(true, false).await?;
+    let (step, reason) = world.learn_on(false).await?;
     assert_eq!(step, Step::Waiting, "never applied, so no harm: {reason}");
     world.apply(good.artifact_id, &wrong, "true").await?;
     let rows = evidence(
@@ -340,7 +273,7 @@ async fn a_corrupt_a_worse_and_an_unwanted_model_are_each_taken_back() -> anyhow
             .map(|row| row.incumbent.is_some())
     };
     assert_eq!((kept("later:1"), kept("case:1")), (Some(false), Some(true)));
-    let (step, reason) = world.learn_on(true, false).await?;
+    let (step, reason) = world.learn_on(false).await?;
     assert_eq!(step, Step::TakenBack, "{reason}");
     assert!(reason.contains("in use its mistakes cost"), "{reason}");
 
@@ -374,37 +307,6 @@ async fn a_corrupt_a_worse_and_an_unwanted_model_are_each_taken_back() -> anyhow
 }
 
 #[tokio::test]
-async fn a_model_whose_evidence_went_answers_nowhere_and_nobody_can_bring_it_back()
--> anyhow::Result<()> {
-    let Some(world) = World::with_evidence().await? else {
-        return Ok(());
-    };
-    let (step, reason) = world.learn().await?;
-    assert_eq!(step, Step::Activated, "{reason}");
-    world.reload().await?;
-    let model = served(POINT, VARIANT, AXIS).ok_or_else(|| anyhow::anyhow!("not served"))?;
-    let id = Some(model.artifact_id);
-    assert!(put_in_force_by_hand(&world.persist, &asked(), None, "a pause").await?);
-    assert!(put_in_force_by_hand(&world.persist, &asked(), id, "it stands").await?);
-
-    withdraw_examples(&world.persist, &[world.examples[0].key()]).await?;
-    assert!(!stands(&world.persist, model.artifact_id).await?);
-    let reloaded = world.reload().await?;
-    assert_eq!((reloaded.in_force, reloaded.changed), (0, true));
-    assert_eq!(served(POINT, VARIANT, AXIS), None);
-    assert!(put_in_force_by_hand(&world.persist, &asked(), None, "out").await?);
-    assert!(!put_in_force_by_hand(&world.persist, &asked(), id, "back").await?);
-    assert!(in_force(&world.persist, &asked()).await?.is_none());
-
-    upsert_examples(&world.persist, &world.examples[..1]).await?;
-    assert!(
-        !stands(&world.persist, model.artifact_id).await?,
-        "a new revision is another example"
-    );
-    world.close().await
-}
-
-#[tokio::test]
 async fn models_that_cannot_be_checked_are_out_until_they_can() -> anyhow::Result<()> {
     let Some(world) = World::with_evidence().await? else {
         return Ok(());
@@ -426,7 +328,7 @@ async fn models_that_cannot_be_checked_are_out_until_they_can() -> anyhow::Resul
 
 #[tokio::test]
 async fn an_answer_of_another_model_is_not_todays_answer() -> anyhow::Result<()> {
-    let Some(world) = World::before_timings().await? else {
+    let Some(world) = World::with_evidence().await? else {
         return Ok(());
     };
     let today = todays(&asked(), &world.overlay);
@@ -458,41 +360,15 @@ async fn an_answer_of_another_model_is_not_todays_answer() -> anyhow::Result<()>
         .execute(world.persist.pool())
         .await?;
     let (step, reason) = world.learn().await?;
-    assert_eq!(step, Step::Kept);
-    assert!(reason.contains("only 0 of the 30 groups"), "{reason}");
+    assert_eq!(step, Step::Activated, "{reason}");
+    assert!(reason.starts_with("no case has"), "{reason}");
     let mut revised = world.examples[0].clone();
     revised.features["noise"] = json!(0.25);
     let synced = upsert_examples(&world.persist, &[revised]).await?;
     assert_eq!(synced.revised, 1);
-    assert_eq!(world.learn().await?.0, Step::Kept);
+    world.learn().await?;
     assert_eq!(world.learn().await?.0, Step::Unchanged);
     assert_eq!(world.runs().await?, 2);
-    assert!(is_used_live(&world.persist, &asked()).await?);
-    let pool = world.persist.pool();
-    sqlx::query("UPDATE decisions.attempts SET outcome = 'timeout'")
-        .execute(pool)
-        .await?;
-    assert!(!is_used_live(&world.persist, &asked()).await?);
-    sqlx::query("UPDATE decisions.attempts SET outcome = 'answered'")
-        .execute(pool)
-        .await?;
-    for (by, counts) in [
-        ("fallback", false),
-        ("operator", true),
-        ("review_label", true),
-    ] {
-        sqlx::query("UPDATE decisions.effects SET overridden_by = $1")
-            .bind(by)
-            .execute(pool)
-            .await?;
-        let used = is_used_live(&world.persist, &asked()).await?;
-        assert_eq!(used, counts, "{by}");
-    }
-    sqlx::query("UPDATE decisions.effects SET status = 'intended'")
-        .execute(world.persist.pool())
-        .await?;
-    assert!(!is_used_live(&world.persist, &asked()).await?);
-    super::speed::tests::check_rule_revision(&world.persist).await?;
     super::replay_tests::check_rule_incumbents(&world.persist, &world.examples[0]).await?;
     world.close().await
 }

@@ -9,7 +9,7 @@ use super::calibration::Calibration;
 use super::case::{Case, Cases, Inputs, groups_in};
 use super::compare::{Comparison, Pair, compare, doubt_after};
 use super::draw::wanted;
-use super::figures::{against_rule, alone, curve, never_allowed, pairs, slowest_micros};
+use super::figures::{against_rule, alone, curve, forbidden, pairs};
 use super::fit::Fitted;
 use super::floor::decides_from;
 use super::model::{FORMAT, Kind, Model};
@@ -20,15 +20,10 @@ use super::reading::Reader;
 use super::simple::{best_simple_rule, commonest_answer};
 use super::split::Split;
 
-const FLAWLESS_FROM: usize = 50;
-pub(super) const MOST_MICROS: u64 = 5_000;
-pub(super) const LEAST_COVERAGE_FOR_SPEED: f64 = 0.2;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Decision {
-    Better,
-    Faster,
+    Activated,
     Kept,
     Insufficient,
 }
@@ -187,37 +182,13 @@ pub(super) fn missing_to_train(
 }
 
 struct Figures {
-    bound: Option<super::bound::Bound>,
     compared: Comparison,
-    on_part_of_the_point: Comparison,
-    commonest: Option<Comparison>,
-    commonest_on_the_whole_point: Option<Comparison>,
-    calibration_cases_missing: usize,
-    reserved: Comparison,
-    micros: u64,
-    coverage: f64,
-    lost_answers: usize,
-    try_speed: bool,
-    is_flawless: bool,
-    never_allowed: Option<String>,
-    unproven: Vec<String>,
+    forbidden: (usize, usize),
 }
 
 #[path = "judgement.rs"]
 mod judgement;
 use judgement::judged;
-
-fn unproven(cases: &[&Case], policy: &Policy) -> Vec<String> {
-    let enough = policy.proving_cases();
-    let seen = by_answer(cases);
-    policy
-        .needs_proof_on()
-        .into_iter()
-        .map(|answer| (answer, seen.get(answer).copied().unwrap_or(0)))
-        .filter(|(_, cases)| *cases < enough)
-        .map(|(answer, cases)| format!("{answer} ({cases} of {enough})"))
-        .collect()
-}
 
 fn never_learned(model: &Model, cases: &[&Case]) -> usize {
     cases
@@ -249,48 +220,25 @@ fn evaluated(
         .as_ref()
         .map(|rule| versus(against_rule(&split.test, model, rule)));
     let alone = alone(&split.test, reader, model);
-    let sample = super::census::Sample::of(split, setting, model, seed);
-    let (whole, part) = (sample.measured, sample.remaining);
-    let effective = sample.observed;
-    let lost_answers = effective
-        .iter()
-        .filter(|p| p.before.is_some() && p.after.is_none())
-        .count();
+    let of_today = pairs(&split.test, reader, model, setting.in_force);
+    let commonest = against_always(&split.test);
     let figures = Figures {
-        bound: sample.bound,
-        compared: versus(effective),
-        lost_answers,
-        try_speed: false,
-        on_part_of_the_point: versus(pairs(&part, reader, model, setting.in_force)),
-        commonest: against_always(&split.test),
-        commonest_on_the_whole_point: against_always(&whole),
-        calibration_cases_missing: calibration.required_for(split, policy),
-        reserved: versus(pairs(&split.reserved, reader, model, setting.in_force)),
-        micros: slowest_micros(model, &split.test),
-        coverage: whole
-            .iter()
-            .filter(|case| reader.decided(model, case).is_some())
-            .count() as f64
-            / whole.len().max(1) as f64,
-        never_allowed: never_allowed(&split.test, reader, model, policy)
-            .or_else(|| never_allowed(&split.reserved, reader, model, policy)),
-        unproven: unproven(&whole, policy),
-        is_flawless: split.test.len() >= FLAWLESS_FROM && alone["right"] == split.test.len(),
+        compared: versus(of_today.clone()),
+        forbidden: forbidden(&of_today, policy),
     };
     let metrics = json!({
-        "live_test": sample.report,
+        "live_test": super::census::live_test(split, setting, model),
         "compared": figures.compared,
-        "compared_on_part_of_the_point": figures.on_part_of_the_point,
         "model": alone,
         "commonest_answer": measured(
-            figures.commonest.as_ref(),
+            commonest.as_ref(),
             "every case has its own options, so no answer is the commonest",
         ),
         "simple_rule": {
             "rule": rule,
             "compared": measured(of_rule.as_ref(), "no single input tells the answers apart"),
         },
-        "reserved": figures.reserved,
+        "reserved": versus(pairs(&split.reserved, reader, model, setting.in_force)),
         "learning_curve": curve(split, &calibration.cases, model),
         "calibration": calibration.metrics(&split.test, reader, model),
         "test_cases_whose_options_are_not_known": split.test.iter().filter(|case| case.offered == Offered::NotKnown).count(),
@@ -299,10 +247,6 @@ fn evaluated(
         "calibration_log_loss": fitted.calibration_log_loss,
         "decides_from": model.decides_from,
         "earlier_looks_at_this_test": setting.looks,
-        "slowest_micros": figures.micros,
-        "score_p95_us": figures.micros,
-        "whole_fit_coverage": figures.coverage,
-        "lost_answers": figures.lost_answers,
     });
     (figures, metrics)
 }
@@ -390,9 +334,8 @@ pub fn study(cases: &Cases, setting: &Setting<'_>) -> Option<Study> {
         None => (ordinary, None),
     };
     let seed = seed_of(&study.manifest_digest);
-    let (mut figures, mut metrics) = evaluated(&split, &calibration, &fitted, setting, seed);
-    (study.decision, study.reason) = judged(&mut figures, setting);
-    metrics["try_speed"] = figures.try_speed.into();
+    let (figures, mut metrics) = evaluated(&split, &calibration, &fitted, setting, seed);
+    (study.decision, study.reason) = judged(&figures, setting);
     metrics["ngram_fit"] = ngrams;
     if let Some(report) = dialogue {
         metrics["context_reader"] = report;

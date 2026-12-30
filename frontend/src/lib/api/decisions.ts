@@ -370,7 +370,7 @@ export interface Fit {
 }
 
 export type ActivationCause =
-	'better' | 'faster' | 'worse_in_use' | 'unreadable' | 'evidence_withdrawn' | 'by_hand';
+	'better' | 'worse_in_use' | 'unreadable' | 'evidence_withdrawn' | 'by_hand';
 
 export type LoadStatus = 'loaded' | 'corrupt' | 'too_new' | 'stopped';
 

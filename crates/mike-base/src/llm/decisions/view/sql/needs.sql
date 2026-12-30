@@ -7,7 +7,7 @@ WITH have AS (
      GROUP BY e.variant, e.axis
 )
 SELECT DISTINCT ON (h.variant, h.axis)
-       h.variant, h.axis, h.ranked, p.min_test_groups AS groups, p.min_class_examples AS per_answer,
+       h.variant, h.axis, h.ranked, p.min_class_examples AS per_answer,
        EXISTS (SELECT 1 FROM decisions.learning_runs r
                 WHERE r.point = $1 AND r.variant = h.variant AND r.axis = h.axis) AS has_run
   FROM have h

@@ -77,7 +77,7 @@ fn offered_options_let_through_exactly_what_live_lets_through() -> anyhow::Resul
 }
 
 #[test]
-fn study_choice_whose_options_nobody_kept_never_goes_in_force() -> anyhow::Result<()> {
+fn study_choice_whose_options_nobody_kept_wins_nothing() -> anyhow::Result<()> {
     let with = |offered: fn(&Value) -> Option<Value>| {
         let mut rows = ranked(600);
         for row in &mut rows {
@@ -87,16 +87,14 @@ fn study_choice_whose_options_nobody_kept_never_goes_in_force() -> anyhow::Resul
     };
 
     let known = with(|offered| Some(offered.clone()))?;
-    assert_eq!(known.decision, Decision::Better, "{}", known.reason);
+    assert_eq!(known.decision, Decision::Activated, "{}", known.reason);
     assert_eq!(known.metrics["test_cases_whose_options_are_not_known"], 0);
 
     let unknown = with(|_| None)?;
-    assert_eq!(unknown.decision, Decision::Kept, "{}", unknown.reason);
     assert_eq!(unknown.metrics["compared"]["wins"], 0);
     assert_ne!(unknown.metrics["test_cases_whose_options_are_not_known"], 0);
 
     let others = with(|_| Some(json!({"type": "choice", "options": ["m0", "another"]})))?;
-    assert_eq!(others.decision, Decision::Kept, "{}", others.reason);
     assert_eq!(others.metrics["compared"]["wins"], 0);
     Ok(())
 }
