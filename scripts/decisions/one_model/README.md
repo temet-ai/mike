@@ -6,11 +6,11 @@ mike's scheduled job `decision_model` runs them every night with `mike decisions
 | File | What it does |
 |---|---|
 | `nightly.sh` | One night: new outcomes, a training, and the trained model goes live. Then both models are scored, for the record. After a stop it goes on in the next hour |
-| `prepare.py . 80 50 2400` | Splits the examples. The first time it takes all of them, later those that never trained, the newest first, and a sample of the others: 2,400 a night. `split.json` lists the ones that trained. The test holds the newest work of each question, whole sessions at a time, and every reserved group. The two numbers cap how often one answer to one question may train: from outcomes, and from labels |
+| `prepare.py . 80 50 2400` | Splits the examples. The first time it takes all of them, later those that never trained, the newest first, and a sample of the others: 2,400 a night. `split.json` lists the ones that trained. The test holds at most 20 cases of a question and at most a fifth of them, whole sessions at a time, only sessions that never trained, and every reserved group. All other outcomes train, those of an earlier test too. The two numbers cap how often one answer to one question may train: from outcomes, and from labels |
 | `run.sh train`, `run.sh score` | Trains, or scores the model before and the new one on the same unseen cases. After a stop, run it again: it goes on from the last save |
 | `train.py` | LoRA on the 4-bit model, one example at a time. Only the answer's word is worked out, which keeps it under 5 GB. Every 800 steps it checks 240 unseen cases and keeps the best version in `best/` |
 | `guard.sh` | Asks the live model a real question each minute while a training runs, and starts it again when it cannot answer. Its `/health` says ok also when every call fails |
-| `score.py`, `check.py` | How often a model is right, per question, beside always giving the commonest answer |
+| `score.py`, `check.py` | How often a model is right, per question, beside always giving the commonest answer. `score.py` takes the cases of each answer in turn, so that the commonest answer alone does not score well, and goes on where a stop left it |
 | `scores.py` | Turns the scores into the figures mike records. They decide nothing |
 | `serve.sh <name>` | Changes the login service and mike's settings to a packed model, and puts the old one back when it cannot answer |
 | `pack.sh <name>` | Turns `best/` into a file the live server loads, with the question format of the live one |
@@ -33,5 +33,9 @@ These files hold what sessions said. Keep them out of a repository and delete th
   wrong. 2e-5 is in use since.
 - A check on 80 cases went from 0.629 to 0.843 because of a few cases the model was sure and wrong about, while the loss on
   each example before it was learned still fell. The check now has 240 cases and caps what one case can cost.
+- The test once held 6,673 of 17,290 outcomes, for good, while 12 cases of a question were scored. How a turn was delivered
+  had 20 outcomes and all of them were in it, so that question never trained.
+- Texts over 6,500 characters were left out until 31 December 2026. They are one in seven, and nearly all of the outcomes
+  for some questions.
 - A build beside the training took free memory down to 8%. A deploy now makes the training save and wait, and a compile
   ahead of a merge is left out while it runs (`scripts/lib/model-training.sh`). Start no other large build there meanwhile.
