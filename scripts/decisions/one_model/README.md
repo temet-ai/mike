@@ -16,6 +16,37 @@ mike's scheduled job `decision_model` runs them every night with `mike decisions
 | `pack.sh <name>` | Turns `best/` into a file the live server loads, with the question format of the live one |
 | `live_text.py` | Writes a case kept outside mike as the question the model is asked. It must match `ours/prompt.rs` and `ours/fit.rs` |
 
+## The reader
+
+A small encoder that gives the shares of every answer in a few milliseconds, on the Neural Engine of the Mac that serves
+the model (#1067). mike asks it when the server at `local_answers.url` is `reader_server.m`.
+
+| File | What it does |
+|---|---|
+| `reader_engine.py` | Writes a trained reader as the server loads it: a Core ML program for each page length, the word table, and the weights that turn a reading into answers. Its head says what a page looks like and why |
+| `reader_pack.sh <weights> <tokenizer.json>` | Runs it and moves the folder into `~/.local/share/mike/readers` when it is complete. The server finds it within five seconds. The three newest readers stay |
+| `reader_server.m`, `reader_pages.h` | The server. `reader_pages.h` is the request and the checks on it |
+| `reader_install.sh <address> <port>` | Compiles the server and has launchd run it as `ai.temet.mike.decision-reader`. The server before it comes back when the new one does not answer |
+| `reader_check.py <address> <port>` | Asks a running server: a part must get the same shares wherever it stands on a page, and bad requests must be refused |
+
+### What makes a reader's call slow
+
+Measured on an M3 Pro with the 17M encoder, 512 tokens, on 31 December 2026. Look here first when calls get slow.
+
+| What happens | What a call then takes | What holds it off |
+|---|---|---|
+| macOS lets a thread that has slept go on on a slow core at 0.9 GHz | 2.5 ms on the engine, not 1.9 | A real-time thread inside a work interval with a deadline. It needs both |
+| The engine's controller switches off after 5 s without work | 20 to 24 ms | Any page every 4 s |
+| macOS lets go of a program after 10 s without use | 3.5 to 5 ms, not 2.4 | Each page length reads a small page every 8 s |
+| The Mac's Wi-Fi radio naps between packets | up to 100 ms more on the way | A packet of one byte every 0.1 s from the machine that asks: of 61 echoes none took over 4 ms, without it 7 of 56 took over 20. The Mac itself may not send it: macOS refuses background programs the local network |
+| A program has an operation the engine cannot do | a fifth more, and the processor's share is the first to suffer | `MLComputePlan` lists where each operation runs. All of them belong on the engine |
+| A table of numbers is over 2 MB | a quarter more | One operation for each head, and long pages in halves |
+
+The first load of a new reader takes about a minute, because macOS compiles its programs once. The one before it answers
+meanwhile.
+
+`test_reader_engine.py` needs a Mac with coremltools. It holds the programs against the encoder written out in numpy.
+
 ## Where the examples come from
 
 - `examples.jsonl`: `mike decisions training-set --out examples.jsonl`. What happened later proved each answer.

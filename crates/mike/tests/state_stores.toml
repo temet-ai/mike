@@ -218,6 +218,42 @@ kind = "local"
 reason = "count of this process's calls at the model that somebody waits for; other calls stand aside meanwhile"
 
 [[store]]
+file = "crates/mike-base/src/llm/decisions/ours/reader/awake.rs"
+name = "WAY"
+kind = "local"
+reason = "which machine this process asked last and when, so that its network stays awake between calls"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/ours/reader/mod.rs"
+name = "SERVER"
+kind = "local"
+reason = "what the model's server says its reader knows, fetched again when the server names another reader"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/ours/reader/mod.rs"
+name = "LOOKING"
+kind = "local"
+reason = "lets one call ask the model's server what its reader knows while the others wait for that"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/ours/reader/text.rs"
+name = "LONG_ID"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/ours/reader/text.rs"
+name = "PATH"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/ours/reader/text.rs"
+name = "TIME"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
 file = "crates/mike-base/src/llm/decisions/ours/routes.rs"
 name = "BUILT_IN"
 kind = "local"

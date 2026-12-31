@@ -12,7 +12,7 @@ use super::fit;
 use super::parts::Parts;
 use super::routes::{Corrections, Lane};
 use super::sheet::{self, Sheet};
-use super::{Answered, outcome_of};
+use super::{Answered, outcome_of, reader};
 use crate::analysis::embeddings::egress::is_loopback_url;
 use crate::llm::decisions::record::CallResult;
 use crate::llm::decisions::{Answer, DecisionRequest, DecisionResponse, schema_error};
@@ -24,10 +24,12 @@ const NO_SHEETS_HERE: [u16; 2] = [404, 501];
 const PIECE_CHARS: usize = 1_500;
 const SHEETS: &str = "/v1/systemone";
 
-static HTTP: LazyLock<Option<reqwest::Client>> = LazyLock::new(|| {
+pub(super) static HTTP: LazyLock<Option<reqwest::Client>> = LazyLock::new(|| {
     crate::http_client::builder("local-decisions")
         .connect_timeout(CONNECT_WITHIN)
         .redirect(Policy::none())
+        .pool_idle_timeout(None)
+        .tcp_keepalive(KEPT_OPEN)
         .no_proxy()
         .build()
         .inspect_err(
@@ -37,6 +39,7 @@ static HTTP: LazyLock<Option<reqwest::Client>> = LazyLock::new(|| {
 });
 
 const CONNECT_WITHIN: Duration = Duration::from_millis(800);
+const KEPT_OPEN: Duration = Duration::from_secs(30);
 
 mod admission;
 mod loading;
@@ -105,7 +108,13 @@ impl LocalModel {
     }
 
     pub fn revision(&self, point: &str) -> String {
-        format!("{}+{}", self.recorded_as, self.corrections.revision(point))
+        let reader =
+            reader::name_at(self.address()).map_or_else(String::new, |by| format!("+{by}"));
+        format!(
+            "{}+{}{reader}",
+            self.recorded_as,
+            self.corrections.revision(point)
+        )
     }
 
     pub async fn answer(
@@ -122,15 +131,20 @@ impl LocalModel {
         let asked = if Instant::now() >= deadline {
             Ok(Err(LlmError::Timeout))
         } else {
-            parts.waiting();
-            let answers = admission::ask(self, point, request, lane, &parts);
+            let answers = self.readings(point, request, lane, &parts);
             tokio::time::timeout_at(deadline, answers).await
         };
         let took = started.elapsed();
         let latency_ms = i32::try_from(took.as_millis()).ok();
         let (outcome, result) = match asked {
             Ok(Ok(read)) if Instant::now() < deadline => {
-                return self.answered(body, read, latency_ms, &parts.adding_up_to(took));
+                return self.answered(
+                    body,
+                    read,
+                    parts.reader(),
+                    latency_ms,
+                    &parts.adding_up_to(took),
+                );
             }
             Ok(Err(error)) => (outcome_of(&error), error),
             Ok(Ok(_)) | Err(_) => ("timeout", LlmError::Timeout),
@@ -147,6 +161,32 @@ impl LocalModel {
         (body, call, Err(result))
     }
 
+    fn address(&self) -> &str {
+        self.url.trim().trim_end_matches('/')
+    }
+
+    fn may_ask(&self) -> bool {
+        self.may_leave || is_loopback_url(&self.url)
+    }
+
+    async fn readings(
+        &self,
+        point: &str,
+        request: &DecisionRequest,
+        lane: Lane,
+        parts: &Parts,
+    ) -> Result<BTreeMap<String, Read>, LlmError> {
+        if self.may_ask()
+            && let Some(answers) = reader::answer(self.address(), point, request, parts).await
+        {
+            let answers = answers?;
+            parts.answered_by(&answers.by);
+            return Ok(answers.read);
+        }
+        parts.waiting();
+        admission::ask(self, point, request, lane, parts).await
+    }
+
     async fn every_question(
         &self,
         point: &str,
@@ -154,7 +194,7 @@ impl LocalModel {
         lane: Lane,
         parts: &Parts,
     ) -> Result<BTreeMap<String, Read>, LlmError> {
-        if !self.may_leave && !is_loopback_url(&self.url) {
+        if !self.may_ask() {
             return Err(LlmError::Transport(
                 "the local model is on another machine and semantic.allow_remote_embedding is off"
                     .to_owned(),
@@ -221,7 +261,7 @@ impl LocalModel {
         let http = HTTP
             .as_ref()
             .ok_or_else(|| LlmError::Transport("no HTTP client".to_owned()))?;
-        let url = format!("{}{path}", self.url.trim().trim_end_matches('/'));
+        let url = format!("{}{path}", self.address());
         let response = http
             .post(url)
             .header("x-request-id", request_id.to_string())
@@ -264,9 +304,11 @@ impl LocalModel {
         &self,
         body: Value,
         read: BTreeMap<String, Read>,
+        reader: Option<String>,
         latency_ms: Option<i32>,
         parts_ms: &Value,
     ) -> Answered {
+        let by = reader.map_or_else(|| self.recorded_as.clone(), |by| format!("{PROVIDER}/{by}"));
         let sent = parts_ms["joined_request_id"].is_null();
         let tokens = if sent {
             read.values().map(|r| r.tokens).sum()
@@ -283,7 +325,7 @@ impl LocalModel {
             outcome: "ok",
             response_raw: Some(Value::Object(raw).to_string()),
             answers: serde_json::to_value(&answers).ok(),
-            served_model: Some(self.recorded_as.clone()),
+            served_model: Some(by.clone()),
             provider: Some(PROVIDER.to_owned()),
             usage: Some(json!({
                 "input_tokens": tokens,
@@ -296,7 +338,7 @@ impl LocalModel {
             ..CallResult::default()
         };
         let response = DecisionResponse {
-            model: self.recorded_as.clone(),
+            model: by,
             answers,
             usage: CallUsage {
                 prompt_tokens: Some(tokens),
