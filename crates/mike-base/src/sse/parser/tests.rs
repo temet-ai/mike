@@ -401,3 +401,18 @@ async fn test_content_block_stop_resets_block_type() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn a_stream_that_starts_with_a_byte_order_mark_is_read() -> anyhow::Result<()> {
+    let start = r#"{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_01","name":"bash"}}"#;
+    let mut stream = b"\xEF\xBB\xBF".to_vec();
+    stream.extend_from_slice(&sse_bytes("content_block_start", start));
+
+    let events = run_parser_with_events(vec![Bytes::from(stream)]).await?;
+
+    assert!(matches!(
+        events.as_slice(),
+        [ProxyEvent::ToolUseStart { .. }]
+    ));
+    Ok(())
+}

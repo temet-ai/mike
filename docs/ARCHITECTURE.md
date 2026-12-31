@@ -555,7 +555,7 @@ Upstream SSE stream (Bytes chunks)
 
 - Bounded mpsc channel (32–64 items) for the parser
 - If the parser is slow, backpressure propagates to the upstream read, which slows the client stream — correct behavior
-- Parser task uses `eventsource-stream` for robust SSE parsing (handles split UTF-8, multi-line data)
+- Parser task reads SSE with mike's own `SseDecoder` (handles split UTF-8, multi-line data, a leading byte order mark)
 - Client disconnect detected via sender close — triggers upstream request cancellation
 - `Bytes::clone()` is O(1) (Arc refcount bump); no data copy on the tee
 
@@ -1313,7 +1313,7 @@ Rust doesn't have classes, services, or dependency injection. The pattern is **d
 | `proxy/` | Core proxy domain. `handler.rs` is the thin axum entry point for `/v1/*` and `/v2/*`; `engine/` holds the actual pipeline (`request_pipeline.rs`, `mutation_stages.rs`, `guards.rs`, `capture_register.rs`, `finalize.rs`). `response/` splits streaming from buffered responses. `upstream.rs` handles reqwest forwarding and URI rewriting. `headers.rs` is pure header filtering/rewriting. `remote_control/` is the push channel into a live session. |
 | `pipeline/` | The stage abstraction the mutating stages implement: `RequestStage`, `StageBody`, `StageContext`, and `STAGE_ORDER` — the declared order §3 lists. Each domain module contributes its own `stage.rs`. |
 | `extract/` | Pure functions for request/response body inspection. `request/` extracts model, prompt, system, tools, params, session_id. `response.rs` extracts usage, stop_reason, text/thinking/tool deltas. `content.rs` has content block helpers. No async, no state, fully unit-testable. |
-| `sse/` | SSE parsing and tee. `tee.rs` is the channel-based byte-tee. `parser/` is the eventsource-stream wrapper that emits `ProxyEvent`s. |
+| `sse/` | SSE parsing and tee. `tee.rs` is the channel-based byte-tee. `parser/` decodes the stream (`decoder.rs`) and emits `ProxyEvent`s. |
 | `capture/` | The capture-path helpers the engine calls: request-id reservation and session admission at arrival, tool-result attachment, in-flight registration. |
 | `store/` | In-memory request store. `mod.rs` is `RequestStore` (`Arc<RwLock<RequestStore>>`). `models/` holds `InterceptedRequest`, `RequestStatus`, `TokenUsage`, `ProxyEvent`. `reminders.rs` is the per-session pending-reminder queue (`enqueue_reminder`). `updater/` is the background event consumer that applies `StoreEvent`s. `persistence/` holds Postgres write paths and `rehydrate/` the read paths. `operator_turns/` manages the OPEN→CLOSED lifecycle. |
 | `api/` | Inspect bind REST/WS. `manifest.rs` builds the router and declares each route's MCP coverage (tool, resource, or exempt); `manifest/` holds the per-domain route tables. `handlers/` holds per-resource REST handlers for `/api/*`. `ws.rs` broadcasts `ProxyEvent` to WebSocket subscribers. `host_guard.rs` is the Host/Origin allow-list middleware. |
@@ -1415,7 +1415,7 @@ Upstream body stream (reqwest Bytes chunks)
         +──── body_tx (mpsc 32-slot) ──────────────► client (Body::from_stream)
         |
         +──── parser_tx (mpsc 64-slot) ────────────► parser task
-                                                       (eventsource-stream,
+                                                       (SseDecoder,
                                                         emits ProxyEvent stream)
 ```
 

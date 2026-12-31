@@ -6771,7 +6771,6 @@ SOFTWARE.
 Used by:
 - asn1-rs-impl 0.2.0 (https://github.com/rusticata/asn1-rs.git)
 - chrono 0.4.45 (https://github.com/chronotope/chrono)
-- eventsource-stream 0.2.3 (https://github.com/jpopesculian/eventsource-stream)
 - pear 0.2.9 (https://github.com/SergioBenitez/Pear)
 - pear_codegen 0.2.9 (https://github.com/SergioBenitez/Pear)
 - r-efi 5.3.0 (https://github.com/r-efi/r-efi)
