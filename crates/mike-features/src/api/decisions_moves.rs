@@ -5,6 +5,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::llm::decisions::moves::{MoveFigures, NewMove};
+use crate::llm::decisions::ours::Ours;
 use crate::local_judge::LocalAnswerSettings;
 use crate::local_judge::ask::{may_leave_the_machine, refused_address};
 use crate::parts::PartSettings as _;
@@ -62,7 +63,7 @@ fn plain_fault(request: &MoveRequest, settings: &LocalAnswerSettings) -> Option<
 }
 
 pub fn judge_of_turns(overlay: &SettingsOverlay) -> String {
-    format!("local/{}", overlay.decisions_local_model)
+    Ours::at("turn_judge", overlay).model().to_owned()
 }
 
 pub fn is_a_judge(answerer: &str) -> bool {

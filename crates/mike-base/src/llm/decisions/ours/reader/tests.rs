@@ -185,6 +185,27 @@ async fn a_server_without_a_reader_is_left_alone() {
 }
 
 #[tokio::test]
+async fn questions_are_recorded_under_the_name_of_the_reader_once_it_is_known() {
+    let server = MockServer::start().await;
+    knows(&server, "reader-1").await;
+    let reply = ResponseTemplate::new(200).set_body_bytes(body(&[&[0.2, 0.8]]));
+    reads(&server, "reader-1", reply).await;
+    let before = model(server.uri());
+    assert_eq!(before.name(), "local/large");
+    let (_, call, _) = before
+        .answer(
+            "p",
+            &request(&["sure"]),
+            Lane::Waited,
+            Duration::from_secs(10),
+        )
+        .await;
+    assert_eq!(call.served_model.as_deref(), Some("local/reader-1"));
+    assert_eq!(model(server.uri()).name(), "local/reader-1");
+    assert_eq!(model(format!("{}/", server.uri())).name(), "local/reader-1");
+}
+
+#[tokio::test]
 async fn a_reader_that_was_replaced_is_read_about_again_and_the_call_is_answered() {
     let server = MockServer::start().await;
     knows(&server, "reader-1").await;
