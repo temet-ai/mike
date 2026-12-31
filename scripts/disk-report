@@ -14,7 +14,8 @@
 # Default machines: this one, mac:projects/temet/mike, infra:projects/mike and
 # deus:projects/temet/mike (checkouts relative to the remote home). A line starting
 # "PROBLEM" needs fixing: a volume under DISK_REPORT_FLOOR_GB (default 30, the build sweep's
-# floor) or a build sweep that has not run for 12 hours. Exit status 1 when any machine has one.
+# floor), a build sweep that has not run for 12 hours, or on a Mac an installed build sweep whose
+# files differ from the checkout's. Exit status 1 when any machine has one.
 set -u
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -64,6 +65,13 @@ fi
 if [ -n "${log}" ]; then
   last="$(grep 'leftover-sweep: .* worktree(s) (' "${log}" | tail -n 1)"
   if [ -n "${last}" ]; then echo "${host}: last sweep run: ${last#*leftover-sweep: * }"; fi
+fi
+# A checkout from before this file existed has no answer.
+if [ -f "${checkout}/scripts/lib/build-sweep.sh" ]; then
+  . "${checkout}/scripts/lib/build-sweep.sh"
+  if [ "$(build_sweep_state "${checkout}")" = differs ]; then
+    echo "PROBLEM ${host}: the installed build sweep differs from ${checkout}; run scripts/install-cargo-sweep there"
+  fi
 fi
 PROBE
 

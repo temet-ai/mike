@@ -3,7 +3,8 @@
 # without a build, a server, a database, launchctl or systemctl. Every case runs against a
 # temporary HOME; MANAGED_SERVICE_PLATFORM picks the launchd or the systemd branch on any machine.
 # The last part runs the real deploy-proxy.sh against stand-ins for every program it starts, and
-# checks what it does to the prompt assistant (scripts/lib/prompt-assistant.sh).
+# checks what it does to the prompt assistant (scripts/lib/prompt-assistant.sh) and to the build sweep
+# installed on a Mac (scripts/lib/build-sweep.sh), whose installer is a stand-in too.
 #
 # Usage: scripts/test-managed-service-deploy     Exit: 0 = no FAIL. A case missing a prerequisite
 # prints NOT RUN and is never counted as a pass (MANAGED_SERVICE_TEST_REQUIRES overrides "awk grep").
@@ -206,7 +207,7 @@ eq "nothing answering is not a new process" "1" "$(wait_case "" old-gen)"
 eq "with no previous generation, any answer counts" "0" "$(wait_case any-gen "")"
 
 # ── the scripts parse, and detection comes before .env ───────────────────────
-for script in scripts/deploy-proxy.sh scripts/start-proxy.sh scripts/lib/managed-service.sh scripts/lib/prompt-assistant.sh scripts/test-managed-service-deploy; do
+for script in scripts/deploy-proxy.sh scripts/start-proxy.sh scripts/lib/managed-service.sh scripts/lib/prompt-assistant.sh scripts/lib/build-sweep.sh scripts/disk-report scripts/test-managed-service-deploy; do
     if bash -n "$root/$script" 2>/dev/null; then ok "bash -n $script"; else bad "bash -n $script"; fi
 done
 order="$(awk '
@@ -241,12 +242,14 @@ cutover_case() {
         SERVICE_BIN="$d/bin/mike" STAGED_BIN="$d/staged" PREV_BIN="$d/prev" DEPLOYED_BIN="$d/deployed"
         PID_FILE="$d/pid" DEPLOY_DIR="$d" PROJECT_ROOT="$d" SMOKE_LOG="$d/smoke" SERVICE_ID=test.service
         INSPECT_ADDR=127.0.0.1:1 MIKE_ADDR=127.0.0.1:2 SERVICE_WAIT_SECONDS=1 CUTOVER_DONE=false
+        HEAD_SHA=the-commit-built
         after_first="$1" after_second="$2"
         verify_live_build_sha() { :; }; refresh_mike_cli() { :; }
         managed_service_log() { echo "$d/no-log"; }
         sync_service_sidecar() { echo "sidecar synced"; }
         route_codex_through_sidecar() { echo "Codex routed, sidecar in place: $(grep -c '^sidecar synced$' "$d/out")"; }
         update_prompt_assistant() { echo "assistant looked at"; }
+        renew_build_sweep() { echo "sweep looked at"; }
         managed_service_restart() { echo $(( $(cat "$d/restarts") + 1 )) >"$d/restarts"; }
         health_boot_generation() {
             case "$(cat "$d/restarts")" in 0) echo old ;; 1) echo "$after_first" ;; *) echo "$after_second" ;; esac
@@ -260,6 +263,7 @@ d="$(cutover_case new unused)"
 eq "a new process answering is a successful cutover" "0" "$(cat "$d/rc")"
 eq "after a cutover the service runs the staged binary" "staged" "$(cat "$d/bin/mike")"
 eq "after a cutover the record holds the staged binary" "staged" "$(cat "$d/deployed" 2>/dev/null)"
+eq "after a cutover the record names the commit that was built" "the-commit-built" "$(cat "$d/mike.deployed.commit" 2>/dev/null)"
 eq "the sidecar is looked at only after the proxy is healthy" "1" "$(grep -c 'sidecar synced' "$d/out")"
 eq "Codex is routed once the sidecar is in place" "1" "$(grep -c 'Codex routed, sidecar in place: 1' "$d/out")"
 d="$(cutover_case old rolled-back)"
@@ -268,6 +272,7 @@ eq "a failed cutover puts the previous binary back" "previous" "$(cat "$d/bin/mi
 eq "rollback is reported only when a new process answered" "1" "$(grep -c 'Rollback succeeded' "$d/out")"
 eq "a failed cutover leaves the sidecar alone" "0" "$(grep -c 'sidecar synced' "$d/out")"
 eq "a failed cutover leaves the prompt assistant alone" "0" "$(grep -c 'assistant looked at' "$d/out")"
+eq "a failed cutover leaves the build sweep alone" "0" "$(grep -c 'sweep looked at' "$d/out")"
 d="$(cutover_case old old)"
 eq "a failed rollback fails the deploy" "1" "$(cat "$d/rc")"
 eq "a failed rollback never claims success" "0" "$(grep -c 'Rollback succeeded' "$d/out")"
@@ -414,6 +419,19 @@ mkdir -p "$mac/stub" "$mac/tools" "$agents" "$mac/state" "$repo/scripts/codex-ho
     "$repo/services/prompt-assistant/src" "$repo/crates/mike-base/src/store/persistence/migrations"
 cp "$root"/scripts/*.sh "$repo/scripts/"
 cp -R "$root/scripts/lib" "$root/scripts/launchd" "$repo/scripts/"
+# The build sweep's files, with an installer that only copies them: the real one would restart the
+# job of the machine this runs on. It copies from its own folder, the one the deploy exported.
+while IFS= read -r file; do cp "$root/$file" "$repo/$file"; done <"$root/scripts/lib/cargo-sweep-files"
+cat >"$repo/scripts/install-cargo-sweep" <<'EOF'
+#!/usr/bin/env bash
+echo "sweep installer" >>"$MAC/log"
+[[ -f "$MAC/state/sweep.fails" ]] && { echo "reading"; echo "RuntimeError: A sweep is running" >&2; exit 1; }
+cd "$(dirname "$0")/.." || exit 1
+while IFS= read -r file; do
+    mkdir -p "$HOME/.local/share/mike/cargo-sweep/current/$(dirname "$file")"
+    cp "$file" "$HOME/.local/share/mike/cargo-sweep/current/$file"
+done <scripts/lib/cargo-sweep-files
+EOF
 echo 'select 1;' >"$repo/crates/mike-base/src/store/persistence/migrations/1_first.sql"
 echo 'v1' >"$repo/services/prompt-assistant/src/server.ts"
 echo 'lock 1' >"$repo/services/prompt-assistant/pnpm-lock.yaml"
@@ -439,8 +457,14 @@ chmod +x "$1"
 EOF
 cat >"$mac/stub/cargo" <<'EOF'
 #!/usr/bin/env bash
-[[ "$1" == build ]] && "$MAC/make_mike" "$CARGO_TARGET_DIR/release/mike" "$(git rev-parse HEAD)"
-exit 0
+[[ "$1" == build ]] || exit 0
+"$MAC/make_mike" "$CARGO_TARGET_DIR/release/mike" "$(git rev-parse HEAD)"
+# The main checkout moves on while this build runs.
+if [[ -f "$MAC/state/commit.during.build" ]]; then
+    rm "$MAC/state/commit.during.build"
+    echo "# newer" >>"$MAC/checkout/scripts/leftover-sweep"
+    git -C "$MAC/checkout" commit -qam "during the build"
+fi
 EOF
 cat >"$mac/stub/curl" <<'EOF'
 #!/usr/bin/env bash
@@ -479,7 +503,7 @@ printf '#!/bin/sh\nexit 0\n' >"$mac/stub/rustup"; cp "$mac/stub/rustup" "$mac/st
 chmod +x "$mac"/stub/* "$mac/tools/pnpm" "$mac/make_mike"
 
 on_mac() {
-    env -i MAC="$mac" HOME="$mac/home" PATH="$mac/stub:/usr/bin:/bin:/usr/sbin:/sbin" MANAGED_SERVICE_PLATFORM=launchd \
+    env -i MAC="$mac" HOME="$mac/home" PATH="$mac/stub:/usr/bin:/bin:/usr/sbin:/sbin" MANAGED_SERVICE_PLATFORM=launchd BUILD_SWEEP_PLATFORM=Darwin \
         MIKE_DEPLOY_BUILD_CACHE=cargo BUILD_GATE_LIB=/nonexistent MANAGED_SERVICE_BOOTSTRAP_SECONDS=1 PROMPT_ASSISTANT_WAIT_SECONDS=3 "$@"
 }
 # deploy [option…]: one run of deploy-proxy.sh. $out is what it said, $rc its status, $mac/log what it did.
@@ -551,6 +575,101 @@ commit "$side" v5; mkdir -p "$mac/elsewhere/services/prompt-assistant"; agent_pl
 eq "assistant: one that runs from another checkout is left alone" "0 built 0 started 0 runs v4" "$rc $(assistant)"
 on_mac launchctl bootout gui/0/ai.temet.mike.assistant; rm "$agents/ai.temet.mike.assistant.plist"; deploy --release
 eq "assistant: where none is installed none is built or started" "0 built 0 started 0 runs v4" "$rc $(assistant)"
+
+# ── a whole deploy brings the installed build sweep to its commit ───────────────────────────
+sweep_plist="$agents/com.dawiddutoit.cargo-sweep.plist"
+installed="$mac/home/.local/share/mike/cargo-sweep/current"
+sweep_is() {   # $1 = commit; yes when every installed file is that commit's
+    local file
+    while IFS= read -r file; do
+        git -C "$repo" show "$1:$file" | cmp -s - "$installed/$file" || { echo "no: $file"; return; }
+    done < <(git -C "$repo" show "$1:scripts/lib/cargo-sweep-files")
+    echo yes
+}
+head_of() { git -C "$1" rev-parse HEAD; }
+live() { "$mac/bin/mike" --build-info | grep -oE '[0-9a-f]{40}'; }
+recorded() { cat "$repo/.deploy/mike.deployed.commit"; }
+installs() { did 'sweep installer'; }
+cutovers() { did 'start ai.temet.mike.proxy'; }
+exists() { if [[ -e "$1" ]]; then echo yes; else echo no; fi; }
+change_sweep() { echo "# $1" >>"$repo/scripts/leftover-sweep"; git -C "$repo" commit -qam "$1"; }
+
+commit other three; deploy --release
+eq "sweep: where none is installed the installer is not run and nothing is said" "0 installs 0 said 0 log no" \
+    "$rc installs $(installs) said $(grep -c 'build sweep' <<<"$out") log $(exists "$repo/.deploy/build-sweep.log")"
+
+# A copy from an older commit, and an uncommitted edit in the checkout.
+touch "$sweep_plist"; mkdir -p "$installed/scripts"; echo old >"$installed/scripts/cargo-sweep-all"
+commit other four; echo "# not committed" >>"$repo/scripts/cargo-sweep-all"
+for option in --build-only --dry-run; do
+    deploy --release "$option"
+    eq "sweep: $option does not run the installer" "0 installs 0" "$rc installs $(installs)"
+done
+deploy --release
+eq "sweep: one that differs is renewed once, from the commit and without the uncommitted edit" "0 installs 1 commit yes" \
+    "$rc installs $(installs) commit $(sweep_is HEAD)"
+deploy --release
+eq "sweep: an uncommitted edit alone does not run the installer" "0 installs 0" "$rc installs $(installs)"
+git -C "$repo" checkout -q -- scripts/cargo-sweep-all
+commit other five; deploy --release
+eq "sweep: a deploy that changes none of its files leaves it alone" "0 cutovers 1 installs 0" "$rc cutovers $(cutovers) installs $(installs)"
+rm "$installed/scripts/lib/rust-toolchain.sh"; deploy --release
+eq "sweep: a file missing from it is put back, with nothing to cut over" "0 cutovers 0 installs 1 commit yes" \
+    "$rc cutovers $(cutovers) installs $(installs) commit $(sweep_is HEAD)"
+
+change_sweep six; touch "$mac/state/sweep.fails"; deploy --release
+eq "sweep: when the installer fails the deploy succeeds with the new proxy live" "0 installs 1 live $(head_of "$repo")" \
+    "$rc installs $(installs) live $(live)"
+eq "sweep: the failure is said with the installer's own error" "1" \
+    "$(grep -c '^==> WARNING: the build sweep was not renewed: RuntimeError: A sweep is running$' <<<"$out")"
+rm "$mac/state/sweep.fails"; deploy --release
+eq "sweep: the next deploy tries again" "0 installs 1 commit yes" "$rc installs $(installs) commit $(sweep_is HEAD)"
+
+change_sweep seven; built="$(head_of "$repo")"
+touch "$mac/state/commit.during.build"; deploy --release
+eq "sweep: when the checkout moves on during the build, proxy, record and sweep are of the commit built" \
+    "0 behind 1 live $built record $built commit yes" \
+    "$rc behind $(git -C "$repo" rev-list --count "$built..HEAD") live $(live) record $(recorded) commit $(sweep_is "$built")"
+
+linked="$repo/.claude/worktrees/linked"
+git -C "$repo" worktree add -q --detach "$linked" HEAD
+echo "# linked" >>"$linked/scripts/leftover-sweep"; git -C "$linked" commit -qam linked; built="$(head_of "$linked")"
+: >"$mac/log"; out="$(on_mac bash "$linked/scripts/deploy-proxy.sh" --release 2>&1)"; rc=$?
+eq "sweep: a deploy from a linked worktree renews it from the commit it put live" "0 installs 1 live $built commit yes" \
+    "$rc installs $(installs) live $(live) commit $(sweep_is "$built")"
+git -C "$repo" merge -q --ff-only "$built"; deploy --release
+eq "sweep: the main checkout then has nothing to cut over, and records that commit" "0 cutovers 0 installs 0 live $built record $built commit yes" \
+    "$rc cutovers $(cutovers) installs $(installs) live $(live) record $(recorded) commit $(sweep_is "$built")"
+
+# renew_build_sweep alone, for a commit that does not exist: an export would fail and warn.
+cat >"$mac/renew" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+PROJECT_ROOT="$MAC/checkout" DEPLOY_DIR="$MAC/renew.d" HEAD_SHA=1111111111111111111111111111111111111111
+source "$PROJECT_ROOT/scripts/lib/build-sweep.sh"
+renew_build_sweep
+EOF
+renew() {   # $1 = platform; prints its status, its warnings, its lines and whether it wrote a log
+    rm -rf "$mac/renew.d"; mkdir "$mac/renew.d"
+    out="$(on_mac BUILD_SWEEP_PLATFORM="$1" bash "$mac/renew" 2>&1)"; rc=$?
+    echo "$rc warnings $(grep -c '^==> WARNING: the build sweep was not renewed: fatal' <<<"$out") lines $(printf '%s' "$out" | grep -c '') log $(exists "$mac/renew.d/build-sweep.log")"
+}
+eq "sweep: a commit that cannot be exported is a warning" "0 warnings 1 lines 2 log yes" "$(renew Darwin)"
+eq "sweep: on Linux nothing is exported or said" "0 warnings 0 lines 0 log no" "$(renew Linux)"
+
+mkdir -p "$mac/empty"
+report() {   # $1 = platform; how many lines of disk-report say that the installed sweep differs
+    on_mac BUILD_SWEEP_PLATFORM="$1" DISK_REPORT_FLOOR_GB=0 LEFTOVER_SWEEP_ROOTS="$mac/empty" LEFTOVER_SWEEP_SCRATCH="$mac/empty" \
+        bash "$root/scripts/disk-report" ":$repo" 2>&1 \
+        | grep -c "^PROBLEM .*: the installed build sweep differs from $repo; run scripts/install-cargo-sweep there$"
+}
+eq "disk-report: an installed sweep that is the checkout's is no problem" "0" "$(report Darwin)"
+echo old >"$installed/scripts/leftover-sweep"
+eq "disk-report: one that differs is a problem" "1" "$(report Darwin)"
+eq "disk-report: on Linux it is not looked at" "0" "$(report Linux)"
+rm "$sweep_plist"
+eq "disk-report: where none is installed there is no problem" "0" "$(report Darwin)"
+eq "sweep: on a Mac without its LaunchAgent nothing is exported or said" "0 warnings 0 lines 0 log no" "$(renew Darwin)"
 
 # start-proxy.sh's own call of the same function, on the Mac and on Linux under the stack units.
 cat >"$mac/start" <<'EOF'

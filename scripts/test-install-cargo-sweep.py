@@ -82,12 +82,21 @@ class Installation(unittest.TestCase):
         self.install()
         empty = self.home / "empty"
         empty.mkdir()
-        env = {"HOME": str(self.home), "PATH": os.environ["PATH"], "CARGO_SWEEP_ROOTS": str(empty),
+        # One build folder, so that the sweep also starts the scripts that look inside one.
+        profile = self.home / "work/project/target/debug"
+        profile.mkdir(parents=True)
+        (profile / "deps").mkdir()
+        (profile / ".cargo-lock").touch()
+        (profile.parent / "CACHEDIR.TAG").write_text("Signature: 8a477f597d28d172789f06886806bc55\n")
+        (profile.parent.parent / "Cargo.toml").touch()
+        env = {"HOME": str(self.home), "PATH": os.environ["PATH"],
+               "CARGO_SWEEP_ROOTS": str(self.home / "work"),
                "LEFTOVER_SWEEP_SCRATCH": str(empty), "CARGO_SWEEP_FLOOR_GB": "0",
-               "MBX_BIN": "/nonexistent/mbx"}
+               "CARGO_SWEEP_SMALL_GB": "0", "MBX_BIN": "/nonexistent/mbx"}
         script = self.home / ".local/share/mike/cargo-sweep/current/scripts/cargo-sweep-all"
         ran = subprocess.run([str(script), "--dry-run"], env=env, text=True, capture_output=True)
         self.assertEqual((ran.returncode, ran.stderr), (0, ""))
+        self.assertIn(str(profile.parent), ran.stdout)
 
     def test_bootstrap_failure_restores_original_job_and_launcher(self):
         self.fail_next_bootstrap = True
