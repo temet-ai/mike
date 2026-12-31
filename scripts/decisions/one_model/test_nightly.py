@@ -34,6 +34,12 @@ class Nightly(unittest.TestCase):
         for name, text in (("going", "2026-12-30T20:05:00Z"), ("trained", ""), ("served", "mike-decisions-1\n"), ("split.next.json", "next")): (self.data / name).write_text(text)
         self.assertIn("--went live", self.night(hour="09")[1]); self.assertFalse((self.data / "going").exists())
 
+    def test_a_training_that_could_not_be_recorded_is_recorded_the_next_hour(self):
+        self.script(self.tools / "mike", 'case "$*" in *model-run*) exit 1;; esac'); code, _, said = self.night()
+        self.assertEqual((code, (self.data / "going").exists(), (self.data / "previous").exists()), (1, True, False), said)
+        self.script(self.tools / "mike", 'echo "mike $*" >> "$HOME/calls"')
+        code, calls, said = self.night(hour="09"); self.assertEqual((code, calls.count("--went live"), (self.data / "going").exists(), (self.data / "previous").is_dir()), (0, 1, False, True), said)
+
     def test_trained_model_goes_live_before_it_is_scored_and_the_next_night_starts_from_it(self):
         code, calls, said = self.night()
         self.assertEqual(code, 0, said); self.assertLess(calls.index("train\n"), calls.index("serve mike-decisions-")); self.assertLess(calls.index("serve mike-decisions-"), calls.index("score\n"))
