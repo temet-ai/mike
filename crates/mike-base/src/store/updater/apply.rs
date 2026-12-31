@@ -35,6 +35,10 @@ pub async fn run_analysis_and_notify(
     request_id: RequestId,
     text_for_analysis: &str,
 ) {
+    store
+        .write()
+        .await
+        .hold_reply(&request_id, text_for_analysis);
     let (registry, event_tx) = {
         let s = store.read().await;
         let Some((reg, tx)) = s.analysis_wired() else {

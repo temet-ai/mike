@@ -7,7 +7,7 @@ use tokio::time::timeout;
 use uuid::Uuid;
 
 use super::RequestStore;
-use super::models::InterceptedRequest;
+use super::models::{InterceptedRequest, RequestId};
 use super::persistence::PersistHandle;
 use crate::state_store::REQUEST_PRIME_BUDGET;
 
@@ -15,16 +15,45 @@ const MAIN_LANE_ORIGINS: [&str; 2] = ["primary", "primary_first"];
 const SESSIONS_HELD: usize = 1_024;
 const PROMPTS_HELD: usize = 4;
 const CHARS_HELD: usize = 8_192;
+const REPLY_CHARS_HELD: usize = 4_096;
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Exchange {
+    pub prompt: String,
+    pub reply: String,
+}
 
 #[derive(Debug, Default, Clone)]
 struct Held {
     newest_first: Vec<String>,
     with_saved: bool,
+    newest: Exchange,
+    before: Exchange,
 }
 
 impl Held {
     fn newest(&self, limit: usize) -> Vec<String> {
         self.newest_first.iter().take(limit).cloned().collect()
+    }
+
+    fn asked(&mut self, prompt: &str) {
+        let sent_again = self.newest.prompt == prompt && self.newest.reply.is_empty();
+        if !sent_again {
+            let newest = Exchange {
+                prompt: prompt.to_owned(),
+                reply: String::new(),
+            };
+            self.before = std::mem::replace(&mut self.newest, newest);
+        }
+    }
+
+    fn answered(&mut self, text: &str) {
+        let reply = &mut self.newest.reply;
+        if !reply.is_empty() {
+            reply.push('\n');
+        }
+        reply.push_str(text);
+        *reply = last_chars(reply, REPLY_CHARS_HELD);
     }
 }
 
@@ -50,21 +79,23 @@ impl SessionPrompts {
             .unwrap_or_default()
     }
 
+    fn held(&mut self, session_id: &str) -> &mut Held {
+        self.by_session
+            .get_or_insert_mut(session_id.to_owned(), Held::default)
+    }
+
     fn hold(&mut self, session_id: &str, prompt: String) {
-        let held = self
-            .by_session
-            .get_or_insert_mut(session_id.to_owned(), Held::default);
+        let held = self.held(session_id);
+        held.asked(&prompt);
         held.newest_first.retain(|earlier| *earlier != prompt);
         held.newest_first.insert(0, prompt);
         held.newest_first.truncate(PROMPTS_HELD);
     }
 
     fn add_saved(&mut self, session_id: &str, saved_newest_first: &[String]) -> Held {
-        let held = self
-            .by_session
-            .get_or_insert_mut(session_id.to_owned(), Held::default);
+        let held = self.held(session_id);
         for saved in saved_newest_first {
-            let prompt = last_chars(saved.trim());
+            let prompt = last_chars(saved.trim(), CHARS_HELD);
             if !prompt.is_empty() && !held.newest_first.contains(&prompt) {
                 held.newest_first.push(prompt);
             }
@@ -82,7 +113,23 @@ impl RequestStore {
             return;
         }
         self.session_prompts
-            .hold(&req.session_id, last_chars(prompt));
+            .hold(&req.session_id, last_chars(prompt, CHARS_HELD));
+    }
+
+    pub fn hold_reply(&mut self, request: &RequestId, text: &str) {
+        let text = text.trim();
+        let session = self
+            .get(request)
+            .filter(|req| !text.is_empty() && main_lane(req))
+            .map(|req| req.session_id.clone());
+        if let Some(session) = session {
+            self.session_prompts.held(&session).answered(text);
+        }
+    }
+
+    pub fn last_exchanges(&self, session_id: &str) -> [Exchange; 2] {
+        let held = self.session_prompts.of(session_id);
+        [held.newest, held.before]
     }
 
     pub async fn earlier_prompts(
@@ -124,10 +171,10 @@ fn main_lane(req: &InterceptedRequest) -> bool {
     MAIN_LANE_ORIGINS.contains(&req.turn_origin.as_str()) && req.claude_code_agent_id.is_none()
 }
 
-fn last_chars(text: &str) -> String {
+fn last_chars(text: &str, most: usize) -> String {
     text.char_indices()
         .rev()
-        .nth(CHARS_HELD - 1)
+        .nth(most - 1)
         .map_or(text, |(start, _)| &text[start..])
         .to_owned()
 }

@@ -16,7 +16,7 @@ use crate::store::persistence::{PersistError, PersistHandle};
 
 pub use crate::lesson_cache::outcome;
 
-const EMBED_NOW_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
+const EMBED_NOW_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(150);
 const EARLIER_TURNS: i64 = 3;
 
 pub struct PromptNow<'a> {
@@ -273,10 +273,12 @@ async fn embed_query_now(
 }
 
 async fn in_time<T>(embed: impl Future<Output = Result<T, EmbedError>>) -> Option<T> {
-    tokio::time::timeout(EMBED_NOW_TIMEOUT, embed)
-        .await
-        .map_err(|_| "no answer in time".to_owned())
-        .and_then(|answer| answer.map_err(|error| error.to_string()))
+    let Ok(answer) = tokio::time::timeout(EMBED_NOW_TIMEOUT, embed).await else {
+        metrics::counter!("lesson_prompt_embeds_late_total").increment(1);
+        tracing::debug!("prompt not embedded in time; matching lessons by words");
+        return None;
+    };
+    answer
         .inspect_err(|error| {
             tracing::warn!(%error, "prompt not embedded; matching lessons by words");
         })
