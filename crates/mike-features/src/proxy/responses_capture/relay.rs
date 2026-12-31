@@ -156,6 +156,7 @@ async fn prepare(
         |pq| pq.as_str().to_string(),
     );
     let route = route_path(&path)?;
+    super::super::chat_activity(&state.toggles, &parts.method, parts.uri.path());
     let (launch_session, launcher_pid) = (route.launch, route.launcher_pid);
     let expected = parts
         .headers

@@ -60,6 +60,40 @@ meanwhile.
 
 `test_reader_engine.py` needs a Mac with coremltools, and `test_reader_train.py` one with mlx: it holds the trainer against the encoder the exam uses. It holds the programs against the encoder written out in numpy, the one the exam uses.
 
+## Live calls
+
+[The proxy](../../../crates/mike-features/src/proxy/mod.rs) signals a chat request when Decisions is on.
+[The reader client](../../../crates/mike-base/src/llm/decisions/ours/reader/mod.rs) loads the reader
+description and tokenizer in the background on startup and sends an empty read on activity after
+a rest. On a remote connection it sends a
+byte every 100 ms for up to one minute after the hint. A real read keeps the existing ten-minute
+window. An empty read produces no decision. Once the reader takes over, its calls bypass the GPU
+queue and the trainer continues on the original port. The first real read after a successful
+empty read records the elapsed milliseconds since that reply in `usage.parts_ms.after_wake`.
+
+[The caller](../../../crates/mike-base/src/llm/decisions/ours/activity.rs) signals again every 250 ms
+while someone waits for a local decision. Each UDP datagram holds eight ASCII bytes
+(`mike-v1A` for activity or `mike-v1W` for a waited call) and a big-endian 64-bit Unix timestamp
+in milliseconds. The destination is the model's HTTP port number on loopback or an allowed
+numeric private address. The signal has no reply and carries no request data.
+
+[The trainer](live_first.py) binds the address and port in the serving job during training,
+validation and scoring. Activity expires after five seconds and a waited call after 750 ms.
+A packet over 250 ms ahead of the receiving clock is ignored. Keep the clocks in sync.
+A missing packet or unavailable socket lets work continue. Check `run.log` for the listener
+status, each wait and the cumulative seconds for that process.
+
+The trainer checks before every example and between the forward pass and groups of four layers
+in the backward pass. After a minute without a live hint it takes whole steps again until it
+receives a hint between examples. This keeps the usual training speed when the reader answers
+on its own processor. [MLX can evaluate a graph in parts](https://ml-explore.github.io/mlx/build/html/usage/lazy_evaluation.html#when-to-evaluate).
+It finishes evaluating the full gradient tree before the optimizer step. It checks for a
+build pause at most 50 ms into each sleep and retains the usual checkpoint boundary.
+
+Each process starts with ten seconds available to wait and earns one back per five seconds
+of work, up to ten. Only waited calls can use the last four seconds. Even continuous requests
+leave time for training. A long GPU operation already in progress can still delay an answer.
+
 ## Where the examples come from
 
 - `examples.jsonl`: `mike decisions training-set --out examples.jsonl`. What happened later proved each answer.

@@ -7,6 +7,12 @@ pub(super) fn spawn_background_workers_unless_smoke_run(state: &AppState) {
     }
 
     crate::llm::decisions::ambient::install(state);
+    let live = state.in_force.load();
+    if live.toggles.decisions {
+        state.tracker.spawn(async move {
+            crate::llm::decisions::ours::reader::preload(&live.settings).await;
+        });
+    }
     crate::decision_sources::install();
     crate::wright::watch::logs_evidence::read_own_log_in(state.config().log_dir.as_deref());
 

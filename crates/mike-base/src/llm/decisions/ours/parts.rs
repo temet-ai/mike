@@ -19,6 +19,7 @@ struct Spent {
     turn: f64,
     waiting: Option<Instant>,
     asking: Option<Instant>,
+    after_wake: Option<Duration>,
     asked: f64,
     read: f64,
     write: f64,
@@ -91,6 +92,10 @@ impl Parts {
         self.change(|spent| spent.asking = Some(Instant::now()));
     }
 
+    pub(super) fn after_wake(&self, elapsed: Duration) {
+        self.change(|spent| spent.after_wake = Some(elapsed));
+    }
+
     pub fn remembered(&self, questions: usize) {
         self.change(|spent| spent.remembered += questions);
     }
@@ -126,7 +131,7 @@ impl Parts {
         let open = spent.asking.map_or(0.0, |since| ms(since.elapsed()));
         let turn = spent.turn + spent.waiting.map_or(0.0, |since| ms(since.elapsed()));
         let tokens_known = spent.timed_tokens > 0;
-        json!({
+        let mut parts = json!({
             "request_id": self.id,
             "lane": format!("{:?}", self.lane),
             "joined_request_id": spent.joined,
@@ -143,7 +148,11 @@ impl Parts {
             "read_tokens": tokens_known.then_some(spent.read_tokens),
             "kept_tokens": tokens_known.then_some(spent.kept_tokens),
             "written_tokens": tokens_known.then_some(spent.written_tokens),
-        })
+        });
+        if let Some(elapsed) = spent.after_wake {
+            parts["after_wake"] = json!(tenths(ms(elapsed)));
+        }
+        parts
     }
 }
 
