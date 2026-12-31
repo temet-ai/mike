@@ -45,8 +45,9 @@ class Night(unittest.TestCase):
         self.script("mike", 'case "$*" in *model-run*) exit 1;; esac'); self.assertEqual(self.night()[0], 1); self.assertLessEqual({"going", "trained"}, self.left())
         self.script("mike", 'echo "mike $*" >> "$HOME/calls"'); code, calls, said = self.night(); self.assertEqual((code, calls.count("train\n"), calls.count("--went live")), (0, 1, 1), said)
 
-    def test_what_went_wrong_is_recorded(self):
-        self.trains('sys.exit("out of memory")'); code, calls, said = self.night(); self.assertEqual(code, 1, said); self.assertRegex(calls, r"--failed reader-\d{12}: its training failed: out of memory"); self.assertFalse((self.user / "packed").exists())
+    def test_what_went_wrong_is_recorded_without_the_figures_of_the_training_before(self):
+        [(self.reader / name).write_text("[]") for name in ("examples.json", "scores.json", "questions.json")]; self.trains('sys.exit("out of memory")'); code, calls, said = self.night(); self.assertEqual(code, 1, said); self.assertRegex(calls, r"--failed reader-\d{12}: its training failed: out of memory"); self.assertFalse((self.user / "packed").exists())
+        folder = pathlib.Path(calls.split("model-run --folder ")[1].split()[0]); self.assertEqual({f.name for f in folder.iterdir()}, {"going"}); self.assertTrue((self.reader / "questions.json").exists())
 
     def test_a_night_without_new_lessons_still_trains(self):
         (self.code / "reader_teach.py").write_text('import sys; sys.exit("nobody answers")'); code, calls, said = self.night(); self.assertEqual((code, "--went live" in calls), (0, True), said); self.assertIn("taught nothing: nobody answers", said)
