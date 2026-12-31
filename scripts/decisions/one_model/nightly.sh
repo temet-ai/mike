@@ -7,16 +7,17 @@ set -u; here=${0:A:h}; home=~/.local/share/mike/one-model; mike=${MIKE_BIN:-$(co
 cd $home || exit 1; say() { print -r -- "$(date '+%H:%M:%S') $*" | tee -a run.log }
 for busy in night.pid run.pid; do [[ -f $busy ]] && kill -0 "$(<$busy)" 2>/dev/null && { say "a training is still running"; exit 0 }; done
 echo $$ > night.pid; trap 'rm -f night.pid' EXIT
-[[ -f reader/going && ! -f going ]] && { zsh $here/reader_night.sh; exit 0 }  # its night was cut off
+reader() { zsh $here/reader_night.sh || say "the reader stays as it is" }  # at most once a night, whatever becomes of this model's
+[[ -f reader/going && ! -f going ]] && reader  # its night was cut off
 if [[ ! -f going ]]; then
   hour=${ONE_MODEL_HOUR:-$(date -u +%H)}; [[ ${MIKE_JOB_TRIGGER:-} == schedule ]] && (( 10#$hour >= 4 && 10#$hour < 20 )) && { echo "a training starts at night"; exit 0 }
   (umask 077; $mike decisions training-set --out $home/examples.jsonl) || { say "no examples could be written"; exit 1 }
   report=$(venv/bin/python $here/prepare.py . 80 50 2400) || { say "the examples could not be split"; exit 1 }
   new=$(print -r -- $report | venv/bin/python -c 'import json,sys; print(json.load(sys.stdin)["new"])'); say "examples: $report"
-  (( new < ${ONE_MODEL_LEAST_NEW:-60} )) && { say "only $new new examples, nothing to train"; exit 0 }
+  (( new < ${ONE_MODEL_LEAST_NEW:-60} )) && { say "only $new new examples, nothing to train"; reader; exit 0 }
   rm -rf adapter best trained served train.log run.err scores.json questions.json *-test.txt(N) *-labelled.txt(N) *.done(N); print -r -- $report > examples.json; date -u +%Y-%m-%dT%H:%M:%SZ > going
 fi
-failed() { say "$1"; $mike decisions model-run --folder $home --failed "$1"; exit 1 }
+failed() { say "$1"; $mike decisions model-run --folder $home --failed "$1"; reader; exit 1 }
 [[ -d start-4bit ]] || venv/bin/python -m mlx_lm convert --hf-path start --mlx-path start-4bit -q --q-bits 4 > /dev/null 2>> run.err || failed "no 4-bit copy to train on"
 why() { local said="$(tail -1 run.log)" error="$(tail -1 run.err 2> /dev/null)"; print -r -- "$said${error:+: $error}" }
 caffeinate -i zsh $here/run.sh train || failed "$(why)"
@@ -30,4 +31,4 @@ $mike decisions model-run --folder $home --name "$(<served)" --went live || { sa
 [[ -d fused ]] && { rm -rf previous start-4bit; mv start previous; mv fused start }
 mv split.next.json split.json; rm -f going trained served
 for old in ~/.local/share/mike/models/mike-decisions-*.gguf(NOm[1,-3]); do rm -f -- "$old"; done
-zsh $here/reader_night.sh || say "the reader stays as it is"
+reader

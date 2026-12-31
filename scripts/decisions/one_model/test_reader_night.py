@@ -1,4 +1,4 @@
-import http.server, json, os, pathlib, plistlib, shutil, subprocess, sys, tempfile, threading, unittest
+import http.server, json, os, pathlib, plistlib, shutil, subprocess, sys, tempfile, threading, time, unittest
 
 HERE = pathlib.Path(__file__).parent
 
@@ -35,7 +35,11 @@ class Night(unittest.TestCase):
     def test_a_reader_the_server_does_not_take_is_recorded_as_failed(self):
         self.packs("true"); code, calls, said = self.night(); self.assertEqual((code, "went live" in calls), (1, False), said); self.assertIn("the server does not take it", calls); self.assertNotIn("going", self.left())
 
-    def test_a_second_night_of_the_same_day_learns_again(self): self.night(); self.assertEqual(self.night()[1].count("train\n"), 2)
+    def test_it_learns_once_a_night_and_again_the_next_night_of_the_same_date(self):
+        self.night(); self.assertEqual(self.night()[1].count("train\n"), 1); old = time.time() - 13 * 3600; os.utime(self.reader / "done", (old, old)); self.assertEqual(self.night()[1].count("train\n"), 2)
+
+    def test_a_training_that_failed_is_not_tried_again_the_same_night(self):
+        self.trains('sys.exit("out of memory")'); self.assertEqual(self.night()[0], 1); code, calls, said = self.night(); self.assertEqual((code, calls.count("train\n")), (0, 1), said)
 
     def test_a_reader_that_could_not_be_recorded_is_recorded_later_without_learning_again(self):
         self.script("mike", 'case "$*" in *model-run*) exit 1;; esac'); self.assertEqual(self.night()[0], 1); self.assertLessEqual({"going", "trained"}, self.left())

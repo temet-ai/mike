@@ -55,6 +55,13 @@ class Nightly(unittest.TestCase):
     def test_a_readers_night_that_was_cut_off_goes_on_by_day_and_alone(self):
         (self.data / "reader").mkdir(); (self.data / "reader/going").touch(); self.assertEqual(self.night(hour="09")[:2], (0, "reader\n"))
 
+    def test_a_reader_that_cannot_be_recorded_does_not_keep_the_night_from_starting(self):
+        (self.data / "reader").mkdir(); (self.data / "reader/going").touch(); code, calls, said = self.night(); self.assertEqual(code, 0, said); self.assertIn("--went live", calls)
+
+    def test_the_reader_learns_when_there_is_nothing_new_for_the_larger_model_and_when_that_fails(self):
+        self.stub("prepare.py", 'print(\'{"new": 3}\')'); self.assertIn("reader\n", self.night()[1])
+        self.stub("prepare.py", 'print(\'{"new": 100}\')'); self.stub("run.sh", "exit 1"); code, calls, _ = self.night(); self.assertEqual((code, calls.count("reader\n")), (1, 2))
+
     def test_a_stop_while_scoring_does_not_put_the_model_live_twice(self):
         for name, text in (("going", "2026-12-30T20:05:00Z"), ("trained", ""), ("served", "mike-decisions-1\n"), ("split.next.json", "next")): (self.data / name).write_text(text)
         (self.data / "fused").mkdir(); code, calls, said = self.night()
