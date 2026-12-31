@@ -14,6 +14,7 @@ use super::situation::{Placed, SessionStates, Situations, StateNow, WantedState,
 use super::snapshot::{InjectableLesson, LessonSnapshot, Repeats};
 use super::supply_hold;
 use super::wording::{Wording, query_weights};
+use crate::llm::decisions::text::tail_chars;
 
 #[cfg(test)]
 #[path = "relevance_tests.rs"]
@@ -31,7 +32,7 @@ pub const MOST_BYTES: usize = 6000;
 
 const QUERY_CAPACITY: usize = 128;
 const EMBEDS_PER_PASS: usize = 8;
-const MAX_QUERY_BYTES: usize = 8192;
+const EMBEDDED_CHARS: usize = 1_000;
 const ABSOLUTE_FLOOR: f32 = 0.05;
 const RELATIVE_FLOOR: f32 = 0.5;
 const NEAREST_BELOW_FLOOR: usize = 3;
@@ -212,7 +213,7 @@ impl LessonRelevance {
         if query.is_empty() || self.state.lock().await.queries.contains_key(&key) {
             return None;
         }
-        Some((key, newest_chunks(query)))
+        Some((key, newest_text(query)))
     }
 
     pub fn want_state(&self, session: &str, query: &str, prompt: &str) {
@@ -335,17 +336,11 @@ fn queue_query(state: &mut State, session: &str, key: &str, query: &str) {
     }
     state
         .pending
-        .push_back((session.to_owned(), key.to_owned(), newest_chunks(query)));
+        .push_back((session.to_owned(), key.to_owned(), newest_text(query)));
 }
 
-fn newest_chunks(query: &str) -> String {
-    let mut chunks: Vec<_> = crate::analysis::embeddings::chunk_text(query, MAX_QUERY_BYTES / 8)
-        .into_iter()
-        .rev()
-        .take(8)
-        .collect();
-    chunks.reverse();
-    chunks.join("\n")
+fn newest_text(query: &str) -> String {
+    tail_chars(query, EMBEDDED_CHARS).to_owned()
 }
 
 pub(super) fn newest_of_each_rule<'a>(likely: &[Placed<'a>], repeats: &Repeats) -> Vec<Placed<'a>> {

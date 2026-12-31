@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use super::egress::{ALLOW_REMOTE_SETTING, permit};
 use super::record_gate::{GateState, RecordStatus, VerifiedRecord};
 use super::{
-    CONNECT_TIMEOUT, DEFAULT_DIM, EmbedError, EmbeddingConfig, HTTP_TIMEOUT, prefixes_for,
+    CONNECT_TIMEOUT, DEFAULT_DIM, EmbedError, EmbeddingConfig, HTTP_TIMEOUT, KEPT_OPEN,
+    prefixes_for,
 };
 use crate::config::load::redact_url;
 
@@ -74,6 +75,8 @@ impl EmbeddingService {
     pub fn new(config: &EmbeddingConfig) -> Self {
         let client = crate::http_client::builder("embeddings")
             .connect_timeout(CONNECT_TIMEOUT)
+            .pool_idle_timeout(None)
+            .tcp_keepalive(KEPT_OPEN)
             .build()
             .unwrap_or_else(|_| crate::http_client::client("embeddings"));
 

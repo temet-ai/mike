@@ -37,6 +37,8 @@ const HTTP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
 
 const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
+const KEPT_OPEN: std::time::Duration = std::time::Duration::from_secs(30);
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EmbeddingConfig {
