@@ -1,6 +1,7 @@
 mod awake;
 mod kept;
 mod known;
+mod rehearsal;
 pub mod shape;
 pub mod text;
 
@@ -275,6 +276,14 @@ async fn wake(url: String) {
     if let Ok(reply) = once(&url, reader.name(), sent(&[])).await {
         *server.woke.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
         follow(&url, reader, &reply);
+    }
+}
+
+fn keep_warm() {
+    if let Some(server) = SERVER.load_full()
+        && let Ok(Some(reader)) = &server.reader
+    {
+        rehearsal::rehearse(reader);
     }
 }
 

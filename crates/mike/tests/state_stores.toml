@@ -236,6 +236,12 @@ kind = "local"
 reason = "lets one call ask the model's server what its reader knows while the others wait for that"
 
 [[store]]
+file = "crates/mike-base/src/llm/decisions/ours/reader/rehearsal.rs"
+name = "MADE_UP"
+kind = "local"
+reason = "a constant question, built once, that is shaped now and then so that the code for it stays in memory"
+
+[[store]]
 file = "crates/mike-base/src/llm/decisions/ours/reader/text.rs"
 name = "LONG_ID"
 kind = "local"

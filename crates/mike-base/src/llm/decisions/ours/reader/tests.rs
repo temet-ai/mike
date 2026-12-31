@@ -185,6 +185,21 @@ async fn a_server_without_a_reader_is_left_alone() {
 }
 
 #[tokio::test]
+async fn a_rehearsal_shapes_a_whole_question_and_asks_nobody() {
+    let server = MockServer::start().await;
+    super::keep_warm();
+    knows(&server, "reader-1").await;
+    let known = super::server_at(&server.uri()).await;
+    let Ok(Some(reader)) = &known.reader else {
+        panic!("no reader");
+    };
+    assert!(super::rehearsal::rehearse(reader) > 200);
+    super::keep_warm();
+    let asked = server.received_requests().await.unwrap_or_default();
+    assert!(asked.iter().all(|request| request.url.path() != "/read"));
+}
+
+#[tokio::test]
 async fn a_reader_that_was_replaced_is_read_about_again_and_the_call_is_answered() {
     let server = MockServer::start().await;
     knows(&server, "reader-1").await;
