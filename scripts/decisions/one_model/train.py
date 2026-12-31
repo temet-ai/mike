@@ -1,6 +1,7 @@
 """Teach the model what proved right. One example at a time, only the answer's word counts. Saves often and goes on where it stopped.
 train.py [--steps N to stop early]"""
 import argparse, json, math, pathlib, time
+import live_first
 import mlx.core as mx, mlx.nn as nn, mlx.optimizers as optim
 from mlx.utils import tree_flatten, tree_map, tree_unflatten
 from mlx_lm import load
@@ -8,6 +9,7 @@ from mlx_lm.tuner.trainer import grad_checkpoint
 from mlx_lm.tuner.utils import linear_to_lora_layers
 ap = argparse.ArgumentParser(); ap.add_argument("--steps", type=int, default=0); a = ap.parse_args()
 root = pathlib.Path.home()/".local/share/mike/one-model"; out = root/"adapter"; out.mkdir(exist_ok=True)
+live = live_first.for_run(root, "train")
 TOGETHER, RATE, SAVE, LONGEST, CHECK = 8, 2e-5, 200, 9000, 800
 LORA = dict(rank=16, scale=2.0, dropout=0.0, keys=[f"self_attn.{k}_proj" for k in "qkvo"] + [f"mlp.{k}_proj" for k in ("gate", "up", "down")])
 mx.set_cache_limit(256 << 20); mx.random.seed(18)
@@ -37,6 +39,7 @@ def check():
     for talk in unseen:
         ids, word = asked(talk)
         if ids.shape[1] > LONGEST: continue
+        live.make_room()
         h = model.model(ids)[:, -1]; z = (model.model.embed_tokens.as_linear(h) if model.args.tie_word_embeddings else model.lm_head(h)).astype(mx.float32)
         lost.append(min(nn.losses.cross_entropy(z, word).item(), -math.log(0.05))); right += int(mx.argmax(z[0]).item() == word.item())
     model.train(); now = sum(lost) / len(lost); print(f"{time.strftime('%H:%M:%S')} {step} unseen cases: right {right} of {len(lost)}, cost {now:.3f}, least so far {min(best, now):.3f}", flush=True)
@@ -46,7 +49,8 @@ if best == 9.0: check()
 while step < total and not (a.steps and step - first >= a.steps):
     talk = rows[step]; ids = tok.apply_chat_template(talk[:2], add_generation_prompt=True); word = tok.encode(talk[2]["content"], add_special_tokens=False)[0]
     if len(ids) <= LONGEST:
-        l, g = graded(model, mx.array(ids)[None], mx.array([word])); held = g if held is None else tree_map(mx.add, held, g); mx.eval(l, held); run.append(l.item())
+        live.make_room()
+        l, g = graded(model, mx.array(ids)[None], mx.array([word])); held = g if held is None else tree_map(mx.add, held, g); live.evaluate(mx.eval, l, held); run.append(l.item())
     else: skipped += 1
     step += 1
     if step % TOGETHER == 0 and held is not None:

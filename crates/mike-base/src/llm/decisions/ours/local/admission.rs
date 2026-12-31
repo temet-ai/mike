@@ -119,17 +119,16 @@ impl Queue {
         let job = self.same_call(model, point, request);
         let mut joined = true;
         let start = Instant::now();
-        let answer = job
-            .answer
-            .get_or_try_init(|| async {
-                let _permit = self.active.acquire().await.map_err(|_| busy(model, lane))?;
-                let _room = room_of_a_call(model, lane, request).await?;
-                joined = false;
-                parts.waited(start.elapsed());
-                let answers = model.every_question(point, request, lane, parts).await?;
-                Ok::<_, LlmError>((parts.id, answers))
-            })
-            .await?;
+        let call = job.answer.get_or_try_init(|| async {
+            let _permit = self.active.acquire().await.map_err(|_| busy(model, lane))?;
+            let _room = room_of_a_call(model, lane, request).await?;
+            joined = false;
+            parts.waited(start.elapsed());
+            let answers = model.every_question(point, request, lane, parts).await?;
+            Ok::<_, LlmError>((parts.id, answers))
+        });
+        let answer =
+            super::super::activity::during(lane, model.url(), model.may_leave, call).await?;
         if joined {
             parts.waited(start.elapsed());
             parts.joined(answer.0);

@@ -1,3 +1,4 @@
+mod activity;
 pub mod fit;
 mod here;
 pub mod local;
@@ -28,6 +29,8 @@ use crate::llm::LlmError;
 use crate::settings::SettingsOverlay;
 use local::LocalModel;
 use routes::Lane;
+
+pub use activity::activity;
 
 pub type Answered = (Value, CallResult, Result<DecisionResponse, LlmError>);
 

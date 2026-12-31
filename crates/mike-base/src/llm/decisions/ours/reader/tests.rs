@@ -149,6 +149,41 @@ async fn the_reader_answers_learned_and_new_questions_in_one_request_and_is_name
     );
 }
 
+async fn reads_sent(server: &MockServer) -> Vec<Vec<u8>> {
+    let requests = server.received_requests().await.unwrap_or_default();
+    let reads = requests.into_iter().filter(|r| r.url.path() == "/read");
+    reads.map(|request| request.body).collect()
+}
+
+#[tokio::test]
+async fn a_server_that_rested_is_woken_once_and_its_reader_is_known_when_the_question_comes() {
+    let server = MockServer::start().await;
+    knows(&server, "reader-1").await;
+    let reply = ResponseTemplate::new(200).set_body_bytes(body(&[&[0.2, 0.8]]));
+    reads(&server, "reader-1", reply).await;
+    super::wake(server.uri()).await;
+    super::wake(server.uri()).await;
+    assert_eq!(reads_sent(&server).await, [vec![0; 4]]);
+    let (_, _, result) = model(server.uri())
+        .answer(
+            "p",
+            &request(&["sure"]),
+            Lane::Waited,
+            Duration::from_secs(10),
+        )
+        .await;
+    assert!(result.is_ok_and(|reply| reply.noul("sure").is_some()));
+    super::wake(server.uri()).await;
+    assert_eq!(reads_sent(&server).await.len(), 2);
+}
+
+#[tokio::test]
+async fn a_server_without_a_reader_is_left_alone() {
+    let server = MockServer::start().await;
+    super::wake(server.uri()).await;
+    assert!(reads_sent(&server).await.is_empty());
+}
+
 #[tokio::test]
 async fn a_reader_that_was_replaced_is_read_about_again_and_the_call_is_answered() {
     let server = MockServer::start().await;
@@ -376,4 +411,47 @@ async fn shares_that_do_not_fit_the_questions_fail_the_call_and_are_not_remember
         reads(&server, "reader-1", right).await;
         assert_eq!(ask().await, ("ok", Some(0.75)), "{shares:?}");
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn repeated_hints_do_not_hide_a_rest_or_shorten_a_real_calls_window() {
+    let server = super::Server::with(String::new(), Ok(None));
+    assert!(server.asked_after_a_rest(false));
+    tokio::time::advance(super::RESTS_AFTER).await;
+    assert!(!server.asked_after_a_rest(false));
+    tokio::time::advance(std::time::Duration::from_millis(1)).await;
+    assert!(server.asked_after_a_rest(false));
+    tokio::time::advance(super::RESTS_AFTER).await;
+    assert!(!server.asked_after_a_rest(true));
+    tokio::time::advance(std::time::Duration::from_millis(1)).await;
+    assert!(!server.asked_after_a_rest(false));
+}
+
+#[tokio::test]
+async fn startup_loads_the_tokenizer_once_without_a_read() {
+    let server = MockServer::start().await;
+    knows(&server, "reader-1").await;
+    let overlay = SettingsOverlay {
+        decisions_local_url: format!("{}/", server.uri()),
+        ..SettingsOverlay::default()
+    };
+    super::preload(&overlay).await;
+    super::preload(&overlay).await;
+    assert_eq!(super::name_at(&server.uri()).as_deref(), Some("reader-1"));
+    let requests = server.received_requests().await.unwrap_or_default();
+    let paths: Vec<_> = requests.iter().map(|r| r.url.path()).collect();
+    assert_eq!(paths, ["/reader", "/tokenizer"]);
+    let reply = ResponseTemplate::new(200).set_body_bytes(body(&[&[0.2, 0.8]]));
+    reads(&server, "reader-1", reply).await;
+    super::wake(server.uri()).await;
+    let (_, call, result) = model(server.uri())
+        .answer(
+            "p",
+            &request(&["sure"]),
+            Lane::Waited,
+            Duration::from_secs(10),
+        )
+        .await;
+    assert!(result.is_ok());
+    assert!(call.usage.unwrap_or_default()["parts_ms"]["after_wake"].is_number());
 }

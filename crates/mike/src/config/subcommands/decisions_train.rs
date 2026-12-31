@@ -14,9 +14,10 @@ macro_rules! packed {
     };
 }
 
-static SCRIPTS: [(&str, &str); 19] = packed![
+static SCRIPTS: &[(&str, &str)] = &packed![
     "fuse.py",
     "guard.sh",
+    "live_first.py",
     "live_text.py",
     "nightly.sh",
     "pack.sh",
@@ -38,7 +39,7 @@ static SCRIPTS: [(&str, &str); 19] = packed![
 
 fn unpack(into: &Path) -> Result<()> {
     std::fs::create_dir_all(into).with_context(|| format!("making {}", into.display()))?;
-    for (name, text) in SCRIPTS {
+    for &(name, text) in SCRIPTS {
         let new = into.join(format!(".{name}.new"));
         std::fs::write(&new, text).with_context(|| format!("writing {name}"))?;
         std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755))?;
@@ -76,6 +77,7 @@ mod tests {
         let folder = tempfile::tempdir()?;
         unpack(folder.path())?;
         unpack(folder.path())?;
+        assert!(folder.path().join("live_first.py").is_file());
         let named = SCRIPTS
             .iter()
             .flat_map(|(_, text)| text.split(|c: char| c.is_whitespace() || "\"();".contains(c)))

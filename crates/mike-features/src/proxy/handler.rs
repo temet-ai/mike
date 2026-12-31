@@ -27,6 +27,7 @@ pub async fn proxy_handler(
 ) -> Result<Response, ProxyError> {
     let handler_start = std::time::Instant::now();
 
+    super::chat_activity(&state.in_force, req.method(), req.uri().path());
     let accepted = match engine::accept(&state, req).await? {
         engine::AcceptOutcome::EarlyResponse(response) => return Ok(response),
         engine::AcceptOutcome::Accepted(accepted) => *accepted,

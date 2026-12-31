@@ -10,7 +10,7 @@ mod tests;
 mod text_tests;
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, PoisonError};
 use std::time::Duration;
 
 use arc_swap::ArcSwapOption;
@@ -40,11 +40,14 @@ const LATE: Duration = Duration::from_millis(15);
 const LOADED_WITHIN: Duration = Duration::from_secs(10);
 const LOOK_AGAIN_AFTER: Duration = Duration::from_secs(30);
 const AWAY_FOR: Duration = Duration::from_secs(1);
+const RESTS_AFTER: Duration = Duration::from_secs(3);
 
 struct Server {
     url: String,
     reader: Result<Option<Reader>, String>,
     seen: Instant,
+    asked: std::sync::Mutex<Option<Instant>>,
+    woke: std::sync::Mutex<Option<Instant>>,
     kept: Kept,
 }
 
@@ -54,8 +57,18 @@ impl Server {
             url,
             reader,
             seen: Instant::now(),
+            asked: std::sync::Mutex::new(None),
+            woke: std::sync::Mutex::new(None),
             kept: Kept::new(),
         }
+    }
+    fn asked_after_a_rest(&self, real: bool) -> bool {
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        let rested = asked.is_none_or(|last| last.elapsed() > RESTS_AFTER);
+        if real || rested {
+            *asked = Some(Instant::now());
+        }
+        rested
     }
 
     fn still_holds(&self, url: &str) -> bool {
@@ -231,15 +244,63 @@ where
     }
 }
 
+fn follow(url: &str, reader: &Reader, reply: &Reply) {
+    let newest = reply.newest.as_deref();
+    if newest.is_some_and(|newest| newest != reader.name()) {
+        tokio::spawn(change_to_the_newest(url.to_owned()));
+    }
+}
+pub async fn preload(overlay: &crate::settings::SettingsOverlay) {
+    let url = overlay.decisions_local_url.trim().trim_end_matches('/');
+    if overlay.semantic_allow_remote_embedding || is_loopback_url(url) {
+        server_at(url).await;
+    }
+}
+
+pub(super) fn activity(url: &str) {
+    if let Some(host) = other_machine(url) {
+        awake::expected(&host);
+    }
+    tokio::spawn(wake(url.to_owned()));
+}
+
+async fn wake(url: String) {
+    let server = server_at(&url).await;
+    let Ok(Some(reader)) = &server.reader else {
+        return;
+    };
+    if !server.asked_after_a_rest(false) {
+        return;
+    }
+    if let Ok(reply) = once(&url, reader.name(), sent(&[])).await {
+        *server.woke.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+        follow(&url, reader, &reply);
+    }
+}
+
+fn other_machine(url: &str) -> Option<String> {
+    url_host(url).filter(|_| !is_loopback_url(url))
+}
+
 async fn ask(
-    url: &str,
+    server: &Server,
     reader: &Reader,
     pages: &[Page],
     parts: &Parts,
 ) -> Result<Vec<Vec<f32>>, LlmError> {
+    let url = server.url.as_str();
     let asked = Instant::now();
     parts.asking();
-    if let Some(host) = url_host(url).filter(|_| !is_loopback_url(url)) {
+    server.asked_after_a_rest(true);
+    let woke = server
+        .woke
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    if let Some(woke) = woke {
+        parts.after_wake(asked.saturating_duration_since(woke));
+    }
+    if let Some(host) = other_machine(url) {
         awake::called(&host);
     }
     let body = sent(pages);
@@ -250,9 +311,7 @@ async fn ask(
     });
     parts.asked(asked.elapsed(), &json!({ "timings": timings }));
     let reply = reply?;
-    if reply.newest.is_some_and(|newest| newest != reader.name()) {
-        tokio::spawn(change_to_the_newest(url.to_owned()));
-    }
+    follow(url, reader, &reply);
     scores(&reply.body).ok_or_else(|| schema_error("the reader's scores are cut off".to_owned()))
 }
 
@@ -274,7 +333,7 @@ async fn scored(
     if open.is_empty() {
         return Ok(known);
     }
-    let read = ask(&server.url, reader, &open, parts).await?;
+    let read = ask(server, reader, &open, parts).await?;
     let asked = || {
         let parts = open.iter().flat_map(|page| &page.parts);
         parts.flat_map(|part| &part.asked)

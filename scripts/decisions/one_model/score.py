@@ -1,7 +1,9 @@
 """how often a model is right on the test, per question. score.py <model> [adapter] [cases of a question] [test or labelled]
 Each question's line is kept in before-<set>.done or after-<set>.done until all are scored, so it goes on where it stopped."""
 import collections, json, pathlib, re, sys, time
+import live_first
 root = pathlib.Path.home()/".local/share/mike/one-model"
+live = live_first.for_run(root, "score")
 model_at, adapter, most, which = (sys.argv[1:] + ["", "", "40", "test"][len(sys.argv) - 1:])[:4]
 LINE = re.compile(r"^(\S+)\s+(\d+) of\s+(\d+)\s+always the same\s+(\d+)$")
 kept = root/f"{'after' if adapter else 'before'}-{which}.done"
@@ -19,6 +21,7 @@ def loaded():
     from mlx_lm import load
     mx.set_cache_limit(256 << 20); model, tok = load(model_at, adapter_path=adapter or None)
 def is_right(r):
+    live.make_room()
     if (root/"pause").exists(): sys.exit(75)
     text = r["messages"][1]["content"]; is_yes = text.endswith("Answer yes or no.")
     words = ["yes", "no"] if is_yes else [l.split(".", 1)[0] for l in text.rsplit("\nOptions:\n", 1)[-1].splitlines() if "." in l[:3]]
