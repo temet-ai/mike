@@ -70,6 +70,13 @@ if [[ -z "${MIKE_TEST_ADMIN_URL:-}" && -f "$root/.env" ]]; then
   MIKE_TEST_ADMIN_URL="$(grep -E '^MIKE_TEST_ADMIN_URL=' "$root/.env" | tail -n 1 | cut -d= -f2-)"
   export MIKE_TEST_ADMIN_URL
 fi
+# Any session may have stopped the shared test database during the day; `up -d` leaves a
+# running one alone.
+if ! "$wt/scripts/test-db/up.sh"; then
+  echo "nightly-tests: the test database did not start" >&2
+  echo "NIGHTLY-TESTS: FAIL test-db"
+  exit 1
+fi
 
 sha="$(git -C "$wt" rev-parse --short HEAD)"
 "$root/scripts/wiring-new" --whole "$wt" "$sha" || true
