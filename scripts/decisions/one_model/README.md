@@ -23,6 +23,9 @@ the model (#1067). mike asks it when the server at `local_answers.url` is `reade
 
 | File | What it does |
 |---|---|
+| `reader_night.sh` | One night of the reader, run by `nightly.sh` after the larger model's: the steps below, one after the other. It records the reader as live only when the server says that it uses it |
+| `reader_cases.py` | Everything the reader learns from, as the token numbers mike makes of it: what happened, what several models agree on, and what the larger model said of past calls, with its probabilities. No session and no text of tonight's test is learned from |
+| `reader_train.py`, `reader_model.py` | The training, on the GPU, in MLX. Each night starts from the same practised encoder in `reader/encoder` and not from last night's reader, so tonight's test is new to it |
 | `reader_engine.py` | Writes a trained reader as the server loads it: a Core ML program for each page length, the word table, and the weights that turn a reading into answers. Its head says what a page looks like and why |
 | `reader_exam.py` | Writes the exam a reader brings with it: 24 made-up pages and the shares the encoder gives when it is worked out in numpy. It says whether the engine and the server work as they should, not how often the reader is right |
 | `reader_pack.sh <weights> <tokenizer.json>` | Runs it and moves the folder into `~/.local/share/mike/readers` when it is complete. The server finds it within five seconds. The three newest readers stay |
@@ -54,7 +57,7 @@ Measured on an M3 Pro with the 17M encoder, 512 tokens, on 31 December 2026. Loo
 The first load of a new reader takes about a minute, because macOS compiles its programs once. The one before it answers
 meanwhile.
 
-`test_reader_engine.py` needs a Mac with coremltools. It holds the programs against the encoder written out in numpy, the one the exam uses.
+`test_reader_engine.py` needs a Mac with coremltools, and `test_reader_train.py` one with mlx: it holds the trainer against the encoder the exam uses. It holds the programs against the encoder written out in numpy, the one the exam uses.
 
 ## Where the examples come from
 

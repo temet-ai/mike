@@ -16,6 +16,7 @@ class Nightly(unittest.TestCase):
         self.stub("prepare.py", 'import pathlib; print(\'{"new": 100}\'); pathlib.Path("split.next.json").write_text("next")')
         self.stub("run.sh", 'echo "$1" >> "$HOME/calls"; [ "$1" = train ] && touch trained; true'); self.stub("pack.sh", 'mkdir fused; touch "$HOME/.local/share/mike/models/$1.gguf"')
         self.stub("serve.sh", 'echo "serve $1" >> "$HOME/calls"'); self.stub("scores.py", "")
+        self.stub("reader_night.sh", 'echo reader >> "$HOME/calls"')
 
     def script(self, path, body): path.write_text("#!/bin/sh\n" + body + "\n"); path.chmod(0o755)
 
@@ -46,6 +47,20 @@ class Nightly(unittest.TestCase):
         self.assertIn("--went live", calls); self.assertTrue((self.data / "previous").is_dir() and (self.data / "start").is_dir())
         self.assertEqual([left for left in ("start-4bit", "going", "fused", "served", "night.pid") if (self.data / left).exists()], [])
         self.assertEqual((self.data / "split.json").read_text(), "next")
+
+    def test_the_reader_learns_after_the_larger_model_and_a_fault_of_it_ends_nothing(self):
+        self.stub("reader_night.sh", 'echo reader >> "$HOME/calls"; exit 1'); code, calls, said = self.night()
+        self.assertEqual((code, (self.data / "going").exists()), (0, False), said); self.assertLess(calls.index("--went live"), calls.index("reader\n"))
+
+    def test_a_readers_night_that_was_cut_off_goes_on_by_day_and_alone(self):
+        (self.data / "reader").mkdir(); (self.data / "reader/going").touch(); self.assertEqual(self.night(hour="09")[:2], (0, "reader\n"))
+
+    def test_a_reader_that_cannot_be_recorded_does_not_keep_the_night_from_starting(self):
+        (self.data / "reader").mkdir(); (self.data / "reader/going").touch(); code, calls, said = self.night(); self.assertEqual(code, 0, said); self.assertIn("--went live", calls)
+
+    def test_the_reader_learns_when_there_is_nothing_new_for_the_larger_model_and_when_that_fails(self):
+        self.stub("prepare.py", 'print(\'{"new": 3}\')'); self.assertIn("reader\n", self.night()[1])
+        self.stub("prepare.py", 'print(\'{"new": 100}\')'); self.stub("run.sh", "exit 1"); code, calls, _ = self.night(); self.assertEqual((code, calls.count("reader\n")), (1, 2))
 
     def test_a_stop_while_scoring_does_not_put_the_model_live_twice(self):
         for name, text in (("going", "2026-12-30T20:05:00Z"), ("trained", ""), ("served", "mike-decisions-1\n"), ("split.next.json", "next")): (self.data / name).write_text(text)

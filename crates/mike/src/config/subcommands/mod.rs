@@ -9,6 +9,7 @@ mod backfill_predecessors;
 mod backfill_session_prompts;
 pub mod by_hand;
 mod decisions;
+mod decisions_calls;
 mod decisions_import;
 mod decisions_model_run;
 mod decisions_reader_texts;
