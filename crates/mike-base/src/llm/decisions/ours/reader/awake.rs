@@ -6,6 +6,7 @@ use tokio::net::UdpSocket;
 use tokio::time::{Instant, sleep};
 
 const EVERY: Duration = Duration::from_millis(100);
+const BETWEEN_REHEARSALS: u32 = 20;
 const NOBODY_CALLS: Duration = Duration::from_secs(600);
 const NOBODY_CAME: Duration = Duration::from_secs(60);
 const DISCARD: u16 = 9;
@@ -53,10 +54,15 @@ async fn keep(port: u16) {
     let out = UdpSocket::bind(SocketAddr::from(([0, 0, 0, 0], 0)))
         .await
         .ok();
+    let mut rounds = 0_u32;
     while let Some(host) = next() {
         if let Some(out) = &out {
             out.send_to(&[0], (host.as_str(), port)).await.ok();
         }
+        if rounds.is_multiple_of(BETWEEN_REHEARSALS) {
+            tokio::task::spawn_blocking(super::keep_warm);
+        }
+        rounds = rounds.wrapping_add(1);
         sleep(EVERY).await;
     }
 }
