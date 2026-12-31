@@ -77,6 +77,9 @@ async fn the_newest_live_calls_come_and_those_asked_for_and_none_of_a_session_le
     let first = &calls.rows[0];
     assert_eq!(first["state"], json!({"turn": "said"}));
     assert_eq!(first["question_set"], "directive_v1");
+    let asked_at = first["asked_at"].as_f64().unwrap_or_default();
+    let days_ago = (now.timestamp() as f64 - asked_at) / 86_400.0;
+    assert!((29.9..30.1).contains(&days_ago), "{days_ago}");
     assert_eq!(first["answers"]["unit_0"]["noul"], 0.8);
     assert_eq!(first.get("request_body"), None::<&Value>);
 

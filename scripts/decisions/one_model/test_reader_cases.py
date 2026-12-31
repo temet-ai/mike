@@ -24,7 +24,7 @@ def outcome(at, answer="no", axis="finished", point="thread_status", facts=None,
 
 def call(at, session, by="local/mike-decisions-20261230", noul=0.9, axis="finished", facts=None, version="thread_status_v2"):
     question = dict(type="noul", instructions=f"Is it {axis}?", criteria={"true": "It is.", "false": "It is not."})
-    return dict(id=at, point="thread_status", question_set=version, session_id=session, state=facts or {"note": f"call {at}"}, questions={axis: question}, answers={axis: {"noul": noul}}, outcome="ok", served_model=by)
+    return dict(id=at, asked_at=1_798_000_000 + at * 60, point="thread_status", question_set=version, session_id=session, state=facts or {"note": f"call {at}"}, questions={axis: question}, answers={axis: {"noul": noul}}, outcome="ok", served_model=by)
 
 
 class Cases(unittest.TestCase):

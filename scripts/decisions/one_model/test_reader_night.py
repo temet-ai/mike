@@ -9,7 +9,7 @@ class Night(unittest.TestCase):
         folder = tempfile.TemporaryDirectory(); self.addCleanup(folder.cleanup); top = pathlib.Path(folder.name); self.user, self.code, self.tools = top / "home", top / "code", top / "bin"; self.data = self.user / ".local/share/mike/one-model"; self.reader = self.data / "reader"
         for made in (self.data / "venv/bin", self.reader / "encoder", self.user / "Library/LaunchAgents", self.code, self.tools): made.mkdir(parents=True)
         (self.data / "venv/bin/python").symlink_to(sys.executable); (self.reader / "encoder/encoder.safetensors").write_text("x"); shutil.copy(HERE / "reader_night.sh", self.code)
-        self.script("caffeinate", 'shift; exec "$@"'); self.script("mike", 'echo "mike $*" >> "$HOME/calls"'); (self.code / "reader_cases.py").write_text('print("40 cases")')
+        self.script("caffeinate", 'shift; exec "$@"'); self.script("mike", 'echo "mike $*" >> "$HOME/calls"'); (self.code / "reader_cases.py").write_text('print("40 cases")'); (self.code / "reader_teach.py").write_text('print("30 calls")')
         self.trains('open(sys.argv[3] + ".json", "w").write("{}"); print("trained well")'); self.packs(); test = self
 
         class Server(http.server.BaseHTTPRequestHandler):
@@ -47,6 +47,9 @@ class Night(unittest.TestCase):
 
     def test_what_went_wrong_is_recorded(self):
         self.trains('sys.exit("out of memory")'); code, calls, said = self.night(); self.assertEqual(code, 1, said); self.assertRegex(calls, r"--failed reader-\d{8}: its training failed: out of memory"); self.assertFalse((self.user / "packed").exists())
+
+    def test_a_night_without_new_lessons_still_trains(self):
+        (self.code / "reader_teach.py").write_text('import sys; sys.exit("nobody answers")'); code, calls, said = self.night(); self.assertEqual((code, "--went live" in calls), (0, True), said); self.assertIn("taught nothing: nobody answers", said)
 
     def test_a_machine_without_the_server_does_nothing(self): self.plist.unlink(); (self.reader / "going").write_text("2026-12-31T00:00:00Z"); self.assertEqual((self.night(), self.left()), ((0, "", ""), set()))
 

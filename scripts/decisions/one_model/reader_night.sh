@@ -13,6 +13,7 @@ failed() { say "$1"; $mike decisions model-run --folder $reader --failed "$name:
 if [[ ! -f $reader/trained ]]; then
   rm -f $reader/calls.jsonl
   (umask 077; $mike decisions calls --days $days --each 500 --and $reader/taught.jsonl --out $reader/calls.jsonl) 2>> run.err || failed "the past calls could not be read"
+  (umask 077; venv/bin/python $here/reader_teach.py . ~/Library/LaunchAgents/ai.temet.mike.local-judge.plist) > $reader/teach.log 2>> run.err && say "the larger model answered $(<$reader/teach.log) to teach" || say "the larger model taught nothing: $(tail -1 run.err)"
   told=$(umask 077; venv/bin/python $here/reader_cases.py . $mike $reader/encoder/tokenizer.json 2>> run.err) || failed "its cases could not be written: $(tail -1 run.err)"
   say "learns from $told"
   caffeinate -i venv/bin/python -u $here/reader_train.py $reader/encoder $reader $out > $reader/train.log 2>> run.err || failed "its training failed: $(tail -1 run.err)"

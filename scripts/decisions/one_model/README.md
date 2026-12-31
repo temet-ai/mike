@@ -24,6 +24,7 @@ the model (#1067). mike asks it when the server at `local_answers.url` is `reade
 | File | What it does |
 |---|---|
 | `reader_night.sh` | One night of the reader, run by `nightly.sh` after the larger model's: the steps below, one after the other. It records the reader as live only when the server says that it uses it |
+| `reader_teach.py` | The larger model answers up to 600 past calls a night for the reader to learn from, drawn by how often a question is asked and how often the reader got it wrong the last time, and one in five at random |
 | `reader_cases.py` | Everything the reader learns from, as the token numbers mike makes of it: what happened, what several models agree on, and what the larger model said of past calls, with its probabilities. No session and no text of tonight's test is learned from |
 | `reader_train.py`, `reader_model.py` | The training, on the GPU, in MLX. Each night starts from the same practised encoder in `reader/encoder` and not from last night's reader, so tonight's test is new to it |
 | `reader_engine.py` | Writes a trained reader as the server loads it: a Core ML program for each page length, the word table, and the weights that turn a reading into answers. Its head says what a page looks like and why |

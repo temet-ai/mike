@@ -117,19 +117,23 @@ def lessons(home, calls, held):
     return out
 
 
-def asked_now(calls):
-    """How each question is worded in the newest calls, and the questions that each point asks now: those of the newest version of its question sets."""
-    versions, wordings, asked, seen = {}, collections.defaultdict(dict), collections.defaultdict(set), collections.Counter()
+def newest_versions(calls):
+    """-> does this call ask the newest version of its question set?"""
+    versions = {}
     def version(call): set_, _, number = call["question_set"].rpartition("_v"); return (call["point"], set_ or number), int(number) if set_ and number.isdigit() else 0
     for of, number in map(version, calls): versions[of] = max(number, versions.get(of, 0))
-    for call in sorted(calls, key=lambda call: call["id"], reverse=True):
-        of, number = version(call)
-        if number < versions[of]: continue
-        seen[of] += 1
+    return lambda call: version(call)[1] == versions[version(call)[0]]
+
+
+def asked_now(calls):
+    """How each question is worded in the newest calls, and the questions that each point asks now: those of the newest version of its question sets."""
+    newest, wordings, asked, seen = newest_versions(calls), collections.defaultdict(dict), collections.defaultdict(set), collections.Counter()
+    for call in sorted(filter(newest, calls), key=lambda call: call["id"], reverse=True):
+        seen[call["point"]] += 1; seen[call["point"], call["question_set"]] += 1
         for key, question in call["questions"].items():
             name = f"{call['point']}/{axis_name(key)}"; asked[call["point"]].add(name)
-            if seen[of] <= NEWEST: wordings[name][without_numbers(question["instructions"]), json.dumps(offered(question))] = question
-    return wordings, {point: names for point, names in asked.items() if sum(n for (p, _), n in seen.items() if p == point) >= ENOUGH_CALLS}
+            if seen[call["point"], call["question_set"]] <= NEWEST: wordings[name][without_numbers(question["instructions"]), json.dumps(offered(question))] = question
+    return wordings, {point: names for point, names in asked.items() if seen[point] >= ENOUGH_CALLS}
 
 
 def kinds_of_questions(cases, wordings):
