@@ -248,8 +248,9 @@ async fn a_lesson_sent_while_the_breaker_is_open_names_the_fallback() -> anyhow:
     let model = BlockedModel::start(200, reply(&[])).await?;
     let overlay = typed_stub::overlay(&model.base);
     let decider = Decider::with_mode(&world.persist, &overlay, POINT, DecisionMode::On);
+    let past_this_test = Instant::now() + Duration::from_secs(600);
     for _ in 0..OPEN_AFTER {
-        SHARED.failed(Instant::now());
+        let _ = SHARED.failed(past_this_test);
     }
 
     let kept = world.prompt(&decider).await;

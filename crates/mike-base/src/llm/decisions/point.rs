@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use super::asked::settled;
 pub use super::asked::{Asked, SKIPPED_PREFIX};
-use super::breaker::SHARED;
+use super::breaker::{HEARD_WITHIN, SHARED};
 use super::deferred::Unrecorded;
 use super::ours::{Answered, Ours};
 use super::record::{Applied, DecisionContext, DecisionMode, DecisionSubject};
@@ -153,9 +153,10 @@ impl Decider {
     }
 
     pub async fn wait_until_loaded(&self, limit: std::time::Duration) -> bool {
-        if !SHARED.is_closed() {
-            return false;
-        }
+        SHARED.is_closed() && self.can_be_reached(limit).await
+    }
+
+    async fn can_be_reached(&self, limit: std::time::Duration) -> bool {
         #[cfg(any(test, feature = "test-seams"))]
         if let Some(typed) = &self.typed {
             return typed.has_loaded(limit).await;
@@ -296,10 +297,22 @@ impl Decider {
         match &result {
             Ok(_) => SHARED.succeeded(),
             Err(LlmError::Timeout) if self.ours.is_waited_for() => {}
-            Err(e) if breaks(e) => SHARED.failed(std::time::Instant::now()),
+            Err(e) if breaks(e) => self.has_failed(),
             Err(_) => {}
         }
         settled(expected, record_id, result)
+    }
+
+    fn has_failed(&self) {
+        let Some(pause) = SHARED.failed(std::time::Instant::now()) else {
+            return;
+        };
+        let model = self.clone();
+        let reached = move || {
+            let model = model.clone();
+            async move { model.can_be_reached(HEARD_WITHIN).await }
+        };
+        tokio::spawn(SHARED.look_until_reached(pause, reached));
     }
 
     pub async fn mark(&self, asked: &Asked, composed: Value, applied: &'static str) {
