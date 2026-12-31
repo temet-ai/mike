@@ -1,7 +1,11 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { expect, userEvent, within } from 'storybook/test';
-	import { failedRunFixture, modelRunsFixture } from '$lib/decisions/__fixtures__/modelRuns';
+	import {
+		failedRunFixture,
+		modelRunsFixture,
+		smallRunFixture
+	} from '$lib/decisions/__fixtures__/modelRuns';
 	import { pointsFixture } from '$lib/decisions/__fixtures__/points';
 	import ModelRuns from './ModelRuns.svelte';
 
@@ -38,6 +42,23 @@
 		await expect(canvas.getByRole('rowheader', { name: /^Got worse/ })).toBeVisible();
 		await userEvent.click(canvas.getByRole('button', { name: 'Older trainings (1)' }));
 		await expect(canvas.queryByRole('button', { name: /Older/ })).toBeNull();
+	}}
+/>
+
+<Story
+	name="Both models"
+	args={{ runs: [smallRunFixture(), ...modelRunsFixture()] }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(canvas.getByText('reader-202612262005', { selector: 'p' })).toBeVisible();
+		await expect(canvas.queryByText('The model before it')).toBeNull();
+		await expect(canvas.getByText('and 3,000 from the larger model')).toBeVisible();
+		await expect(canvas.queryByText(/^0 worse/)).toBeNull();
+		const [first] = canvas.getAllByRole('button', { expanded: false });
+		if (!first) throw new Error('no training to open');
+		await userEvent.click(first);
+		await expect(canvas.getByRole('rowheader', { name: /^Not compared/ })).toBeVisible();
+		await expect(canvas.queryByRole('columnheader', { name: 'Old model' })).toBeNull();
 	}}
 />
 

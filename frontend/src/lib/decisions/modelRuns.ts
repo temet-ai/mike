@@ -1,4 +1,5 @@
 import type { ModelRun, ModelScore, QuestionScore, ScoredSet } from '$lib/api/decisions';
+import { capital, formatCount } from './format';
 
 export const SETS: readonly { value: ScoredSet; label: string }[] = [
 	{ value: 'test', label: 'outcomes' },
@@ -49,6 +50,47 @@ export function totalsOf({ scores }: ModelRun): Totals | null {
 /** How many more a question got right after the training. Null when either score is missing. */
 export function gainOf({ before, after }: Pick<QuestionScore, 'before' | 'after'>): number | null {
 	return before === undefined || after === undefined ? null : after - before;
+}
+
+/** How many scores moved each way. Null when no question has both a score before and one after. */
+export function changesOf(
+	questions: readonly QuestionScore[]
+): { better: number; worse: number } | null {
+	const gains = questions.map(gainOf).filter((gain) => gain !== null);
+	if (gains.length === 0) return null;
+	return {
+		better: gains.filter((gain) => gain > 0).length,
+		worse: gains.filter((gain) => gain < 0).length
+	};
+}
+
+/**
+ * The cases of a training: the new ones when it says how many are new, or else all it learned from.
+ * The note is the line under the figure.
+ */
+export function examplesOf({ examples }: ModelRun): { count: number | null; note: string | null } {
+	const { outcomes, labels, taught } = examples;
+	const used = outcomes === undefined || labels === undefined ? null : outcomes + labels;
+	if (examples.new !== undefined)
+		return {
+			count: examples.new,
+			note: used === null ? 'new' : `new, of ${formatCount(used)} used`
+		};
+	return {
+		count: used,
+		note: taught === undefined ? null : `and ${formatCount(taught)} from the larger model`
+	};
+}
+
+/** Why a training ended as it did, or null when there is nothing to add to its result. */
+export function reasonOf(run: ModelRun): string | null {
+	// A failure is copied from the log of the training, whose lines start with the time.
+	const why = (run.why ?? '').replace(/^\d{2}:\d{2}:\d{2} /, '');
+	// "Training failed" says no more than the word above it.
+	// A model's name keeps its small letter.
+	if (why !== '' && why !== 'training failed')
+		return /^(mike|reader)-/.test(why) ? why : capital(why);
+	return run.went === 'failed' ? 'No reason was recorded.' : null;
 }
 
 export interface ScoreGroup {

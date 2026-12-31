@@ -91,6 +91,28 @@ export const failedRunFixture = (): ModelRun =>
 		'mike-decisions-20261223 could not be put live'
 	);
 
+/** A training of the small model that answers. Its record has no score of the model before it. */
+export const smallRunFixture = (): ModelRun => {
+	const like = run(
+		7,
+		26,
+		66,
+		'live',
+		{ outcomes: 11000, labels: 9800, taught: 3000, questions: 53 },
+		[
+			[1, 4, -2, 5, 3, 2, 0, 1],
+			[6, 5, 4, 7, 0, -1, 2, 1]
+		]
+	);
+	const { after_test, after_labelled } = like.scores;
+	return {
+		...like,
+		name: 'reader-202612262005',
+		scores: { after_test, after_labelled },
+		questions: like.questions.map(({ before: _, ...score }) => score)
+	};
+};
+
 /** Six trainings, newest first: five put a model in use, one failed. */
 export const modelRunsFixture = (): ModelRun[] => [
 	run(6, 25, 134, 'live', { new: 164, outcomes: 921, labels: 679, questions: 85 }, [

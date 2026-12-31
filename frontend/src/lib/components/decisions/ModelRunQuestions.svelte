@@ -25,14 +25,17 @@
 
 	const { questions, labelOf, label }: Props = $props();
 
-	const COLUMNS: DataTableColumn[] = [
+	const compared = $derived(questions.some((row) => row.before !== undefined));
+	const columns = $derived<DataTableColumn[]>([
 		{ key: 'point', label: 'Decision point', width: '230px' },
 		{ key: 'question', label: 'Question' },
 		{ key: 'set', label: 'Checked on', width: '140px' },
 		{ key: 'cases', label: 'Cases', width: '80px', align: 'end' },
-		{ key: 'before', label: 'Old model', width: '120px', align: 'end' },
+		...(compared
+			? [{ key: 'before', label: 'Old model', width: '120px', align: 'end' as const }]
+			: []),
 		{ key: 'after', label: 'New model', width: '120px', align: 'end' },
-		{ key: 'gain', label: 'Change', width: '90px', align: 'end' },
+		...(compared ? [{ key: 'gain', label: 'Change', width: '90px', align: 'end' as const }] : []),
 		{
 			key: 'always',
 			label: 'Commonest answer',
@@ -41,17 +44,17 @@
 			tooltip:
 				'How many would be right if the answer were always the one most often right for that question.'
 		}
-	];
+	]);
 	const groups = $derived(scoreGroups(questions));
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex (a box that scrolls has to be reachable by keyboard) -->
 <div class="scores" role="region" aria-label={label} tabindex="0">
-	<DataTable {label} columns={COLUMNS} stickyTop="0px">
+	<DataTable {label} {columns} stickyTop="0px">
 		{#each groups as group (group.key)}
 			<tbody data-group={group.key}>
 				<DataTableGroupRow
-					colspan={COLUMNS.length}
+					colspan={columns.length}
 					label={group.label}
 					note={counted(group.rows.length, 'score')}
 				/>
@@ -66,13 +69,17 @@
 						<DataTableCell>{axisWord(axis)}</DataTableCell>
 						<DataTableCell tone="quiet">{setWord(row.set)}</DataTableCell>
 						<DataTableCell align="end" mono>{formatCount(row.cases)}</DataTableCell>
-						<DataTableCell align="end" mono>
-							<RightOf right={row.before} cases={row.cases} />
-						</DataTableCell>
+						{#if compared}
+							<DataTableCell align="end" mono>
+								<RightOf right={row.before} cases={row.cases} />
+							</DataTableCell>
+						{/if}
 						<DataTableCell align="end" mono>
 							<RightOf right={row.after} cases={row.cases} />
 						</DataTableCell>
-						<DataTableCell align="end" mono><Gain gain={gainOf(row)} /></DataTableCell>
+						{#if compared}
+							<DataTableCell align="end" mono><Gain gain={gainOf(row)} /></DataTableCell>
+						{/if}
 						<DataTableCell align="end" mono>
 							<RightOf right={row.always_the_same} cases={row.cases} />
 						</DataTableCell>

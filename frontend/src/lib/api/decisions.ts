@@ -550,7 +550,14 @@ export interface ModelRun {
 	name: string | null;
 	went: 'live' | 'failed' | 'kept';
 	why: string | null;
-	examples: { new?: number; outcomes?: number; labels?: number; questions?: number };
+	/** `taught`: past questions that the larger model answered for the small one, beside outcomes and labels. */
+	examples: {
+		new?: number;
+		outcomes?: number;
+		labels?: number;
+		taught?: number;
+		questions?: number;
+	};
 	scores: ModelScores;
 	questions: QuestionScore[];
 	started_at: string | null;
