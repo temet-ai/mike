@@ -9,8 +9,8 @@ SYSTEM = "You answer one question about a recorded coding session. The state is 
 MOST_CHARS, TESTED, KEPT_OUT, CUT, LETTERS = 20_000, 20, 5, " […] ", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 rank = {"operator": 0, "git": 1, "session": 2, "code": 3}
 state_file = root/"split.json"; state = json.load(open(state_file)) if state_file.exists() else None
-trained = {int(at): text for at, text in dict((state or {}).get("trained", {})).items()}; rng = random.Random(18 + len(trained)); question = lambda l: (l["point"], l["axis"])
-reads = lambda l: hashlib.sha256(l["user"].encode()).hexdigest()[:12]; knows = lambda l: trained.get(l["id"]) == reads(l)
+trained = dict((state or {}).get("trained", {})); rng = random.Random(18 + len(trained)); question = lambda l: (l["point"], l["axis"])
+reads = lambda l: hashlib.sha256(l["user"].encode()).hexdigest()[:12]; case = lambda l: "/".join((l["point"], l["variant"], l["axis"], l["item_key"])); knows = lambda l: trained.get(case(l)) == reads(l)
 reserved = set(json.load(open(root/"reserved.json"))); facts = lambda l: l["user"].split("\n\nQuestion: ", 1)[0]
 examples = list(map(json.loads, open(root/"examples.jsonl"))); items = collections.defaultdict(list)
 for l in examples: items[l["point"], l["variant"], l["axis"], l["item_key"]].append(l)
@@ -31,7 +31,7 @@ def chosen_for_the_test():
     """Sessions that never trained: up to 20 cases of a question, each answer in turn, the newest first, and never over a fifth of its cases."""
     of, inside, out = collections.defaultdict(list), collections.defaultdict(collections.Counter), set()
     for l in kept: of[question(l)].append(l); inside[l["group_key"]][question(l)] += 1
-    taught = {l["group_key"] for l in examples if l["id"] in trained}; seen = {facts(l) for l in labelled if l["group"] not in apart}
+    taught = set((state or {}).get("sessions", [])); seen = {facts(l) for l in labelled if l["group"] not in apart}
     taught |= {l["group_key"] for l in kept if facts(l) in seen}; tested = collections.Counter(question(l) for l in kept if is_reserved(l))
     for q, cases in sorted(of.items(), key=lambda x: (len(x[1]), x[0])):
         for l in each_answer([l for l in cases if l["group_key"] not in taught and not is_reserved(l)]):
@@ -74,10 +74,11 @@ if state:
     train = fresh + list(map(in_a_new_order, most_needed(old, STEPS - len(fresh))))
 else: train = fresh + more
 rng.shuffle(train); aside = 240 if len(train) > 1600 else 80
-read = {l["id"]: reads(l) for l in may_train}; train = list(map(to_train, train)); parts = dict(valid=train[:aside], train=train[aside:], test=test, labelled=[l for l in labelled if l["group"] in apart])
+read = {case(l): reads(l) for l in may_train}; train = list(map(to_train, train)); parts = dict(valid=train[:aside], train=train[aside:], test=test, labelled=[l for l in labelled if l["group"] in apart])
 (root/"data").mkdir(exist_ok=True)
 for name, of in parts.items():
     with open(root/"data"/f"{name}.jsonl", "w") as out:
         for l in of: out.write(json.dumps(dict(messages=[dict(role="system", content=SYSTEM), dict(role="user", content=l["user"]), dict(role="assistant", content=l["answer"])], point=l["point"], axis=l["axis"]), ensure_ascii=False) + "\n")
-(root/"split.next.json").write_text(json.dumps(dict(trained=trained | {l["id"]: read[l["id"]] for l in parts["train"] if "id" in l}, apart=sorted(apart))))
+learned = [l for l in parts["train"] if "id" in l]
+(root/"split.next.json").write_text(json.dumps(dict(trained=trained | {case(l): read[case(l)] for l in learned}, sessions=sorted(set((state or {}).get("sessions", [])) | {l["group_key"] for l in learned}), apart=sorted(apart))))
 print(json.dumps(dict(new=len(fresh) if state else len(train), outcomes=sum("id" in l for l in train), labels=sum("id" not in l for l in train), questions=len({question(l) for l in train}), **{k: len(v) for k, v in parts.items()})))

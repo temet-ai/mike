@@ -55,3 +55,51 @@ async fn the_topic_of_a_worked_example_is_offered_neither_live_nor_in_a_learning
     );
     db.cleanup().await
 }
+
+const WEEKS_AGO: &str = "WITH tagging AS (
+        INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
+        VALUES (gen_random_uuid(), $2, now(), now()) RETURNING id)
+    UPDATE memory.lessons
+       SET created_at = created_at - interval '30 days',
+           session_id = CASE WHEN id = $1 THEN (SELECT id FROM tagging) END
+     WHERE project_id = $2";
+const TAUGHT: &str = "SELECT t.ask::text FROM decisions.learning_evidence e
+   JOIN decisions.learning_texts t ON t.example_id = e.id
+  WHERE e.point = 'topic_assign' AND e.source = 'tagged_topic'";
+
+#[tokio::test]
+async fn a_topic_tagged_weeks_ago_is_written_again_when_its_question_reads_differently()
+-> anyhow::Result<()> {
+    let Some(server) = TestDb::bootstrap().await? else {
+        eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
+        return Ok(());
+    };
+    let db = server.acquire().await?;
+    let persist = db.persist().await?;
+    let pool = persist.pool();
+    let project = seed_project(pool, &format!("/topics/{}", uuid::Uuid::new_v4())).await?;
+    let ids: Vec<i64> = sqlx::query_scalar(LESSONS)
+        .bind(project)
+        .fetch_all(pool)
+        .await?;
+    sqlx::query(WEEKS_AGO)
+        .bind(ids[2])
+        .bind(project)
+        .execute(pool)
+        .await?;
+    for example in ["Tag the image first.", "Tag the image before the push."] {
+        sqlx::query("UPDATE memory.lessons SET text = $2 WHERE id = $1")
+            .bind(ids[0])
+            .bind(example)
+            .execute(pool)
+            .await?;
+        sync_lesson_examples(&persist).await?;
+        let taught: Vec<String> = sqlx::query_scalar(TAUGHT).fetch_all(pool).await?;
+        assert_eq!(taught.len(), 1);
+        assert!(
+            taught[0].contains(&format!("such as: {example}")),
+            "{taught:?}"
+        );
+    }
+    db.cleanup().await
+}

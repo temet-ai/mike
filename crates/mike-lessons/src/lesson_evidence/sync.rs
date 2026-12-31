@@ -31,7 +31,6 @@ use crate::store::persistence::{PersistError, PersistHandle};
 const BLIND_CHECK: &str = "blind_check";
 pub(super) const LOOK_BACK: Duration = Duration::days(180);
 const CONFIRM_BACK: Duration = Duration::days(3);
-const RECENT_TAGS: Duration = Duration::days(10);
 
 pub const POINTS: [&str; 8] = [
     shape_gate::POINT,
@@ -425,34 +424,13 @@ async fn topics_of(
     stored(persist, (topic_pick::POINT, source), &found, since).await
 }
 
-async fn is_known(
-    persist: &PersistHandle,
-    point: &str,
-    source: &str,
-) -> Result<bool, PersistError> {
-    Ok(sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM decisions.learning_examples
-                         WHERE point = $1 AND source = $2 AND source_version = $3)",
-    )
-    .bind(point)
-    .bind(source)
-    .bind(VERSION)
-    .fetch_one(persist.pool())
-    .await?)
-}
-
 pub async fn sync_lesson_examples(persist: &PersistHandle) -> Result<Synced, PersistError> {
     let now = Utc::now();
     let since = now - LOOK_BACK;
     recover_evidence(persist, since).await?;
     confirm_effects(persist, now - CONFIRM_BACK).await?;
     let mut synced = topics_of(persist, AUTHORED_TOPIC, since).await?;
-    let tags_since = if is_known(persist, topic_pick::POINT, TAGGED_TOPIC).await? {
-        now - RECENT_TAGS
-    } else {
-        since
-    };
-    synced = synced.and(topics_of(persist, TAGGED_TOPIC, tags_since).await?);
+    synced = synced.and(topics_of(persist, TAGGED_TOPIC, since).await?);
     let stated = authored_audience::examples(persist, since).await?;
     let source = (audience_pass::POINT, AUTHORED_AUDIENCE);
     synced = synced.and(stored(persist, source, &stated, since).await?);
