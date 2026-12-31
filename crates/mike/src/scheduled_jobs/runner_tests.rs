@@ -2,6 +2,10 @@ use super::super::jobs::{AUDIT, LESSONS_COMMIT, PROMOTE, USAGE_AUDIT};
 use super::*;
 use std::os::unix::fs::PermissionsExt;
 
+async fn run_job(root: &Path, job: &Job) -> RunReport {
+    super::run_job(root, job, Trigger::Schedule).await
+}
+
 fn checkout_with_script(script: &str, body: &str) -> anyhow::Result<tempfile::TempDir> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join(script);

@@ -21,10 +21,24 @@ class Nightly(unittest.TestCase):
 
     def stub(self, name, body): (self.code / name).write_text(body + "\n")
 
-    def night(self):
-        env = dict(os.environ, HOME=str(self.user), MIKE_BIN=str(self.tools / "mike"), PATH=f"{self.tools}:{os.environ['PATH']}")
+    def night(self, hour="21", by="schedule"):
+        env = dict(os.environ, ONE_MODEL_HOUR=hour, MIKE_JOB_TRIGGER=by, HOME=str(self.user), MIKE_BIN=str(self.tools / "mike"), PATH=f"{self.tools}:{os.environ['PATH']}")
         ended = subprocess.run(["zsh", self.code / "nightly.sh"], env=env, capture_output=True, text=True)
         calls = self.user / "calls"; return ended.returncode, calls.read_text() if calls.exists() else "", ended.stdout + ended.stderr
+
+    def test_the_schedule_starts_no_training_by_day_and_a_person_can(self):
+        for hour in ("04", "08", "19"): self.assertEqual(self.night(hour=hour)[:2], (0, ""))
+        self.assertIn("--went live", self.night(hour="08", by="manual")[1])
+
+    def test_a_night_that_was_cut_off_goes_on_by_day(self):
+        for name, text in (("going", "2026-12-30T20:05:00Z"), ("trained", ""), ("served", "mike-decisions-1\n"), ("split.next.json", "next")): (self.data / name).write_text(text)
+        self.assertIn("--went live", self.night(hour="09")[1]); self.assertFalse((self.data / "going").exists())
+
+    def test_a_training_that_could_not_be_recorded_is_recorded_the_next_hour(self):
+        self.script(self.tools / "mike", 'case "$*" in *model-run*) exit 1;; esac'); code, _, said = self.night()
+        self.assertEqual((code, (self.data / "going").exists(), (self.data / "previous").exists()), (1, True, False), said)
+        self.script(self.tools / "mike", 'echo "mike $*" >> "$HOME/calls"')
+        code, calls, said = self.night(hour="09"); self.assertEqual((code, calls.count("--went live"), (self.data / "going").exists(), (self.data / "previous").is_dir()), (0, 1, False, True), said)
 
     def test_trained_model_goes_live_before_it_is_scored_and_the_next_night_starts_from_it(self):
         code, calls, said = self.night()

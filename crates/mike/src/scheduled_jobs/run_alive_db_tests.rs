@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::jobs::AUDIT;
 use super::runner::RunResult;
-use super::{Schedule, Worker, spec};
+use super::{Schedule, Trigger, Worker, spec};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db, seed_machine};
 
@@ -86,7 +86,7 @@ async fn running_job_renews_its_lease_and_keeps_its_record_alive() -> anyhow::Re
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     };
-    let run = worker.run_alive(Duration::from_millis(200));
+    let run = worker.run_alive(Trigger::Schedule, Duration::from_millis(200));
     let (report, beaten) =
         tokio::time::timeout(Duration::from_secs(20), async { tokio::join!(run, beat) })
             .await
