@@ -127,6 +127,12 @@ async fn every_question_is_answered_from_the_likely_tokens_and_recorded_with_who
     assert_eq!(usage["parts_ms"]["requests"], json!(3));
 }
 
+async fn questions_sent(server: &MockServer) -> Vec<wiremock::Request> {
+    let mut sent = server.received_requests().await.unwrap_or_default();
+    sent.retain(|request| request.method == "POST");
+    sent
+}
+
 async fn serve_sheets(server: &MockServer, reply: ResponseTemplate) {
     Mock::given(method("POST"))
         .and(path("/v1/systemone"))
@@ -317,7 +323,7 @@ async fn facts_too_long_for_the_model_are_shortened_until_they_fit() {
     assert_eq!(call.outcome, "ok", "{:?}", call.error);
     let noul = result.ok().and_then(|r| r.noul("q")).unwrap_or(0.0);
     assert!((noul - 0.9).abs() < 1e-9);
-    let sent = server.received_requests().await.unwrap_or_default();
+    let sent = questions_sent(&server).await;
     assert_eq!(
         sent.len(),
         3,
@@ -338,7 +344,7 @@ async fn facts_too_long_for_the_model_are_shortened_until_they_fit() {
         .answer("p", &long, Lane::Waited, SOON_ENOUGH)
         .await;
     assert_eq!(result.ok().and_then(|r| r.noul("q")), Some(0.7));
-    let sent = server.received_requests().await.unwrap_or_default();
+    let sent = questions_sent(&server).await;
     assert_eq!(sent.len(), 2);
 }
 

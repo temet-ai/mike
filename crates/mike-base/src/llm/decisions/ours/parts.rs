@@ -28,7 +28,9 @@ struct Spent {
     read_tokens: i64,
     kept_tokens: i64,
     written_tokens: i64,
+    remembered: usize,
     joined: Option<Uuid>,
+    reader: Option<String>,
 }
 
 fn ms(time: Duration) -> f64 {
@@ -75,8 +77,22 @@ impl Parts {
         self.change(|spent| spent.joined = Some(id));
     }
 
+    pub fn answered_by(&self, reader: &str) {
+        self.change(|spent| spent.reader = Some(reader.to_owned()));
+    }
+
+    pub fn reader(&self) -> Option<String> {
+        let mut by = None;
+        self.change(|spent| by.clone_from(&spent.reader));
+        by
+    }
+
     pub fn asking(&self) {
         self.change(|spent| spent.asking = Some(Instant::now()));
+    }
+
+    pub fn remembered(&self, questions: usize) {
+        self.change(|spent| spent.remembered += questions);
     }
 
     pub fn asked(&self, time: Duration, reply: &Value) {
@@ -121,6 +137,7 @@ impl Parts {
             "read": (spent.timed > 0).then(|| tenths(spent.read)),
             "write": (spent.timed > 0).then(|| tenths(spent.write)),
             "requests": spent.requests,
+            "remembered": spent.remembered,
             "timed_requests": spent.timed,
             "token_counts": spent.timed_tokens,
             "read_tokens": tokens_known.then_some(spent.read_tokens),
@@ -149,7 +166,7 @@ mod tests {
                 "request_id": Uuid::nil(), "lane": "Waited", "joined_request_id": null,
                 "timed_requests": 2, "token_counts": 2,
                 "turn": 40.0, "mike": 10.0, "unanswered": 0.0, "between": 40.0, "read": 200.0, "write": 40.0,
-                "requests": 2, "read_tokens": 600, "kept_tokens": 100, "written_tokens": 4,
+                "requests": 2, "remembered": 0, "read_tokens": 600, "kept_tokens": 100, "written_tokens": 4,
             })
         );
     }

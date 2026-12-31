@@ -39,6 +39,7 @@ async fn sent_for(
     let sent = server.received_requests().await.unwrap_or_default();
     let bodies = sent
         .iter()
+        .filter(|request| request.method == "POST")
         .map(|request| request.body_json().unwrap_or_default())
         .collect();
     let why = call.error.unwrap_or_default();

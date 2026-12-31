@@ -11,6 +11,7 @@ pub mod by_hand;
 mod decisions;
 mod decisions_import;
 mod decisions_model_run;
+mod decisions_reader_texts;
 mod decisions_replay;
 mod decisions_train;
 mod directives;
