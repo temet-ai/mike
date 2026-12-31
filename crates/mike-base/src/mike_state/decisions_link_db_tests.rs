@@ -60,7 +60,7 @@ async fn the_decisions_link_ignores_openrouter_and_names_our_model_when_it_stops
     assert_eq!(named, ["LLM link provider:openrouter is no key"]);
 
     for _ in 0..OPEN_AFTER {
-        SHARED.failed(Instant::now());
+        let _ = SHARED.failed(Instant::now());
     }
     let row = link_state::get(DECISIONS).ok_or_else(|| anyhow::anyhow!("no link row"))?;
     sqlx::query(
