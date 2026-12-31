@@ -26,7 +26,8 @@ filed AS (
 near AS (
     SELECT c.id AS lesson_id, (o.session_id IS NOT NULL AND o.session_id IS NOT DISTINCT FROM c.session_id) AS own,
            (c.embedding <=> o.embedding)::float8 AS distance,
-           CASE WHEN moved.id IS NULL THEN o.topic ELSE moved.old_value END AS topic
+           CASE WHEN moved.id IS NULL THEN o.topic ELSE moved.old_value END AS topic,
+           o.id AS near_id, left(regexp_replace(btrim(o.text), '\s+', ' ', 'g'), 100) AS example
       FROM cases c
       JOIN memory.lessons o
         ON o.project_id = c.project_id AND o.id <> c.id AND o.embedding_model = c.embedding_model
@@ -42,7 +43,8 @@ near AS (
                                ELSE o.created_at END) < c.created_at
 ),
 offered AS (
-    SELECT n.lesson_id, n.topic, min(n.distance) AS distance, count(*) AS lessons
+    SELECT n.lesson_id, n.topic, min(n.distance) AS distance, count(*) AS lessons,
+           (array_agg(n.example ORDER BY n.distance, n.near_id))[1] AS example
       FROM near n
       JOIN cases c ON c.id = n.lesson_id
      WHERE n.topic IS NOT NULL AND NOT n.own
@@ -58,7 +60,8 @@ SELECT c.id, c.revision, c.project_id, c.text, c.created_at, c.session_id, c.top
        CASE WHEN c.session_id IS NULL THEN 'lesson_family:' || c.id
             ELSE decisions.learning_group(c.session_id) END AS group_key,
        coalesce((SELECT jsonb_agg(jsonb_build_object('lesson_id', o.lesson_id, 'topic', o.topic,
-                                      'distance', o.distance, 'lessons', o.lessons, 'example', '')
+                                      'distance', o.distance, 'lessons', o.lessons,
+                                      'example', o.example)
                                   ORDER BY o.distance, o.topic)
                    FROM offered o WHERE o.lesson_id = c.id), '[]'::jsonb) AS near
   FROM cases c

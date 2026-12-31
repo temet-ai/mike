@@ -10,6 +10,7 @@ use super::{ExampleKey, NewExample, axis_of};
 use crate::llm::decisions::Question;
 use crate::llm::decisions::ours::fit::{sheet_chars, within};
 use crate::llm::decisions::ours::prompt::{Asks, letter, stored_text, user};
+use crate::llm::decisions::trace::take_features;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const EXAMPLES: &str = "SELECT id, point, variant, axis, item_key, group_key, decided_at, known_at,
@@ -104,7 +105,10 @@ pub(super) fn written(
     ask: Value,
     target: &str,
 ) -> Result<(String, String), Why> {
-    let ask = about_its_question(ask, axis).ok_or(Why::NoQuestion)?;
+    let mut ask = about_its_question(ask, axis).ok_or(Why::NoQuestion)?;
+    if let Some(state) = ask.get_mut("state") {
+        take_features(state);
+    }
     let asked = || {
         let key = ask.get(THIS_QUESTION)?.as_str()?;
         let question = Question::deserialize(ask.get("questions")?.get(key)?).ok()?;
@@ -206,7 +210,7 @@ mod tests {
 
     fn ask() -> Value {
         json!({
-            "state": {"ask": "fix it", "said": "done"},
+            "state": {"ask": "fix it", "said": "done", "_learning": {"which": {"words": 2.0}}},
             "questions": {
                 "check_happened": {"type": "noul", "instructions": "Did a check run?",
                     "criteria": {"true": "One ran.", "false": "None ran."}},
