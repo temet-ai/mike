@@ -31,8 +31,8 @@ the model (#1067). mike asks it when the server at `local_answers.url` is `reade
 | `reader_exam.py` | Writes the exam a reader brings with it: 24 made-up pages and the shares the encoder gives when it is worked out in numpy. It says whether the engine and the server work as they should, not how often the reader is right |
 | `reader_pack.sh <weights> <tokenizer.json>` | Runs it and moves the folder into `~/.local/share/mike/readers` when it is complete. The server finds it within five seconds. The three newest readers stay |
 | `reader_server.m`, `reader_pages.h` | The server. `reader_pages.h` is the request and the checks on it |
-| `reader_install.sh <address> <port>` | Compiles the server and has launchd run it as `ai.temet.mike.decision-reader`. The server before it comes back when the new one does not answer |
-| `reader_check.py <address> <port>` | Asks a running server: a part must get the same shares wherever it stands on a page, and bad requests must be refused |
+| `reader_install.sh <address> <port>` | Compiles the server and has launchd run it as `ai.temet.mike.decision-reader`. The new one loads beside the running one first and takes its place when it answers, so calls fail for a second or two and not for the minute a first load takes. The server before it comes back when the new one does not answer |
+| `reader_check.py <address> <port>` | Asks a running server: a part must get the same shares wherever it stands on a page, bad requests must be refused, and a request somebody waits for must go first |
 
 ### How the server repairs itself
 
@@ -48,7 +48,11 @@ Measured on an M3 Pro with the 17M encoder, 512 tokens, on 31 December 2026. Loo
 
 | What happens | What a call then takes | What holds it off |
 |---|---|---|
-| macOS lets a thread that has slept go on on a slow core at 0.9 GHz | 2.5 ms on the engine, not 1.9 | A real-time thread inside a work interval with a deadline. It needs both |
+| macOS lets a thread that has slept go on on a slow core at 0.9 GHz | 2.5 ms on the engine, not 1.9 | A user-interactive thread inside a work interval with a deadline |
+| Every core sleeps while the engine works, and macOS slows the whole chip | 3.4 ms on the engine, and 5.6 in one of 20 calls, not 2.3 and 2.4. In a burst each further page takes 3.9 and not 2.0 | One core is kept busy while a request is answered. Something else that keeps the processor busy hides this, so measure on a quiet Mac |
+| Another program uses the engine, such as macOS's photo analysis | 200 tokens: 15 ms, 73 in one of 20 calls and 110 at worst, not 1.2, 1.6 and 1.7 | The engine takes the page of the more important thread first, and a real-time thread has no importance there. So the threads are user-interactive and not real-time. Beside 14 busy threads that costs 0.5 ms in one of 20 calls |
+| Several requests come at once | The last of 8 waits for 8 pages, 17 ms | A request with the header `x-lane: waited` goes before those without it |
+| A packet is lost on the Wi-Fi | 200 to 380 ms, while `x-read-ms` stays small | The side that asks sends the request again after 15 ms |
 | The engine's controller switches off after 5 s without work | 20 to 24 ms | Any page every 4 s |
 | macOS lets go of a program after 10 s without use | 3.5 to 5 ms, not 2.4 | Each page length reads a small page every 8 s |
 | The Mac's Wi-Fi radio naps between packets | up to 100 ms more on the way | A packet of one byte every 0.1 s from the machine that asks: of 61 echoes none took over 4 ms, without it 7 of 56 took over 20. The Mac itself may not send it: macOS refuses background programs the local network |
