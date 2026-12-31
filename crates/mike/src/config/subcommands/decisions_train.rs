@@ -14,13 +14,20 @@ macro_rules! packed {
     };
 }
 
-static SCRIPTS: [(&str, &str); 11] = packed![
+static SCRIPTS: [(&str, &str); 18] = packed![
     "fuse.py",
     "guard.sh",
     "live_text.py",
     "nightly.sh",
     "pack.sh",
     "prepare.py",
+    "reader_cases.py",
+    "reader_engine.py",
+    "reader_exam.py",
+    "reader_model.py",
+    "reader_night.sh",
+    "reader_pack.sh",
+    "reader_train.py",
     "run.sh",
     "score.py",
     "scores.py",

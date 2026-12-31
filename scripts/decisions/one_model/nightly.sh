@@ -7,6 +7,7 @@ set -u; here=${0:A:h}; home=~/.local/share/mike/one-model; mike=${MIKE_BIN:-$(co
 cd $home || exit 1; say() { print -r -- "$(date '+%H:%M:%S') $*" | tee -a run.log }
 for busy in night.pid run.pid; do [[ -f $busy ]] && kill -0 "$(<$busy)" 2>/dev/null && { say "a training is still running"; exit 0 }; done
 echo $$ > night.pid; trap 'rm -f night.pid' EXIT
+[[ -f reader/going && ! -f going ]] && { zsh $here/reader_night.sh; exit 0 }  # its night was cut off
 if [[ ! -f going ]]; then
   hour=${ONE_MODEL_HOUR:-$(date -u +%H)}; [[ ${MIKE_JOB_TRIGGER:-} == schedule ]] && (( 10#$hour >= 4 && 10#$hour < 20 )) && { echo "a training starts at night"; exit 0 }
   (umask 077; $mike decisions training-set --out $home/examples.jsonl) || { say "no examples could be written"; exit 1 }
@@ -29,3 +30,4 @@ $mike decisions model-run --folder $home --name "$(<served)" --went live || { sa
 [[ -d fused ]] && { rm -rf previous start-4bit; mv start previous; mv fused start }
 mv split.next.json split.json; rm -f going trained served
 for old in ~/.local/share/mike/models/mike-decisions-*.gguf(NOm[1,-3]); do rm -f -- "$old"; done
+zsh $here/reader_night.sh || say "the reader stays as it is"
