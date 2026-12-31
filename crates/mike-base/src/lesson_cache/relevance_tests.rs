@@ -164,16 +164,16 @@ fn a_held_lesson_is_not_offered_again_however_many_requests_pass() {
 }
 
 #[test]
-fn long_queries_still_queue_in_bounded_chunks() {
+fn the_end_of_a_long_query_is_embedded_and_a_short_one_whole() {
     let mut state = State::default();
-    queue_query(
-        &mut state,
-        "session",
-        "long",
-        &"current context ".repeat(2000),
-    );
-    assert_eq!(state.pending.len(), 1);
-    assert!(state.pending[0].2.len() < 9000);
+    let long = format!("{}run the \u{e9}tude", "current context ".repeat(2000));
+    queue_query(&mut state, "session", "long", &long);
+    queue_query(&mut state, "session", "short", "run the tests");
+    let embedded: Vec<&str> = state.pending.iter().map(|(_, _, t)| t.as_str()).collect();
+    assert_eq!(embedded.len(), 2);
+    assert_eq!(embedded[0].chars().count(), EMBEDDED_CHARS);
+    assert!(embedded[0].ends_with("run the \u{e9}tude"));
+    assert_eq!(embedded[1], "run the tests");
 }
 
 #[test]
