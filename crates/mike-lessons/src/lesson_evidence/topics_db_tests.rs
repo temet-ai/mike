@@ -47,6 +47,8 @@ async fn the_topic_of_a_worked_example_is_offered_neither_live_nor_in_a_learning
         .find(|row| row.id == newest)
         .ok_or_else(|| anyhow::anyhow!("the author's topic was not read"))?;
     assert_eq!(names(&row.near.0), ["deploys"]);
+    assert_eq!(live[0].example, "Tag the image first.");
+    assert_eq!(row.near.0[0].example, live[0].example);
     assert_eq!(
         of_authored(row).map(|e| e.target),
         Some("deploys".to_owned())

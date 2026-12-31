@@ -1,4 +1,4 @@
-import json, pathlib, subprocess, sys, tempfile, unittest
+import hashlib, json, pathlib, subprocess, sys, tempfile, unittest
 
 HERE = pathlib.Path(__file__).parent
 
@@ -19,7 +19,9 @@ class Prepare(unittest.TestCase):
 
     def split(self, outcomes, steps=40, **state):
         self.lines("examples.jsonl", outcomes)
-        if state: (self.root / "split.json").write_text(json.dumps(dict(dict(apart=[], trained=[]), **state)))
+        if state:
+            read = {l["id"]: hashlib.sha256(l["user"].encode()).hexdigest()[:12] for l in outcomes}; trained = state.pop("trained", [])
+            (self.root / "split.json").write_text(json.dumps(dict(apart=[], trained=trained if isinstance(trained, dict) else {at: read[at] for at in trained}, **state)))
         said = json.loads(subprocess.run([sys.executable, HERE / "prepare.py", self.root, "20", "20", str(steps)], capture_output=True, check=True, text=True).stdout)
         return said, self.part("train") | self.part("valid"), json.loads((self.root / "split.next.json").read_text())
 
@@ -37,6 +39,10 @@ class Prepare(unittest.TestCase):
     def test_a_session_that_trained_is_never_tested(self):
         outcomes = [dict(outcome(at), group_key=f"group{at // 2}") for at in range(20)]
         self.split(outcomes, trained=[19, 17]); self.assertEqual(self.part("test"), {12, 13, 14, 15})
+
+    def test_one_message_sent_to_several_sessions_is_tested_once(self):
+        said, chosen, _ = self.split([dict(outcome(at), group_key="said:one" if at > 16 else f"group{at}") for at in range(20)])
+        self.assertEqual(self.part("test"), {16, 19}); self.assertFalse(chosen & {17, 18})
 
     def test_a_reserved_session_never_trains(self):
         (self.root / "reserved.json").write_text(json.dumps([f"group{at}" for at in range(10)]))
@@ -60,10 +66,29 @@ class Prepare(unittest.TestCase):
         said, chosen, _ = self.split(outcomes, trained=list(range(200, 220)))
         self.assertEqual((said["new"], len(chosen), len(chosen & set(range(200, 220)))), (30, 40, 10))
 
+    def test_a_question_the_last_model_got_wrong_trains_more(self):
+        (self.root / "questions.json").write_text(json.dumps([dict(set="test", question=f"thread_status/{q}", cases=20, always_the_same=10, before=0, after=right) for q, right in (("finished", 20), ("parked", 2))]))
+        outcomes = [outcome(at, question, answer) for question, first in (("finished", 0), ("parked", 100)) for answer, start in (("yes", first), ("no", first + 50)) for at in range(start, start + 20)]
+        _, chosen, _ = self.split(outcomes, trained=[l["id"] for l in outcomes]); self.assertGreater(len({at for at in chosen if at >= 100}), 25); self.assertTrue({at for at in chosen if at < 100})
+
     def test_only_what_trains_counts_as_trained(self):
         said, chosen, state = self.split([outcome(at, f"q{at // 20}") for at in range(200)], steps=160, trained=[0])
         checked = self.part("valid")
-        self.assertEqual((said["valid"], len(state["trained"])), (80, 1 + said["train"] - (0 in chosen - checked))); self.assertFalse(checked & set(state["trained"]) - {0})
+        self.assertEqual((said["valid"], len(state["trained"])), (80, 1 + said["train"] - (0 in chosen - checked))); self.assertFalse(checked & set(map(int, state["trained"])) - {0})
+
+    def test_a_case_that_reads_differently_now_trains_as_new_and_is_not_tested(self):
+        outcomes = [outcome(at) for at in range(20)]; trained = {l["id"]: hashlib.sha256(l["user"].encode()).hexdigest()[:12] for l in outcomes[5:]}
+        said, chosen, state = self.split(outcomes, steps=80, trained={**trained, 19: "read before"}); self.assertEqual((said["new"], said["test"]), (2, 4)); self.assertIn(19, chosen); self.assertNotIn(19, self.part("test"))
+
+    def test_a_case_that_comes_back_has_its_options_in_another_order_and_the_same_answer(self):
+        def pick(at): return dict(outcome(at, answer="C"), user=f"state {at}\n\nQuestion: which?\nOptions:\nA. new: none\nB. one: such as\n  this\nC. right: it\nD. last: no\n\nAnswer with the letter of one option.")
+        self.split([pick(at) for at in range(40)], trained=list(range(20))); orders = set()
+        for l in (json.loads(l)["messages"] for name in ("train", "valid") for l in (self.root / "data" / f"{name}.jsonl").read_text().splitlines()):
+            text, at = l[1]["content"], int(l[1]["content"].split()[1]); options = text.split("Options:\n")[1].split("\n\nAnswer")[0]
+            self.assertIn(f"{l[2]['content']}. right: it", options); self.assertIn(". one: such as\n  this", options); self.assertTrue(text.endswith("\n\nAnswer with the letter of one option."))
+            if at < 20: orders.add(options)
+            else: self.assertEqual(l[2]["content"], "C")
+        self.assertGreater(len(orders), 3)
 
 
 if __name__ == "__main__":

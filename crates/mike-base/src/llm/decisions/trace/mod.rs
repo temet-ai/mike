@@ -118,7 +118,7 @@ pub enum NotAsked {
     EvidenceMissing(&'static str),
 }
 
-pub(super) fn take_features(state: &mut Value) -> Value {
+pub(in crate::llm::decisions) fn take_features(state: &mut Value) -> Value {
     state
         .as_object_mut()
         .and_then(|facts| facts.remove(LEARNING))
