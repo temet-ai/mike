@@ -1620,6 +1620,12 @@ kind = "local"
 reason = "compiled regex constant"
 
 [[store]]
+file = "crates/mike-fleet/src/launch/fleet/idle.rs"
+name = "FLEET_CALLS"
+kind = "local"
+reason = "wake signal"
+
+[[store]]
 file = "crates/mike-fleet/src/launch/fleet/learned/triage.rs"
 name = "CHANGES_THE_MACHINE"
 kind = "local"
