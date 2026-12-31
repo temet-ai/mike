@@ -1,5 +1,8 @@
 import ctypes, pathlib, shutil, struct, subprocess, tempfile, unittest
 
+try: import numpy as np, reader_exam
+except ImportError: np = None
+
 HERE = pathlib.Path(__file__).parent
 CODE = '''
 #include "reader_pages.h"
@@ -55,6 +58,20 @@ class Pages(unittest.TestCase):
         self.assertEqual(self.read(written(([1] * 24, [([1] * 1000, [], [0])]))), (1, 1, 1024, 1))
         for page in (([1] * 25, [([1] * 1000, [], [0])]), ([], [([1], [], [])] * 7), ([1] * 1025, [])): self.assertEqual(self.read(written(page)), FULL)
         self.assertEqual(self.read([1, 0, 1, 4294967295, 0, 0]), FULL); self.assertEqual(self.read([1, 0, 1, 1, 4294967295, 0]), RANGE)
+
+    @unittest.skipIf(np is None, "needs numpy")
+    def test_every_case_of_an_exam_is_a_request_the_server_takes(self):
+        r = np.random.default_rng(3); w = lambda *shape: r.standard_normal(shape) / 6; config = dict(hidden_size=32, num_attention_heads=2, num_hidden_layers=2, global_attn_every_n_layers=2, local_attention=16, global_rope_theta=160000.0, local_rope_theta=10000.0)
+        weights = {"emb.weight": w(300, 32), "asks": w(3, 2, 32), "look.weight": w(32, 32), "pool.weight": w(32, 192), "pool.bias": w(32), "answers": w(3, 5, 32), "lean": w(3, 5), "mark.weight": w(32, 64), "mark.bias": w(32), "marked": w(3, 32), "emb_norm.weight": w(32) + 1, "norm.weight": w(32) + 1}
+        for n in range(2): weights |= {f"layers.{n}.{k}.weight": v for k, v in dict(Wqkv=w(96, 32), Wo=w(32, 32), Wi=w(96, 32), Wm=w(32, 48), mlp_norm=w(32) + 1, attn_norm=w(32) + 1).items()}
+        with tempfile.TemporaryDirectory() as folder:
+            reader_exam.write(weights, dict(config=config, questions=["a/b", "a/c", "a/d"], answers={"a/b": ["y", "n"], "a/c": list("vwxyz")}, dynamic=["a/d"]), pathlib.Path(folder)); exam = np.fromfile(pathlib.Path(folder) / "exam.u32", "<u4")
+        at, many = 0, []
+        while at < len(exam):
+            asked = exam[at + 1:at + 1 + exam[at]]; at += 1 + len(asked); reply = exam[at + 1:at + 1 + exam[at]]; at += 1 + len(reply); seen = self.read(asked.tolist()); i = 0; self.assertIsInstance(seen, tuple, seen); before = len(many)
+            while i < len(reply): n = int(reply[i]); shares = reply[i + 1:i + 1 + n].view("<f4"); self.assertAlmostEqual(float(shares.sum()), 1, 5); many.append(n); i += 1 + n
+            self.assertEqual(len(many) - before, seen[3])
+        self.assertEqual(at, len(exam)); self.assertEqual(set(many), {2, 5, 3})
 
     def test_a_reply_never_outgrows_its_room(self):
         page = written(([], [([1, 2, 3], [0, 1, 2], [0, 1, 2])]))  # 2, 5 and 3 shares
