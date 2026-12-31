@@ -255,7 +255,7 @@ pub(super) const DECISION_MODEL: Job = Job {
     alarm: None,
     enabled_key: DECISION_MODEL_ENABLED_KEY,
     enabled_by_default: true,
-    schedule_text: "hourly at :05; a training starts from 20:05 to 03:05 UTC (22:05 to 05:05 in Johannesburg), only on the machine that serves the model and only when there are new outcomes; one that a deploy cut off goes on at any hour",
+    schedule_text: "hourly at :05, day and night, only on the machine that serves the model; the larger model trains when there are enough new outcomes, the one that answers every four hours, and a training that a deploy cut off goes on",
     failure_hint: "It works in ~/.local/share/mike/one-model: run.log says how far it came, run.err holds the error. Run `mike decisions train`, at any hour, and it goes on from the last save.",
 };
 
