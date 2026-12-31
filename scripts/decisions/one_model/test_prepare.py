@@ -8,6 +8,10 @@ def outcome(at, question="finished", answer="no"):
                 decided_at=f"2026-12-{1 + at // 1000:02}T{at % 1000 // 60:02}:{at % 60:02}:00Z", user=f"state {at}\n\nQuestion: is it {question}? Answer yes or no.", answer=answer)
 
 
+def case(l): return "/".join((l["point"], l["variant"], l["axis"], l["item_key"]))
+def read(l): return hashlib.sha256(l["user"].encode()).hexdigest()[:12]
+
+
 class Prepare(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory(); self.addCleanup(folder.cleanup); self.root = pathlib.Path(folder.name)
@@ -17,11 +21,9 @@ class Prepare(unittest.TestCase):
 
     def part(self, name): return {int(json.loads(l)["messages"][1]["content"].split()[1]) for l in (self.root / "data" / f"{name}.jsonl").read_text().splitlines()}
 
-    def split(self, outcomes, steps=40, **state):
-        self.lines("examples.jsonl", outcomes)
-        if state:
-            read = {l["id"]: hashlib.sha256(l["user"].encode()).hexdigest()[:12] for l in outcomes}; trained = state.pop("trained", [])
-            (self.root / "split.json").write_text(json.dumps(dict(apart=[], trained=trained if isinstance(trained, dict) else {at: read[at] for at in trained}, **state)))
+    def split(self, outcomes, steps=40, trained=None, **state):
+        self.lines("examples.jsonl", outcomes); taught = [l for l in outcomes if l["id"] in (trained or [])]
+        if trained is not None: (self.root / "split.json").write_text(json.dumps(dict(apart=[], trained={case(l): read(l) for l in taught}, sessions=[l["group_key"] for l in taught]) | state))
         said = json.loads(subprocess.run([sys.executable, HERE / "prepare.py", self.root, "20", "20", str(steps)], capture_output=True, check=True, text=True).stdout)
         return said, self.part("train") | self.part("valid"), json.loads((self.root / "split.next.json").read_text())
 
@@ -30,7 +32,7 @@ class Prepare(unittest.TestCase):
         self.assertEqual((said["test"], chosen), (4, set(range(18)) - {3, 4})); self.assertEqual(self.part("test"), {3, 4, 18, 19})
 
     def test_a_case_held_back_for_an_earlier_test_trains(self):
-        said, chosen, state = self.split([outcome(at) for at in range(40)], trained=[0], test=[f"group{at}" for at in range(10, 40)], train=["group0"])
+        said, chosen, state = self.split([outcome(at) for at in range(40)], trained=[0], test=[f"group{at}" for at in range(10, 40)])
         self.assertEqual((self.part("test"), said["test"]), (set(range(32, 40)), 8)); self.assertLessEqual(set(range(12, 32)), chosen); self.assertNotIn("test", state)
 
     def test_no_more_than_twenty_cases_of_a_question_are_held_back(self):
@@ -74,11 +76,12 @@ class Prepare(unittest.TestCase):
     def test_only_what_trains_counts_as_trained(self):
         said, chosen, state = self.split([outcome(at, f"q{at // 20}") for at in range(200)], steps=160, trained=[0])
         checked = self.part("valid")
-        self.assertEqual((said["valid"], len(state["trained"])), (80, 1 + said["train"] - (0 in chosen - checked))); self.assertFalse(checked & set(map(int, state["trained"])) - {0})
+        self.assertEqual((said["valid"], len(state["trained"])), (80, 1 + said["train"] - (0 in chosen - checked))); self.assertFalse({f"group{at}" for at in checked - {0}} & set(state["sessions"])); self.assertEqual(len(state["sessions"]), len(state["trained"]))
 
-    def test_a_case_that_reads_differently_now_trains_as_new_and_is_not_tested(self):
-        outcomes = [outcome(at) for at in range(20)]; trained = {l["id"]: hashlib.sha256(l["user"].encode()).hexdigest()[:12] for l in outcomes[5:]}
-        said, chosen, state = self.split(outcomes, steps=80, trained={**trained, 19: "read before"}); self.assertEqual((said["new"], said["test"]), (2, 4)); self.assertIn(19, chosen); self.assertNotIn(19, self.part("test"))
+    def test_a_case_that_reads_differently_now_trains_as_new_and_one_with_only_a_new_id_does_not(self):
+        outcomes = [outcome(at) for at in range(20)]; self.split(outcomes, trained=range(5, 20))
+        outcomes[18]["id"] = 99; outcomes[19].update(id=100, user=outcomes[19]["user"].replace("state 19", "state 19 as it is asked"))
+        said, chosen, _ = self.split(outcomes, steps=80); self.assertEqual((said["new"], self.part("test")), (2, {1, 2, 3, 4})); self.assertIn(19, chosen)
 
     def test_a_case_that_comes_back_has_its_options_in_another_order_and_the_same_answer(self):
         def pick(at): return dict(outcome(at, answer="C"), user=f"state {at}\n\nQuestion: which?\nOptions:\nA. new: none\nB. one: such as\n  this\nC. right: it\nD. last: no\n\nAnswer with the letter of one option.")
