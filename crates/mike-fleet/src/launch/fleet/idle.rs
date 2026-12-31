@@ -5,6 +5,8 @@
 
 use std::time::Duration;
 
+use tokio::sync::Notify;
+
 use crate::base_state::BaseState;
 use crate::change_feed::{ChangeFeed, Generation};
 use crate::store::models::proxy_event::RowChangedTable;
@@ -27,6 +29,30 @@ pub async fn pause(state: &BaseState, busy: bool, interval: Duration, since: Gen
         biased;
         () = shutdown.cancelled() => false,
         () = wait => !shutdown.is_cancelled(),
+    }
+}
+
+static FLEET_CALLS: Notify = Notify::const_new();
+
+pub fn call_the_fleet_tick() {
+    FLEET_CALLS.notify_one();
+}
+
+pub async fn pause_until_called(
+    state: &BaseState,
+    busy: bool,
+    interval: Duration,
+    since: Generation,
+) -> bool {
+    let waited = unless_called(busy, &FLEET_CALLS, pause(state, busy, interval, since)).await;
+    waited.unwrap_or(true)
+}
+
+async fn unless_called<T>(busy: bool, calls: &Notify, wait: impl Future<Output = T>) -> Option<T> {
+    tokio::select! {
+        biased;
+        waited = wait => Some(waited),
+        () = calls.notified(), if busy => None,
     }
 }
 
@@ -76,7 +102,7 @@ mod tests {
             ("retrospective", RETROSPECTIVE),
         ] {
             assert!(
-                source.contains("super::idle::pause("),
+                source.contains("super::idle::pause"),
                 "the {name} loop must wait through idle::pause"
             );
             assert!(
@@ -129,6 +155,35 @@ mod tests {
         let since = feed.generation();
         feed.record(RowChangedTable::Requests, None);
         assert!(!finishes(&feed, false, since).await);
+    }
+
+    const AN_HOUR: Duration = Duration::from_secs(3_600);
+
+    async fn waits(busy: bool, calls: &Notify, interval: Duration) -> bool {
+        let feed = fed_feed();
+        let wait = wait_for_work(&feed, busy, interval, feed.generation());
+        unless_called(busy, calls, wait).await.is_some()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_call_made_during_the_tick_ends_the_next_pause_at_once_and_only_that_one() {
+        let calls = Notify::new();
+        calls.notify_one();
+        calls.notify_one();
+        let began = tokio::time::Instant::now();
+        assert!(!waits(true, &calls, AN_HOUR).await);
+        assert!(began.elapsed().is_zero());
+        assert!(waits(true, &calls, AN_HOUR).await);
+        assert_eq!(began.elapsed(), AN_HOUR);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_call_does_not_wake_a_loop_without_a_fleet() {
+        let calls = Notify::new();
+        calls.notify_one();
+        let began = tokio::time::Instant::now();
+        assert!(waits(false, &calls, AN_HOUR).await);
+        assert_eq!(began.elapsed(), BACKSTOP);
     }
 
     #[tokio::test]

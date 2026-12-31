@@ -16,6 +16,7 @@ use crate::launch::fleet::brief_notes::{fleet_tag, task_tag, task_tags};
 use crate::launch::fleet::brief_notes_sync::latest_part;
 use crate::launch::fleet::events::{EventPayload, NewFleetEvent, ReportFiled, VerdictRecorded};
 use crate::launch::fleet::floor;
+use crate::launch::fleet::idle::call_the_fleet_tick;
 use crate::launch::fleet::leaves;
 use crate::launch::fleet::leaves::check_output::no_output;
 use crate::launch::fleet::report::{
@@ -262,6 +263,7 @@ fn spawn_floor(
         let passed = floor::run(&persist, &input)
             .await
             .is_none_or(|outcome| outcome.reaches_judge());
+        call_the_fleet_tick();
         if let (true, Some(shown)) = (passed, tell) {
             tell_acceptance(&persist, &def, seat, &shown).await;
         }
@@ -380,6 +382,7 @@ async fn file_report(
         (declared_floor, &shown),
     )
     .await;
+    call_the_fleet_tick();
     let exercised = req.exercised.clone().unwrap_or_default();
     let unestablished = req.unestablished.as_deref().unwrap_or_default();
     let outcome = Outcome {

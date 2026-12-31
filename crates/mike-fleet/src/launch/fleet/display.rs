@@ -40,7 +40,7 @@ pub fn spawn_fleet_display(state: &BaseState) {
                     crate::worker_state::DueReason::Scheduled,
                 ))
                 .await;
-            if !super::idle::pause(&state, busy, INTERVAL, since).await {
+            if !super::idle::pause_until_called(&state, busy, INTERVAL, since).await {
                 break;
             }
         }

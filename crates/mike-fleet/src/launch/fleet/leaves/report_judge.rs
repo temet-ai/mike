@@ -13,6 +13,7 @@ use crate::launch::fleet::acceptance_register::register;
 use crate::launch::fleet::definition::FleetDefinition;
 use crate::launch::fleet::events::{EventKind, FleetEvent};
 use crate::launch::fleet::floor::Outcome;
+use crate::launch::fleet::idle::call_the_fleet_tick;
 use crate::launch::fleet::problems::{self, Trigger};
 use crate::launch::fleet::report::Exercised;
 use crate::launch::fleet::status::note_facts;
@@ -252,6 +253,7 @@ async fn record(persist: &PersistHandle, report: &ReportToJudge, answer: &JudgeA
             tracing::warn!(error = %err, task = %report.task, "fleet judge: could not record a verdict");
         }
     }
+    call_the_fleet_tick();
     if answer.verdict != JudgeVerdict::Pass {
         tell_seat(persist, report.seat, &verdict_mail(report, answer)).await;
     }
