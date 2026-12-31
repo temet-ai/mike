@@ -133,6 +133,12 @@
 #
 # Once the sidecar is up, every deploy also points ~/.codex/config.toml at it, so that Codex
 # sessions reach mike however they are started (scripts/lib/codex-route.sh).
+#
+# The last step of every successful deploy on a Mac, also one with nothing to cut over, brings the
+# installed build sweep to the deployed commit (scripts/lib/build-sweep.sh): launchd runs it from a
+# copy outside the checkout, and that commit's scripts/install-cargo-sweep renews the copy when its
+# files differ. When that fails, the deploy says so and still succeeds. Nothing happens on Linux, or
+# on a Mac where the sweep is not installed.
 
 set -euo pipefail
 
@@ -311,6 +317,8 @@ source "${SCRIPT_DIR}/lib/model-training.sh"
 source "${SCRIPT_DIR}/lib/codex-route.sh"
 # shellcheck source=lib/prompt-assistant.sh
 source "${SCRIPT_DIR}/lib/prompt-assistant.sh"
+# shellcheck source=lib/build-sweep.sh
+source "${SCRIPT_DIR}/lib/build-sweep.sh"
 USE_UNITS=false
 if stack_units_enabled; then
     USE_UNITS=true
@@ -744,6 +752,9 @@ if [[ "${DRY_RUN}" == "false" && "${FORCE}" == "false" && -x "${LIVE_BIN}" ]] \
     echo "==> mike is byte-identical to the running proxy${LIVE_PID:+ (pid ${LIVE_PID})} and /api/health is green."
     echo "==> No cutover needed — leaving the live proxy untouched (use --force to redeploy anyway)."
     CUTOVER_DONE="true"   # nothing to roll back; suppress the trap's abort notice
+    # The live binary is HEAD_SHA's, also when another checkout's deploy put it there.
+    printf '%s\n' "${HEAD_SHA}" >"${DEPLOY_DIR}/mike.deployed.commit"
+    printf '%s\n' "${BUILD_PROFILE}" >"${DEPLOY_DIR}/mike.deployed.profile"
     if ${USE_SERVICE}; then
         # The sidecar is the service's own `mike forward serve`; this checkout has no say in it.
         # Keep the record of what is live true, so refresh_mike_cli never copies a stale one.
@@ -765,6 +776,7 @@ if [[ "${DRY_RUN}" == "false" && "${FORCE}" == "false" && -x "${LIVE_BIN}" ]] \
     if ${USE_SERVICE}; then
         update_prompt_assistant
     fi
+    renew_build_sweep || true
     exit 0
 fi
 
@@ -944,6 +956,7 @@ if wait_healthy "${INSPECT_ADDR}" "${NEW_PID}" "new proxy"; then
         echo "==> The new proxy (pid ${NEW_PID}) is live, but this machine's state never showed it — deploy FAILED." >&2
         exit 1
     fi
+    renew_build_sweep || true
     echo
     echo "==> Cutover complete. New proxy is live and healthy (pid ${NEW_PID})."
     echo "    proxy bind:   http://${MIKE_ADDR}/v1/"

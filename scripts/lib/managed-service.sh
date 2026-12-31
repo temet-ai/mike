@@ -467,13 +467,15 @@ cutover_via_service() {
         # Record what is now live so the NEXT deploy's smart-skip and .prev are trustworthy.
         rm -f "${DEPLOYED_BIN}"
         cp "${STAGED_BIN}" "${DEPLOYED_BIN}"
-        git -C "${PROJECT_ROOT}" rev-parse HEAD >"${DEPLOY_DIR}/mike.deployed.commit" 2>/dev/null || true
+        # HEAD_SHA is the commit that was built; the checkout can have moved on since.
+        printf '%s\n' "${HEAD_SHA}" >"${DEPLOY_DIR}/mike.deployed.commit"
         printf '%s\n' "${BUILD_PROFILE:-release}" >"${DEPLOY_DIR}/mike.deployed.profile"
         rm -f "${PID_FILE}"   # the supervisor owns the pid; a pid file of ours would only mislead
         refresh_mike_cli || true
         sync_service_sidecar || exit 1
         route_codex_through_sidecar "${PROJECT_ROOT}/scripts/codex-hooks/install"
         update_prompt_assistant
+        renew_build_sweep || true
         echo
         echo "==> Cutover complete. The new proxy is live and healthy under ${SERVICE_ID}."
         echo "    proxy bind:   http://${MIKE_ADDR}/v1/"
