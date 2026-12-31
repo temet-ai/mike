@@ -117,11 +117,11 @@ describe('Now', () => {
 		).toBe('/decisions/turn_judge?tab=learning');
 	});
 
-	it('says when the first training comes, also on a mike without the route', async () => {
+	it('says that there are no trainings yet, also on a mike without the route', async () => {
 		answer = (path) =>
 			path.includes('/model-runs') ? { status: 404, body: {} } : decisionsAnswer(path);
 		await open();
-		expect(document.body.textContent).toContain('The first training will show here.');
+		expect(document.body.textContent).toContain('No trainings yet. The first one will show here.');
 		expect(screen.queryByRole('table', { name: 'Trainings' })).toBeNull();
 	});
 

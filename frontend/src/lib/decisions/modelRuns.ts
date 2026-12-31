@@ -64,22 +64,14 @@ export function changesOf(
 	};
 }
 
-/**
- * The cases of a training: the new ones when it says how many are new, or else all it learned from.
- * The note is the line under the figure.
- */
+/** The cases a training learned from. The note is the line under the figure. */
 export function examplesOf({ examples }: ModelRun): { count: number | null; note: string | null } {
 	const { outcomes, labels, taught } = examples;
-	const used = outcomes === undefined || labels === undefined ? null : outcomes + labels;
+	if (outcomes === undefined || labels === undefined) return { count: null, note: null };
+	const count = outcomes + labels;
 	if (examples.new !== undefined)
-		return {
-			count: examples.new,
-			note: used === null ? 'new' : `new, of ${formatCount(used)} used`
-		};
-	return {
-		count: used,
-		note: taught === undefined ? null : `and ${formatCount(taught)} from the larger model`
-	};
+		return { count, note: `${formatCount(examples.new)} of them new` };
+	return { count, note: taught ? `+ ${formatCount(taught)} from mike-decisions` : null };
 }
 
 /** Why a training ended as it did, or null when there is nothing to add to its result. */

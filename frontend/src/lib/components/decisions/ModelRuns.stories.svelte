@@ -52,8 +52,9 @@
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText('reader-202612262005', { selector: 'p' })).toBeVisible();
 		await expect(canvas.queryByText('The model before it')).toBeNull();
-		await expect(canvas.getByText('and 3,000 from the larger model')).toBeVisible();
+		await expect(canvas.getByText('+ 3,000 from mike-decisions')).toBeVisible();
 		await expect(canvas.queryByText(/^0 worse/)).toBeNull();
+		await expect(canvas.getByText('not compared')).toBeVisible();
 		const [first] = canvas.getAllByRole('button', { expanded: false });
 		if (!first) throw new Error('no training to open');
 		await userEvent.click(first);

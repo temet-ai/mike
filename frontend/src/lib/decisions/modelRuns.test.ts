@@ -57,18 +57,26 @@ describe('changesOf', () => {
 });
 
 describe('examplesOf', () => {
-	it('gives the new cases, and all cases under them', () => {
-		expect(examplesOf(newest)).toEqual({ count: 164, note: 'new, of 1,600 used' });
+	it('counts all cases it learned from, and says how many of them are new', () => {
+		const { outcomes = 0, labels = 0 } = newest.examples;
+		expect(examplesOf(newest)).toEqual({
+			count: outcomes + labels,
+			note: `${newest.examples.new} of them new`
+		});
 	});
 
-	it('gives all cases when none are counted as new, and what the larger model answered', () => {
+	it('adds what the larger model answered for the small one', () => {
 		const small = smallRunFixture();
-		expect(examplesOf(small)).toEqual({ count: 20800, note: 'and 3,000 from the larger model' });
+		expect(examplesOf(small)).toEqual({ count: 20800, note: '+ 3,000 from mike-decisions' });
 		expect(examplesOf({ ...small, examples: { outcomes: 5, labels: 4 } })).toEqual({
 			count: 9,
 			note: null
 		});
-		expect(examplesOf({ ...small, examples: {} })).toEqual({ count: null, note: null });
+	});
+
+	it('shows nothing when the cases were not counted', () => {
+		expect(examplesOf({ ...newest, examples: { new: 7 } })).toEqual({ count: null, note: null });
+		expect(examplesOf({ ...newest, examples: { taught: 7 } })).toEqual({ count: null, note: null });
 	});
 });
 

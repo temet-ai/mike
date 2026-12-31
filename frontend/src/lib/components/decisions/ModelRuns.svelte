@@ -57,15 +57,15 @@
 		{
 			key: 'examples',
 			label: 'Examples',
-			width: '196px',
+			width: '204px',
 			align: 'end',
 			tooltip:
-				"Cases with a known answer that the training learned from. For mike-decisions, the figure counts those that no earlier training used. The larger model's answers to past questions come on top."
+				'Cases with a known answer that the training learned from. reader also learns from answers that mike-decisions, the larger model, gave to past questions.'
 		},
 		{
 			key: 'test',
 			label: 'Right on outcomes',
-			width: '196px',
+			width: '164px',
 			align: 'end',
 			tooltip: 'Cases it never saw, where something that happened later showed the right answer.'
 		},
@@ -77,7 +77,14 @@
 			tooltip:
 				'Cases it never saw, which several Claude models answered the same way, each on its own.'
 		},
-		{ key: 'questions', label: 'Scores by question', width: '164px', align: 'end' },
+		{
+			key: 'questions',
+			label: 'Scores by question',
+			width: '164px',
+			align: 'end',
+			tooltip:
+				'How many scores went up or down against the model before. reader is not compared, because the one before it may have learned from the same cases.'
+		},
 		{ key: 'took', label: 'Took', width: '96px', align: 'end' }
 	];
 
@@ -239,6 +246,9 @@
 								<span class={worse > 0 ? 'worse' : undefined}>{formatCount(worse)} worse</span>,
 								{formatCount(better)} better
 								<div class="under">of {formatCount(run.questions.length)}</div>
+							{:else if run.questions.length > 0}
+								{formatCount(run.questions.length)} scores
+								<div class="under">not compared</div>
 							{:else}
 								{NO_VALUE}
 							{/if}
