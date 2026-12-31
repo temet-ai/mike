@@ -1,11 +1,11 @@
 # One model for every decision
 
 mike asks one local model all its questions. These scripts train that model on what happened in real sessions (#718).
-mike's scheduled job `decision_model` runs them every night with `mike decisions train`. They are built into mike: a change here is in use once mike is deployed. They run on the machine that serves it, one with Apple silicon, in `~/.local/share/mike/one-model`, next to the live model.
+mike's scheduled job `decision_model` runs them every hour, day and night, with `mike decisions train`. They are built into mike: a change here is in use once mike is deployed. They run on the machine that serves it, one with Apple silicon, in `~/.local/share/mike/one-model`, next to the live model.
 
 | File | What it does |
 |---|---|
-| `nightly.sh` | One night: new outcomes, a training, and the trained model goes live. Then both models are scored, for the record. After a stop it goes on in the next hour, by day too. Run by hand it starts at any hour |
+| `nightly.sh` | One training: new outcomes, the training, and the trained model goes live. Then both models are scored: for the record, and because the next training takes more of the questions this one got wrong. After a stop it goes on in the next hour. It is named after the hours it once kept to |
 | `prepare.py . 80 50 2400` | Splits the examples. The first time it takes all of them, later those that never trained, the newest first, and a sample of the others: 2,400 a night. More of them go to the questions the last model got wrong (`questions.json`) and to those with few cases. A case that comes back has its options in a new order. `split.json` lists the ones that trained with a hash of their text, so that a case whose question is put differently now trains as a new one, and the sessions they came from. The test holds at most 20 cases of a question and at most a fifth of them, whole sessions at a time, only sessions that never trained, and every reserved group. One message sent to several sessions counts once in it. All other outcomes train, those of an earlier test too. The two numbers cap how often one answer to one question may train: from outcomes, and from labels |
 | `run.sh train`, `run.sh score` | Trains, or scores the model before and the new one on the same unseen cases. After a stop, run it again: it goes on from the last save |
 | `train.py` | LoRA on the 4-bit model, one example at a time. Only the answer's word is worked out, which keeps it under 8 GB. Of a text over 20,000 characters the middle is cut out: 28,000 characters took 8.5 GB and left 8% of the memory free. Every 800 steps it checks 240 unseen cases and keeps the best version in `best/` |
@@ -23,9 +23,10 @@ the model (#1067). mike asks it when the server at `local_answers.url` is `reade
 
 | File | What it does |
 |---|---|
-| `reader_night.sh` | One night of the reader, run by `nightly.sh` after the larger model's: the steps below, one after the other. It records the reader as live only when the server says that it uses it |
-| `reader_cases.py` | Everything the reader learns from, as the token numbers mike makes of it: what happened, what several models agree on, and what the larger model said of past calls, with its probabilities. No session and no text of tonight's test is learned from |
-| `reader_train.py`, `reader_model.py` | The training, on the GPU, in MLX. Each night starts from the same practised encoder in `reader/encoder` and not from last night's reader, so tonight's test is new to it |
+| `reader_night.sh` | One training of the reader, run by `nightly.sh` when the last one is over four hours old: the steps below, one after the other. It records the reader as live only when the server says that it uses it |
+| `reader_teach.py` | The larger model answers up to 600 past calls each time for the reader to learn from, drawn by how often a question is asked and how often the reader got it wrong the last time, and one in five at random |
+| `reader_cases.py` | Everything the reader learns from, as the token numbers mike makes of it: what happened, what several models agree on, and what the larger model said of past calls, with its probabilities. No session and no text of the test is learned from |
+| `reader_train.py`, `reader_model.py` | The training, on the GPU, in MLX. Each time it starts from the same practised encoder in `reader/encoder` and not from the last reader, so the test is always new to it |
 | `reader_engine.py` | Writes a trained reader as the server loads it: a Core ML program for each page length, the word table, and the weights that turn a reading into answers. Its head says what a page looks like and why |
 | `reader_exam.py` | Writes the exam a reader brings with it: 24 made-up pages and the shares the encoder gives when it is worked out in numpy. It says whether the engine and the server work as they should, not how often the reader is right |
 | `reader_pack.sh <weights> <tokenizer.json>` | Runs it and moves the folder into `~/.local/share/mike/readers` when it is complete. The server finds it within five seconds. The three newest readers stay |

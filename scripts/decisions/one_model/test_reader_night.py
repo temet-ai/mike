@@ -9,7 +9,7 @@ class Night(unittest.TestCase):
         folder = tempfile.TemporaryDirectory(); self.addCleanup(folder.cleanup); top = pathlib.Path(folder.name); self.user, self.code, self.tools = top / "home", top / "code", top / "bin"; self.data = self.user / ".local/share/mike/one-model"; self.reader = self.data / "reader"
         for made in (self.data / "venv/bin", self.reader / "encoder", self.user / "Library/LaunchAgents", self.code, self.tools): made.mkdir(parents=True)
         (self.data / "venv/bin/python").symlink_to(sys.executable); (self.reader / "encoder/encoder.safetensors").write_text("x"); shutil.copy(HERE / "reader_night.sh", self.code)
-        self.script("caffeinate", 'shift; exec "$@"'); self.script("mike", 'echo "mike $*" >> "$HOME/calls"'); (self.code / "reader_cases.py").write_text('print("40 cases")')
+        self.script("caffeinate", 'shift; exec "$@"'); self.script("mike", 'echo "mike $*" >> "$HOME/calls"'); (self.code / "reader_cases.py").write_text('print("40 cases")'); (self.code / "reader_teach.py").write_text('print("30 calls")')
         self.trains('open(sys.argv[3] + ".json", "w").write("{}"); print("trained well")'); self.packs(); test = self
 
         class Server(http.server.BaseHTTPRequestHandler):
@@ -30,15 +30,15 @@ class Night(unittest.TestCase):
     def left(self): return {name for name in ("going", "trained", "calls.jsonl", "data.jsonl") if (self.reader / name).exists()}
 
     def test_a_trained_reader_is_recorded_as_live_once_the_server_has_taken_it(self):
-        code, calls, said = self.night(); self.assertEqual((code, self.left()), (0, set()), said); self.assertRegex(calls, r"decisions calls --days 14 --each 500 --and \S+/taught.jsonl --out"); self.assertRegex(calls, r"--name reader-\d{8} --went live"); self.assertIn("trained well", said)
+        code, calls, said = self.night(); self.assertEqual((code, self.left()), (0, set()), said); self.assertRegex(calls, r"decisions calls --days 14 --each 500 --and \S+/taught.jsonl --out"); self.assertRegex(calls, r"--name reader-\d{12} --went live"); self.assertIn("trained well", said)
 
     def test_a_reader_the_server_does_not_take_is_recorded_as_failed(self):
         self.packs("true"); code, calls, said = self.night(); self.assertEqual((code, "went live" in calls), (1, False), said); self.assertIn("the server does not take it", calls); self.assertNotIn("going", self.left())
 
-    def test_it_learns_once_a_night_and_again_the_next_night_of_the_same_date(self):
-        self.night(); self.assertEqual(self.night()[1].count("train\n"), 1); old = time.time() - 13 * 3600; os.utime(self.reader / "done", (old, old)); self.assertEqual(self.night()[1].count("train\n"), 2)
+    def test_it_learns_again_after_four_hours(self):
+        self.night(); self.assertEqual(self.night()[1].count("train\n"), 1); old = time.time() - 5 * 3600; os.utime(self.reader / "done", (old, old)); self.assertEqual(self.night()[1].count("train\n"), 2)
 
-    def test_a_training_that_failed_is_not_tried_again_the_same_night(self):
+    def test_a_training_that_failed_is_not_tried_again_at_once(self):
         self.trains('sys.exit("out of memory")'); self.assertEqual(self.night()[0], 1); code, calls, said = self.night(); self.assertEqual((code, calls.count("train\n")), (0, 1), said)
 
     def test_a_reader_that_could_not_be_recorded_is_recorded_later_without_learning_again(self):
@@ -46,7 +46,10 @@ class Night(unittest.TestCase):
         self.script("mike", 'echo "mike $*" >> "$HOME/calls"'); code, calls, said = self.night(); self.assertEqual((code, calls.count("train\n"), calls.count("--went live")), (0, 1, 1), said)
 
     def test_what_went_wrong_is_recorded(self):
-        self.trains('sys.exit("out of memory")'); code, calls, said = self.night(); self.assertEqual(code, 1, said); self.assertRegex(calls, r"--failed reader-\d{8}: its training failed: out of memory"); self.assertFalse((self.user / "packed").exists())
+        self.trains('sys.exit("out of memory")'); code, calls, said = self.night(); self.assertEqual(code, 1, said); self.assertRegex(calls, r"--failed reader-\d{12}: its training failed: out of memory"); self.assertFalse((self.user / "packed").exists())
+
+    def test_a_night_without_new_lessons_still_trains(self):
+        (self.code / "reader_teach.py").write_text('import sys; sys.exit("nobody answers")'); code, calls, said = self.night(); self.assertEqual((code, "--went live" in calls), (0, True), said); self.assertIn("taught nothing: nobody answers", said)
 
     def test_a_machine_without_the_server_does_nothing(self): self.plist.unlink(); (self.reader / "going").write_text("2026-12-31T00:00:00Z"); self.assertEqual((self.night(), self.left()), ((0, "", ""), set()))
 
