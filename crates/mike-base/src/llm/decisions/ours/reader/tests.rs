@@ -149,6 +149,41 @@ async fn the_reader_answers_learned_and_new_questions_in_one_request_and_is_name
     );
 }
 
+async fn reads_sent(server: &MockServer) -> Vec<Vec<u8>> {
+    let requests = server.received_requests().await.unwrap_or_default();
+    let reads = requests.into_iter().filter(|r| r.url.path() == "/read");
+    reads.map(|request| request.body).collect()
+}
+
+#[tokio::test]
+async fn a_server_that_rested_is_woken_once_and_its_reader_is_known_when_the_question_comes() {
+    let server = MockServer::start().await;
+    knows(&server, "reader-1").await;
+    let reply = ResponseTemplate::new(200).set_body_bytes(body(&[&[0.2, 0.8]]));
+    reads(&server, "reader-1", reply).await;
+    super::wake(server.uri()).await;
+    super::wake(server.uri()).await;
+    assert_eq!(reads_sent(&server).await, [vec![0; 4]]);
+    let (_, _, result) = model(server.uri())
+        .answer(
+            "p",
+            &request(&["sure"]),
+            Lane::Waited,
+            Duration::from_secs(10),
+        )
+        .await;
+    assert!(result.is_ok_and(|reply| reply.noul("sure").is_some()));
+    super::wake(server.uri()).await;
+    assert_eq!(reads_sent(&server).await.len(), 2);
+}
+
+#[tokio::test]
+async fn a_server_without_a_reader_is_left_alone() {
+    let server = MockServer::start().await;
+    super::wake(server.uri()).await;
+    assert!(reads_sent(&server).await.is_empty());
+}
+
 #[tokio::test]
 async fn a_reader_that_was_replaced_is_read_about_again_and_the_call_is_answered() {
     let server = MockServer::start().await;

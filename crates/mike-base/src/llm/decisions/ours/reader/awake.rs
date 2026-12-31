@@ -7,34 +7,45 @@ use tokio::time::{Instant, sleep};
 
 const EVERY: Duration = Duration::from_millis(100);
 const NOBODY_CALLS: Duration = Duration::from_secs(600);
+const NOBODY_CAME: Duration = Duration::from_secs(60);
 const DISCARD: u16 = 9;
 
 struct Way {
     host: String,
-    called: Instant,
+    until: Instant,
 }
 
 static WAY: Mutex<Option<Way>> = Mutex::new(None);
 pub(super) fn called(host: &str) {
+    keep_open(host, NOBODY_CALLS);
+}
+pub(super) fn expected(host: &str) {
+    keep_open(host, NOBODY_CAME);
+}
+
+fn keep_open(host: &str, a_while: Duration) {
     let mut way = WAY.lock().unwrap_or_else(PoisonError::into_inner);
-    let now = Instant::now();
+    let until = Instant::now() + a_while;
     if let Some(way) = way.as_mut() {
-        way.called = now;
-        if way.host != host {
+        if way.host == host {
+            way.until = way.until.max(until);
+        } else {
             host.clone_into(&mut way.host);
+            way.until = until;
         }
         return;
     }
     *way = Some(Way {
         host: host.to_owned(),
-        called: now,
+        until,
     });
     drop(way);
     tokio::spawn(keep(DISCARD));
 }
+
 fn next() -> Option<String> {
     let mut way = WAY.lock().unwrap_or_else(PoisonError::into_inner);
-    way.take_if(|way| way.called.elapsed() > NOBODY_CALLS);
+    way.take_if(|way| Instant::now() > way.until);
     way.as_ref().map(|way| way.host.clone())
 }
 
@@ -61,7 +72,7 @@ mod tests {
         let port = there.local_addr()?.port();
         *WAY.lock().unwrap_or_else(PoisonError::into_inner) = Some(Way {
             host: "127.0.0.1".to_owned(),
-            called: Instant::now(),
+            until: Instant::now() + NOBODY_CAME,
         });
         let kept = tokio::spawn(keep(port));
         let mut byte = [9; 2];
@@ -70,7 +81,7 @@ mod tests {
             assert_eq!(got, 1);
         }
         tokio::time::pause();
-        advance(NOBODY_CALLS + EVERY).await;
+        advance(NOBODY_CAME + EVERY).await;
         timeout(Duration::from_secs(5), kept).await??;
         assert!(next().is_none());
         Ok(())
