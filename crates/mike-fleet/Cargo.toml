@@ -44,7 +44,6 @@ lru = "0.18"
 notify = { version = "8.2", default-features = false, features = ["macos_fsevent"] }
 directories = { workspace = true }
 dotenvy = "0.15"
-eventsource-stream = "0.2"
 figment = { workspace = true }
 futures = "0.3"
 hex = { workspace = true }
