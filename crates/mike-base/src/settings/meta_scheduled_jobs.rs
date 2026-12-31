@@ -112,12 +112,13 @@ pub fn entries() -> Vec<SettingMeta> {
         enabled_entry(
             DECISION_MODEL_ENABLED_KEY,
             "Train the decision model",
-            "Hourly from 20:00 to 03:59 UTC, run `mike decisions train`. Only the machine that \
-            serves mike's own decision model does anything. It writes the new outcomes as \
-            examples, trains the model in use on them and puts it live, then scores it beside \
-            the one before on cases neither has seen. An interrupted training goes on in the \
-            next hour. It sends nothing off the machine. Read on every check, once a minute; a \
-            run already under way finishes.",
+            "Hourly, day and night, run `mike decisions train`. Only the machine that serves \
+            mike's own decision models does anything. When there are 60 new outcomes it trains \
+            the larger model on them and scores it beside the one before on cases neither has \
+            seen. Then the larger model answers past questions for the small one, the reader, \
+            which is trained and put live; that also happens every four hours without new \
+            outcomes. An interrupted training goes on in the next hour. It sends nothing off the \
+            machine. Read on every check, once a minute; a run already under way finishes.",
         ),
         enabled_entry_off_by_default(
             KIT_REVIEWS_ENABLED_KEY,

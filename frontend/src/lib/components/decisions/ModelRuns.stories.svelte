@@ -57,6 +57,6 @@
 	args={{ runs: [], current: 'qwen3-4b-decisions-2' }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByText(/trains every night from 22:05/)).toBeVisible();
+		await expect(canvas.getByText(/The first one will show here/)).toBeVisible();
 	}}
 />

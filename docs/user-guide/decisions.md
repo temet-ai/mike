@@ -200,8 +200,8 @@ answers shows which message it belongs to. Some points need events that are rare
 0 cases for a long time. **Proof needed** on a point's **Overview** tab says what that point waits for.
 You can add cases yourself: see [Give an answer of your own](#give-an-answer-of-your-own).
 
-Proven cases are also what the decision model is trained on. One model learns from the cases of every
-point.
+Proven cases are also what the decision model is trained on. One small model answers for every point, and
+learns from the cases of all of them. A larger model on the same machine teaches it.
 
 A decision from before January 2027 can say that a **learned model** gave the answer. Until then mike made a
 small model for some questions. It makes and uses none now, and old decisions still open.

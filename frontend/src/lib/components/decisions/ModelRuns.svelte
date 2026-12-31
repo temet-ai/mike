@@ -40,7 +40,7 @@
 	const uid = $props.id();
 
 	const HELP =
-		'One local model answers every question that a rule does not settle. It trains every night from 22:05 on what happened in your sessions. Each new model is put in use, then scored beside the one before it.';
+		'A small local model, reader, answers every question that a rule does not settle. A larger one, mike-decisions, answers past questions for it to learn from. Both are trained again at any hour, and a new one is used as soon as it is ready.';
 	const NEWEST = 5;
 
 	const COLUMNS: DataTableColumn[] = [
@@ -155,7 +155,7 @@
 	{:else if runs.length === 0}
 		<div class="none">
 			{@render untrained()}
-			<p>The model trains every night from 22:05. The first training will show here.</p>
+			<p>No trainings yet. The first one will show here.</p>
 		</div>
 	{:else}
 		{#if live === null}

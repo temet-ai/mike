@@ -9,9 +9,13 @@ export function setWord(set: ScoredSet): string {
 	return SETS.find((s) => s.value === set)?.label ?? set;
 }
 
-/** The training that made the model in use. The runs come newest first. */
+/** The small model that answers is named `reader-…`. The larger one, which teaches it, is listed beside it. */
+const answers = (run: ModelRun) => run.name?.startsWith('reader') ?? false;
+
+/** The training that made the model that answers. The runs come newest first. */
 export function inUse(runs: readonly ModelRun[]): ModelRun | null {
-	return runs.find((run) => run.went === 'live') ?? null;
+	const live = runs.filter((run) => run.went === 'live');
+	return live.find(answers) ?? live[0] ?? null;
 }
 
 export interface Totals {

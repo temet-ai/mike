@@ -11,6 +11,14 @@ describe('inUse', () => {
 		expect(inUse([failedRunFixture(), ...(live ? [live] : []), ...older])?.id).toBe(6);
 		expect(inUse([failedRunFixture()])).toBeNull();
 	});
+
+	it('is the small model that answers, also after a newer training of the larger one', () => {
+		const [larger, ...older] = modelRunsFixture();
+		if (!larger) throw new Error('no training');
+		const small = { ...larger, id: 90, name: 'reader-202612311526' };
+		const failed = { ...small, id: 91, went: 'failed' as const };
+		expect(inUse([larger, failed, small, ...older])?.id).toBe(90);
+	});
 });
 
 describe('totalsOf', () => {
