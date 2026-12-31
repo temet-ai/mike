@@ -69,6 +69,10 @@ fn deadline(started: Instant, within: Duration) -> (Uuid, Instant) {
     }
 }
 
+fn bare(url: &str) -> &str {
+    url.trim().trim_end_matches('/')
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct LocalModel {
     url: String,
@@ -87,10 +91,13 @@ pub(super) struct Read {
 
 impl LocalModel {
     pub fn of(overlay: &SettingsOverlay) -> Self {
+        let url = overlay.decisions_local_url.clone();
+        let answers = reader::name_at(bare(&url));
+        let answers = answers.unwrap_or_else(|| overlay.decisions_local_model.clone());
         Self {
-            url: overlay.decisions_local_url.clone(),
+            url,
             served_as: overlay.decisions_local_model.clone(),
-            recorded_as: format!("{PROVIDER}/{}", overlay.decisions_local_model),
+            recorded_as: format!("{PROVIDER}/{answers}"),
             may_leave: overlay.semantic_allow_remote_embedding,
             corrections: Corrections::of_setting(
                 &overlay.decisions_local_corrections,
@@ -162,7 +169,7 @@ impl LocalModel {
     }
 
     fn address(&self) -> &str {
-        self.url.trim().trim_end_matches('/')
+        bare(&self.url)
     }
 
     fn may_ask(&self) -> bool {
