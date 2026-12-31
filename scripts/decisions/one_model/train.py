@@ -8,7 +8,7 @@ from mlx_lm.tuner.trainer import grad_checkpoint
 from mlx_lm.tuner.utils import linear_to_lora_layers
 ap = argparse.ArgumentParser(); ap.add_argument("--steps", type=int, default=0); a = ap.parse_args()
 root = pathlib.Path.home()/".local/share/mike/one-model"; out = root/"adapter"; out.mkdir(exist_ok=True)
-TOGETHER, RATE, SAVE, LONGEST, CHECK = 8, 2e-5, 200, 3000, 800
+TOGETHER, RATE, SAVE, LONGEST, CHECK = 8, 2e-5, 200, 9000, 800
 LORA = dict(rank=16, scale=2.0, dropout=0.0, keys=[f"self_attn.{k}_proj" for k in "qkvo"] + [f"mlp.{k}_proj" for k in ("gate", "up", "down")])
 mx.set_cache_limit(256 << 20); mx.random.seed(18)
 model, tok = load(str(root/"start-4bit")); model.freeze(); linear_to_lora_layers(model, len(model.layers), LORA); grad_checkpoint(model.layers[0]); model.train()

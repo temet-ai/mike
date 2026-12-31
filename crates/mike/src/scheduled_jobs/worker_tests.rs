@@ -42,7 +42,7 @@ fn checkout(body: &str) -> anyhow::Result<tempfile::TempDir> {
     Ok(dir)
 }
 
-const MARKS_ITS_RUN: &str = "touch \"$(dirname \"$0\")/ran.marker\"";
+const MARKS_ITS_RUN: &str = "printf %s \"$MIKE_JOB_TRIGGER\" > \"$(dirname \"$0\")/ran.marker\"";
 
 fn marker(dir: &tempfile::TempDir) -> PathBuf {
     let script = dir.path().join(PROMOTE.script);
@@ -79,9 +79,10 @@ async fn tick_after_a_run_now_request_runs_the_job_once_as_manual() -> anyhow::R
     worker.restore().await;
     run_now::request_job_run(&MANUAL_ONLY, Utc::now()).map_err(|r| anyhow::anyhow!(r.message))?;
     worker.tick().await;
-    assert!(
-        marker(&dir).exists(),
-        "the requested run ran the job's script"
+    assert_eq!(
+        std::fs::read_to_string(marker(&dir))?,
+        "manual",
+        "the requested run ran the job's script and told it who asked"
     );
     std::fs::remove_file(marker(&dir))?;
     let after = control::control(MANUAL_ONLY.name);

@@ -42,8 +42,10 @@ class Prepare(unittest.TestCase):
         (self.root / "reserved.json").write_text(json.dumps([f"group{at}" for at in range(10)]))
         said, chosen, _ = self.split([outcome(at) for at in range(20)]); self.assertEqual((self.part("test"), chosen), (set(range(10)), set(range(10, 20))))
 
-    def test_a_long_text_trains(self):
-        long = dict(outcome(1), user="state 1 " + "a" * 28_000 + "\n\nQuestion: is it finished? Answer yes or no."); self.assertIn(1, self.split([outcome(0), long, outcome(2)])[1])
+    def test_a_long_text_trains_without_its_middle(self):
+        asks = "\n\nQuestion: is it finished? Answer yes or no."; long = dict(outcome(1), user="state 1 begins" + "a" * 28_000 + "ends" + asks)
+        self.split([outcome(0), long, outcome(2)]); texts = [json.loads(l)["messages"][1]["content"] for name in ("train", "valid") for l in (self.root / "data" / f"{name}.jsonl").read_text().splitlines()]
+        text = max(texts, key=len); self.assertTrue(19_990 <= len(text) <= 20_000 and text.startswith("state 1 begins") and text.endswith("ends" + asks) and " […] " in text)
 
     def test_example_that_never_trained_is_new_whatever_its_id(self):
         said, chosen, _ = self.split([outcome(at) for at in range(25)], trained=list(range(10, 25)))

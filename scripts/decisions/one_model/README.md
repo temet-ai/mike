@@ -5,10 +5,10 @@ mike's scheduled job `decision_model` runs them every night with `mike decisions
 
 | File | What it does |
 |---|---|
-| `nightly.sh` | One night: new outcomes, a training, and the trained model goes live. Then both models are scored, for the record. After a stop it goes on in the next hour |
+| `nightly.sh` | One night: new outcomes, a training, and the trained model goes live. Then both models are scored, for the record. After a stop it goes on in the next hour, by day too. Run by hand it starts at any hour |
 | `prepare.py . 80 50 2400` | Splits the examples. The first time it takes all of them, later those that never trained, the newest first, and a sample of the others: 2,400 a night. `split.json` lists the ones that trained. The test holds at most 20 cases of a question and at most a fifth of them, whole sessions at a time, only sessions that never trained, and every reserved group. All other outcomes train, those of an earlier test too. The two numbers cap how often one answer to one question may train: from outcomes, and from labels |
 | `run.sh train`, `run.sh score` | Trains, or scores the model before and the new one on the same unseen cases. After a stop, run it again: it goes on from the last save |
-| `train.py` | LoRA on the 4-bit model, one example at a time. Only the answer's word is worked out, which keeps it under 5 GB. Every 800 steps it checks 240 unseen cases and keeps the best version in `best/` |
+| `train.py` | LoRA on the 4-bit model, one example at a time. Only the answer's word is worked out, which keeps it under 8 GB. Of a text over 20,000 characters the middle is cut out: 28,000 characters took 8.5 GB and left 8% of the memory free. Every 800 steps it checks 240 unseen cases and keeps the best version in `best/` |
 | `guard.sh` | Asks the live model a real question each minute while a training runs, and starts it again when it cannot answer. Its `/health` says ok also when every call fails |
 | `score.py`, `check.py` | How often a model is right, per question, beside always giving the commonest answer. `score.py` takes the cases of each answer in turn, so that the commonest answer alone does not score well, and goes on where a stop left it |
 | `scores.py` | Turns the scores into the figures mike records. They decide nothing |
@@ -37,5 +37,9 @@ These files hold what sessions said. Keep them out of a repository and delete th
   had 20 outcomes and all of them were in it, so that question never trained.
 - Texts over 6,500 characters were left out until 31 December 2026. They are one in seven, and nearly all of the outcomes
   for some questions.
+- `score.py` worked out the answer at every word and kept the memory it had used: 8.6 GB, with 7% free beside the live
+  model. It asks for the last word only and keeps at most 256 MB, which takes 4.3 GB.
+- A deploy starts mike again, and with it ends the night's run. On 31 December the scoring stopped at 07:01 and the job was
+  not due before 22:05. The job now looks every hour and goes on with a night that was cut off.
 - A build beside the training took free memory down to 8%. A deploy now makes the training save and wait, and a compile
   ahead of a merge is left out while it runs (`scripts/lib/model-training.sh`). Start no other large build there meanwhile.

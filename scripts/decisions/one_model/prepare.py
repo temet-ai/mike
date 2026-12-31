@@ -5,7 +5,7 @@ The test takes a few cases of each question from sessions that never trained. Al
 import collections, json, pathlib, random, sys
 root = pathlib.Path(sys.argv[1]); HAPPENED, LABELLED = int(sys.argv[2]), int(sys.argv[3]); STEPS = int(sys.argv[4]) if len(sys.argv) > 4 else 2400
 SYSTEM = "You answer one question about a recorded coding session. The state is JSON. Answer with one word, yes or no."
-MOST_CHARS, TESTED, KEPT_OUT = 28_800, 20, 5
+MOST_CHARS, TESTED, KEPT_OUT, CUT = 20_000, 20, 5, " […] "
 rank = {"operator": 0, "git": 1, "session": 2, "code": 3}
 state_file = root/"split.json"; state = json.load(open(state_file)) if state_file.exists() else None
 trained = set((state or {}).get("trained", [])); rng = random.Random(18 + len(trained)); question = lambda l: (l["point"], l["axis"])
@@ -42,9 +42,12 @@ late = chosen_for_the_test(); is_test = lambda l: l["group_key"] in late or is_r
 test = [l for l in kept if is_test(l)]; tested = {facts(l) for l in test}; labelled = [l for l in labelled if facts(l) not in tested]
 def balanced(lines, most, newest=False):
     of = collections.defaultdict(list)
-    for l in lines:
-        if len(l["user"]) <= MOST_CHARS: of[l["point"], l["axis"], l["answer"]].append(l)
+    for l in lines: of[l["point"], l["axis"], l["answer"]].append(l)
     return [l for same in of.values() for l in (same if len(same) <= most else same[-most:] if newest else rng.sample(same, most))]
+def to_train(l):
+    """The live model reads up to 28,000 characters. A training step on that many takes 8.5 GB, so the middle of the state is cut out."""
+    state, colon, asks = l["user"].partition("\n\nQuestion: "); most = MOST_CHARS - len(colon + asks) - len(CUT)
+    return l if len(l["user"]) <= MOST_CHARS else dict(l, user=state[:most // 2] + CUT + state[-(most // 2):] + colon + asks)
 may_train = [l for l in kept if not is_test(l)]; more = balanced([l for l in labelled if l["group"] not in apart], LABELLED)
 fresh = balanced([l for l in may_train if l["id"] not in trained], HAPPENED, newest=True)
 if state:
@@ -52,7 +55,7 @@ if state:
     rng.shuffle(old); train = fresh + old[:STEPS - len(fresh)]
 else: train = fresh + more
 rng.shuffle(train); aside = 240 if len(train) > 1600 else 80
-parts = dict(valid=train[:aside], train=train[aside:], test=test, labelled=[l for l in labelled if l["group"] in apart])
+train = list(map(to_train, train)); parts = dict(valid=train[:aside], train=train[aside:], test=test, labelled=[l for l in labelled if l["group"] in apart])
 (root/"data").mkdir(exist_ok=True)
 for name, of in parts.items():
     with open(root/"data"/f"{name}.jsonl", "w") as out:

@@ -244,7 +244,9 @@ pub(super) const DECISION_MODEL: Job = Job {
     timeout: Duration::from_secs(12 * 60 * 60),
     cadence: Cadence {
         weekday: None,
-        hours: &[20, 21, 22, 23, 0, 1, 2, 3],
+        hours: &[
+            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
+        ],
         minute: 5,
         period: Period::Hour,
     },
@@ -253,8 +255,8 @@ pub(super) const DECISION_MODEL: Job = Job {
     alarm: None,
     enabled_key: DECISION_MODEL_ENABLED_KEY,
     enabled_by_default: true,
-    schedule_text: "hourly at :05 from 20:05 to 03:05 UTC (22:05 to 05:05 in Johannesburg); it trains only on the machine that serves the model, and only when there are new outcomes",
-    failure_hint: "It works in ~/.local/share/mike/one-model: run.log says how far it came, run.err holds the error. Run `mike decisions train` and it goes on from the last save.",
+    schedule_text: "hourly at :05; a training starts from 20:05 to 03:05 UTC (22:05 to 05:05 in Johannesburg), only on the machine that serves the model and only when there are new outcomes; one that a deploy cut off goes on at any hour",
+    failure_hint: "It works in ~/.local/share/mike/one-model: run.log says how far it came, run.err holds the error. Run `mike decisions train`, at any hour, and it goes on from the last save.",
 };
 
 pub(super) const KIT_REVIEWS: Job = Job {

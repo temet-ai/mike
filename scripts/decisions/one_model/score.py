@@ -17,13 +17,13 @@ def loaded():
     global mx, model, tok
     import mlx.core as mx
     from mlx_lm import load
-    model, tok = load(model_at, adapter_path=adapter or None)
+    mx.set_cache_limit(256 << 20); model, tok = load(model_at, adapter_path=adapter or None)
 def is_right(r):
     if (root/"pause").exists(): sys.exit(75)
     text = r["messages"][1]["content"]; is_yes = text.endswith("Answer yes or no.")
     words = ["yes", "no"] if is_yes else [l.split(".", 1)[0] for l in text.rsplit("\nOptions:\n", 1)[-1].splitlines() if "." in l[:3]]
     ids = tok.apply_chat_template(r["messages"][:2], add_generation_prompt=True)
-    logits = model(mx.array(ids)[None])[0, -1]; got = logits[mx.array([tok.encode(w, add_special_tokens=False)[0] for w in words])]
+    h = model.model(mx.array(ids)[None])[:, -1]; logits = (model.model.embed_tokens.as_linear(h) if model.args.tie_word_embeddings else model.lm_head(h))[0]; got = logits[mx.array([tok.encode(w, add_special_tokens=False)[0] for w in words])]
     return words[int(mx.argmax(got.astype(mx.float32)))] == r["messages"][2]["content"]
 all_right, all_common, n, t0 = 0, 0, 0, time.time()
 if set(by) - set(done): loaded()

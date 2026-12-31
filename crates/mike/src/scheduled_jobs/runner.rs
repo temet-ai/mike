@@ -10,11 +10,13 @@ use tokio::time::timeout;
 
 use super::alarm::Alarm;
 use super::by_hand::HandRun;
+use super::control::Trigger;
 use super::jobs::Job;
 
 const DRAIN_GRACE: Duration = Duration::from_secs(2);
 const TAIL_LINES: usize = 20;
 pub(super) const JOB_RUN_VAR: &str = "MIKE_JOB_RUN";
+const TRIGGER_VAR: &str = "MIKE_JOB_TRIGGER";
 const LAUNCH: &str = r#"umask 077 && level="$1" && shift && exec nice -n "$level" "$@""#;
 const DATABASE_URL_VAR: &str = "MIKE_DATABASE_URL";
 pub(super) const SCHEMA_MISMATCH: &str = "database schema does not match this binary";
@@ -228,7 +230,7 @@ pub(super) fn program(root: &Path, job: &Job) -> Result<Vec<std::ffi::OsString>,
         .collect())
 }
 
-pub(super) async fn run_job(root: &Path, job: &Job) -> RunReport {
+pub(super) async fn run_job(root: &Path, job: &Job, trigger: Trigger) -> RunReport {
     let program = match program(root, job) {
         Ok(program) => program,
         Err(why) => return unrunnable(why, Instant::now()),
@@ -238,6 +240,7 @@ pub(super) async fn run_job(root: &Path, job: &Job) -> RunReport {
         command.env(DATABASE_URL_VAR, url);
     }
     command
+        .env(TRIGGER_VAR, trigger.as_db())
         .arg("-c")
         .arg(LAUNCH)
         .arg("sh")

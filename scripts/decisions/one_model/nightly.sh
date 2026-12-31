@@ -1,12 +1,14 @@
 #!/bin/zsh
 # One night of the decision model: new outcomes, a training from the live model, and the trained model goes live. Then both are scored, for the record.
 # Runs on the machine that serves the model, started by mike's scheduled job decision_model. Elsewhere it ends at once.
+# The hourly schedule starts one from 20:00 to 04:00 UTC only. Started by hand it runs at any hour, and one that was cut off goes on at any hour.
 set -u; here=${0:A:h}; home=~/.local/share/mike/one-model; mike=${MIKE_BIN:-$(command -v mike || echo ~/.local/bin/mike)}
 [[ -f ~/Library/LaunchAgents/ai.temet.mike.local-judge.plist && -d $home ]] || { echo "this machine does not serve the decision model"; exit 0 }
 cd $home || exit 1; say() { print -r -- "$(date '+%H:%M:%S') $*" | tee -a run.log }
 for busy in night.pid run.pid; do [[ -f $busy ]] && kill -0 "$(<$busy)" 2>/dev/null && { say "a training is still running"; exit 0 }; done
 echo $$ > night.pid; trap 'rm -f night.pid' EXIT
 if [[ ! -f going ]]; then
+  hour=${ONE_MODEL_HOUR:-$(date -u +%H)}; [[ ${MIKE_JOB_TRIGGER:-} == schedule ]] && (( 10#$hour >= 4 && 10#$hour < 20 )) && { echo "a training starts at night"; exit 0 }
   (umask 077; $mike decisions training-set --out $home/examples.jsonl) || { say "no examples could be written"; exit 1 }
   report=$(venv/bin/python $here/prepare.py . 80 50 2400) || { say "the examples could not be split"; exit 1 }
   new=$(print -r -- $report | venv/bin/python -c 'import json,sys; print(json.load(sys.stdin)["new"])'); say "examples: $report"

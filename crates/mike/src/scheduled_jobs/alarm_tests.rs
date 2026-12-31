@@ -62,7 +62,7 @@ async fn promote_exit_four_is_an_alarm_that_names_each_replaced_file_and_its_cop
         },
     }))?;
     let checkout = promote_that_prints(&report, 4)?;
-    let run = run_job(checkout.path(), &PROMOTE).await;
+    let run = run_job(checkout.path(), &PROMOTE, Trigger::Schedule).await;
     assert_eq!(run.result, RunResult::Alarmed(4));
     assert!(run.result.completed());
     assert_eq!(
@@ -98,7 +98,7 @@ async fn promote_alarm_names_the_files_in_conflict_not_the_end_of_its_report() -
 {
     let checkout = promote_that_prints(&report_with_long_end(&edited_files())?, 3)?;
 
-    let run = run_job(checkout.path(), &PROMOTE).await;
+    let run = run_job(checkout.path(), &PROMOTE, Trigger::Schedule).await;
     assert_eq!(run.result, RunResult::Alarmed(3));
     assert_eq!(run.tail, named(&[RULES, RETIRED]));
 

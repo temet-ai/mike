@@ -10,10 +10,13 @@ def load(at, adapter_path=None):
     class Words:
         def apply_chat_template(self, talk, add_generation_prompt): return [0]
         def encode(self, word, add_special_tokens): return [0]
-    def model(ids):
-        with open(pathlib.Path.home()/"calls", "a") as out: out.write("x")
-        return Any()
-    return model, Words()
+    class Model:
+        args = type("Args", (), dict(tie_word_embeddings=False))
+        def model(self, ids):
+            with open(pathlib.Path.home()/"calls", "a") as out: out.write("x")
+            return Any()
+        def lm_head(self, last): return last
+    return Model(), Words()
 '''
 
 
@@ -23,7 +26,7 @@ class Score(unittest.TestCase):
         folder = tempfile.TemporaryDirectory(); self.addCleanup(folder.cleanup); self.home = pathlib.Path(folder.name)
         self.root = self.home/".local/share/mike/one-model"; (self.root/"data").mkdir(parents=True); (self.home/"lib/mlx").mkdir(parents=True)
         (self.home/"lib/mlx/__init__.py").touch(); (self.home/"lib/mlx_lm.py").write_text(MODEL)
-        (self.home/"lib/mlx/core.py").write_text("float32 = 0\ndef argmax(x): return 0\ndef array(x):\n    import mlx_lm; return mlx_lm.Any()\n")
+        (self.home/"lib/mlx/core.py").write_text("float32 = 0\ndef set_cache_limit(most): pass\ndef argmax(x): return 0\ndef array(x):\n    import mlx_lm; return mlx_lm.Any()\n")
         case = lambda axis, answer: json.dumps(dict(point="thread_status", axis=axis, messages=[{}, dict(content="Answer yes or no."), dict(content=answer)]))
         (self.root/"data/test.jsonl").write_text("\n".join([case("finished", "yes"), case("finished", "no"), case("parked", "no"), case("parked", "no"), case("parked", "no")]) + "\n")
 
