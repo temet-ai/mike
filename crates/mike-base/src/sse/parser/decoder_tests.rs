@@ -16,7 +16,6 @@ fn events(expected: &[(&str, &str)]) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Reads `stream` whole, one byte at a time, and cut in two at every place.
 fn assert_decodes(stream: &str, expected: &[(&str, &str)]) {
     let bytes = stream.as_bytes();
     let expected = events(expected);

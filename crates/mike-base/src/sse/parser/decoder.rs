@@ -1,6 +1,3 @@
-//! Reads server-sent events out of the bytes of a stream, as the HTML standard's
-//! "event stream interpretation" says: <https://html.spec.whatwg.org/multipage/server-sent-events.html>.
-
 const BYTE_ORDER_MARK: &[u8] = b"\xEF\xBB\xBF";
 
 #[derive(Debug, PartialEq, Eq)]
@@ -9,21 +6,16 @@ pub struct SseEvent {
     pub data: String,
 }
 
-/// Takes a stream's bytes in chunks cut anywhere, also inside a character or a line end.
-/// An event that has no blank line after it when the stream ends is dropped.
 #[derive(Default)]
 pub struct SseDecoder {
-    /// The part of the current line that has arrived.
     line: Vec<u8>,
     first_line_read: bool,
-    /// The last chunk ended in a carriage return, so a line feed that comes next belongs to it.
     after_carriage_return: bool,
     event: String,
     data: String,
 }
 
 impl SseDecoder {
-    /// The events that `chunk` completes, in order.
     pub fn push(&mut self, chunk: &[u8]) -> Vec<SseEvent> {
         let mut events = Vec::new();
         if chunk.is_empty() {
@@ -60,13 +52,11 @@ impl SseDecoder {
             self.read_field(&String::from_utf8_lossy(line));
             None
         };
-        // Keep the buffer for the next line.
         bytes.clear();
         self.line = bytes;
         event
     }
 
-    /// `id` and `retry` serve reconnecting, which mike never does; a comment's name is empty.
     fn read_field(&mut self, line: &str) {
         let (name, value) = line.split_once(':').unwrap_or((line, ""));
         let value = value.strip_prefix(' ').unwrap_or(value);
@@ -83,7 +73,6 @@ impl SseDecoder {
     fn dispatch(&mut self) -> Option<SseEvent> {
         let mut event = std::mem::take(&mut self.event);
         let mut data = std::mem::take(&mut self.data);
-        // Every data line ends in a line feed, and the last one is not part of the data.
         data.pop()?;
         if event.is_empty() {
             "message".clone_into(&mut event);
