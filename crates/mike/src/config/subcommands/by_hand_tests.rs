@@ -32,6 +32,7 @@ fn a_command_run_as_its_job_runs_it_names_the_job() -> anyhow::Result<()> {
         (&["detect-lesson-relations", "--dry-run"], None),
         (&["detect-lesson-relations", "--project", "x"], None),
         (&["decisions", "loop", "--force"], Some("decisions_loop")),
+        (&["decisions", "train"], Some("decision_model")),
         (&["migrate-check"], None),
     ] {
         assert_eq!(job(args)?, named, "{args:?}");

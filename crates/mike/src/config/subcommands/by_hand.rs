@@ -36,6 +36,7 @@ fn job_of(command: &ConfigCommand) -> Option<&'static str> {
             Some("lesson_relations")
         }
         ConfigCommand::Decisions(DecisionsCommand::Loop(_)) => Some("decisions_loop"),
+        ConfigCommand::Decisions(DecisionsCommand::Train) => Some("decision_model"),
         _ => None,
     }
 }
