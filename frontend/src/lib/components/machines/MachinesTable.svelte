@@ -97,7 +97,7 @@
 						<StatusMark tone="danger" icon={CircleX} label="down" />
 					{/if}
 				</DataTable.DataTableCell>
-				<DataTable.DataTableCell align="end" mono>
+				<DataTable.DataTableCell align="end" mono class="mt-nowrap">
 					{#if age === null}
 						<Tooltip text="No heartbeat recorded"><span class="mt-none">—</span></Tooltip>
 					{:else}

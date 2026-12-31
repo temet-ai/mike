@@ -40,6 +40,7 @@ fn state() -> MikeState {
             role("wright_watch", Some(A), "running"),
             role("rerank_nightly", Some(B), "running"),
         ],
+        failing: crate::mike_state::cache::FailingNow::default(),
     }
 }
 

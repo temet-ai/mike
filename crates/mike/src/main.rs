@@ -112,7 +112,9 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             let code = mike::launch::fleet::run(args, cli.overrides).await;
             std::process::exit(code)
         }
-        Some(Command::Config(cmd)) => mike::config::subcommands::run(cmd, cli.overrides).await,
+        Some(Command::Config(cmd)) => {
+            mike::config::subcommands::by_hand::run(cmd, cli.overrides).await
+        }
         Some(Command::Db(args)) => {
             let code = mike::db_provision::run(args, cli.overrides).await;
             std::process::exit(code)

@@ -6,6 +6,9 @@
 	import { themeStore } from '$lib/stores/theme.svelte';
 	import { THEMES } from '$lib/themes';
 	import { buildStatsResponse } from '$lib/test-support';
+	import type { MikeState } from '$lib/api/state';
+	import { MIKE_STATE_MANY_NOTICES } from '$lib/test-support/stateFixtures';
+	import { stubFetchJson } from '$lib/test-support/storyFetchStubs';
 
 	const { Story } = defineMeta({
 		title: 'Shell/TopBar',
@@ -17,12 +20,19 @@
 
 <Story
 	name="Default"
+	loaders={[
+		async () => {
+			stubFetchJson<MikeState>(MIKE_STATE_MANY_NOTICES);
+			return {};
+		}
+	]}
 	args={{ stats: buildStatsResponse({ request_count: 42, uptime_seconds: 3600 }), onRefresh: fn() }}
 	parameters={{
 		sveltekit_experimental: { state: { page: { url: new URL('http://localhost/'), params: {} } } }
 	}}
 	play={async ({ canvasElement, args }) => {
 		const canvas = within(canvasElement);
+		await expect(await canvas.findByRole('button', { name: 'Notices: 8' })).toBeInTheDocument();
 		await userEvent.click(canvas.getByRole('button', { name: 'pause' }));
 		await expect(shellState.paused).toBe(true);
 		await userEvent.click(canvas.getByRole('button', { name: 'resume' }));

@@ -2,9 +2,9 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { userEvent, within, expect, waitFor } from 'storybook/test';
 	import Page from './+page.svelte';
-	import { MACHINES } from '$lib/test-support/stateFixtures';
-	import type { MachineNow } from '$lib/api/state';
-	import { stubFetchJson } from '$lib/test-support/storyFetchStubs';
+	import { FAILING, MACHINES, MIKE_STATE_OK } from '$lib/test-support/stateFixtures';
+	import type { MachineNow, MikeState } from '$lib/api/state';
+	import { stubFetchJsonRouter, typed } from '$lib/test-support/storyFetchStubs';
 
 	const { Story } = defineMeta({
 		title: 'Routes/Machines',
@@ -17,7 +17,11 @@
 	name="Default"
 	loaders={[
 		async () => {
-			stubFetchJson<MachineNow[]>(MACHINES);
+			stubFetchJsonRouter((_method, url) =>
+				url.includes('/api/mike/state')
+					? typed<MikeState>({ ...MIKE_STATE_OK, failing: FAILING })
+					: typed<MachineNow[]>(MACHINES)
+			);
 			return {};
 		}
 	]}
@@ -38,6 +42,8 @@
 			'href',
 			'https://github.com/temet-ai/mike/commit/51479fa5a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5'
 		);
+		const failing = await canvas.findByRole('table', { name: 'Keeps failing' });
+		await expect(within(failing).getByText('learning_promote')).toBeInTheDocument();
 	}}
 >
 	{#snippet template()}

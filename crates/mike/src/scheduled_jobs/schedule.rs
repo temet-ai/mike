@@ -98,6 +98,13 @@ impl Schedule {
         }
     }
 
+    pub(super) fn with_failures_of(self, stored: &Self) -> Self {
+        Self {
+            last_attempt_period: self.last_attempt_period,
+            ..stored.clone()
+        }
+    }
+
     pub(super) fn finish_manual(&mut self, finished_at: DateTime<Utc>, succeeded: bool) {
         if succeeded {
             self.finish(finished_at, true);

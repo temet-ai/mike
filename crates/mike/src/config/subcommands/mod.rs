@@ -7,6 +7,7 @@ mod args;
 mod backfill_flow_admission;
 mod backfill_predecessors;
 mod backfill_session_prompts;
+pub mod by_hand;
 mod decisions;
 mod decisions_import;
 mod decisions_model_run;
@@ -95,6 +96,8 @@ pub enum ConfigCommand {
     SecondAnswers(SecondAnswersArgs),
     FinishCheckLessons(FinishCheckLessonsArgs),
     ResolveSessionProjects(session_projects::ResolveSessionProjectsArgs),
+    #[command(subcommand)]
+    Job(by_hand::JobCommand),
 }
 
 pub async fn run(cmd: ConfigCommand, cli: CliOverrides) -> Result<()> {

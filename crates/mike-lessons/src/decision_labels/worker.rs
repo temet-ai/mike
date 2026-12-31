@@ -97,7 +97,7 @@ impl Pass {
                 .map(|_| "usage_limited".to_owned()),
             counts: self.counts(),
             useful: self.useful(),
-            error: (!self.errors.is_empty()).then(|| self.errors.join("; ")),
+            error: (!self.errors.is_empty()).then(|| self.errors.join("\n")),
         }
     }
 

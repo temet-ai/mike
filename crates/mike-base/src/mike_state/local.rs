@@ -16,6 +16,8 @@ pub struct Fact {
     pub known: bool,
     pub detail: String,
     pub fix: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub href: Option<String>,
     pub observed_at: DateTime<Utc>,
 }
 

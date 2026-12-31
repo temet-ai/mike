@@ -7,11 +7,14 @@ pub mod cache;
 pub mod credit;
 #[cfg(test)]
 mod decisions_link_db_tests;
+pub mod failing;
+mod failing_facts;
 pub mod feed;
 pub mod in_force;
 pub mod listener;
 pub mod local;
 pub mod report;
+mod same_reason;
 pub mod signals;
 pub mod work;
 

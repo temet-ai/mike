@@ -4,6 +4,7 @@ use chrono::{DateTime, Utc};
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 
+use crate::mike_state::failing::PassKind;
 use crate::store::persistence::{PersistError, PersistHandle};
 use crate::worker_roles::RoleSpec;
 
@@ -106,6 +107,13 @@ impl Trigger {
             Trigger::Event => "event",
             Trigger::Schedule => "schedule",
             Trigger::Manual => "manual",
+        }
+    }
+
+    pub fn pass_kind(self) -> PassKind {
+        match self {
+            Trigger::Event => PassKind::Event,
+            Trigger::Schedule | Trigger::Manual => PassKind::Scheduled,
         }
     }
 }

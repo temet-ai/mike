@@ -206,6 +206,12 @@ Do not expect that release to show these controls. On a build that includes them
    is not a failure: the job did its work and found something that needs you. The link
    under it opens what the alarm is about, such as a generated file that
    changed since mike wrote it; expand the row for every alarm of that run.
+5. A job that fails or raises an alarm the same way three times in a row, an hour or more
+   apart, shows under **Notices** in the top bar of every page, and so does a background
+   worker. The notice opens its row on **Machines**, with every reason, since when, and
+   the report of the latest run that wrote one. It goes when a run ends well. After you fix the
+   cause, press **Run now**, or run the job's command or script yourself: mike records
+   that run too, and a good one removes the notice.
 
 **Run now is real work, not a preview.** Depending on the job it can write project files,
 change settings, run tests or call a model provider. Read the description and settings

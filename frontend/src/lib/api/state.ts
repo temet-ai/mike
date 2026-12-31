@@ -173,7 +173,51 @@ export interface Fact {
 	known: boolean;
 	detail: string;
 	fix: string;
+	/** The page in this app that shows the fact, with the row's address when it has one. */
+	href?: string;
 	observed_at: string;
+}
+
+export interface FailureReason {
+	/** How the run ended, such as "exit code 1"; absent when the text says it all. */
+	ended?: string;
+	text: string;
+}
+
+export interface RepeatedReason extends FailureReason {
+	times: number;
+	since: string;
+	last_at: string;
+}
+
+export interface FailingPass {
+	/** Which kind of a worker's passes fails; null for a job. */
+	pass: 'event' | 'scheduled' | null;
+	first_at: string | null;
+	last_at: string | null;
+	/** Most repeated first. */
+	reasons: RepeatedReason[];
+	/** What the latest failure gave when it shares none of `reasons`. */
+	differing_latest: FailureReason[];
+}
+
+export interface KeptReport {
+	run_id: number;
+	finished_at: string;
+	path: string;
+}
+
+export interface RepeatedFailure {
+	kind: 'job' | 'worker';
+	name: string;
+	machine_uuid: string | null;
+	machine_name: string | null;
+	/** The id of its row on the Machines page. */
+	anchor: string;
+	passes: FailingPass[];
+	report: KeptReport | null;
+	/** Where the run wrote a report that mike did not keep. */
+	report_path: string | null;
 }
 
 export interface FlaggedRole {
@@ -206,11 +250,19 @@ export interface MikeState {
 	work: ActorWork[] | null;
 	work_known: boolean;
 	work_read_at: string | null;
+	failing_read_at: string | null;
+	/** Null while it is not known what keeps failing. */
+	failing: RepeatedFailure[] | null;
 	state: { roles?: RolesSummary };
 }
 
-export function getMikeState(): Promise<MikeState> {
-	return getJson<MikeState>('/api/mike/state');
+export async function getMikeState(): Promise<MikeState> {
+	const state = await getJson<MikeState>('/api/mike/state');
+	return {
+		...state,
+		failing_read_at: state.failing_read_at ?? null,
+		failing: state.failing ?? null
+	};
 }
 
 // ---- GET /api/projects/{selector}/state ----

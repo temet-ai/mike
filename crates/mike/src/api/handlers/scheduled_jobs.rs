@@ -1,6 +1,7 @@
 use super::*;
-use crate::scheduled_jobs::{JOBS, JobState, JobView, build_view, snapshot};
+use crate::scheduled_jobs::{JOBS, JobScope, JobState, JobView, Repeats, build_view, snapshot};
 use crate::store::persistence::state::mike_now::WorkerRoleRow;
+use crate::store::persistence::state::repeated_failures::{FailingKind, RepeatedFailure};
 use uuid::Uuid;
 
 const INERT_AFTER_FAILURES: u32 = 3;
@@ -59,12 +60,29 @@ async fn lease_owners(state: &AppState) -> Vec<(String, Uuid)> {
     }
 }
 
+fn repeats(failing: &[RepeatedFailure], view: &JobView, here: Option<Uuid>) -> Option<Repeats> {
+    let most = failing
+        .iter()
+        .filter(|row| row.kind == FailingKind::Job && row.name == view.id)
+        .find(|row| view.scope == JobScope::OneMachine || row.machine_uuid == here)?
+        .passes
+        .first()?
+        .reasons
+        .first()?;
+    Some(Repeats {
+        times: most.times,
+        since: most.since,
+    })
+}
+
 async fn gather(state: &AppState) -> ScheduledJobsResponse {
     let (machine_uuid, machine_name) = host_machine(state).await;
     let owners = lease_owners(state).await;
     let names = owner_names(state, &owners).await;
     let now = chrono::Utc::now();
     let roles = worker_roles(state).await;
+    let mike = crate::mike_state::cache().current();
+    let failing = mike.failing.known_at(now).unwrap_or_default();
     let mut jobs = Vec::with_capacity(JOBS.len());
     for job in &JOBS {
         let owner = owners
@@ -79,6 +97,7 @@ async fn gather(state: &AppState) -> ScheduledJobsResponse {
                 .map(|(_, name)| name.clone())
         });
         super::scheduled_jobs_status::fill(&mut view, job, &roles);
+        view.repeated = repeats(failing, &view, machine_uuid);
         jobs.push(view);
     }
     ScheduledJobsResponse {

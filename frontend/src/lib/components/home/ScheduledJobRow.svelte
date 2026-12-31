@@ -81,7 +81,10 @@
 	/** The cause the server names is the fix; the job's generic how-to moves behind a hint on Output. */
 	const fixLine = $derived(cause ?? (!alarmed && job.fix ? fixText(job.fix) : null));
 	const howTo = $derived((cause !== null || alarmed) && job.fix ? fixText(job.fix) : null);
-	const showFailures = $derived(!(job.consecutive_failures === 0 && lastRunFailed(job)));
+	/** The row's own line already says how often in a row it failed the same way. */
+	const showFailures = $derived(
+		view.streak === null && !(job.consecutive_failures === 0 && lastRunFailed(job))
+	);
 	const fixLinks = $derived(
 		fixSegments(fixLine ?? '').filter((segment) => segment.kind === 'link' && !segment.external)
 	);
@@ -171,7 +174,11 @@
 		/>
 	</div>
 	<div class="sj-when" data-slot="scheduled-job-when">
-		<span class="sj-when-last" data-slot="scheduled-job-last">{view.lastRan}</span>
+		{#if view.streak}
+			<span class="sj-when-streak" data-slot="scheduled-job-streak">{view.streak}</span>
+		{:else}
+			<span class="sj-when-last" data-slot="scheduled-job-last">{view.lastRan}</span>
+		{/if}
 		{#if alert}
 			<span class="sj-when-next sj-error" role="alert" data-slot="scheduled-job-error">
 				{alert}
@@ -447,6 +454,10 @@
 		font-size: var(--text-sm);
 		font-variant-numeric: tabular-nums;
 		line-height: var(--leading-body);
+	}
+	.sj-when-streak {
+		color: var(--text-strong);
+		white-space: nowrap;
 	}
 	.sj-when-last {
 		color: var(--text-2);

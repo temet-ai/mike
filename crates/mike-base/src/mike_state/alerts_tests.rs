@@ -12,6 +12,7 @@ fn local_fact(id: &'static str, state: CapabilityState, affects_sessions: bool) 
         known: true,
         detail: String::new(),
         fix: String::new(),
+        href: None,
         observed_at: Utc::now(),
     }
 }

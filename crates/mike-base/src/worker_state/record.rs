@@ -9,6 +9,7 @@ use super::hours::HourCounts;
 use super::result::RunResult;
 use super::spec::{Cadence, DueReason, Trigger, WorkerSpec, due_every};
 use crate::mike_state::current_boot;
+use crate::mike_state::failing::PassKind;
 use crate::state_store::{RowKey, RowValue, WriteQueue, queue};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::state::workers::{WorkerFinish, WorkerRow};
@@ -55,6 +56,7 @@ pub(super) struct Shown {
     pub outcome: Option<String>,
     pub skip: Option<String>,
     pub reason: Option<String>,
+    pub failing: Vec<PassKind>,
 }
 
 impl Shown {
@@ -64,6 +66,7 @@ impl Shown {
             outcome: row.last_outcome.clone(),
             skip: row.last_skip.clone(),
             reason: reason.map(str::to_owned),
+            failing: row.failing.kinds().map(|(kind, _)| kind).collect(),
         }
     }
 }
@@ -347,6 +350,9 @@ impl WorkerRecord {
             held.row.last_window_start = ran.window_start.or(held.row.last_window_start);
             held.row.last_trigger = Some(ran.trigger.as_str().to_owned());
             held.row.last_error = error.clone();
+            held.row
+                .failing
+                .finished(ran.trigger.pass_kind(), error.as_deref(), now);
             held.row.boot_id = current_boot().or(held.row.boot_id);
             if let Some(wake) = held.run_wake.take() {
                 wake.abort();
@@ -369,6 +375,7 @@ impl WorkerRecord {
                 error,
                 result,
                 useful_at: useful.then_some(now),
+                failing: held.row.failing.clone(),
                 before_finished: held.before_finished,
                 before_window: held.before_window,
                 seeded: held.seeded,

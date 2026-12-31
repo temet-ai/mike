@@ -18,6 +18,12 @@ set -euo pipefail
 DAYS="${AUDIT_DAYS:-7}"
 OUT_DIR="${AUDIT_OUT_DIR:-$HOME/.local/state/mike-audit}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# An audit of another period, database or folder, or of the metrics alone, is not the job's run.
+if [ -z "${AUDIT_EVAL_ONLY:-}${AUDIT_DAYS:-}${AUDIT_PGURL:-}${AUDIT_OUT_DIR:-}${AUDIT_REWRITE_PCT_MAX:-}${AUDIT_CONTEXT_MEAN_MAX:-}" ]; then
+    # shellcheck source=/dev/null
+    . "$ROOT/scripts/lib/by-hand.sh"
+    by_hand usage_audit "$ROOT"
+fi
 dotenv_url() { (set -a; . "$ROOT/.env" >/dev/null 2>&1; printf '%s' "${MIKE_DATABASE_URL:-}"); }
 PGURL="${AUDIT_PGURL:-${MIKE_DATABASE_URL:-$(dotenv_url)}}"
 if [ -z "$PGURL" ]; then

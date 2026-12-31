@@ -2194,6 +2194,12 @@ table = "state.boots"
 reason = "the config listener's condition; written to the boot row"
 
 [[store]]
+file = "crates/mike-base/src/mike_state/same_reason.rs"
+name = "VARIES"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
 file = "crates/mike-base/src/mike_state/local.rs"
 name = "LOCAL"
 kind = "local"

@@ -1114,6 +1114,22 @@ views in [`SCHEMA.md`](SCHEMA.md#domain-state)):
   `MikeState::roles_at(now)` is the only way to read the roles from it: a read older than two
   minutes, or none, gives "not known" with the last read time, and the facts, the state route, the
   health section and the lease row all show that instead of the old statuses.
+- **What keeps failing the same way** (`mike_state/failing.rs`, #1180). A failure has one or more
+  reasons: the lines a job printed (`scheduled_jobs/reasons.rs`) or the lines of a worker's error.
+  Two reasons are the same when they differ only in numbers, dates, durations and ids
+  (`same_reason`); status codes, paths and names count. Every reason has its own count, and one
+  that comes three times in a row, an hour or more apart, is raised. It stays raised, with its count,
+  through a different failure, until a run ends well; for a worker, a pass of the same kind (event, or
+  scheduled and manual). A job's count is kept on its row of `jobs.runs`, a worker's in
+  `state.workers.failing`. `read_repeated_failures` reads both beside the cache with a deadline of its own, leaves
+  out machines that are down, jobs and workers that are off or that the build does not expect, and an
+  earlier holder of a leased role. Each becomes one notice, `job_failing` or `worker_failing`, whose
+  `href` opens its row on `/machines`. An alarm (`RunResult::Alarmed`) counts here and nowhere else: it is
+  a finished run, so it is not retried and `consecutive_failures` stays 0.
+- **A job run by hand** (`scheduled_jobs/by_hand.rs`). A mike command started as its job runs it, or a
+  job's script started directly (`scripts/lib/by-hand.sh`, `mike job run`), is run as a child with
+  `MIKE_JOB_RUN` set and recorded as a `manual` run with how it ended. The scheduler sets the same
+  variable, so its runs are recorded once. Partial and dry runs, and a run a person stops, are not recorded.
 - **The work of each actor** (`mike_state/work.rs`). `state.actor_work` is read every 10 minutes
   with a 15 s deadline, apart from the cache above, and counts as not known after 30 minutes.
   `Alerts::with_work` adds one notice for each problem; a problem never affects sessions.
@@ -1123,7 +1139,8 @@ views in [`SCHEMA.md`](SCHEMA.md#domain-state)):
   `alerts`, `notices` and every fact. Status is `degraded` exactly when a fact with
   `affects_sessions = true` is degraded or inert. Facts that do not affect sessions (database load,
   the judge backlog, a non-steering link, the model side calls run on, the listener, the ledger, a
-  pending restart, flagged roles) go to `notices`. Before the first probe the database reads unknown, a notice. `/api/health`
+  pending restart, flagged roles, a job or worker that keeps failing) go to `notices`, which the
+  Notices button in the web UI's top bar shows on every page. Before the first probe the database reads unknown, a notice. `/api/health`
   computes its status with it and adds a `state` object (`read_at`, `settings`, `listener`, `feed`,
   `ledger`, `links`, `dependencies`, `roles`, `workers`, `alerts`, `notices`);
   `instance.boot_generation` stays where it was. `/api/capabilities` puts the session-affecting
@@ -2673,7 +2690,7 @@ Dawid, a session or Wright asking what mike knows about a session, project or ma
 | `/api/sessions/{id}/state` (a number or a session uuid; 404 when unknown) | facts, place, lifecycle, the current context and all contexts, what the context holds (blocks of the latest root, held lessons, lessons decided in the context, client stages, memo kinds), calls in 24 h by actor beside `daily_call_cap`, steers, last judged turn per judge | lifecycle and 24 h calls from the `SessionView` loader (`PersistHandle::actor_views`, #634); the context from `state.current_context`; the rest from `session_rows.rs` |
 | `/api/projects/{selector}/state` | the project through `select_project`, each location with machine, default branch, instruction files and check commands (#645), sessions per location over the last `SESSION_WINDOW_DAYS` days, and the placement breakdown per machine | `select_project`, `projects.unresolved_breakdown` |
 | `/api/machines`, `/api/machines/{name}` (name or uuid) | every machine's `state.machine_now` row: build, heartbeat, up basis, roles, capabilities, sidecar | `machines_now()` and `machine_by_name_or_uuid`, the read behind `mike machine list` and the role gate |
-| `/api/mike/state` | `status`, `alerts`, `notices`, each machine's `state.mike_now` row, the worker roles (`roles`, null with `roles_known` false when the last read is over two minutes old), each actor's work (`work`, `work_known`, `work_read_at`) and the `state` section of `/api/health` | the same `gather` as `/api/health` (`mike_state::alerts::evaluate`), so its status equals `/api/health`'s |
+| `/api/mike/state` | `status`, `alerts`, `notices`, each machine's `state.mike_now` row, the worker roles (`roles`, null with `roles_known` false when the last read is over two minutes old), what keeps failing the same way (`failing`, null when not known, and `failing_read_at`), each actor's work (`work`, `work_known`, `work_read_at`) and the `state` section of `/api/health` | the same `gather` as `/api/health` (`mike_state::alerts::evaluate`), so its status equals `/api/health`'s |
 | `/api/state/measures?from=&to=` or `?deploy=` | the milestone's measures for a period, or for the 7 days before and the 7 days after a deploy time; `actors`, what each actor did in that period; and `work`, where each stands now, when the period ends now | `state.milestone_measures(from, to)`, `state.actor_progress(from, to)`, `state.actor_work` |
 
 **The state each decision read.** Before the stages run, `mutation_stages.rs` stamps the request's transformation manifest (`schema_version` 2) through `state_stamp::current` (`crates/mike-features/src/proxy/engine/state_stamp.rs`). The `state` object holds `settings_version`, `boot_generation` (the `state.boots` id), `session_kind` and `kind_rule` (from the actor `SessionView` cache) and `context_id`; each is null when unknown. A request that skips mutation (an exempt one) carries no `state`, and a version 1 manifest reads without it. Every `llm.calls` row carries `boot_id` and `settings_version`, which `PersistHandle::insert_llm_call` takes from the current boot and the in-force settings attached to the handle, so a call and a request trace back to the settings and process that made them.

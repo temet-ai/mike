@@ -49,11 +49,18 @@ pub(crate) struct JobView {
     pub(crate) last_output_tail: Option<String>,
     pub(crate) next_run_at: Option<DateTime<Utc>>,
     pub(crate) consecutive_failures: u32,
+    pub(crate) repeated: Option<Repeats>,
     pub(crate) detail: String,
     pub(crate) fix: String,
     pub(crate) role_status: Option<String>,
     pub(crate) worker_status: Option<String>,
     pub(crate) worker_status_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct Repeats {
+    pub(crate) times: u32,
+    pub(crate) since: DateTime<Utc>,
 }
 
 struct Assessment {
@@ -343,6 +350,7 @@ pub(crate) fn build_view(
             None
         },
         consecutive_failures: status.consecutive_failures,
+        repeated: None,
         detail: assessment.detail,
         fix: assessment.fix,
         role_status: None,

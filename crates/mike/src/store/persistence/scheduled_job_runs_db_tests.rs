@@ -55,7 +55,10 @@ async fn latest_runs_returns_the_newest_row_and_the_newest_scheduled_start() -> 
     let manual = run("promote", None, "manual", at(22, 5));
     let older = run("promote", None, "schedule", at(20, 30));
     for row in [&older, &scheduled, &manual] {
-        handle.web().record_scheduled_job_run(row).await?;
+        handle
+            .web()
+            .record_scheduled_job_run(row, None, None)
+            .await?;
     }
     let found = handle
         .web()
@@ -73,8 +76,14 @@ async fn latest_runs_for_a_machine_ignore_other_machines() -> anyhow::Result<()>
     let theirs = Uuid::new_v4();
     let my_run = run("sweep", Some(mine), "schedule", at(6, 0));
     let their_run = run("sweep", Some(theirs), "schedule", at(12, 0));
-    handle.web().record_scheduled_job_run(&my_run).await?;
-    handle.web().record_scheduled_job_run(&their_run).await?;
+    handle
+        .web()
+        .record_scheduled_job_run(&my_run, Some(mine), None)
+        .await?;
+    handle
+        .web()
+        .record_scheduled_job_run(&their_run, Some(theirs), None)
+        .await?;
     let for_me = handle
         .web()
         .latest_scheduled_job_runs("sweep", Some(mine))
@@ -94,7 +103,10 @@ async fn record_run_with_an_exit_code_on_an_unrunnable_result_is_refused() -> an
     let (db, handle) = connect().await?;
     let mut bad = run("audit", None, "schedule", at(1, 0));
     bad.result_kind = "unrunnable".to_owned();
-    let refused = handle.web().record_scheduled_job_run(&bad).await;
+    let refused = handle
+        .web()
+        .record_scheduled_job_run(&bad, None, None)
+        .await;
     assert!(refused.is_err(), "{refused:?}");
     db.cleanup().await
 }

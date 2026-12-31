@@ -74,6 +74,7 @@
     "mike_state::alerts",
     "mike_state::cache",
     "mike_state::credit::tests",
+    "mike_state::failing",
     "mike_state::in_force::tests",
     "mike_state::signals",
     "observability",

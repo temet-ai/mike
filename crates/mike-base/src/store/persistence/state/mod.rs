@@ -6,6 +6,7 @@ pub mod freezes;
 pub mod llm_links;
 pub mod mike_now;
 pub mod milestone_measures;
+pub mod repeated_failures;
 pub mod session_memos;
 pub mod settings_in_force;
 pub mod worker_memos;

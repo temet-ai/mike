@@ -25,6 +25,7 @@ fn base(now: DateTime<Utc>) -> Fact {
         known: true,
         detail: String::new(),
         fix: String::new(),
+        href: None,
         observed_at: now,
     }
 }

@@ -90,6 +90,7 @@ fn work_facts(work: &WorkState, now: DateTime<Utc>) -> Vec<Fact> {
         known: true,
         detail: String::new(),
         fix: "See the row Work per session on /settings".to_owned(),
+        href: None,
         observed_at: now,
     };
     let Some(actors) = work.known_at(now) else {

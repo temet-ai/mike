@@ -34,6 +34,7 @@ fn fact(id: &'static str, label: &'static str, now: DateTime<Utc>) -> Fact {
         known: true,
         detail: String::new(),
         fix: String::new(),
+        href: None,
         observed_at: now,
     }
 }

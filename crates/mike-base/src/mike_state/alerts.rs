@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use super::cache::{MikeState, RolesAt, not_known_since};
 use super::credit::{self, Credit};
+use super::failing_facts::failing_facts;
 use super::local::{Fact, Local};
 use crate::llm::claude::account;
 use crate::llm::link_state::CLAUDE_ACCOUNT;
@@ -57,6 +58,7 @@ pub fn evaluate(state: &MikeState, local: &Local, now: DateTime<Utc>) -> Alerts 
     }
     facts.extend(claude_account_fact(state, now));
     facts.extend(role_facts(state, now));
+    facts.extend(failing_facts(&state.failing, now));
     let alerts: Vec<Fact> = facts.iter().filter(|fact| fact.counts()).cloned().collect();
     let notices = facts
         .iter()
@@ -83,7 +85,12 @@ fn with_links_to_report(machine: &MikeNowRow, local: &Local) -> MikeNowRow {
     machine
 }
 
-fn fact(id: &'static str, label: &'static str, state: CapabilityState, now: DateTime<Utc>) -> Fact {
+pub(super) fn fact(
+    id: &'static str,
+    label: &'static str,
+    state: CapabilityState,
+    now: DateTime<Utc>,
+) -> Fact {
     Fact {
         id,
         label,
@@ -92,6 +99,7 @@ fn fact(id: &'static str, label: &'static str, state: CapabilityState, now: Date
         known: true,
         detail: String::new(),
         fix: String::new(),
+        href: None,
         observed_at: now,
     }
 }

@@ -3,6 +3,7 @@ use uuid::Uuid;
 
 use super::db_test_support::{machine, shared};
 use super::workers::{WorkerFinish, WorkerRow};
+use crate::mike_state::failing::WorkerFailing;
 use crate::store::persistence::PersistHandle;
 
 fn finish(boot_id: i64, finished_at: DateTime<Utc>, trigger: &str) -> WorkerFinish {
@@ -23,6 +24,7 @@ fn finish(boot_id: i64, finished_at: DateTime<Utc>, trigger: &str) -> WorkerFini
         error: None,
         result: None,
         useful_at: None,
+        failing: WorkerFailing::default(),
         before_finished: Some(finished_at - TimeDelta::hours(6)),
         before_window: None,
         seeded: true,

@@ -59,6 +59,12 @@ for arg in "$@"; do
     *) echo "kit-reviews: unknown argument $arg" >&2; exit 2 ;;
   esac
 done
+if (( ! print )); then
+  checkout="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  # shellcheck source=/dev/null
+  . "$checkout/scripts/lib/by-hand.sh"
+  by_hand kit_reviews "$checkout"
+fi
 
 tmo="$(command -v gtimeout || command -v timeout || true)"
 summary=()

@@ -25,8 +25,9 @@ cleanup() { [[ -n "$SERVER" ]] && kill "$SERVER" 2>/dev/null; rm -rf "$SCRATCH";
 trap cleanup EXIT
 
 # Isolate the checkout's weekly audit from the installed or developer's copy.
-mkdir -p "$SCRATCH/scripts" "$SCRATCH/artifacts/learning-audit"
+mkdir -p "$SCRATCH/scripts/lib" "$SCRATCH/artifacts/learning-audit"
 cp "$JOB" "$SCRATCH/scripts/"
+cp "$ROOT/scripts/lib/by-hand.sh" "$SCRATCH/scripts/lib/"
 JOB="$SCRATCH/scripts/memory-review"
 audit="$SCRATCH/artifacts/learning-audit/latest.json"
 
@@ -94,7 +95,7 @@ OUT=""; ERR=""; RC=0; PROMPT=""
 run_job() {
   echo "$1" >"$SCRATCH/mode"; shift
   rm -f "$SCRATCH/args" "$SCRATCH/prompt" "$SCRATCH/base" "$SCRATCH/header" "$SCRATCH/asked"
-  OUT="$(env -u ANTHROPIC_BASE_URL STUB_DIR="$SCRATCH" CLAUDE_BIN="$SCRATCH/claude" MEMORY_REVIEW_RETRY_SECS=0 \
+  OUT="$(env -u ANTHROPIC_BASE_URL MIKE_JOB_RUN=memory_review STUB_DIR="$SCRATCH" CLAUDE_BIN="$SCRATCH/claude" MEMORY_REVIEW_RETRY_SECS=0 \
     MIKE_INSPECT_URL="http://127.0.0.1:$(cat "$SCRATCH/port")" "$JOB" "$@" 2>"$SCRATCH/err" </dev/null)"
   RC=$?
   ERR="$(cat "$SCRATCH/err")"
