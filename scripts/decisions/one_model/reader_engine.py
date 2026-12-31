@@ -26,6 +26,8 @@ from coremltools.converters.mil import Builder as mb
 from coremltools.converters.mil.mil import types
 from safetensors.numpy import load_file
 
+import reader_exam
+
 f16 = np.float16
 HEAD, CODES = 64, 8
 LENGTHS = list(range(64, 1025, 64))
@@ -150,6 +152,7 @@ def main(weights, about, folder, lengths=None):
     (folder / "answers.json").write_text(json.dumps({k: list(v.shape) for k, v in answering.items()}))
     with concurrent.futures.ProcessPoolExecutor(3) as pool:
         list(pool.map(write_program, [(weights, about["config"], folder, n) for n in lengths]))
+    reader_exam.write({k: v.astype(np.float64) for k, v in all_weights.items()}, about, folder)
     told = {"start": START, "end": END, **{k: about[k] for k in TOLD}}
     told |= {"name": name, "lengths": lengths, "turn": about["config"]["global_rope_theta"]}
     (folder / "reader.json").write_text(json.dumps(told))

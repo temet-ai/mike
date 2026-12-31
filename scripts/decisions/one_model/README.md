@@ -24,10 +24,19 @@ the model (#1067). mike asks it when the server at `local_answers.url` is `reade
 | File | What it does |
 |---|---|
 | `reader_engine.py` | Writes a trained reader as the server loads it: a Core ML program for each page length, the word table, and the weights that turn a reading into answers. Its head says what a page looks like and why |
+| `reader_exam.py` | Writes the exam a reader brings with it: 24 made-up pages and the shares the encoder gives when it is worked out in numpy. It says whether the engine and the server work as they should, not how often the reader is right |
 | `reader_pack.sh <weights> <tokenizer.json>` | Runs it and moves the folder into `~/.local/share/mike/readers` when it is complete. The server finds it within five seconds. The three newest readers stay |
 | `reader_server.m`, `reader_pages.h` | The server. `reader_pages.h` is the request and the checks on it |
 | `reader_install.sh <address> <port>` | Compiles the server and has launchd run it as `ai.temet.mike.decision-reader`. The server before it comes back when the new one does not answer |
 | `reader_check.py <address> <port>` | Asks a running server: a part must get the same shares wherever it stands on a page, and bad requests must be refused |
+
+### How the server repairs itself
+
+| What goes wrong | How it shows | What happens |
+|---|---|---|
+| A new reader cannot be loaded, or gives wrong shares | It fails its exam twice when it is loaded | It is left out and told in the log. The reader before it goes on |
+| A running reader starts to give wrong shares | One case of the exam every ten seconds, between calls. A share is wrong when it is off by more than 0.02, twice in a row | The server ends, launchd starts it a second later, and it loads everything anew. Damage made on purpose was found after 7 seconds |
+| The engine fails several times in a row | The calls fail | The same |
 
 ### What makes a reader's call slow
 
@@ -45,7 +54,7 @@ Measured on an M3 Pro with the 17M encoder, 512 tokens, on 31 December 2026. Loo
 The first load of a new reader takes about a minute, because macOS compiles its programs once. The one before it answers
 meanwhile.
 
-`test_reader_engine.py` needs a Mac with coremltools. It holds the programs against the encoder written out in numpy.
+`test_reader_engine.py` needs a Mac with coremltools. It holds the programs against the encoder written out in numpy, the one the exam uses.
 
 ## Where the examples come from
 

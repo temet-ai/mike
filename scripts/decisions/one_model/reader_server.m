@@ -20,6 +20,10 @@
 // A fourth is up to the machine that asks: a Mac's Wi-Fi radio naps between packets, and a request then waits up to
 // 100 ms at the router. macOS lets no background program send to the local network unasked, so the asking side keeps it up.
 //
+// A reader brings an exam (reader_exam.py). It is taken when the reader is loaded, and one that fails it twice is left out,
+// so the one before it goes on. While the server runs it takes a case every ten seconds, and ends when a share is wrong
+// twice: launchd starts it again at once, and it loads everything anew.
+//
 // reader_install.sh compiles it and has launchd run it: reader-server <folder of readers> <address> <port>
 #import <Accelerate/Accelerate.h>
 #import <AudioToolbox/AudioWorkInterval.h>
@@ -45,7 +49,8 @@
 enum { HEAD = 64, CODES = 8, MOST_WIDTH = 512 };
 static int row_of(int width) { return (width + 2 * HEAD + 3 * CODES + 31) / 32 * 32; }
 enum { MOST_LOOKS = 2, MOST_HEAD = 65535, READERS_KEPT = 2, LOOK_EVERY_S = 5, FAILURES_ALLOWED = 2 };
-static const double ENGINE_RESTS_MS = 4000, PROGRAM_RESTS_MS = 8000, BETWEEN_TURNS_MS = 100, NOBODY_CALLS_MS = 600000;
+static const double ENGINE_RESTS_MS = 4000, PROGRAM_RESTS_MS = 8000, BETWEEN_TURNS_MS = 100, NOBODY_CALLS_MS = 600000, EXAM_EVERY_MS = 10000;
+static const float EXAM_ALLOWS = 0.02;  // a share may differ by this much from the one worked out by hand
 
 static double tick;  // milliseconds in a tick of the clock
 static double now(void) { return mach_absolute_time() * tick; }
@@ -161,6 +166,8 @@ static char *put(char *to, const float *x, uint32_t n) {
   int questions, most;         // most: the most answers a question has
   int looks;                   // how often each question looks at the text
   int *answers;                // how many a question has, 0 where they are marked in the text
+  NSData *exam;                // exam.u32, nil when the reader has none
+  int cases;
  @private
   const __fp16 *words;  // [VOCAB, width], the word vectors with their norm applied
   __fp16 *places;       // [MOST_TOKENS, 2 * HEAD], cosines and sines
@@ -208,6 +215,7 @@ static NSData *file(NSURL *folder, NSString *n) { return [NSData dataWithContent
   one = OS_UNFAIR_LOCK_INIT;
   about = file(folder, @"reader.json");
   tokenizer = file(folder, @"tokenizer.json");
+  exam = file(folder, @"exam.u32");
   NSDictionary *told = json(about), *shape = json(file(folder, @"answers.json"));
   width = [[shape[@"answers"] lastObject] intValue];
   if (!told || !shape || !tokenizer || width < HEAD || width > MOST_WIDTH || ![self mapWords:[folder URLByAppendingPathComponent:@"words.f16"]]) return nil;
@@ -393,6 +401,44 @@ static void number(__fp16 to[3 * CODES], int text) {
 }
 @end
 
+// ---------------------------------------------------------------- the exam a reader brings with it
+
+typedef struct {
+  int status;
+  const char *why;
+} Outcome;
+static Outcome answer_all(Reader *r, const uint32_t *words, size_t n, char **to);
+
+/// Takes case k of the exam (reader_exam.py). Gives the milliseconds it took, below 0 when a share is wrong, and 0 when there is no such case.
+static double take_case(Reader *r, int k) {
+  Words w = {r->exam.bytes, r->exam.length / 4};
+  for (;; k--) {
+    const uint32_t *n = take(&w, 1), *asked = n ? take(&w, *n) : NULL, *m = asked ? take(&w, 1) : NULL, *right = m ? take(&w, *m) : NULL;
+    if (!right) return 0;
+    if (k) continue;
+    static _Thread_local char got[1 << 16];
+    char *end = got;
+    double began = now();
+    if (*m * 4 > sizeof got || answer_all(r, asked, *n, &end).status != 200 || end - got != *m * 4) return -1;
+    double took = now() - began;
+    for (uint32_t i = 0; i < *m;) {
+      uint32_t many = right[i++];
+      if (((uint32_t *)got)[i - 1] != many) return -1;
+      for (; many; many--, i++)
+        if (!(fabsf(((float *)got)[i] - ((const float *)right)[i]) <= EXAM_ALLOWS)) return -1;
+    }
+    return took;
+  }
+}
+static BOOL passes(Reader *r) {
+  double took = 1;
+  int k = 0;
+  while ((took = take_case(r, k)) > 0) k++;
+  r->cases = k;
+  if (took < 0) printf("%s gives a wrong share in case %d of its exam\n", r->name.UTF8String, k);
+  return !took;
+}
+
 // ---------------------------------------------------------------- the readers that are loaded, the newest first
 
 static os_unfair_lock shelf = OS_UNFAIR_LOCK_INIT;
@@ -430,6 +476,8 @@ static void look_for_readers(NSURL *folder, NSMutableSet<NSString *> *refused) {
       NSString *key = [NSString stringWithFormat:@"%@ %@", u.path, made(u)];
       if ([refused containsObject:key]) continue;
       r = [[Reader alloc] initFrom:u];
+      if (r && !passes(r)) r = [[Reader alloc] initFrom:u];  // once more, from the start
+      if (r && !passes(r)) r = nil;
       printf("%s %s\n", u.lastPathComponent.UTF8String, r ? "is loaded" : "cannot be loaded");
       if (!r) [refused addObject:key];
       if (!r) continue;
@@ -448,9 +496,19 @@ static void look_for_readers(NSURL *folder, NSMutableSet<NSString *> *refused) {
 static void *keep_ready(void *_) {
   Quick quick;
   quick_join(&quick);
+  double examined = now();
+  int at = 0;
   for (;; rest(BETWEEN_TURNS_MS)) @autoreleasepool {
       if (nobody_calls()) continue;
       Reader *r = loaded().firstObject;
+      if (r->cases && now() - examined > EXAM_EVERY_MS && now() - atomic_load(&called) > BETWEEN_TURNS_MS) {
+        examined = now();
+        int k = at++ % r->cases;
+        if (take_case(r, k) < 0 && take_case(r, k) < 0) {
+          printf("%s gives a wrong share in case %d of its exam, twice, so the server starts again\n", r->name.UTF8String, k);
+          exit(1);
+        }
+      }
       Engine *next = r->engines.firstObject;
       for (Engine *g in r->engines)
         if (atomic_load(&g->ran) < atomic_load(&next->ran)) next = g;
@@ -465,11 +523,6 @@ static void *keep_ready(void *_) {
 }
 
 // ---------------------------------------------------------------- a connection
-
-typedef struct {
-  int status;
-  const char *why;
-} Outcome;
 
 /// Answers a request. The shares go behind *to, which moves on.
 static Outcome answer_all(Reader *r, const uint32_t *words, size_t n, char **to) {
