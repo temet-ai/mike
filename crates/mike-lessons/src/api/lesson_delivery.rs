@@ -127,7 +127,7 @@ async fn prepare(
         .then(|| copied_history::look_up(state, session))
         .flatten();
     let (context, earlier, (primed, place), (), audience, ()) = tokio::join!(
-        PromptContext::load(state.persist(), session),
+        PromptContext::before_a_prompt(&state.store, state.persist(), session),
         earlier_turns(state.persist(), &state.embedding_service, session),
         crate::extract::signals::prime_request(state, &request.session),
         refresh_current_context(state, session),

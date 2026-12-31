@@ -173,7 +173,7 @@ async fn answered(
     let answers = if near.is_empty() {
         StepAnswers::default()
     } else {
-        let earlier = PromptContext::load(state.persist(), session).await;
+        let earlier = PromptContext::before_a_step(&state.store, state.persist(), session).await;
         let at = AtStep {
             session: &request.session,
             prompt: &request.prompt,

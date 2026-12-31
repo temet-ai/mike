@@ -1,4 +1,4 @@
-use super::{CHARS_HELD, PROMPTS_HELD};
+use super::{CHARS_HELD, Exchange, PROMPTS_HELD, REPLY_CHARS_HELD};
 use crate::store::RequestStore;
 use crate::store::models::InterceptedRequest;
 use crate::store::tests::{make_test_request, small_policy};
@@ -73,4 +73,76 @@ fn hold_prompt_long_session_keeps_the_last_prompts_and_the_end_of_a_long_one() {
     assert_eq!(held[0].chars().count(), CHARS_HELD);
     assert!(held[0].ends_with("the end"));
     assert_eq!(held[1], format!("ask {PROMPTS_HELD}"));
+}
+
+fn talk(turns: &[(&str, &[&str])]) -> RequestStore {
+    let mut store = RequestStore::new(small_policy(20));
+    for (prompt, replies) in turns {
+        let mut req = typed(prompt);
+        for reply in *replies {
+            store.hold_prompt(&req);
+            let id = store.insert(req);
+            store.hold_reply(&id, reply);
+            req = typed("output of a tool");
+            req.is_tool_loop = true;
+        }
+    }
+    store
+}
+
+fn exchange(prompt: &str, reply: &str) -> Exchange {
+    Exchange {
+        prompt: prompt.to_owned(),
+        reply: reply.to_owned(),
+    }
+}
+
+#[test]
+fn last_exchanges_hold_what_the_session_said_in_every_step_of_a_turn() {
+    let store = talk(&[
+        ("fix the test", &["Looking.", "  ", "Fixed."]),
+        ("yes", &["Pushed."]),
+    ]);
+
+    assert_eq!(
+        store.last_exchanges(SESSION),
+        [
+            exchange("yes", "Pushed."),
+            exchange("fix the test", "Looking.\nFixed.")
+        ]
+    );
+    assert_eq!(
+        store.last_exchanges("another"),
+        [Exchange::default(), Exchange::default()]
+    );
+}
+
+#[test]
+fn last_exchanges_keep_the_earlier_yes_and_count_a_prompt_sent_again_once() {
+    let mut store = talk(&[("yes", &["First done."])]);
+    store.hold_prompt(&typed("yes"));
+    store.hold_prompt(&typed("yes"));
+
+    assert_eq!(
+        store.last_exchanges(SESSION),
+        [exchange("yes", ""), exchange("yes", "First done.")]
+    );
+}
+
+#[test]
+fn hold_reply_leaves_agents_out_and_keeps_the_end_of_a_long_reply() {
+    let mut store = talk(&[("write it down", &["Started."])]);
+    let mut agent = typed("review the parser");
+    agent.claude_code_agent_id = Some("agent-1".to_owned());
+    let agent = store.insert(agent);
+    store.hold_reply(&agent, "The parser is fine.");
+    let more = store.insert(typed("write it down"));
+    store.hold_reply(
+        &more,
+        &format!("{}the end", "\u{e9}".repeat(REPLY_CHARS_HELD)),
+    );
+
+    let [newest, _] = store.last_exchanges(SESSION);
+    assert_eq!(newest.reply.chars().count(), REPLY_CHARS_HELD);
+    assert!(newest.reply.ends_with("the end") && !newest.reply.contains("parser"));
 }
