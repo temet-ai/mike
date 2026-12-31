@@ -9,7 +9,8 @@ cd $home || exit 1; say() { print -r -- "$(date '+%H:%M:%S') reader: $*" | tee -
 done=($reader/done(Nmh-4)); [[ ! -f $reader/going && -n $done ]] && exit 0
 [[ -f $reader/going ]] || { date -u +%Y-%m-%dT%H:%M:%SZ > $reader/going; rm -f $reader/trained }
 began=$(<$reader/going); name=reader-${${began[1,16]}//[-T:]/}; out=$reader/$name
-failed() { say "$1"; $mike decisions model-run --folder $reader --failed "$name: $1"; rm -f $reader/going; touch $reader/done; exit 1 }
+# The figures in the folder are those of the last training that went well, and the next lessons are chosen by them. A failed one is recorded without any.
+failed() { say "$1"; mkdir -p $reader/failed; cp $reader/going $reader/failed/; $mike decisions model-run --folder $reader/failed --failed "$name: $1"; rm -f $reader/going; touch $reader/done; exit 1 }
 if [[ ! -f $reader/trained ]]; then
   rm -f $reader/calls.jsonl
   (umask 077; $mike decisions calls --days $days --each 500 --and $reader/taught.jsonl --out $reader/calls.jsonl) 2>> run.err || failed "the past calls could not be read"

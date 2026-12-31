@@ -39,7 +39,7 @@ class Train(unittest.TestCase):
         (self.at / "data.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows)); (self.at / "about.json").write_text(json.dumps(ABOUT)); said = io.StringIO()
         reader_train.QUESTIONS_LEARN, reader_train.ENCODER_LEARNS, reader_train.WARM, reader_train.TOKENS_A_STEP = 3e-3, 3e-3, 10, 2048
         with contextlib.redirect_stdout(said): reader_train.main(self.at, self.at, self.at / "reader-1", 8)
-        told = json.loads(said.getvalue().splitlines()[-1])["after_test"]; self.assertEqual((told["cases"], json.loads((self.at / "examples.json").read_text())["taught"]), (120, 60)); self.assertGreaterEqual(told["right"], 110, said.getvalue())
+        told = json.loads(said.getvalue().splitlines()[-1])["after_test"]; self.assertEqual((told["cases"], (learned := json.loads((self.at / "examples.json").read_text()))["taught"]), (120, 60)); self.assertEqual((learned["labels"], learned["questions"]), (0, 2)); self.assertGreater(learned["outcomes"], 700); self.assertGreaterEqual(told["right"], 110, said.getvalue())
         questions = json.loads((self.at / "questions.json").read_text()); self.assertEqual([(q["set"], q["question"], q["cases"]) for q in questions], [("test", "p/green", 60), ("test", "p/which", 60)]); self.assertEqual(sum(q["after"] for q in questions), told["right"])
         about = json.loads((self.at / "reader-1.json").read_text()); self.assertEqual((about["name"], about["config"], about["tokens"]), ("reader-1", CONFIG, 512)); self.assertEqual(mx.load(str(self.at / "reader-1.safetensors"))["asks"].shape, (3, 2, 32))
 

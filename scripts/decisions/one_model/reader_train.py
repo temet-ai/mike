@@ -149,7 +149,7 @@ def wait_for_builds():
 
 def main(encoder, folder, out, passes=5):
     random.seed(7), mx.random.seed(7), mx.set_cache_limit(1 << 30); folder, out = pathlib.Path(folder), pathlib.Path(out); cases = Cases(folder); training = Training(encoder, cases); training.run(float(passes)); scores, questions, each = training.scored()
-    mx.save_safetensors(f"{out}.safetensors", dict(tree_flatten(training.weights))); told = dict(happened_or_labelled=sum(map(len, cases.to_learn.values())), taught=len(cases.taught), questions=len(cases.questions) - 1)
+    mx.save_safetensors(f"{out}.safetensors", dict(tree_flatten(training.weights))); learned = collections.Counter(shapes[0]["source"] for same in cases.to_learn.values() for shapes in same); told = dict(outcomes=learned["outcome"], labels=learned["label"], taught=len(cases.taught), questions=len(cases.questions) - 1)
     for name, what in ((f"{out}.json", dict(cases.about, name=out.name, config=training.reader.config)), (folder / "examples.json", told), (folder / "scores.json", scores), (folder / "questions.json", questions), (folder / "answers.json", each)): pathlib.Path(name).write_text(json.dumps(what))
     print(json.dumps(scores))
 
