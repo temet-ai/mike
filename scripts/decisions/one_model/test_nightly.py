@@ -14,7 +14,7 @@ class Nightly(unittest.TestCase):
         shutil.copy(HERE / "nightly.sh", self.code); (self.data / "venv/bin/python").symlink_to(sys.executable)
         self.script(self.tools / "caffeinate", 'shift; exec "$@"'); self.script(self.tools / "mike", 'echo "mike $*" >> "$HOME/calls"')
         self.stub("prepare.py", 'import pathlib; print(\'{"new": 100}\'); pathlib.Path("split.next.json").write_text("next")')
-        self.stub("run.sh", 'echo "$1" >> "$HOME/calls"; [ "$1" = train ] && touch trained; true'); self.stub("pack.sh", 'mkdir fused; touch "$HOME/.local/share/mike/models/$1.gguf"')
+        self.stub("run.sh", 'echo "$1" >> "$HOME/calls"; [ "$1" = train ] && touch trained; true'); self.stub("pack.sh", 'mkdir fused; touch fused/trained; touch "$HOME/.local/share/mike/models/$1.gguf"')
         self.stub("serve.sh", 'echo "serve $1" >> "$HOME/calls"'); self.stub("scores.py", "")
         self.stub("reader_night.sh", 'echo reader >> "$HOME/calls"')
 
@@ -33,15 +33,15 @@ class Nightly(unittest.TestCase):
 
     def test_a_training_that_could_not_be_recorded_is_recorded_the_next_hour(self):
         self.script(self.tools / "mike", 'case "$*" in *model-run*) exit 1;; esac'); code, _, said = self.night()
-        self.assertEqual((code, (self.data / "going").exists(), (self.data / "previous").exists()), (1, True, False), said)
+        self.assertEqual((code, (self.data / "going").exists(), (self.data / "start/trained").exists()), (1, True, False), said)
         self.script(self.tools / "mike", 'echo "mike $*" >> "$HOME/calls"')
-        code, calls, said = self.night(); self.assertEqual((code, calls.count("--went live"), (self.data / "going").exists(), (self.data / "previous").is_dir()), (0, 1, False, True), said)
+        code, calls, said = self.night(); self.assertEqual((code, calls.count("--went live"), (self.data / "going").exists(), (self.data / "start/trained").exists()), (0, 1, False, True), said)
 
     def test_trained_model_goes_live_before_it_is_scored_and_the_next_night_starts_from_it(self):
         code, calls, said = self.night()
         self.assertEqual(code, 0, said); self.assertLess(calls.index("train\n"), calls.index("serve mike-decisions-")); self.assertLess(calls.index("serve mike-decisions-"), calls.index("score\n"))
-        self.assertIn("--went live", calls); self.assertTrue((self.data / "previous").is_dir() and (self.data / "start").is_dir())
-        self.assertEqual([left for left in ("start-4bit", "going", "fused", "served", "night.pid") if (self.data / left).exists()], [])
+        self.assertIn("--went live", calls); self.assertTrue((self.data / "start/trained").exists())
+        self.assertEqual([left for left in ("previous", "start-4bit", "going", "fused", "served", "night.pid") if (self.data / left).exists()], [])
         self.assertEqual((self.data / "split.json").read_text(), "next")
 
     def test_the_reader_learns_after_the_larger_model_and_a_fault_of_it_ends_nothing(self):

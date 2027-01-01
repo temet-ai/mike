@@ -45,7 +45,8 @@ mkdir -p "$scratch/-other/gone-session" && old "$scratch/-other"
 mkdir -p "$scratch/s/111/scratchpad" "$scratch/s/222/scratchpad" "$scratch/s/333/scratchpad/clone"
 printf 'x\n' > "$scratch/s/111/scratchpad/out"
 g -C "$scratch/s/333/scratchpad/clone" init
-old "$scratch/s/111" "$scratch/s/333"
+mkdir -p "$scratch/s/555/scratchpad/uv-cache/sdists-v9" && : > "$scratch/s/555/scratchpad/uv-cache/sdists-v9/.git"
+old "$scratch/s/111" "$scratch/s/333" "$scratch/s/555"
 
 run() {
   LEFTOVER_SWEEP_ROOTS="$roots/projects" LEFTOVER_SWEEP_SCRATCH="$roots/scratch/claude-1000" "$script_dir/leftover-sweep" "$@"
@@ -80,6 +81,7 @@ out="$(cd "$wt/busy" && run)"
 [[ -f "$scratch/-proj/checkout-session/scratchpad/base/edit.txt" ]] && grep -q "kept $scratch/-proj/checkout-session (.*holds a git checkout" <<< "$out" &&
   chk pass "a scratch folder holding a worktree with work stays and is listed" || chk fail "a scratch folder holding a worktree with work stays and is listed"
 [[ ! -d "$scratch/s/111" ]] && chk pass "an idle scratch folder under s/ is removed" || chk fail "an idle scratch folder under s/ is removed"
+[[ ! -d "$scratch/s/555" ]] && chk pass "an idle scratch folder with uv's empty .git file is removed" || chk fail "an idle scratch folder with uv's empty .git file is removed"
 [[ -d "$scratch/s/222" ]] && chk pass "a new scratch folder under s/ stays" || chk fail "a new scratch folder under s/ stays"
 [[ -d "$scratch/s/333/scratchpad/clone/.git" ]] && grep -q "kept $scratch/s/333 (.*holds a git checkout" <<< "$out" &&
   chk pass "a scratch folder under s/ holding a clone stays and is listed" || chk fail "a scratch folder under s/ holding a clone stays and is listed"
