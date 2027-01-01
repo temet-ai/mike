@@ -189,7 +189,9 @@ for root in "${scratch[@]+"${scratch[@]}"}"; do
       kb="$(size_kb "${real}")"
       # A checkout inside it is the worktree pass's to judge, and a clone may hold work:
       # the folder stays and is listed.
-      if [[ -n "$(find "${real}" -maxdepth 5 -name .git -print 2>/dev/null | head -n 1)" ]]; then
+      # uv puts an empty file named .git in its cache, which is no checkout: a real one is a folder,
+      # or in a worktree a file that says where the repository is.
+      if [[ -n "$(find "${real}" -maxdepth 5 -name .git \( -type d -o -size +0 \) -print 2>/dev/null | head -n 1)" ]]; then
         kept_scratch=$((kept_scratch + 1)); kept_kb=$((kept_kb + ${kb:-0}))
         echo "leftover-sweep: ${host}: kept ${real} ($(human "${kb}"), idle over ${days}d): scratchpad folder holds a git checkout"
         continue

@@ -27,7 +27,7 @@ if [[ ! -s served ]]; then
 fi
 caffeinate -i zsh $here/run.sh score && venv/bin/python $here/scores.py $home || say "the scores are not complete"
 $mike decisions model-run --folder $home --name "$(<served)" --went live || { say "the training could not be recorded, it is tried again in the next hour"; exit 1 }
-[[ -d fused ]] && { rm -rf previous start-4bit; mv start previous; mv fused start }
+[[ -d fused ]] && { rm -rf previous start-4bit; mv start previous; mv fused start; rm -rf previous }  # the packed model before this one is the way back
 mv split.next.json split.json; rm -f going trained served
 for old in ~/.local/share/mike/models/mike-decisions-*.gguf(NOm[1,-3]); do rm -f -- "$old"; done
 reader
