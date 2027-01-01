@@ -1,7 +1,11 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { expect, userEvent, within } from 'storybook/test';
-	import { failedRunFixture, modelRunsFixture } from '$lib/decisions/__fixtures__/modelRuns';
+	import {
+		failedRunFixture,
+		modelRunsFixture,
+		smallRunFixture
+	} from '$lib/decisions/__fixtures__/modelRuns';
 	import { pointsFixture } from '$lib/decisions/__fixtures__/points';
 	import ModelRuns from './ModelRuns.svelte';
 
@@ -42,6 +46,24 @@
 />
 
 <Story
+	name="Both models"
+	args={{ runs: [smallRunFixture(), ...modelRunsFixture()] }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(canvas.getByText('reader-202612262005', { selector: 'p' })).toBeVisible();
+		await expect(canvas.queryByText('The model before it')).toBeNull();
+		await expect(canvas.getByText('+ 3,000 from mike-decisions')).toBeVisible();
+		await expect(canvas.queryByText(/^0 worse/)).toBeNull();
+		await expect(canvas.getByText('not compared')).toBeVisible();
+		const [first] = canvas.getAllByRole('button', { expanded: false });
+		if (!first) throw new Error('no training to open');
+		await userEvent.click(first);
+		await expect(canvas.getByRole('rowheader', { name: /^Not compared/ })).toBeVisible();
+		await expect(canvas.queryByRole('columnheader', { name: 'Old model' })).toBeNull();
+	}}
+/>
+
+<Story
 	name="One failed"
 	args={{ runs: [failedRunFixture()], current: 'qwen3-4b-decisions-2' }}
 	play={async ({ canvasElement }) => {
@@ -57,6 +79,6 @@
 	args={{ runs: [], current: 'qwen3-4b-decisions-2' }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByText(/trains every night from 22:05/)).toBeVisible();
+		await expect(canvas.getByText(/The first one will show here/)).toBeVisible();
 	}}
 />

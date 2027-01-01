@@ -1,4 +1,5 @@
 import type { ModelRun, ModelScore, QuestionScore, ScoredSet } from '$lib/api/decisions';
+import { capital, formatCount } from './format';
 
 export const SETS: readonly { value: ScoredSet; label: string }[] = [
 	{ value: 'test', label: 'outcomes' },
@@ -9,9 +10,13 @@ export function setWord(set: ScoredSet): string {
 	return SETS.find((s) => s.value === set)?.label ?? set;
 }
 
-/** The training that made the model in use. The runs come newest first. */
+/** The small model that answers is named `reader-…`. The larger one, which teaches it, is listed beside it. */
+const answers = (run: ModelRun) => run.name?.startsWith('reader') ?? false;
+
+/** The training that made the model that answers. The runs come newest first. */
 export function inUse(runs: readonly ModelRun[]): ModelRun | null {
-	return runs.find((run) => run.went === 'live') ?? null;
+	const live = runs.filter((run) => run.went === 'live');
+	return live.find(answers) ?? live[0] ?? null;
 }
 
 export interface Totals {
@@ -45,6 +50,39 @@ export function totalsOf({ scores }: ModelRun): Totals | null {
 /** How many more a question got right after the training. Null when either score is missing. */
 export function gainOf({ before, after }: Pick<QuestionScore, 'before' | 'after'>): number | null {
 	return before === undefined || after === undefined ? null : after - before;
+}
+
+/** How many scores moved each way. Null when no question has both a score before and one after. */
+export function changesOf(
+	questions: readonly QuestionScore[]
+): { better: number; worse: number } | null {
+	const gains = questions.map(gainOf).filter((gain) => gain !== null);
+	if (gains.length === 0) return null;
+	return {
+		better: gains.filter((gain) => gain > 0).length,
+		worse: gains.filter((gain) => gain < 0).length
+	};
+}
+
+/** The cases a training learned from. The note is the line under the figure. */
+export function examplesOf({ examples }: ModelRun): { count: number | null; note: string | null } {
+	const { outcomes, labels, taught } = examples;
+	if (outcomes === undefined || labels === undefined) return { count: null, note: null };
+	const count = outcomes + labels;
+	if (examples.new !== undefined)
+		return { count, note: `${formatCount(examples.new)} of them new` };
+	return { count, note: taught ? `+ ${formatCount(taught)} from mike-decisions` : null };
+}
+
+/** Why a training ended as it did, or null when there is nothing to add to its result. */
+export function reasonOf(run: ModelRun): string | null {
+	// A failure is copied from the log of the training, whose lines start with the time.
+	const why = (run.why ?? '').replace(/^\d{2}:\d{2}:\d{2} /, '');
+	// "Training failed" says no more than the word above it.
+	// A model's name keeps its small letter.
+	if (why !== '' && why !== 'training failed')
+		return /^(mike|reader)-/.test(why) ? why : capital(why);
+	return run.went === 'failed' ? 'No reason was recorded.' : null;
 }
 
 export interface ScoreGroup {

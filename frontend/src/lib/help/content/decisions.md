@@ -39,9 +39,11 @@ The **Learning** tab covers all proven cases so far.
 
 ## How the model is trained
 
-One local model answers every question that a rule does not settle. It trains every night from 22:05, on what happened in your sessions since the last training and on some older cases. The new model is then put in use, and the one before it comes back only when the new one cannot answer. Afterwards mike asks both the same cases, which neither saw in training, and records how many each got right.
+A small local model answers every question that a rule does not settle. Its name starts with `reader`. A larger model on the same machine, whose name starts with `mike-decisions`, answers past questions for it to learn from, mostly of the kinds that the small one got wrong. Both also learn from what happened in your sessions.
 
-**Decision model** on the Decisions page shows the model in use and lists the trainings, newest first. **Outcomes** are cases where something that happened later showed the right answer. **Labelled cases** are ones that several Claude models answered the same way, each on its own. Click a training to see the score of each question. Questions that got worse come first.
+The larger model is trained when there are 60 new cases from your sessions, and the small one after that. While there are fewer than 60, the small one is trained every four hours. A new model is used as soon as it is ready. When it cannot answer, the one before it stays in use. mike also asks each new model cases that it did not see in training, and records how many it got right.
+
+**Decision model** on the Decisions page shows the small model in use and lists the trainings of both, newest first. **Outcomes** are cases where something that happened later showed the right answer. **Labelled cases** are ones that several Claude models answered the same way, each on its own. Click a training to see the score of each question. Questions that got worse come first.
 
 ## The three states
 

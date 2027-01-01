@@ -19,7 +19,15 @@
 		formatProbability,
 		NO_VALUE
 	} from '$lib/decisions/format';
-	import { gainOf, inUse, scoreGroups, secondsOf, totalsOf } from '$lib/decisions/modelRuns';
+	import {
+		changesOf,
+		examplesOf,
+		gainOf,
+		inUse,
+		reasonOf,
+		secondsOf,
+		totalsOf
+	} from '$lib/decisions/modelRuns';
 	import { formatSpan } from '$lib/time';
 	import Gain from './Gain.svelte';
 	import ModelRunQuestions from './ModelRunQuestions.svelte';
@@ -40,7 +48,7 @@
 	const uid = $props.id();
 
 	const HELP =
-		'One local model answers every question that a rule does not settle. It trains every night from 22:05 on what happened in your sessions. Each new model is put in use, then scored beside the one before it.';
+		'A small local model, reader, answers every question that a rule does not settle. A larger one, mike-decisions, answers past questions for it to learn from. Both are trained again at any hour, and a new one is used as soon as it is ready.';
 	const NEWEST = 5;
 
 	const COLUMNS: DataTableColumn[] = [
@@ -48,16 +56,16 @@
 		{ key: 'went', label: 'Result' },
 		{
 			key: 'examples',
-			label: 'New examples',
-			width: '152px',
+			label: 'Examples',
+			width: '204px',
 			align: 'end',
 			tooltip:
-				'Cases that no earlier training used. The line under it counts all cases of this training, with the older ones it used again.'
+				'Cases with a known answer that the training learned from. reader also learns from answers that mike-decisions, the larger model, gave to past questions.'
 		},
 		{
 			key: 'test',
 			label: 'Right on outcomes',
-			width: '196px',
+			width: '164px',
 			align: 'end',
 			tooltip: 'Cases it never saw, where something that happened later showed the right answer.'
 		},
@@ -69,7 +77,14 @@
 			tooltip:
 				'Cases it never saw, which several Claude models answered the same way, each on its own.'
 		},
-		{ key: 'questions', label: 'Scores by question', width: '164px', align: 'end' },
+		{
+			key: 'questions',
+			label: 'Scores by question',
+			width: '164px',
+			align: 'end',
+			tooltip:
+				'How many scores went up or down against the model before. reader is not compared, because the one before it may have learned from the same cases.'
+		},
 		{ key: 'took', label: 'Took', width: '96px', align: 'end' }
 	];
 
@@ -84,7 +99,9 @@
 						right: totals.after,
 						tone: 'info' as const
 					},
-					{ label: 'The model before it', right: totals.before, tone: 'quiet' as const },
+					...(totals.before === null
+						? []
+						: [{ label: 'The model before it', right: totals.before, tone: 'quiet' as const }]),
 					{ label: 'Always the commonest answer', right: totals.always, tone: 'quiet' as const }
 				]
 	);
@@ -96,21 +113,6 @@
 
 	const labelOf = (point: string) => labels?.get(point) ?? capital(point.replaceAll('_', ' '));
 	const toggle = (id: number) => (open.has(id) ? open.delete(id) : open.add(id));
-
-	function changes(run: ModelRun): { better: number; worse: number } {
-		const groups = scoreGroups(run.questions);
-		const count = (key: string) => groups.find((group) => group.key === key)?.rows.length ?? 0;
-		return { better: count('better'), worse: count('worse') };
-	}
-	function reason(run: ModelRun): string | null {
-		// A failure is copied from the log of the training, whose lines start with the time.
-		const why = (run.why ?? '').replace(/^\d{2}:\d{2}:\d{2} /, '');
-		// "Training failed" says no more than the word above it.
-		// A model's name keeps its small letter.
-		if (why !== '' && why !== 'training failed')
-			return why.startsWith('mike-') ? why : capital(why);
-		return run.went === 'failed' ? 'No reason was recorded.' : null;
-	}
 </script>
 
 {#snippet untrained()}
@@ -125,7 +127,9 @@
 	{:else}
 		{#if after !== undefined}
 			<span class="after">
-				<Gain gain={gainOf({ before: before?.right, after: after.right })} />
+				{#if before !== undefined}
+					<Gain gain={gainOf({ before: before.right, after: after.right })} />
+				{/if}
 				<RightOf right={after.right} cases={after.cases} />
 			</span>
 		{/if}
@@ -155,7 +159,7 @@
 	{:else if runs.length === 0}
 		<div class="none">
 			{@render untrained()}
-			<p>The model trains every night from 22:05. The first training will show here.</p>
+			<p>No trainings yet. The first one will show here.</p>
 		</div>
 	{:else}
 		{#if live === null}
@@ -179,22 +183,18 @@
 							<div class="measure" data-first={measure.tone === 'info' ? '' : undefined}>
 								<dt>{measure.label}</dt>
 								<dd>
-									{#if measure.right === null}
-										{NO_VALUE}
-									{:else}
-										<span class="measure__share">
-											{formatProbability(measure.right / totals.cases)}
-										</span>
-										<span class="measure__count">
-											right on {formatCount(measure.right)} of {formatCount(totals.cases)}
-										</span>
-										<ShareBar
-											size="thin"
-											class="measure__bar"
-											segments={[{ value: measure.right, tone: measure.tone }]}
-											max={totals.cases}
-										/>
-									{/if}
+									<span class="measure__share">
+										{formatProbability(measure.right / totals.cases)}
+									</span>
+									<span class="measure__count">
+										right on {formatCount(measure.right)} of {formatCount(totals.cases)}
+									</span>
+									<ShareBar
+										size="thin"
+										class="measure__bar"
+										segments={[{ value: measure.right, tone: measure.tone }]}
+										max={totals.cases}
+									/>
 								</dd>
 							</div>
 						{/each}
@@ -208,7 +208,9 @@
 		<DataTable label="Trainings" columns={COLUMNS} class="model-runs">
 			{#each shown as run (run.id)}
 				{@const expanded = open.has(run.id)}
-				{@const why = reason(run)}
+				{@const why = reasonOf(run)}
+				{@const examples = examplesOf(run)}
+				{@const moved = changesOf(run.questions)}
 				<tbody class="run" data-run={run.id}>
 					<DataTableRow class="run__row">
 						<DataTableCell>
@@ -233,21 +235,20 @@
 							{#if why}<div class="under">{why}</div>{/if}
 						</DataTableCell>
 						<DataTableCell align="end" mono>
-							{run.examples.new === undefined ? NO_VALUE : formatCount(run.examples.new)}
-							{#if run.examples.outcomes !== undefined && run.examples.labels !== undefined}
-								<div class="under">
-									of {formatCount(run.examples.outcomes + run.examples.labels)} used
-								</div>
-							{/if}
+							{examples.count === null ? NO_VALUE : formatCount(examples.count)}
+							{#if examples.note}<div class="under">{examples.note}</div>{/if}
 						</DataTableCell>
 						<DataTableCell align="end" mono>{@render score(run, 'test')}</DataTableCell>
 						<DataTableCell align="end" mono>{@render score(run, 'labelled')}</DataTableCell>
 						<DataTableCell align="end">
-							{#if run.questions.length > 0}
-								{@const { better, worse } = changes(run)}
+							{#if moved}
+								{@const { better, worse } = moved}
 								<span class={worse > 0 ? 'worse' : undefined}>{formatCount(worse)} worse</span>,
 								{formatCount(better)} better
 								<div class="under">of {formatCount(run.questions.length)}</div>
+							{:else if run.questions.length > 0}
+								{formatCount(run.questions.length)} scores
+								<div class="under">not compared</div>
 							{:else}
 								{NO_VALUE}
 							{/if}
@@ -329,7 +330,8 @@
 	}
 	.measures {
 		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
+		grid-auto-columns: minmax(0, 1fr);
+		grid-auto-flow: column;
 		gap: var(--space-6);
 		margin: 0;
 	}
