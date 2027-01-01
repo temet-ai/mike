@@ -34,9 +34,9 @@ class Scripts(unittest.TestCase):
     def test_missing_weights_are_named(self):
         done = self.run_it("reader_pack.sh", self.at / "none.safetensors", self.at / "tokenizer.json"); self.assertEqual(done.returncode, 1); self.assertIn("none.safetensors", done.stdout)
 
-    def install(self, answers):
-        self.stub("clang", 'while [ "$1" != -o ]; do shift; done; echo "$BUILD" > "$2"'); self.stub("launchctl", f'echo "$@" >> {self.at}/calls'); self.stub("curl", f"exit {0 if answers else 7}"); self.stub("sleep", "exit 0")
-        return self.run_it("reader_install.sh", "127.0.0.1", "11447", BUILD="new" if answers else "bad", WITHIN="3")
+    def install(self, answers, trial=True):
+        self.stub("clang", 'while [ "$1" != -o ]; do shift; done; echo "$BUILD" > "$2"'); self.stub("launchctl", f'echo "$@" >> {self.at}/calls'); self.stub("curl", f'case "$*" in *//127.0.0.1:12447/*) exit {0 if trial else 7};; esac; exit {0 if answers else 7}'); self.stub("sleep", "exit 0")
+        return self.run_it("reader_install.sh", "127.0.0.1", "11447", BUILD="new" if answers and trial else "bad", WITHIN="3")
 
     def test_the_job_runs_the_server(self):
         done = self.install(True); self.assertEqual(done.returncode, 0, done.stderr); job = plistlib.loads(self.job.read_bytes())
@@ -45,6 +45,9 @@ class Scripts(unittest.TestCase):
 
     def test_the_server_before_it_comes_back(self):
         self.install(True); self.assertEqual(self.install(False).returncode, 1); self.assertEqual(self.program.read_text().strip(), "new"); self.assertTrue(self.job.exists()); self.assertEqual((self.at / "calls").read_text().split()[-3], "bootstrap")
+
+    def test_a_server_that_fails_its_trial_changes_nothing(self):
+        self.install(True); before = (self.at / "calls").read_text(); self.assertEqual(self.install(True, trial=False).returncode, 1); self.assertEqual((self.at / "calls").read_text(), before); self.assertEqual([f.name for f in self.program.parent.iterdir()], ["reader-server"]); self.assertEqual(self.program.read_text().strip(), "new")
 
     def test_a_first_install_that_fails_leaves_no_job(self): self.assertEqual(self.install(False).returncode, 1); self.assertFalse(self.job.exists())
 

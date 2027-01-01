@@ -1,6 +1,7 @@
 // Runs mike's small reader on the Neural Engine of a Mac: mike sends token numbers and gets shares back.
 //
-//   POST /read      a request as reader_pages.h describes it; the header x-reader names the reader that shall answer
+//   POST /read      a request as reader_pages.h describes it; the header x-reader names the reader that shall answer.
+//                   With the header "x-lane: waited" its pages go before those of every request without it
 //   GET /reader     what the newest reader knows (its reader.json)
 //   GET /tokenizer  the newest reader's tokenizer
 //   GET /health
@@ -9,15 +10,19 @@
 // The folder of readers holds one folder for each, written by reader_pack.sh. The two newest stay loaded and a new one
 // is found within five seconds, so a change of reader costs no call anything.
 //
-// Three things make a call quick after a pause, and calls nearly always come after a pause:
+// Five things make a call quick after a pause, and calls nearly always come after a pause:
 //   - macOS lets a thread that has slept go on on a slow core at under 1 GHz. What Core ML does on the processor for a
-//     call then takes 0.8 ms and not 0.1. A real-time thread in a work interval with a deadline gets a fast core at
-//     once. It needs both; either one alone gives little.
+//     call then takes 0.8 ms and not 0.1. A user-interactive thread in a work interval with a deadline gets a fast core.
+//   - While every core sleeps macOS slows the chip, and the engine with it: 512 tokens take 3.4 ms, and 5.6 in one of 20
+//     calls. One core that is kept busy while a request is answered makes that 2.3 and 2.4.
+//   - Other programs use the engine too, macOS's own photo analysis for one, and it takes the page of the more important
+//     thread first. A real-time thread counts as unimportant there: beside a busy program a page took 15 ms from one, and
+//     110 at worst. From a user-interactive thread it took 1.2, and 1.7 at worst.
 //   - The engine's own controller switches off after five seconds without work, and the next call waits 20 ms for it.
 //   - What macOS holds ready for a program goes after ten seconds without use, and its next call takes 1.5 ms longer.
 //     So each program that has not run for eight seconds reads a small page.
 // Ten minutes after the last call this stops until the next one.
-// A fourth is up to the machine that asks: a Mac's Wi-Fi radio naps between packets, and a request then waits up to
+// A sixth is up to the machine that asks: a Mac's Wi-Fi radio naps between packets, and a request then waits up to
 // 100 ms at the router. macOS lets no background program send to the local network unasked, so the asking side keeps it up.
 //
 // A reader brings an exam (reader_exam.py). It is taken when the reader is loaded, and one that fails it twice is left out,
@@ -31,7 +36,6 @@
 #import <CoreVideo/CoreVideo.h>
 #import <Foundation/Foundation.h>
 #include <arpa/inet.h>
-#include <mach/mach.h>
 #include <mach/mach_time.h>
 #include <netinet/tcp.h>
 #include <os/lock.h>
@@ -48,8 +52,9 @@
 // reader_engine.py says what they are.
 enum { HEAD = 64, CODES = 8, MOST_WIDTH = 512 };
 static int row_of(int width) { return (width + 2 * HEAD + 3 * CODES + 31) / 32 * 32; }
+enum { WAITED, BEHIND, LANES };  // who goes first
 enum { MOST_LOOKS = 2, MOST_HEAD = 65535, READERS_KEPT = 2, LOOK_EVERY_S = 5, FAILURES_ALLOWED = 2 };
-static const double ENGINE_RESTS_MS = 4000, PROGRAM_RESTS_MS = 8000, BETWEEN_TURNS_MS = 100, NOBODY_CALLS_MS = 600000, EXAM_EVERY_MS = 10000;
+static const double ENGINE_RESTS_MS = 4000, PROGRAM_RESTS_MS = 8000, BETWEEN_TURNS_MS = 100, NOBODY_CALLS_MS = 600000, EXAM_EVERY_MS = 10000, MOST_AWAKE_MS = 200;
 static const float EXAM_ALLOWS = 0.02;  // a share may differ by this much from the one worked out by hand
 
 static double tick;  // milliseconds in a tick of the clock
@@ -66,8 +71,7 @@ typedef struct {
 } Quick;
 
 static void quick_join(Quick *q) {
-  thread_time_constraint_policy_data_t p = {.computation = 2 / tick, .constraint = 6 / tick, .preemptible = 1};
-  thread_policy_set(pthread_mach_thread_np(pthread_self()), THREAD_TIME_CONSTRAINT_POLICY, (thread_policy_t)&p, THREAD_TIME_CONSTRAINT_POLICY_COUNT);
+  pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
   q->work = AudioWorkIntervalCreate("reader", OS_CLOCK_MACH_ABSOLUTE_TIME, NULL);
   if (q->work && os_workgroup_join(q->work, &q->seat)) q->work = NULL;
 }
@@ -81,6 +85,67 @@ static void quick_start(Quick *q) {
 }
 static void quick_end(Quick *q) {
   if (q->work && os_workgroup_interval_finish(q->work, NULL)) quick_leave(q);
+}
+
+// ---------------------------------------------------------------- a chip that is awake while a request is answered
+
+static _Atomic int answering;  // requests
+static dispatch_semaphore_t first;
+
+/// Keeps one core busy while requests are answered, for MOST_AWAKE_MS at most: by then the work itself keeps the chip awake.
+static void *stay_awake(void *_) {
+  Quick quick;
+  quick_join(&quick);
+  for (;;) {
+    dispatch_semaphore_wait(first, DISPATCH_TIME_FOREVER);
+    quick_start(&quick);
+    for (double until = now() + MOST_AWAKE_MS; atomic_load(&answering) && now() < until;) __builtin_arm_yield();
+    quick_end(&quick);
+  }
+  return NULL;
+}
+static void answer_begins(void) {
+  if (!atomic_fetch_add(&answering, 1)) dispatch_semaphore_signal(first);
+}
+static void answer_ends(void) { atomic_fetch_sub(&answering, 1); }
+
+// ---------------------------------------------------------------- one page at a time, those somebody waits for first
+
+typedef struct {
+  os_unfair_lock guard;
+  BOOL taken;
+  int waiting[LANES];
+  dispatch_semaphore_t bell[LANES];
+} Turn;
+
+static void turn_make(Turn *t) {
+  *t = (Turn){.guard = OS_UNFAIR_LOCK_INIT};
+  for (int i = 0; i < LANES; i++) t->bell[i] = dispatch_semaphore_create(0);
+}
+static BOOL turn_try(Turn *t) {
+  os_unfair_lock_lock(&t->guard);
+  BOOL mine = !t->taken;
+  t->taken = YES;
+  os_unfair_lock_unlock(&t->guard);
+  return mine;
+}
+static void turn_take(Turn *t, int lane) {
+  os_unfair_lock_lock(&t->guard);
+  BOOL mine = !t->taken;
+  t->taken = YES;
+  if (!mine) t->waiting[lane]++;
+  os_unfair_lock_unlock(&t->guard);
+  if (!mine) dispatch_semaphore_wait(t->bell[lane], DISPATCH_TIME_FOREVER);
+}
+/// Gives the turn to the next one that waits. It stays taken in between, so nobody can slip in.
+static void turn_pass(Turn *t) {
+  int lane = 0;
+  os_unfair_lock_lock(&t->guard);
+  while (lane < LANES && !t->waiting[lane]) lane++;
+  if (lane < LANES) t->waiting[lane]--;
+  else t->taken = NO;
+  os_unfair_lock_unlock(&t->guard);
+  if (lane < LANES) dispatch_semaphore_signal(t->bell[lane]);
 }
 
 // ---------------------------------------------------------------- one page length on the engine
@@ -160,7 +225,7 @@ static char *put(char *to, const float *x, uint32_t n) {
   NSString *name;
   NSData *about, *tokenizer;
   NSArray<Engine *> *engines;  // the shortest first
-  os_unfair_lock one;          // one page at a time
+  Turn turn;                   // one page at a time
   int failed;                  // pages in a row
   int width;                   // of the encoder
   int questions, most;         // most: the most answers a question has
@@ -212,7 +277,7 @@ static NSData *file(NSURL *folder, NSString *n) { return [NSData dataWithContent
 
 - (instancetype)initFrom:(NSURL *)folder {
   self = [super init];
-  one = OS_UNFAIR_LOCK_INIT;
+  turn_make(&turn);
   about = file(folder, @"reader.json");
   tokenizer = file(folder, @"tokenizer.json");
   exam = file(folder, @"exam.u32");
@@ -366,7 +431,7 @@ static void number(__fp16 to[3 * CODES], int text) {
   return put(to, out, answers[q]);
 }
 
-/// One page through the engine, and the shares of its questions behind `to`. NULL when the engine gave nothing. Call it with the lock held.
+/// One page through the engine, and the shares of its questions behind `to`. NULL when the engine gave nothing. Call it with the turn taken.
 - (char *)read:(const Page *)p with:(Engine *)g to:(char *)to {
   int starts[MOST_PARTS], r = 0;
   [self write:p to:g starts:starts];
@@ -407,7 +472,7 @@ typedef struct {
   int status;
   const char *why;
 } Outcome;
-static Outcome answer_all(Reader *r, const uint32_t *words, size_t n, char **to);
+static Outcome answer_all(Reader *r, int lane, const uint32_t *words, size_t n, char **to);
 
 /// Takes case k of the exam (reader_exam.py). Gives the milliseconds it took, below 0 when a share is wrong, and 0 when there is no such case.
 static double take_case(Reader *r, int k) {
@@ -419,7 +484,7 @@ static double take_case(Reader *r, int k) {
     static _Thread_local char got[1 << 16];
     char *end = got;
     double began = now();
-    if (*m * 4 > sizeof got || answer_all(r, asked, *n, &end).status != 200 || end - got != *m * 4) return -1;
+    if (*m * 4 > sizeof got || answer_all(r, BEHIND, asked, *n, &end).status != 200 || end - got != *m * 4) return -1;
     double took = now() - began;
     for (uint32_t i = 0; i < *m;) {
       uint32_t many = right[i++];
@@ -513,11 +578,11 @@ static void *keep_ready(void *_) {
       for (Engine *g in r->engines)
         if (atomic_load(&g->ran) < atomic_load(&next->ran)) next = g;
       if (now() - atomic_load(&next->ran) < PROGRAM_RESTS_MS && now() - atomic_load(&engine_ran) < ENGINE_RESTS_MS) continue;
-      if (!os_unfair_lock_trylock(&r->one)) continue;
+      if (!turn_try(&r->turn)) continue;
       quick_start(&quick);
       [r wake:next];
       quick_end(&quick);
-      os_unfair_lock_unlock(&r->one);
+      turn_pass(&r->turn);
     }
   return NULL;
 }
@@ -525,7 +590,7 @@ static void *keep_ready(void *_) {
 // ---------------------------------------------------------------- a connection
 
 /// Answers a request. The shares go behind *to, which moves on.
-static Outcome answer_all(Reader *r, const uint32_t *words, size_t n, char **to) {
+static Outcome answer_all(Reader *r, int lane, const uint32_t *words, size_t n, char **to) {
   if (!n) return (Outcome){400, "the request is cut off"};
   if (words[0] > MOST_PAGES) return (Outcome){400, "a number is out of range"};
   Words w = {words + 1, n - 1};
@@ -537,10 +602,10 @@ static Outcome answer_all(Reader *r, const uint32_t *words, size_t n, char **to)
     if (!p.parts) continue;
     Engine *g = [r fits:p.length];
     if (!g) return (Outcome){413, "this reader has no page that long"};
-    os_unfair_lock_lock(&r->one);
+    turn_take(&r->turn, lane);
     char *next = [r read:&p with:g to:*to];
     int failed = r->failed;
-    os_unfair_lock_unlock(&r->one);
+    turn_pass(&r->turn);
     if (failed > FAILURES_ALLOWED) {
       printf("the engine keeps failing, so the server starts again\n");
       exit(1);
@@ -583,7 +648,8 @@ static BOOL reply(int line, const char *head, const uint32_t *body, size_t bytes
   if (!strncmp(head, "POST /read ", 11)) {
     Reader *r = named(header(head, "x-reader"));
     atomic_store(&called, began);
-    o = r ? answer_all(r, body, bytes / 4, &end) : (Outcome){409, "this reader is not loaded"};
+    int lane = [header(head, "x-lane") isEqualToString:@"waited"] ? WAITED : BEHIND;
+    o = r ? answer_all(r, lane, body, bytes / 4, &end) : (Outcome){409, "this reader is not loaded"};
     snprintf(spent, sizeof spent, "x-read-ms: %.2f\r\n", now() - began);
   } else if (!strncmp(head, "GET /reader ", 12)) whole = newest->about;
   else if (!strncmp(head, "GET /tokenizer ", 15)) whole = newest->tokenizer;
@@ -612,6 +678,7 @@ static void *serve(void *given) {
     if (n <= 0) break;
     have += n;
     quick_start(&quick);
+    answer_begins();
     while (open && have) @autoreleasepool {
         char *stop = memmem(in, have, "\r\n\r\n", 4);
         if (!stop) {
@@ -630,6 +697,7 @@ static void *serve(void *given) {
         open = reply(line, in, body, bytes, out);
         memmove(in, in + all, have -= all);
       }
+    answer_ends();
     quick_end(&quick);
   }
   quick_leave(&quick);
@@ -657,6 +725,7 @@ int main(int count, char **given) {
   mach_timebase_info(&base);
   tick = (double)base.numer / base.denom / 1e6;
   signal(SIGPIPE, SIG_IGN);
+  first = dispatch_semaphore_create(0);
 
   struct sockaddr_in at = {.sin_family = AF_INET, .sin_port = htons(atoi(given[3])), .sin_addr.s_addr = inet_addr(given[2])};
   int door = socket(AF_INET, SOCK_STREAM, 0), yes = 1;
@@ -678,6 +747,7 @@ int main(int count, char **given) {
   dispatch_source_set_event_handler(each, ^{ look_for_readers(folder, refused); });
   dispatch_resume(each);
   atomic_store(&called, now());
+  start(stay_awake, NULL);
   start(keep_ready, NULL);
   for (;;) {
     int line = accept(door, NULL, NULL);

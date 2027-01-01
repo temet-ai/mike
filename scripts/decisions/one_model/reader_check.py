@@ -3,13 +3,13 @@ import http.client, json, random, socket, struct, sys, threading, time
 host, port = sys.argv[1], int(sys.argv[2]); random.seed(3)
 class Line:
     def __init__(s): s.c = http.client.HTTPConnection(host, port, timeout=10); s.c.connect(); s.c.sock.setsockopt(6, 1, 1)
-    def post(s, body, name): s.c.request("POST", "/read", body, {"x-reader": name}); r = s.c.getresponse(); return r.status, r.read(), dict(r.getheaders())
-    def pages(s, pages, name=None):
+    def post(s, body, name, **more): s.c.request("POST", "/read", body, {"x-reader": name, **more}); r = s.c.getresponse(); return r.status, r.read(), dict(r.getheaders())
+    def pages(s, pages, name=None, **more):
         w = [len(pages)]
         for shared, parts in pages:
             w += [len(shared), len(parts), *shared]
             for ids, marks, asks in parts: w += [len(ids), len(marks), len(asks), *ids, *marks, *asks]
-        st, b, h = s.post(struct.pack(f"<{len(w)}I", *w), name or meta["name"]); assert st == 200, (st, b); out = []; at = 0
+        st, b, h = s.post(struct.pack(f"<{len(w)}I", *w), name or meta["name"], **more); assert st == 200, (st, b); s.spent = float(h["x-read-ms"]); out = []; at = 0
         while at < len(b): n = struct.unpack_from("<I", b, at)[0]; out.append(struct.unpack_from(f"<{n}f", b, at + 4)); at += 4 + 4 * n
         return out
 c = http.client.HTTPConnection(host, port); c.request("GET", "/reader"); r = c.getresponse(); newest = r.getheader("x-newest"); meta = json.loads(r.read()); L = Line()
@@ -35,3 +35,7 @@ def caller(k):
     l = Line()
     for j in range(60): i = (j + k) % 8; t = time.perf_counter(); g = l.pages([([], [want[i]])]); ms.append((time.perf_counter() - t) * 1e3); wrong.append(far(g, right[i]) > 2e-3); time.sleep(0.02)
 T = [threading.Thread(target=caller, args=(k,)) for k in range(6)]; [t.start() for t in T]; [t.join() for t in T]; ms.sort(); assert not sum(wrong); print(f"6 callers at once: {len(ms)} calls, all right, median {ms[len(ms)//2]:.1f} ms, 95% {ms[int(len(ms)*.95)]:.1f}, worst {ms[-1]:.1f}")
+long = [([], [part(400)]) for _ in range(20)]; busy = [threading.Thread(target=lambda: Line().pages(long)) for _ in range(6)]; one, spent = [([], [part(400)])], {"waited": [], "background": []}; [t.start() for t in busy]; time.sleep(0.05)
+while all(t.is_alive() for t in busy):
+    for lane in spent: L.pages(one, **{"x-lane": lane}); spent[lane].append(L.spent)
+[t.join() for t in busy]; middle = lambda x: sorted(x)[len(x) // 2] if x else float("inf"); first, behind = (middle(x[:-1]) for x in spent.values()); print(f"beside 6 long requests: {first:.1f} ms for a call somebody waits for, {behind:.1f} for the others"); assert first < behind / 2
