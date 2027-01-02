@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { expect, within } from 'storybook/test';
+	import { clockFrom } from '$lib/test-support/storyClock';
 	import SkillFolderRow from './SkillFolderRow.svelte';
 	import {
 		FOLDER_COVERED,
@@ -23,7 +24,8 @@
 	const { Story } = defineMeta({
 		title: 'Skills/SkillFolderRow',
 		component: SkillFolderRow,
-		tags: ['autodocs']
+		tags: ['autodocs'],
+		beforeEach: clockFrom('2026-10-16T12:00:00Z')
 	});
 </script>
 
