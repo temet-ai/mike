@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { expect, userEvent, within } from 'storybook/test';
+	import { clockFrom } from '$lib/test-support/storyClock';
 	import RelationsSection from './RelationsSection.svelte';
 	import { RELATIONS_PER_PAGE } from './listPages';
 	import type { LessonRelation, RightKind } from '$lib/api/memoryFeedback';
@@ -41,7 +42,8 @@
 	const { Story } = defineMeta({
 		title: 'Memory/RelationsSection',
 		component: RelationsSection,
-		tags: ['autodocs']
+		tags: ['autodocs'],
+		beforeEach: clockFrom('2026-07-29T14:00:00Z')
 	});
 </script>
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RepeatGroup } from '$lib/api/improvement';
 import { REPEATS, REPEATS_NOW, REPEAT_WEEK_STARTS } from '$lib/test-support/repeatedAsksFixtures';
 import {
@@ -14,6 +14,10 @@ import {
 	weekCaption,
 	weeklyReadout
 } from './repeatedAsks';
+
+// A date of another year is written with its year, so the tests stay in the year of the fixtures.
+beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: REPEATS_NOW }));
+afterEach(() => vi.useRealTimers());
 
 const [GO_AHEAD, GET_WORK_DONE, COORDINATE, ARTIFACT, COMMIT_AND_PUSH] = REPEATS.groups as [
 	RepeatGroup,

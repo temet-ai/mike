@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { userEvent, within, expect, waitFor } from 'storybook/test';
+	import { clockFrom } from '$lib/test-support/storyClock';
 	import Page from './+page.svelte';
 	import {
 		HARBOUR,
@@ -26,7 +27,8 @@
 	const { Story } = defineMeta({
 		title: 'Routes/Memory',
 		component: Page,
-		tags: ['autodocs']
+		tags: ['autodocs'],
+		beforeEach: clockFrom('2026-07-29T14:00:00Z')
 	});
 
 	const NEXT_NIGHTLY_AT = '2026-07-30T03:00:00+02:00';

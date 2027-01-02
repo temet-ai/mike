@@ -6,13 +6,15 @@ prefilled issue. Empty and failed loads are covered in repeatedAsks.test.ts.
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { expect, userEvent, within } from 'storybook/test';
+	import { clockFrom } from '$lib/test-support/storyClock';
 	import RepeatedAsks from './RepeatedAsks.svelte';
 	import { REPEATS, REPEATS_NOW } from '$lib/test-support/repeatedAsksFixtures';
 
 	const { Story } = defineMeta({
 		title: 'Improvement/RepeatedAsks',
 		component: RepeatedAsks,
-		tags: ['autodocs']
+		tags: ['autodocs'],
+		beforeEach: clockFrom('2026-10-16T12:00:00Z')
 	});
 </script>
 

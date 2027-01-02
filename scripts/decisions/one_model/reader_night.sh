@@ -21,9 +21,9 @@ if [[ ! -f $reader/trained ]]; then
   touch $reader/trained
 fi
 PYTHON=$reader/venv/bin/python zsh $here/reader_pack.sh $out.safetensors $reader/encoder/tokenizer.json >> $reader/pack.log 2>&1 || failed "it could not be packed: $(tail -1 $reader/pack.log)"
-# The server finds it within five seconds, needs about a minute for the first load, and leaves it out when it fails its exam.
+# The server finds it within five seconds and leaves it out when it fails its exam. The first load can take over four minutes.
 served() { venv/bin/python -c 'import json, plistlib, sys, urllib.request as u; _, _, address, port = plistlib.load(open(sys.argv[1], "rb"))["ProgramArguments"]; print(json.load(u.urlopen(f"http://{address}:{port}/reader", timeout=5))["name"])' $plist 2>/dev/null }
-for i in {1..${WITHIN:-180}}; do [[ $(served) == $name ]] && break; sleep 1; done
+for i in {1..${WITHIN:-900}}; do [[ $(served) == $name ]] && break; sleep 1; done
 [[ $(served) == $name ]] || failed "the server does not take it, and goes on with the one before"
 say "$name is live: $(tail -1 $reader/train.log)"
 $mike decisions model-run --folder $reader --name $name --went live || { say "$name could not be recorded, it is tried again in the next hour"; exit 1 }
